@@ -1,0 +1,63 @@
+{
+  "assignment_cast_snapshots": {
+    "cli-cast-r2-2026-11-28T23:23:55.105Z": {
+      "created_at": "2026-11-28T23:23:55.105Z",
+      "agents": [
+        "mal"
+      ],
+      "universe": "cli-cast"
+    },
+    "cli-cast-r3-2026-11-28T23:23:55.430Z": {
+      "created_at": "2026-11-28T23:23:55.430Z",
+      "agents": [
+        "kaylee"
+      ],
+      "universe": "cli-cast"
+    },
+    "cli-cast-r4-2026-11-28T23:23:55.764Z": {
+      "created_at": "2026-11-28T23:23:55.764Z",
+      "agents": [
+        "wash"
+      ],
+      "universe": "cli-cast"
+    },
+    "cli-cast-r5-2026-11-28T23:23:56.091Z": {
+      "created_at": "2026-11-28T23:23:56.091Z",
+      "agents": [
+        "zoe"
+      ],
+      "universe": "cli-cast"
+    },
+    "cli-cast-r6-2026-11-28T23:23:56.472Z": {
+      "created_at": "2026-11-28T23:23:56.472Z",
+      "agents": [
+        "simon"
+      ],
+      "universe": "cli-cast"
+    }
+  },
+  "universe_usage_history": [
+    {
+      "universe": "cli-cast",
+      "used_at": "2026-11-28T23:23:55.105Z"
+    },
+    {
+      "universe": "cli-cast",
+      "used_at": "2026-11-28T23:23:55.430Z"
+    },
+    {
+      "universe": "cli-cast",
+      "used_at": "2026-11-28T23:23:55.764Z"
+    },
+    {
+      "universe": "cli-cast",
+      "used_at": "2026-11-28T23:23:56.091Z"
+    },
+    {
+      "universe": "cli-cast",
+      "used_at": "2026-11-28T23:23:56.472Z"
+    }
+  ],
+  "transaction_id": "6a26106b-0f67-46a6-bd92-8e9b8973433c",
+  "registry_revision": 6
+}
