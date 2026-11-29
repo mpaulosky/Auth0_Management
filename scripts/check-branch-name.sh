@@ -38,9 +38,8 @@ if [[ "$branch" =~ ^(feature|fix|hotfix)/[0-9]+-[a-z0-9]+(-[a-z0-9]+)*$ ]] \
   exit 0
 fi
 
-# Dependabot's branches can't be renamed, and a person pushes to one to fix its PR (mirroring a bump into the Template's file, say),
-# so the hook allows them too, in shell-safe ASCII characters only ('@' and '+' included, which a scoped package or a version can carry).
-# Sandcastle hands off no such branch (lib/branches.mts#isHandOffBranch). The --pr form below takes any other dependabot/* name only
+# Dependabot's branches can't be renamed, and a person pushes to one to fix its PR, so the hook allows them too, in shell-safe ASCII
+# characters only ('@' and '+' included, which a scoped package or a version can carry). The --pr form below takes any other dependabot/* name only
 # from dependabot[bot] itself, whose branch can't be renamed: a person's PR from such a name must be shell-safe like the hook's.
 if [[ "$branch" =~ ^dependabot/[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$ ]]; then
   exit 0

@@ -429,7 +429,7 @@ Thumbs.db
 .nuget/
 
 # pnpm's content-addressable store, which pnpm creates at the worktree root in
-# Sandcastle sandboxes
+# some sandboxes
 .pnpm-store/
 
 # Local dotCover reports

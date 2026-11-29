@@ -127,13 +127,13 @@ repo="$(new_repo read-only-config-mode)"
 chmod a-w "$repo/.git/config"
 expect_warning "a .git/config without write permission still warns, since git can replace it" "$repo"
 chmod u+w "$repo/.git/config"
-if [[ -n "$(cd "$repo" && git config --local --get sandcastle.hooksProbe)" ]]; then
+if [[ -n "$(cd "$repo" && git config --local --get checkGitHooks.probe)" ]]; then
   fail "the writability probe leaves no key behind in .git/config"
 else
   pass "the writability probe leaves no key behind in .git/config"
 fi
 
-# Where git can't write its config, as in Sandcastle's sandbox, the warning
+# Where git can't write its config, as in a read-only sandbox, the warning
 # can't be acted on, so the hook stays silent. A git directory without write
 # permission is the same for git: it can't create config.lock.
 repo="$(new_repo read-only-git-dir)"

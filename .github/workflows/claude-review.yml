@@ -1732,7 +1732,7 @@ jobs:
       # rather than as no notes. The prompt says a note never covers a security
       # weakness, which the ledger's own notes only count anyway.
       #
-      # Accepted limits: a PR opened with the owner's token, Sandcastle's
+      # Accepted limits: a PR opened with the owner's token, an agent's
       # included, counts as the owner's, so an agent that was prompt-injected
       # can write notes that silence findings. Unlike a resolved thread, which
       # answers a finding that exists, a note is free text that can name a

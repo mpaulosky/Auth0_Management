@@ -121,7 +121,7 @@ public sealed class WebAppFixture : IAsyncLifetime
 			startupTimeout.CancelAfter(s_startupTimeout);
 
 			// The testing builder applies the AppHost's first launch profile, https, and WebApp follows it to the UI's https
-			// profile. http needs no developer certificate, so the tests also run in CI and the Sandcastle sandbox.
+			// profile. http needs no developer certificate, so the tests also run in CI and in a sandbox.
 			IDistributedApplicationTestingBuilder builder = await DistributedApplicationTestingBuilder
 				.CreateAsync<global::Projects.AppHost>(["--DOTNET_LAUNCH_PROFILE=http"], startupTimeout.Token);
 

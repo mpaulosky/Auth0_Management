@@ -35,7 +35,7 @@ recorded `fixed` for is updated in place.
 - The two reviews (`pre-push-review` and `hardening-review`) read the list by id, lens and path only, never an entry's words.
   The session reads an entry's file itself when a finding looks like a repeat.
 - The entries are git-ignored (`.gitignore` has `.security/*` and `!.security/README.md`) and never published: the follow-up
-  issue, the pull request's Review notes and the report never quote them. Sandcastle's sandboxes see an empty folder here.
+  issue, the pull request's Review notes and the report never quote them.
 - The review writes the entries. A person may edit them: a hand edit is read back as it stands, and an entry whose
   `- Status:` line can't be read never suppresses anything.
 - Keep notes in an entry, not in this README.
