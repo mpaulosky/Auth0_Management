@@ -124,6 +124,52 @@ public class WindowsPathRuleTests
 	}
 
 	[Fact]
+	public void FindViolations_FolderAtTrackedDirectoryLimit_IsNotReported()
+	{
+		// Arrange: a 188-character folder, which with a 60-character clone root still fits in CreateDirectoryW's 248
+		string directory = "a/" + new string('b', 186);
+		string path = directory + "/x";
+
+		// Act
+		IReadOnlyList<string> violations = WindowsPathRule.FindViolations([path]);
+
+		// Assert
+		directory.Length.Should().Be(188);
+		violations.Should().BeEmpty();
+	}
+
+	[Fact]
+	public void FindViolations_FolderOverTrackedDirectoryLimit_IsReported()
+	{
+		// Arrange: a 189-character folder in a path short enough for the 200-character file limit
+		string directory = "a/" + new string('b', 187);
+		string path = directory + "/x";
+
+		// Act
+		IReadOnlyList<string> violations = WindowsPathRule.FindViolations([path]);
+
+		// Assert
+		directory.Length.Should().Be(189);
+		path.Length.Should().BeLessThanOrEqualTo(WindowsPathRule.MaxTrackedPathLength);
+		violations.Should().ContainSingle().Which.Should().Be(
+			$"{directory}: is a folder of 189 characters, over 188 (CreateDirectoryW's 248 less 60 for the clone's root)");
+	}
+
+	[Fact]
+	public void FindViolations_FolderOverTrackedDirectoryLimitHoldingSeveralFiles_IsReportedOnce()
+	{
+		// Arrange
+		string directory = "a/" + new string('b', 187);
+
+		// Act
+		IReadOnlyList<string> violations = WindowsPathRule.FindViolations(
+			[directory + "/x", directory + "/y", directory + "/z"]);
+
+		// Assert
+		violations.Should().ContainSingle().Which.Should().StartWith($"{directory}: is a folder of 189 characters");
+	}
+
+	[Fact]
 	public void FindViolations_FilesDifferingOnlyInCase_AreReported()
 	{
 		// Act
