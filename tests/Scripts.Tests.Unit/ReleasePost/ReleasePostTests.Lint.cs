@@ -1,0 +1,124 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+
+namespace Baseline.Tests;
+
+// The release blog posts pass markdownlint (issue #48). PR text can break a rule the generator can fix without changing what renders:
+// trailing spaces (MD009), hard tabs (MD010), a line-start "#" that isn't a heading (MD018, MD020), and a heading's spacing or closing "#"s
+// (MD003, MD019, MD021). TidyLines and NestHeadings fix those; the last test runs the real markdownlint-cli2, under the repo's config, on a
+// post made from PR text that breaks each of them.
+public sealed partial class ReleasePostTests
+{
+	[Theory]
+	// MD009: one space, or a tab, is dropped; two or more spaces are a hard break, kept as exactly two.
+	[InlineData("a \nb", "a\nb")]
+	[InlineData("a\t\nb", "a\nb")]
+	[InlineData("a   \nb", "a  \nb")]
+	[InlineData("a  \nb", "a  \nb")]
+	[InlineData("a\n   \nb", "a\n\nb")]
+	[InlineData("> a \n>  \n> b", "> a\n>\n> b")]
+	public void TidyLines_TrailingWhitespace_KeepsOnlyAHardBreak(string text, string expected) =>
+			Assert.Equal(expected, ReleasePost.TidyLines(text));
+
+	[Theory]
+	// MD010: a tab in a line's indentation or after its container markers is spaces to the next 4-column stop, as CommonMark reads it;
+	// any other tab is an entity, which renders as the tab it was.
+	[InlineData("-\tlist", "-   list")]
+	[InlineData("\t- nested", "    - nested")]
+	[InlineData(">\tquote", ">   quote")]
+	[InlineData("a\tb", "a&#9;b")]
+	[InlineData("- a\tb", "- a&#9;b")]
+	public void TidyLines_HardTabs_BecomeSpacesOrAnEntity(string text, string expected) =>
+			Assert.Equal(expected, ReleasePost.TidyLines(text));
+
+	[Theory]
+	// MD018, MD020: a "#" run that starts a line's text but isn't followed by a space is text, so a backslash keeps it text for markdownlint
+	// too. It renders the same.
+	[InlineData("#20 is the issue", "\\#20 is the issue")]
+	[InlineData("##hashtag", "\\##hashtag")]
+	[InlineData("#no closed#", "\\#no closed#")]
+	[InlineData("- #20 is the issue", "- \\#20 is the issue")]
+	[InlineData("> #20", "> \\#20")]
+	[InlineData("  #20", "  \\#20")]
+	[InlineData("text\n#20", "text\n\\#20")]
+	// Headings, an empty heading, text that's already escaped and a "#" later in the line are left alone.
+	[InlineData("## Heading", "## Heading")]
+	[InlineData("#", "#")]
+	[InlineData("\\#20", "\\#20")]
+	[InlineData("See #20", "See #20")]
+	public void TidyLines_LineStartHash_IsEscapedUnlessAHeading(string text, string expected) =>
+			Assert.Equal(expected, ReleasePost.TidyLines(text));
+
+	[Fact]
+	public void TidyLines_FencedCode_IsLeftAsWritten()
+	{
+		var text = "```text\n#20 \tx  \n\tindented   \n```";
+		Assert.Equal(text, ReleasePost.TidyLines(text));
+	}
+
+	[Theory]
+	// MD019, MD021, MD003: one space after the "#"s, and no closing sequence, which CommonMark doesn't render.
+	[InlineData("##  Two spaces", "### Two spaces")]
+	[InlineData("#\tA tab", "### A tab")]
+	[InlineData("## Closed ##", "### Closed")]
+	[InlineData("# Closed  two  #", "### Closed  two")]
+	[InlineData("## Hash \\#", "### Hash \\#")]
+	[InlineData("## C#", "### C#")]
+	[InlineData("## ##", "###")]
+	[InlineData("> ##  Quoted ##", "> ### Quoted")]
+	// A setext heading's trailing "#"s are its text, so they're escaped rather than dropped.
+	[InlineData("Setext ##\n---", "### Setext \\#\\#")]
+	[InlineData("> Title #\n> ===", "> ### Title \\#")]
+	public void NestHeadings_HeadingSpacing_IsOneSpaceAndNoClosingHashes(string text, string expected) =>
+			Assert.Equal(expected, ReleasePost.NestHeadings(text));
+
+	[Fact]
+	public void RenderPost_CodeSpanWithATab_WritesItAsCodeHtml()
+	{
+		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = "Run `a\tb` now." }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
+		Assert.Contains("Run <code>a&#9;b</code> now.", post);
+		Assert.DoesNotContain('\t', post);
+	}
+
+	[Fact]
+	public void UpdateBlogIndex_Index_StartsWithAnH1()
+	{
+		// MD041: the index's first line is a top-level heading.
+		var blogDir = Path.Join(MakeRepo(tmp), "docs", "blogs");
+		ReleasePost.UpdateBlogIndex(blogDir, "2026-09-24", "feat(ui): Next", "2026-09-24-pr-8-feat-ui-next.md");
+		Assert.StartsWith("# Release review posts\n", Read(Path.Join(blogDir, "README.md")));
+	}
+
+	// PR text that breaks each rule TidyLines and NestHeadings fix, besides those the generator already met. Three tabs are left out: one
+	// after a list marker or before a nested one becomes the spaces it stands for, which MD030 or MD007 counts, and one in a code span
+	// becomes <code>, which MD033 counts. None can change without changing what renders.
+	const string LintBreakingBody =
+			"Line with trailing   \nspaces and one \n\nText\twith a tab.\n\n#20 starts this line.\n\n#no closed#\n\n"
+			+ "##  Two spaces\n\ntext\n\n## Closed ##\n\ntext\n\n# Closed  two  #\n\ntext\n\nSetext ##\n---\n\ntext";
+
+	[Fact]
+	public async Task RenderPost_LintBreakingPrText_PassesMarkdownlint()
+	{
+		// The real linter, when it's installed: a machine or CI job may not have it.
+		var linter = FindOnPath("markdownlint-cli2");
+		if (linter is null)
+			Assert.Skip("markdownlint-cli2 is not installed, so the post isn't linted");
+		var commits = Many("""[{"sha": "abc1234def", "commit": {"message": "#20 a subject with a\ttab "}}]""");
+		var files = Many("""[{"filename": "src/A.cs", "additions": 1, "deletions": 0}]""");
+		var pr = new JsonObject { ["number"] = 7, ["html_url"] = "https://github.com/o/r/pull/7", ["body"] = LintBreakingBody };
+		var post = ReleasePost.RenderPost(pr, "fix: A title", "v1.2.3", "2026-09-26", commits, files, "##  Gist ##\n\nShort. ", "m");
+		File.Copy(global::Repo.Path(".markdownlint-cli2.jsonc"), Path.Join(tmp, ".markdownlint-cli2.jsonc"));
+		Write(Path.Join(tmp, "post.md"), post);
+
+		var start = new ProcessStartInfo(linter, ":post.md") { WorkingDirectory = tmp, RedirectStandardOutput = true, RedirectStandardError = true };
+		using var run = Process.Start(start)!;
+		var output = run.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+		var errors = run.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+		await run.WaitForExitAsync(TestContext.Current.CancellationToken);
+		Assert.True(run.ExitCode == 0, $"markdownlint-cli2 exited {run.ExitCode}:\n{await output}{await errors}\n\n{post}");
+	}
+
+	static string? FindOnPath(string name) =>
+			(Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Where(Path.IsPathFullyQualified)
+				.Select(dir => Path.Join(dir, name)).FirstOrDefault(File.Exists);
+}
