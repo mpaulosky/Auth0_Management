@@ -114,8 +114,10 @@ def test_actionlint_runs_after_it_is_installed():
     job = actionlint_job()
     runs = [str(step.get("run", "")) for step in job["steps"]]
     installed = next(i for i, run in enumerate(runs) if "sha256sum -c -" in run)
-    ran = [i for i, run in enumerate(runs) if run.strip() == "actionlint -color"]
+    ran = [i for i, run in enumerate(runs) if run.strip().endswith("\nactionlint -color")]
     assert ran and ran[0] > installed, runs
+    # actionlint skips its shellcheck rule when shellcheck isn't on PATH, as the docker image never did: fail instead.
+    assert runs[ran[0]].strip().startswith("shellcheck --version\n"), runs[ran[0]]
 
 
 # ── L8: GITHUB_OUTPUT delimiters ──

@@ -22,9 +22,8 @@ name: Backfill blog posts
         default: ""
         type: string
 
-permissions:
-  contents: write
-  pull-requests: write
+# No scope for the workflow: the one job asks for its own (#10).
+permissions: {}
 
 env:
   # Model for the AI Summary in the posts (used only when the
@@ -38,6 +37,10 @@ concurrency:
 
 jobs:
   backfill:
+    # It pushes the posts' branch and opens and arms their PR.
+    permissions:
+      contents: write
+      pull-requests: write
     # The job force-pushes, opens a PR and enables auto-merge, so it runs
     # only when dispatched from main, never from a branch's copy of this file.
     if: github.ref == 'refs/heads/main'

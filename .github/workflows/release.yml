@@ -160,12 +160,14 @@ jobs:
           MERGE_SHA=$(echo "$PR_JSON" | jq -r '.merge_commit_sha')
           LABELS=$(echo "$PR_JSON" | jq -c '.labels // []')
 
+          # A random delimiter, so a title holding it on a line of its own can't end the value and add outputs (#10).
+          delimiter="ghadelim_$(openssl rand -hex 16)"
           {
             echo "skip=false"
             echo "number=$PR_NUMBER"
-            echo "title<<EOF"
+            echo "title<<${delimiter}"
             echo "$TITLE"
-            echo "EOF"
+            echo "${delimiter}"
             echo "url=$URL"
             echo "merge_sha=$MERGE_SHA"
             echo "labels=$LABELS"
