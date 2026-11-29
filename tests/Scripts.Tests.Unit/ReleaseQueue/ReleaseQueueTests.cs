@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Baseline.Tests;
 
 // This repo's .github/scripts/ReleaseQueue.cs: test_release_queue.py's tests, one method each (renamed to Method_Scenario_Expected here), with the
-// same cases and assertions, then tests of the port's own. The pytest file retired with the cut-over (mpaulosky/Application_Factory#128).
+// same cases and assertions, then tests of the port's own.
 // main() is ReleaseQueue.Run, whose gh, contains and mainOrder stand in as the pytest's did; capsys is the writers it takes.
 public sealed class ReleaseQueueTests
 {

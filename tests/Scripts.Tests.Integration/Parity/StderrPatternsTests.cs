@@ -1,6 +1,6 @@
 namespace Scripts.Tests.Integration.Parity;
 
-// The stderr matcher the cases rely on, held to what the Factory's bash runner (tests/parity/stderr.sh) accepts and refuses.
+// The stderr matcher the cases rely on: which recorded patterns accept a script's stderr, and which refuse it.
 public class StderrPatternsTests
 {
 	[Theory]

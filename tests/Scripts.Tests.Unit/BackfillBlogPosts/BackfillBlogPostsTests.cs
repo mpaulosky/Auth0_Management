@@ -5,8 +5,7 @@ using System.Text.Json.Nodes;
 namespace Baseline.Tests;
 
 // This repo's .github/scripts/BackfillBlogPosts.cs: test_backfill_blog_posts.py's tests, one method each (renamed to Method_Scenario_Expected
-// here), with the same cases and assertions, on throwaway folders, then tests of the port's own. The pytest file retired with the cut-over
-// (mpaulosky/Application_Factory#128). A pytest that patched urlopen hands Run a stand-in UrlOpen, one that patched run or sleep hands
+// here), with the same cases and assertions, on throwaway folders, then tests of the port's own. A pytest that patched urlopen hands Run a stand-in UrlOpen, one that patched run or sleep hands
 // Command or Run a stand-in, and capsys is the log writer Run takes.
 public sealed class BackfillBlogPostsTests : IDisposable
 {

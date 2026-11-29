@@ -192,7 +192,7 @@ public sealed class CheckCentralPinsTests : IDisposable
 	[InlineData("True ")]
 	public void Check_SettingFromAPropertySetToTrue_IsOn(string value)
 	{
-		// The finding on mpaulosky/Application_Factory#110: $(PinTransitive) read as off, so every unreferenced pin passed.
+		// A regression: $(PinTransitive) read as off, so every unreferenced pin passed.
 		Central(tmp, "<PackageVersion Include=\"Polly\" Version=\"8.0.0\" />", properties: Setting("$(PinTransitive)"));
 		Write(Path.Join(tmp, "Directory.Build.props"), $"<Project><PropertyGroup><PinTransitive>{value}</PinTransitive></PropertyGroup></Project>\n");
 
@@ -1807,8 +1807,8 @@ public sealed class CheckCentralPinsTests : IDisposable
 	[Fact]
 	public void CiWorkflow_BuildJob_RunsTheCheckAfterSetupDotnetAndBeforeRestore()
 	{
-		// As C# it needs the SDK, so it runs after Setup .NET (no longer first, ADR 0017's Update for mpaulosky/Application_Factory#126), built in a
-		// step of its own, and before restore, which would fail with NU1109 on a bad pin.
+		// As C# it needs the SDK, so it runs after Setup .NET (not first, as a script that needed no SDK could), built in a step of its
+		// own, and before restore, which would fail with NU1109 on a bad pin.
 		var yaml = new YamlStream();
 		yaml.Load(new StringReader(Repo.Workflow("ci.yml")));
 		var job = (YamlMappingNode)((YamlMappingNode)((YamlMappingNode)yaml.Documents[0].RootNode).Children["jobs"]).Children["build"];

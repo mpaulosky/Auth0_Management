@@ -126,7 +126,7 @@ public sealed partial class ReleasePostTests
 	}
 
 	// What Python's \d reads in a marker and a tag, astral digits among them, which .NET's \d doesn't: the planner reads the markers with
-	// SourcePrOf since the cut-over (mpaulosky/Application_Factory#128), and must name the PR draft_release names. Each expected value is
+	// SourcePrOf, and must name the PR draft_release names. Each expected value is
 	// what release_post.py's source_pr_of() and version_key() gave.
 	[Theory]
 	[InlineData("Source PR: #\U0001D7D2\U0001D7D0", "42")]

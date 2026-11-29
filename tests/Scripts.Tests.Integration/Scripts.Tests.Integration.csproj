@@ -1,13 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-	<!-- The command-line contract of the C# scripts in .github/scripts/: the Application Factory's parity cases
+	<!-- The command-line contract of the C# scripts in .github/scripts/: the recorded parity cases
 	     (.github/scripts/parity/<script>/<case>/), each run as a real process of its script against a fake gh (FakeGh/gh). Every
 	     entry file is built once with dotnet build and then run with dotnet run without a rebuild, so this project
 	     compiles none of the scripts' code and adds nothing to the repo's coverage figure (D6): its own assembly
 	     is the test assembly, which coverage leaves out. Linux and macOS only: the fake gh and the tree
 	     comparison need bash, jq, diff, cp and find, and a case's setup.sh needs git. -->
 	<PropertyGroup>
-		<!-- ADR 0004's planned retarget: the scripts run on the SDK global.json names. -->
+		<!-- The scripts run on the SDK global.json names, so this project targets it too. -->
 		<TargetFramework>net11.0</TargetFramework>
 		<!-- Matches Scripts.Tests.Unit until the scripts' AnalysisMode=All follow-up: the harness is test code and
 		     has no public API to document. -->

@@ -334,7 +334,7 @@ public sealed partial class ReleasePostTests
 		ReleasePost.UpdateBlogIndex(blogDir, "2026-09-23", "Old title", stale);
 		Write(Path.Join(blogDir, "2026-09-23-pr-420-other.md"), "other\n");
 		ReleasePost.UpdateBlogIndex(blogDir, "2026-09-23", "Other", "2026-09-23-pr-420-other.md");
-		// PR 7's post, whose title slug names PR 42 (mpaulosky/Application_Factory#211).
+		// PR 7's post, whose title slug names PR 42.
 		Write(Path.Join(blogDir, "2026-09-24-pr-7-revert-pr-42-changes.md"), "revert\n");
 
 		Run(tmp);
@@ -351,7 +351,7 @@ public sealed partial class ReleasePostTests
 	[Fact]
 	public void PostsForPr_PostNames_MatchesThePrTheNameStartsWith()
 	{
-		// The title slug after "-pr-N-" can name another PR (mpaulosky/Application_Factory#211).
+		// The title slug after "-pr-N-" can name another PR.
 		string own = "2026-09-20-pr-7-fix-a.md", other = "2026-09-24-pr-8-revert-pr-7-changes.md";
 		foreach (var name in new[] { own, other, "2026-09-25-pr-70-x.md", "2026-09-26-pr-17-y.md" })
 			Write(Path.Join(tmp, name), "x\n");
@@ -373,7 +373,7 @@ public sealed partial class ReleasePostTests
 		Assert.Contains("v0.0.2", Read(Path.Join(tmp, "docs", "index.html")));
 	}
 
-	// Untrusted Markdown (mpaulosky/dotfiles#48)
+	// Untrusted Markdown
 
 	public static readonly TheoryData<string> Hostile = new(
 		"<script>alert(1)</script>",
@@ -432,7 +432,7 @@ public sealed partial class ReleasePostTests
 	[InlineData("fix: <mailto:a{{x}}@b.c>", "<mailto:a%7B%7Bx%7D%7D@b.c>")]
 	public void Tables_LiquidInATitleAutolink_EncodesIt(string title, string encoded)
 	{
-		// The tables have no {% raw %} wrapper, so an autolink can't keep its braces (mpaulosky/dotfiles#69).
+		// The tables have no {% raw %} wrapper, so an autolink can't keep its braces.
 		// %7B and %7D are the URL's own encoding of the braces, so the link still works.
 		ReleasePost.UpdateBlogIndex(tmp, "2026-10-05", title, "p.md");
 		var row = Assert.Single(Py.SplitLines(Read(Path.Join(tmp, "README.md"))), line => line.Contains("p.md", StringComparison.Ordinal));
@@ -529,7 +529,7 @@ public sealed partial class ReleasePostTests
 		{ "[a](java&#" + Times("0", 250) + "9;script:x)", "[a](#java&#" + Times("0", 250) + "9;script:x)" },
 		{ "![a](data:text/html,x)", "![a](#data:text/html,x)" },
 		{ "[a](<vbscript:x>)", "[a](#vbscript:x)" },
-		// Browsers drop a control character or DEL, so none ends the scheme's read (mpaulosky/Application_Factory#211).
+		// Browsers drop a control character or DEL, so none ends the scheme's read.
 		{ "[a](<\x01javascript:x>)", "[a](#\x01javascript:x)" },
 		{ "[a](\x01javascript:x)", "[a](#\x01javascript:x)" },
 		{ "[a](java\x7fscript:x)", "[a](#java\x7fscript:x)" },
@@ -560,8 +560,8 @@ public sealed partial class ReleasePostTests
 		Assert.Equal(expected, ReleasePost.SanitizeMarkdown(text));
 	}
 
-	// A tab, line break, other C0 control or DEL inside the scheme, or a space before it, doesn't end its read
-	// (mpaulosky/Application_Factory#211): kramdown writes them into the href, and browsers drop them.
+	// A tab, line break, other C0 control or DEL inside the scheme, or a space before it, doesn't end its read:
+	// kramdown writes them into the href, and browsers drop them.
 	[Theory]
 	[InlineData("[a](<\x01javascript:alert(1)>)", "[a](<#\x01javascript:alert(1)>)")]
 	[InlineData("[a](<java\tscript:alert(1)>)", "[a](<#java\tscript:alert(1)>)")]

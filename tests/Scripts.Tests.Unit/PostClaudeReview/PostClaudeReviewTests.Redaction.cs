@@ -4,9 +4,8 @@ using System.Text.Json.Nodes;
 
 namespace Baseline.PostReview.Tests;
 
-// The redaction tests of the Factory's pytest file. These hold the port to claude-review.yml's answer check, by running the workflow's
-// credential definitions (from its heredoc, as the pytest's answer_check_script() finds them) under python3 on the same text. The Factory
-// also held the port to the Python script; that script is gone here, so only that side is dropped. Last, the script's copies of Gh.cs's
+// The redaction tests. These hold the port to claude-review.yml's answer check, by running the workflow's credential definitions (from its
+// heredoc, as the pytest's answer_check_script() found them) under python3 on the same text. Last, the script's copies of Gh.cs's
 // classes, held to Gh.cs.
 public sealed partial class PostClaudeReviewTests
 {

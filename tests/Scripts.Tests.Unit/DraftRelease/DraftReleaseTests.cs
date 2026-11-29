@@ -14,8 +14,8 @@ public sealed class DraftReleaseTests : IDisposable
 
 	public void Dispose() => Directory.Delete(tmp, true);
 
-	// release_post.source_pr_of({"body": body}), which the planner reads the markers with: ReleasePost.SourcePrOf since the cut-over
-	// (mpaulosky/Application_Factory#128). The PR number, or null for None.
+	// release_post.source_pr_of({"body": body}), which the planner reads the markers with: ReleasePost.SourcePrOf in C#.
+	// The PR number, or null for None.
 	static BigInteger? SourcePrOf(string body) => ReleasePost.SourcePrOf(new System.Text.Json.Nodes.JsonObject { ["body"] = body });
 
 	// main(args) with stdin's text: (exit code, stdout, stderr).

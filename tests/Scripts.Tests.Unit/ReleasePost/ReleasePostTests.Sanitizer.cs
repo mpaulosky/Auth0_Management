@@ -33,7 +33,7 @@ public sealed partial class ReleasePostTests
 	[InlineData("Use `a <T>\n\nb` c", "Use `a &lt;T>\n\nb` c")]
 	public void SanitizeMarkdown_CodeSpanAcrossLineBreaks_KeepsItACodeSpan(string body, string expected) => Assert.Equal(expected, ReleasePost.SanitizeMarkdown(body));
 
-	// Each line that starts another block ends the paragraph, so a code span can't cross it (mpaulosky/dotfiles#57). Each case: its pytest id, and its shape.
+	// Each line that starts another block ends the paragraph, so a code span can't cross it. Each case: its pytest id, and its shape.
 	public static readonly TheoryData<string, string> ParagraphBoundaries = new()
 	{
 		{ "atx-heading", "{a}\n# {b}" },
@@ -100,7 +100,7 @@ public sealed partial class ReleasePostTests
 	}
 
 	// Code is published as written: it's found once, on the raw text, and every prose
-	// transformation runs only outside it (mpaulosky/dotfiles#58).
+	// transformation runs only outside it.
 
 	[Theory]
 	// A comment or link inside a span is code: it's kept, as entities, not dropped or neutralized.

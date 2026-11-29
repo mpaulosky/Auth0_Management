@@ -4,7 +4,7 @@ using YamlDotNet.RepresentationModel;
 
 namespace Baseline.Tests;
 
-// This repo's ci.yml, release.yml and backfill-blog-posts.yml run each C# script as ADR 0017 asks: built in an earlier step of its job, after the job's
+// This repo's ci.yml, release.yml and backfill-blog-posts.yml run each C# script the same way: built in an earlier step of its job, after the job's
 // setup-dotnet, then run with dotnet run --no-build, so the run's log (and a captured stdout, as release.yml's BODY) holds only what the
 // script prints. A build step never has TEST_ENV, the secret load_test_env.cs reads, in its environment, and no step runs a ported script's .py.
 public partial class CiScriptStepsTests
