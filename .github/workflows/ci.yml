@@ -361,8 +361,10 @@ jobs:
   # and step runner) with fake steps, for the steps in .github/hooks/pre-push.d/
   # with stubbed tools (the suite needs jq, which ubuntu-latest has), for
   # every .github/ci script with a .github/ci/tests suite, and for scripts/check-branch-name.sh, check-pr-title.sh,
-  # sync-copilot-review.sh, watch-pr.sh, cleanup.sh, work-issue.sh,
-  # lint-edited-file.sh and check-git-hooks.sh. Also not a required status check.
+  # sync-copilot-review.sh, work-issue.sh, lint-edited-file.sh and check-git-hooks.sh. Also not a required status check.
+  # cleanup.sh's and watch-pr.sh's suites, the slowest, run in their own jobs below, in parallel with this one: in a row
+  # they took this job to about 4 minutes of its 5, and a slow runner cancelled it with no test failing (#45). Each of the
+  # three now has about twice its slowest run as headroom, and test_ci_hook_tests_layout.py pins the layout.
   hook-tests:
     name: Hook tests
     runs-on: ubuntu-latest
@@ -412,12 +414,6 @@ jobs:
       - name: Run Copilot review sync script tests
         run: bash scripts/tests/sync-copilot-review.test.sh
 
-      - name: Run PR watcher script tests
-        run: bash scripts/tests/watch-pr.test.sh
-
-      - name: Run cleanup script tests
-        run: bash scripts/tests/cleanup.test.sh
-
       - name: Run work-issue script tests
         run: bash scripts/tests/work-issue.test.sh
 
@@ -429,6 +425,38 @@ jobs:
       # the stubs.
       - name: Run edit-time lint hook tests
         run: bash scripts/tests/lint-edited-file.test.sh
+
+  # scripts/cleanup.sh's tests, in a throwaway clone with a bare origin and a fake gh (they need jq, which ubuntu-latest
+  # has). The slowest shell suite, 1m38s to 2m23s, so it runs apart from Hook tests (#45). Not a required status check.
+  cleanup-tests:
+    name: Cleanup script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run cleanup script tests
+        run: bash scripts/tests/cleanup.test.sh
+
+  # scripts/watch-pr.sh's tests, with a fake gh (they need jq and node, which ubuntu-latest has). About 45s, so it runs apart
+  # from Hook tests too (#45). Not a required status check.
+  watch-pr-tests:
+    name: PR watcher script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run PR watcher script tests
+        run: bash scripts/tests/watch-pr.test.sh
 
   # Tests for the inline script in .github/workflows/pr-automerge.yml, run
   # against a fake GitHub client. Also not a required status check.
