@@ -9,7 +9,8 @@
 # Run by hand (.github/hooks/pre-push < /dev/null, or from a terminal), the hook checks HEAD's branch, and two settings apply:
 #   PREPUSH_ONLY=10,30  runs only those steps
 #   PREPUSH_FAST=1      is passed to the steps, which decide what fast means
-# A real push with either one set is refused, so a push is always checked in full.
+# A real push with either one set is refused, so a push is always checked in full. A PREPUSH_ONLY that names a step that
+# doesn't exist is refused, and so is a run with no steps at all: the steps are the checks, so the hook fails closed.
 #
 # Everything here runs from the repo: nothing outside it is called and nothing is downloaded.
 set -euo pipefail
@@ -45,6 +46,37 @@ fi
 if [[ -n "${PREPUSH_ONLY:-}" && ! "$PREPUSH_ONLY" =~ ^[0-9]{2}(,[0-9]{2})*$ ]]; then
   echo -e "${RED}❌ PREPUSH_ONLY must be a comma-separated list of two-digit step numbers, such as 10,30, not '${PREPUSH_ONLY}'.${RESET}"
   exit 1
+fi
+
+# ── The steps to run ──────────────────────────────────────────────────────
+# NN-*.sh only, in byte order whatever the locale: helper.sh, 5-x.sh, 100-x.sh and 40-x.sh.off aren't steps.
+STEPS=()
+if [[ -d "$STEPS_DIR" ]]; then
+  while IFS= read -r step; do
+    [[ -n "$step" ]] && STEPS+=("$step")
+  done < <(find "$STEPS_DIR" -maxdepth 1 -type f -name '[0-9][0-9]-*.sh' | LC_ALL=C sort)
+fi
+
+# Fail closed: the steps are the checks, so with none nothing would be checked.
+if ((${#STEPS[@]} == 0)); then
+  echo -e "${RED}❌ There are no steps (${STEPS_DIR}/NN-*.sh), so nothing would check the push.${RESET}"
+  exit 1
+fi
+
+# Every number PREPUSH_ONLY names must be a step, so a typo can't pass by running nothing.
+if [[ -n "${PREPUSH_ONLY:-}" ]]; then
+  IFS=, read -ra ONLY <<< "$PREPUSH_ONLY"
+  for nn in "${ONLY[@]}"; do
+    found=false
+    for step in "${STEPS[@]}"; do
+      step_file="${step##*/}"
+      [[ "${step_file:0:2}" != "$nn" ]] || found=true
+    done
+    if [[ "$found" == false ]]; then
+      echo -e "${RED}❌ PREPUSH_ONLY names step ${nn}, but there is no ${STEPS_DIR}/${nn}-*.sh.${RESET}"
+      exit 1
+    fi
+  done
 fi
 
 # ── Guards ─────────────────────────────────────────────────────────────────
@@ -140,14 +172,6 @@ else
 fi
 
 # ── Steps ──────────────────────────────────────────────────────────────────
-# NN-*.sh only, in byte order whatever the locale: helper.sh, 5-x.sh, 100-x.sh and 40-x.sh.off aren't steps.
-STEPS=()
-if [[ -d "$STEPS_DIR" ]]; then
-  while IFS= read -r step; do
-    [[ -n "$step" ]] && STEPS+=("$step")
-  done < <(find "$STEPS_DIR" -maxdepth 1 -type f -name '[0-9][0-9]-*.sh' | LC_ALL=C sort)
-fi
-
 if [[ -n "${PREPUSH_ONLY:-}" ]]; then
   echo -e "${YELLOW}PREPUSH_ONLY=${PREPUSH_ONLY}: running only those steps.${RESET}"
 fi
@@ -190,7 +214,4 @@ for step in ${STEPS[@]+"${STEPS[@]}"}; do
   esac
 done
 
-if ((RAN == 0)); then
-  echo -e "${YELLOW}⚠️  No steps ran (no ${STEPS_DIR}/NN-*.sh matched).${RESET}"
-fi
 echo -e "\n${GREEN}━━━ Pre-push checks passed (${RAN} ran, ${SKIPPED} skipped) — pushing ✅ ━━━━━━━━━━━━━━━━${RESET}\n"
