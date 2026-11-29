@@ -22,7 +22,7 @@ the helpers the steps source; it isn't a step.
 
 | Step | What it runs |
 | --- | --- |
-| `10-repo-tests` | each `.github/ci/tests/*.test.sh`, with `bash` |
+| `10-repo-tests` | each `.github/ci/tests/*.test.sh`, with `bash`; CI's Hook tests job runs this same step |
 | `12-central-pins` | `dotnet build .github/scripts/check_central_pins.cs`, then `dotnet run --no-build --file` it with `-- --root .`, as CI's build job does |
 | `14-copilot-sync` | `bash scripts/sync-copilot-review.sh --check`, as the Copilot Review Sync workflow does |
 | `20-prepare` | `bash .github/ci/prepare.sh build`, as CI does before the build |
