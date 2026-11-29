@@ -439,11 +439,6 @@ docs/coverage/
 .images/
 .junie/
 
-# The review's local record of security findings (scripts/review.sh record): never
-# committed or published. Its README can be committed.
-.security/*
-!.security/README.md
-
 # Squad: ignore runtime state (logs, inbox, sessions) (D11).
 # Note: .squad/casting/* is identity and MUST be committed to main, not ignored
 .squad/orchestration-log/
