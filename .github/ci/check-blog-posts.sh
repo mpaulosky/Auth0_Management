@@ -37,8 +37,10 @@ fi
 # prose <post>: the post without its fenced blocks and code spans, so text shaped like a link inside code
 # (handlers[i](args)) isn't read as one. A fence opens with 3 or more ~, or 3 or more ` with no other ` after them on
 # the line (```x``` is a span), and closes with a run of the same character at least as long; a span closes with a
-# backtick run as long as the one that opened it, on the same line. A <code> element is prose: ReleasePost writes the
-# symbols inside it as entities, so a link-shaped text in one is a real link.
+# backtick run as long as the one that opened it, on the same line. Outside a span, a backslash escapes a backtick or
+# a backslash, so \` opens no span and \\ leaves the next backtick free to open one; inside a span a backslash is
+# literal. The line is read left to right, an escape kept and a span dropped. A <code> element is prose: ReleasePost
+# writes the symbols inside it as entities, so a link-shaped text in one is a real link.
 prose() {
   perl -ne '
     if (defined $fence) {
@@ -46,7 +48,7 @@ prose() {
       next;
     }
     if (/^ {0,3}(`{3,})(?!.*`)/ || /^ {0,3}(~{3,})/) { $fence = $1; next }
-    s/(`+)(?!`).*?(?<!`)\1(?!`)//g;
+    s/\\[\\`]|(`+)(?!`).*?(?<!`)\1(?!`)/defined $1 ? "" : $&/ge;
     print;
   ' -- "$1"
 }
