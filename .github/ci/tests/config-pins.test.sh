@@ -65,6 +65,8 @@ result "nothing tracked names the baseline:apply label" $?
 gone .github/scripts/release_queue.py .github/scripts/draft_release.py .github/scripts/release_post.py \
   .github/scripts/backfill_blog_posts.py .github/scripts/post_claude_review.py .github/scripts/tests/test_post_claude_review.py
 result "no Python copies of the C# scripts" $?
+gone GitVersion.yml
+result "no GitVersion.yml: release.yml computes the version from the semver: labels" $?
 
 echo
 echo "config pins: $PASSED passed, $FAILED failed"
