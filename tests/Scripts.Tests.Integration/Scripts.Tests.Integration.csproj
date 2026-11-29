@@ -17,7 +17,9 @@
 
 	<ItemGroup>
 		<PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
-		<!-- The report-trx option: a TRX file that names each failing test, for the pre-push hook and CI to point at. -->
+		<!-- The report-trx option, the platform's TRX report, for running these suites by hand, for example to name a
+		     flaky test. The hook and CI write xunit's own TRX with the report-xunit-trx option. (XML comments cannot
+		     hold a double dash, so the options are named without theirs.) -->
 		<PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
 		<PackageReference Include="xunit.v3.mtp-v2" />
 	</ItemGroup>
