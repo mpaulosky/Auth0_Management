@@ -19,12 +19,17 @@ the helpers the steps source; it isn't a step.
 | Step | What it runs |
 | --- | --- |
 | `10-repo-tests` | each `.github/ci/tests/*.test.sh`, with `bash` |
+| `12-central-pins` | `dotnet build .github/scripts/check_central_pins.cs`, then `dotnet run --no-build --file` it with `-- --root .`, as CI's build job does |
+| `14-copilot-sync` | `bash scripts/sync-copilot-review.sh --check`, as the Copilot Review Sync workflow does |
 | `20-prepare` | `bash .github/ci/prepare.sh build`, as CI does before the build |
 | `30-format` | `dotnet format <the one *.slnx> --verify-no-changes` |
 | `40-build` | `dotnet build <the one *.slnx> --configuration Release -warnaserror` |
 | `50-test` | each project `discover_tests.cs --list` prints, with CI's `dotnet test` switches; skipped by `PREPUSH_FAST` |
 | `60-coverage` | ReportGenerator over 50-test's Cobertura files, then `.github/ci/check-coverage.sh`; skipped by `PREPUSH_FAST` |
 | `70-markdownlint` | `pnpm exec markdownlint-cli2 "**/*.md"` (needs `pnpm install`) |
+| `72-shellcheck` | `shellcheck` over the tracked files Lint Actions' shellcheck job picks: `*.sh`, the extensionless files directly under `scripts/`, and the git hooks |
+| `74-shfmt` | `shfmt -d` over the same files but those under `.squad/`, whose style `.editorconfig` leaves to Squad |
+| `76-ruff` | `ruff check --isolated --no-cache --select F,B --target-version py312 -- .github/scripts`, as the python-tests job runs it |
 | `80-yamllint` | `yamllint -c .yamllint.yml .` |
 | `85-actionlint` | `actionlint`; off by default |
 | `86-zizmor` | `zizmor --offline --min-severity medium .`; off by default |

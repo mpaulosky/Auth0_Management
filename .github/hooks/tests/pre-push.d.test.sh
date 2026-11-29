@@ -707,10 +707,25 @@ expect_status "70-markdownlint exits 1 when markdownlint-cli2 isn't installed" 1
   && check "with the hint to run pnpm install" say 'pnpm install'
 
 # ── 72-shellcheck, 74-shfmt, 76-ruff ───────────────────────────────────────
-SHELL_FILES=$'.github/hooks/commit-msg\t.github/hooks/pre-commit\t.squad/templates/sync.sh\tscripts/lib/nested\tscripts/sync-copilot-review.sh\tscripts/tool\ttools/run.sh'
+# given <tool> <file>: the tool's one call got the file as an argument, once.
+given() {
+  [[ "$(calls "$1" | grep -c .)" -eq 1 && "$(calls "$1" | tr '\t' '\n' | grep -cxF -- "$2")" -eq 1 ]]
+}
+# picks <tool> <with .squad/: yes|no>: the call holds the files Lint Actions' shellcheck job picks, and nothing else.
+picks() {
+  local tool="$1" path
+  for path in .github/hooks/commit-msg .github/hooks/pre-commit scripts/tool scripts/sync-copilot-review.sh tools/run.sh \
+    .github/hooks/pre-push.d/lib.sh .github/ci/prepare.sh; do
+    given "$tool" "$path" || return 1
+  done
+  for path in scripts/lib/nested scripts/notes.txt .github/scripts/x.py .github/scripts/discover_tests.cs README.md; do
+    ! given "$tool" "$path" || return 1
+  done
+  if [[ "$2" == yes ]]; then given "$tool" .squad/templates/sync.sh; else ! given "$tool" .squad/templates/sync.sh; fi
+}
 run_steps 72
 expect_status "72-shellcheck passes when shellcheck passes" 0 \
-  && check "72-shellcheck runs shellcheck on the files Lint Actions picks, .squad/ too" test "$(calls shellcheck)" = "$SHELL_FILES"
+  && check "72-shellcheck runs shellcheck on the files Lint Actions picks, .squad/ too" picks shellcheck yes
 
 CASE_ENV=(STUB_FAIL='shellcheck*')
 run_steps 72
@@ -721,15 +736,18 @@ run_steps 72
 expect_status "72-shellcheck without shellcheck exits 1" 1 \
   && check "with an install hint naming shellcheck" say 'install.*shellcheck|shellcheck.*install'
 
-no_shell_files() { git -C "$1" rm -q -r scripts .github/hooks/pre-commit .github/hooks/commit-msg tools .squad; }
+# Untracked, not deleted: the steps run from the fixture's checkout.
+no_shell_files() {
+  git -C "$1" ls-files | grep -E '\.sh$|^scripts/|^\.github/hooks/' | (cd "$1" && xargs git rm -q --cached --)
+}
 PREP=no_shell_files
 run_steps 72
 expect_status "72-shellcheck with no shell files skips (exit 78)" 78 && check "it doesn't run shellcheck then" no_calls shellcheck
 
 run_steps 74
 expect_status "74-shfmt passes when shfmt finds nothing" 0 \
-  && check "74-shfmt runs shfmt -d on the same files but those under .squad/" \
-    test "$(calls shfmt)" = "-d"$'\t'"${SHELL_FILES/$'.squad/templates/sync.sh\t'/}"
+  && check "74-shfmt runs shfmt -d on the same files but those under .squad/" picks shfmt no \
+  && check "74-shfmt passes -d first" test "$(calls shfmt | cut -f1)" = -d
 
 CASE_ENV=(STUB_FAIL='shfmt*')
 run_steps 74
