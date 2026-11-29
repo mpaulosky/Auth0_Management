@@ -1,10 +1,9 @@
 ---
 name: Copilot Review Sync
 # .github/copilot-instructions.md is generated from the code-review skill, so
-# GitHub's Copilot review and Claude Code review against the same rules. This
-# workflow is Owned by the repo-ci-baseline Template (references/copilot-review-sync.md):
-# a repo without the skill passes this job with nothing to check, and adds the
-# skill to opt in.
+# GitHub's Copilot review and Claude Code review against the same rules. A repo
+# without the skill passes this job with nothing to check, and adds the skill
+# to opt in.
 
 "on":
   push:

@@ -1,11 +1,9 @@
 # Dependabot version updates. Every label used below must exist in the repo:
 # Dependabot doesn't create them, and silently leaves them off the PR.
-# This file is Seed, so it belongs to the repo: add its other ecosystems and
-# its own ignores here, and drop an ecosystem the repo doesn't use. The npm
-# block covers pnpm too (it reads pnpm-lock.yaml) and suits a repo with a root
-# package.json, as every Sandcastle repo has. A repo with none, such as a plain
-# .NET repo, drops the block: Dependabot's npm updater would report
-# dependency_file_not_found every week.
+# Add other ecosystems and ignores here, and drop an ecosystem the repo
+# doesn't use. The npm block covers pnpm too (it reads pnpm-lock.yaml) and
+# needs the root package.json: without one, Dependabot's npm updater would
+# report dependency_file_not_found every week.
 # https://docs.github.com/code-security/dependabot/working-with-dependabot/dependabot-options-reference
 ---
 
@@ -29,9 +27,9 @@ updates:
     # one is usually caught upstream before it reaches a PR here.
     cooldown:
       default-days: 7
-    # The Template pins claude-code-action to the version claude-review.yml's
-    # sandbox notes were checked against. It moves only through the Template,
-    # once they're checked again (mpaulosky/dotfiles#228).
+    # claude-code-action stays at the version claude-review.yml's sandbox
+    # notes were checked against. Move it by hand, once they're checked again
+    # (mpaulosky/dotfiles#228).
     ignore:
       - dependency-name: "anthropics/claude-code-action"
     labels:
@@ -73,9 +71,8 @@ updates:
         patterns:
           - "*"
 
-  # No dotnet-sdk block: global.json is an Owned Baseline file, and the Factory
-  # moves the SDK for every repo and rolls it out. A bump made here would fail
-  # the Owned files check.
+  # No dotnet-sdk block: the SDK in global.json moves by hand, with the
+  # matching ASP.NET and Aspire package versions.
 
   # Maintain dependencies for npm (the root package.json and pnpm lockfile)
   - package-ecosystem: "npm"
@@ -103,8 +100,7 @@ updates:
           - "*"
 
   # Maintain the Python tests' hashed pins (.github/scripts/requirements-tests.txt, which CI
-  # installs with --require-hashes). The file is Owned and the Factory bumps the Template's
-  # copy too: mirror a bump into the Template, or the next Apply overwrites it.
+  # installs with --require-hashes).
   - package-ecosystem: "pip"
     directory: "/.github/scripts"
     target-branch: "main"
@@ -123,8 +119,8 @@ updates:
       default-days: 7
     labels:
       - "dependencies"
-    # ruff comes with the Template, never from here: the gate and the edit-time lint take only the
-    # release line it pins, so a bump here would lint CI with another one. A Rollout moves it.
+    # ruff moves by hand: scripts/lint-edited-file.sh takes only the release line it pins (RUFF_RELEASE),
+    # so a bump here would lint CI with another one. Change the pin and RUFF_RELEASE together.
     ignore:
       - dependency-name: "ruff"
     groups:

@@ -1,5 +1,5 @@
-# Analyzer settings for the UI project only. The root .editorconfig is Owned
-# by the repo-ci-baseline Template and overwritten on every Apply.
+# Analyzer settings for the UI project only, kept beside the code they cover
+# rather than in the root .editorconfig.
 
 [*.cs]
 # CA1515 (make public types internal) doesn't fit here: UI is an executable

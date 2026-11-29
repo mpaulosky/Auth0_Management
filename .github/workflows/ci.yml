@@ -105,7 +105,7 @@ jobs:
             exit 0
           fi
 
-          # detect_changes.cs (its parity suite and tests are in the Application Factory) lists the
+          # detect_changes.cs lists the
           # changed files against the base and appends code=true|false.
           # A Dependabot GitHub Actions bump skips them too (see the script).
           dotnet run --no-build --file .github/scripts/detect_changes.cs -- --base "$BASE_SHA" --output "$GITHUB_OUTPUT" \
@@ -296,7 +296,7 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore
 
-      # Repo-specific setup (a Seed file the repo owns), such as tools the
+      # Repo-specific setup (.github/ci/prepare.sh), such as tools the
       # build runs. Optional: a repo without the script skips this.
       - name: Prepare build
         run: |
@@ -344,8 +344,8 @@ jobs:
           shfmt --version
 
       # pytest and PyYAML (which lets the gh-repo job's tests read this workflow), with their dependencies, pinned with their
-      # hashes in requirements-tests.txt, as wheels only: a source archive's build would fetch its build backend unhashed. The Factory's Dependabot bumps the Template's copy, which a Rollout brings here; the Seed's
-      # dependabot.yml has a pip entry for it too, which an Application Applied before it existed adds by hand.
+      # hashes in requirements-tests.txt, as wheels only: a source archive's build would fetch its build backend unhashed. Dependabot's
+      # pip entry bumps them.
       - name: Install the Python tests' packages
         run: |
           python -m pip install --require-hashes --no-deps --only-binary=:all: -r .github/scripts/requirements-tests.txt
@@ -540,18 +540,17 @@ jobs:
         run: dotnet build .github/scripts/load_test_env.cs
 
       # The repo's optional TEST_ENV secret holds NAME=value lines, such as
-      # MongoDB__ConnectionString=...; load_test_env.cs (its parity suite and
-      # tests are in the Application Factory) masks each value and exports it
-      # to the later steps. One fixed secret keeps repo values out of this
-      # Owned file. Unset, as on every Dependabot run, it exports nothing, and
+      # MongoDB__ConnectionString=...; load_test_env.cs masks each value and
+      # exports it to the later steps. One fixed secret keeps repo values out
+      # of this file. Unset, as on every Dependabot run, it exports nothing, and
       # the fixtures that need a secret fall back to fake settings.
       - name: Load test secrets
         env:
           TEST_ENV: ${{ secrets.TEST_ENV }}
         run: dotnet run --no-build --file .github/scripts/load_test_env.cs -- --output "$GITHUB_ENV"
 
-      # Repo-specific setup for this test project (a Seed file the repo
-      # owns), such as publishing a project or pulling images it needs.
+      # Repo-specific setup for this test project (.github/ci/prepare.sh),
+      # such as publishing a project or pulling images it needs.
       - name: Prepare tests
         env:
           TEST_NAME: ${{ matrix.test_name }}

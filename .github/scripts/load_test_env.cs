@@ -13,7 +13,7 @@
 // starting with "#" are skipped. Each non-empty value is masked in the log (::add-mask::, escaped as the runner decodes it) before it's
 // appended to the output file, so later steps (prepare.sh and the test run) see it and the log never does.
 //
-// ci.yml is Owned by the Template, so it can't name a repo's own secrets. One fixed secret holding all of them keeps per-repo values out
+// ci.yml stays generic, so it doesn't name a repo's own secrets. One fixed secret holding all of them keeps per-repo values out
 // of it, and unlike secrets[<dynamic name>] it doesn't send every repo secret to the runner. An unset secret (any repo without one, and
 // every Dependabot run) exports nothing, and the output file isn't touched.
 //

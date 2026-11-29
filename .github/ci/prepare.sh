@@ -5,8 +5,7 @@
 #   prepare.sh build              in the "Build Solution" job
 #   prepare.sh test <test-name>   in each "Tests: <test-name>" matrix job
 #
-# ci.yml is Owned by the repo-ci-baseline Template and is overwritten on every
-# Apply; this file is Seed, so it belongs to the repo.
+# ci.yml stays generic; this repo's own build and test setup goes here.
 #
 # This repo's UI build runs the Tailwind CSS CLI from src/UI/node_modules
 # (src/UI/UI.csproj). Under CI=true the build skips its own pnpm install, so

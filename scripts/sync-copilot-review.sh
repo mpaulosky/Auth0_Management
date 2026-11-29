@@ -7,8 +7,7 @@
 #   scripts/sync-copilot-review.sh --check  fail if it has drifted from the skill
 # A repo without the skill has nothing to sync: both modes then say so and
 # succeed, leaving any hand-written instructions file as it is. A repo opts in
-# by adding .claude/skills/code-review/SKILL.md. Owned by the repo-ci-baseline
-# Template (references/copilot-review-sync.md).
+# by adding .claude/skills/code-review/SKILL.md.
 #
 # Line endings: the skill's carriage returns are dropped, so a Windows checkout
 # with core.autocrlf produces the file CI generates, and --check ignores a

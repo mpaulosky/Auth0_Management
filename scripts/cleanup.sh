@@ -48,7 +48,7 @@ root="$(git rev-parse --show-toplevel)"
 cd "$root"
 check_name="$root/scripts/check-branch-name.sh"
 
-[[ -f "$check_name" ]] || die "scripts/check-branch-name.sh is missing: Apply the Template first"
+[[ -f "$check_name" ]] || die "scripts/check-branch-name.sh is missing: restore it from main first"
 [[ "$(git rev-parse --git-dir)" == "$(git rev-parse --git-common-dir)" ]] || die "run this in the primary checkout, not a linked worktree"
 [[ "$(git branch --show-current)" == "main" ]] || die "run this on main"
 [[ -z "$(git status --porcelain --untracked-files=all)" ]] || die "main has uncommitted changes"

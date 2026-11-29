@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for .github/ci/prepare.sh, the repo's CI setup (a Seed file this repo owns).
+# Tests for .github/ci/prepare.sh, the repo's CI setup (this repo's own setup).
 # Each case runs a copy of the script in a throwaway folder with stub pnpm and
 # corepack that log their calls, so nothing is installed.
 # Usage: bash .github/ci/tests/prepare.test.sh

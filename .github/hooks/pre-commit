@@ -25,7 +25,7 @@ RESET='\033[0m'
 
 # ── Commit only in a linked worktree ───────────────────────────────────────
 # In the primary checkout the git dir is the common one. A repo with no
-# commits on any ref is exempt, so a new repo's first commit (the Apply) goes
+# commits on any ref is exempt, so a new repo's first commit goes
 # on main; an orphan branch in a repo with history is not. A clone that can't
 # use worktrees opts out with baseline.allowPrimaryCommits.
 GIT_DIR_ABS="$(git rev-parse --absolute-git-dir)"

@@ -625,8 +625,7 @@ fi
 # The stub takes the ':' prefix on trust; the real linter must read ':!bang.md'
 # as that file, not a negation that lints nothing. (A name like a[1].md is no
 # case here: the hook lints only staged files, so a decoy it could match as a
-# glob would be staged, and linted, either way. owned-gate-files.test.sh, in
-# the Application Factory, covers it with a decoy beside the file.) The suite's
+# glob would be staged, and linted, either way.) The suite's
 # own PATH never holds the stub: only the commands that run the hook put
 # $STUBS on their PATH, so the lookup below finds a real one or none.
 REAL_LINT="$(command -v markdownlint-cli2 || true)"

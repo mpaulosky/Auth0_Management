@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Watches one pull request and exits with the reason when the session that opened it needs to act. Owned by the repo-ci-baseline
-# Template (references/watch-pr.md). Read-only: it makes `gh api graphql` queries and writes only its seen file.
+# Watches one pull request and exits with the reason when the session that opened it needs to act. Read-only: it makes `gh api graphql` queries and writes only its seen file.
 #   scripts/watch-pr.sh [--once] [--interval <seconds>] [--timeout <minutes>] <pr-number>
 #   scripts/watch-pr.sh --would-skip      reads a comment body on stdin; exit 0 when the watcher skips it from the repository's owner, 1 when it wouldn't
 #

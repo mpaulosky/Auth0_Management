@@ -8,9 +8,8 @@ ignore: |
   **/node_modules/
   team-docs/
   pnpm-lock.yaml
-  # Squad owns .squad/ and the squad-* workflows below: `squad upgrade` would
-  # revert any fix made there, so they are not linted (D11: re-added after each
-  # Apply until the Template knows about Squad). The last five are gitignored;
+  # Squad writes .squad/ and the squad-* workflows below: `squad upgrade` would
+  # revert any fix made there, so they are not linted (D11). The last five are gitignored;
   # they are listed so a local copy is skipped too.
   .claude/worktrees/
   .squad/

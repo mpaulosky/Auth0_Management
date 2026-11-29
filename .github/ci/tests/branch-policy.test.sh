@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # This repo's branch policy (decision D1: no dev branch; main is the only
-# long-lived branch; Squad's squad/ branches don't apply), checked against the
-# Owned scripts/check-branch-name.sh. The Owned tests cover the standard
-# itself, and pre-push.test.sh the hook's refusal of pushes to main and dev;
-# these pin the branch names this repo must refuse, in the push and --pr
-# forms, so a re-Apply that loosens them fails the local gate.
+# long-lived branch; Squad's squad/ branches don't apply), checked against
+# scripts/check-branch-name.sh. scripts/tests/check-branch-name.test.sh covers
+# the standard itself, and pre-push.test.sh the hook's refusal of pushes to
+# main and dev; these pin the branch names this repo must refuse, in the push
+# and --pr forms, so an edit that loosens them fails the pre-push hook.
 # Usage: bash .github/ci/tests/branch-policy.test.sh
 set -uo pipefail
 
