@@ -17,10 +17,11 @@
 #     whitespace (a trailing newline) is ignored. There is no default: a missing
 #     threshold file, or one that isn't a whole number or is over 100, fails.
 #   - Exit 0 when the coverage is at or above the threshold, and the output names
-#     the figure. Every failure exits 1, with a reason: coverage below the
-#     threshold (the message names both the figure and the threshold, as "<n>%"),
-#     a missing Summary.json (the message names the path), zero or missing
-#     coverable lines, a missing line coverage figure, or a bad threshold.
+#     the figure. Coverage below the threshold exits 2 (the message names both
+#     the figure and the threshold, as "<n>%"), so a caller such as the pre-push
+#     coverage step can tell it from a broken check. Every other failure exits 1,
+#     with a reason: a missing Summary.json (the message names the path), zero or
+#     missing coverable lines, a missing line coverage figure, or a bad threshold.
 #   - The comparison is exact on decimals (94.6 against 95 fails, no rounding)
 #     and doesn't use bc, which isn't on every machine: it runs with a PATH that
 #     has no bc.
@@ -82,13 +83,17 @@ run() {
   STATUS=$?
 }
 
-# expect <name> <pass|fail> [text...]: exit 0 for pass, exactly 1 for fail, and
-# every text in the output.
+# expect <name> <pass|below|fail> [text...]: exit 0 for pass, exactly 2 for
+# below (the threshold), exactly 1 for fail, and every text in the output.
 expect() {
   local name="$1" verdict="$2" text
   shift 2
   if [[ "$verdict" == pass && $STATUS -ne 0 ]]; then
     fail "$name" "expected exit 0, got $STATUS"
+    return
+  fi
+  if [[ "$verdict" == below && $STATUS -ne 2 ]]; then
+    fail "$name" "expected exit 2 (below the threshold), got $STATUS"
     return
   fi
   if [[ "$verdict" == fail && $STATUS -ne 1 ]]; then
@@ -127,29 +132,29 @@ expect "coverage of 100 passes (not compared as text)" pass
 
 summary "$S" linecoverage 94.9 coverablelines 1000
 run "$S"
-expect "coverage below the threshold fails, naming the figure and the threshold" fail "94.9%" "95%"
+expect "coverage below the threshold exits 2, naming the figure and the threshold" below "94.9%" "95%"
 
 # Rounding 94.6 to a whole number would make it pass.
 summary "$S" linecoverage 94.6 coverablelines 1000
 run "$S"
-expect "coverage of 94.6 against 95 fails (not rounded)" fail "94.6%" "95%"
+expect "coverage of 94.6 against 95 fails (not rounded)" below "94.6%" "95%"
 
 summary "$S" linecoverage 94.99 coverablelines 1000
 run "$S"
-expect "coverage of 94.99 against 95 fails" fail "94.99%" "95%"
+expect "coverage of 94.99 against 95 fails" below "94.99%" "95%"
 
 summary "$S" linecoverage 9.5 coverablelines 1000
 run "$S"
-expect "coverage of 9.5 against 95 fails" fail "9.5%" "95%"
+expect "coverage of 9.5 against 95 fails" below "9.5%" "95%"
 
 summary "$S" linecoverage 0 coverablelines 1000
 run "$S"
-expect "coverage of 0 fails" fail "0%" "95%"
+expect "coverage of 0 fails" below "0%" "95%"
 
 threshold 100
 summary "$S" linecoverage 99.99 coverablelines 1000
 run "$S"
-expect "coverage of 99.99 against a threshold of 100 fails" fail "99.99%" "100%"
+expect "coverage of 99.99 against a threshold of 100 fails" below "99.99%" "100%"
 summary "$S" linecoverage 100 coverablelines 1000
 run "$S"
 expect "coverage of 100 against a threshold of 100 passes" pass
@@ -167,7 +172,7 @@ expect "summary.lineCoverage and summary.coverableLines (camelCase) are read" pa
 
 summary "$S" lineCoverage 80.5 coverableLines 1000
 run "$S"
-expect "a camelCase figure below the threshold fails" fail "80.5%" "95%"
+expect "a camelCase figure below the threshold fails" below "80.5%" "95%"
 
 summary "$S" linecoverage 96.2 coverableLines 1000
 run "$S"
@@ -239,7 +244,7 @@ printf '10\n' > "$ELSEWHERE/.github/ci/coverage-threshold"
 summary "$S" linecoverage 89.5 coverablelines 1000
 OUTPUT="$(cd "$ELSEWHERE" && bash "$COPY/.github/ci/check-coverage.sh" "$S" 2>&1)"
 STATUS=$?
-expect "without COVERAGE_THRESHOLD_FILE the script reads .github/ci/coverage-threshold beside it" fail "89.5%" "90%"
+expect "without COVERAGE_THRESHOLD_FILE the script reads .github/ci/coverage-threshold beside it" below "89.5%" "90%"
 summary "$S" linecoverage 90 coverablelines 1000
 OUTPUT="$(cd "$ELSEWHERE" && bash "$COPY/.github/ci/check-coverage.sh" "$S" 2>&1)"
 STATUS=$?
@@ -273,8 +278,8 @@ else
   expect "without bc, coverage above the threshold passes" pass "95.5"
   summary "$S" linecoverage 94.6 coverablelines 1000
   run "$S" "$NO_BC"
-  expect "without bc, coverage below the threshold fails" fail "94.6%" "95%"
-  if [[ $STATUS -gt 1 ]] || grep -qiE '(^|[^[:alnum:]])bc: (command )?not found|(^|[^[:alnum:]])bc: no such file' <<< "$OUTPUT"; then
+  expect "without bc, coverage below the threshold fails" below "94.6%" "95%"
+  if [[ $STATUS -gt 2 ]] || grep -qiE '(^|[^[:alnum:]])bc: (command )?not found|(^|[^[:alnum:]])bc: no such file' <<< "$OUTPUT"; then
     fail "without bc, the script doesn't try to run bc" "the output mentions a missing bc"
   else
     pass "without bc, the script doesn't try to run bc"
