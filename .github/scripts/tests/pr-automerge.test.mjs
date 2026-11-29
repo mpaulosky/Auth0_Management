@@ -2762,14 +2762,6 @@ test("ignores off-diff findings on an older head once the loop is exhausted: the
   assert.equal(merges.length, 1);
 });
 
-// A re-Apply PR's loop is exhausted like any other's (mpaulosky/dotfiles#174).
-test("merges a re-Apply PR whose loop is exhausted without a review of the head, like any other", async () => {
-  const pr = readyPr({ headRefName: "chore/reapply-baseline", copilotReviews: exhaustedCopilot() });
-  const { merges } = await evaluate(pr);
-
-  assert.equal(merges.length, 1);
-});
-
 // ── The review loop: dirty rounds in a row, merges of main never rounds (mpaulosky/dotfiles#375) ──
 // Copilot first, Claude Review when Copilot can't review. A round is a review of
 // a non-merge commit, dirty when it raised a thread or an off-diff finding. The
@@ -4227,7 +4219,7 @@ function commentAbove(anchor) {
 // the ones that have to start another workflow, and `@dependabot rebase`, and
 // the one Copilot review request (mpaulosky/dotfiles#360), which GitHub should
 // treat as a person's. Every other call is made with GITHUB_TOKEN, which has an
-// allowance of its own for this repo. references/tokens.md lists them and says why.
+// allowance of its own for this repo.
 const PAT_CALLS = [
   "pulls.merge",
   "pulls.updateBranch",

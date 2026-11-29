@@ -5,8 +5,7 @@ update the backfill PR" run as RELEASE_PR_PAT, so a PR they open is a person's a
 its checks start. The PAT is the owner's account, whose REST allowance everything
 acting as the owner shares, so only the calls GitHub must treat as a person's use
 it. The lookups (gh pr list) and the docs-only label (gh api) are made with
-GITHUB_TOKEN, which has an allowance of its own for the repo. references/tokens.md
-lists each call and why.
+GITHUB_TOKEN, which has an allowance of its own for the repo.
 
 The steps are inline in the workflows, so their text is read out of the files.
 """

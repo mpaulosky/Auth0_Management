@@ -60,11 +60,6 @@ name: PR Auto-Merge
 # made while Copilot can review leaves behind. Whether Copilot can review now
 # doesn't decide it, so Copilot reviewing a later head doesn't undo a restart.
 # This run never adds the label while the comment is the newest word on the PR.
-# A re-Apply PR (chore/reapply-baseline) is bounded like any other
-# (mpaulosky/dotfiles#174), though it changes this gate itself: with Claude
-# reviewing every re-Apply commit in every repo, the exemption let a round chase
-# reviews without end, and a finding on one is fixed in the Template, where its
-# own PR is reviewed, then arrives with the next round (ADR 0002).
 #
 # Claude reviews only where Copilot can't, and a PR never gets both reviewers'
 # reviews (mpaulosky/dotfiles#378). Copilot can't review the PR when its quota
@@ -236,8 +231,7 @@ jobs:
           # acting as its owner (mpaulosky/dotfiles#231). It's smaller, though:
           # 1,000 REST requests and 1,000 GraphQL points an hour, shared with
           # Claude Review's and CI's calls in this repo. Running out fails this
-          # job's check on a PR event (repo-ci-baseline's references/tokens.md
-          # says what that costs and why it's accepted).
+          # job's check on a PR event.
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const { owner, repo } = context.repo;
@@ -254,8 +248,7 @@ jobs:
             // run only warns); `@dependabot rebase`, which Dependabot
             // takes only from a person; and the one request for Copilot's
             // review of a PR (askCopilotOnce), which GitHub should treat as
-            // a person's. The record comment of that ask is github's. repo-ci-baseline's
-            // references/tokens.md lists every call and why.
+            // a person's. The record comment of that ask is github's.
             const patClient = getOctokit(process.env.PAT_TOKEN);
 
             // The label that has Claude Review review a PR (claude-review.yml).
