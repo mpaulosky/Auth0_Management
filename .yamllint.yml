@@ -1,5 +1,6 @@
 ---
-# yamllint config shared by the Lint YAML workflow and scripts/gate.sh.
+# yamllint config shared by the Lint YAML workflow and the pre-push hook's
+# 80-yamllint step.
 extends: default
 
 ignore: |

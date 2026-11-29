@@ -67,8 +67,8 @@ Generated\ Files/
 [Tt]est[Rr]esult*/
 [Bb]uild[Ll]og.*
 
-# Test results from a pre-Baseline scripts/gate.sh. A leftover folder would
-# otherwise trip the gate's clean-tree check on the first push after Apply.
+# Test results an older local check wrote. Kept ignored so a leftover folder
+# in an old clone doesn't show up as untracked.
 .tmp-test-results/
 
 # NUnit

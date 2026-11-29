@@ -9,8 +9,8 @@
 //     dotnet run --no-build --file .github/scripts/discover_tests.cs -- --output "$GITHUB_OUTPUT"
 //
 // It appends the matrix ({"include": [...]}, one entry per test project, as json.dumps wrote it for discover_tests.py) and
-// has_tests=true|false to the output file. scripts/gate.sh builds it and runs it with --list instead, which prints each test project's path,
-// one per line, so the pre-push gate tests the same projects CI does. --list prints nothing else on stdout: its messages go to stderr.
+// has_tests=true|false to the output file. The pre-push hook's 50-test step runs it with --list instead, which prints each test project's
+// path, one per line, so the hook tests the same projects CI does. --list prints nothing else on stdout: its messages go to stderr.
 //
 // A project is a test project when IsTestProject resolves to true, read the way MSBuild imports it: the .csproj's own value wins, then the
 // nearest Directory.Build.props above it (atelier-store sets it once in tests/Directory.Build.props). MSBuild imports only that nearest

@@ -162,7 +162,7 @@ echo -e "  Linting staged .md files with: ${CYAN}$(basename "$MARKDOWNLINT_BIN")
 
 # markdownlint-cli2 reads each argument as a glob, so a[1].md would match a1.md: a
 # leading ':' makes it a literal path, and keeps a name that starts with '-' or
-# '!' from being read as an option or a negation, as scripts/gate.sh does.
+# '!' from being read as an option or a negation.
 if (cd "$SNAPSHOT" && "$MARKDOWNLINT_BIN" "${MD_FILES[@]/#/:}") 2>&1; then
   echo -e "${GREEN}✅  All staged .md files passed markdownlint.${RESET}"
   exit 0

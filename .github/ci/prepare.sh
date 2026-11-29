@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Repo-specific CI setup, called by ci.yml after it restores and before it builds,
-# and by .github/ci/gate-checks.sh before the local gate builds.
+# and by the pre-push hook's 20-prepare step before it builds.
 #
 #   prepare.sh build              in the "Build Solution" job
 #   prepare.sh test <test-name>   in each "Tests: <test-name>" matrix job

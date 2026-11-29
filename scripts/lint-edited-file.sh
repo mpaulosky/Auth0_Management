@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # A Claude Code PostToolUse hook for Edit, Write and MultiEdit: lints the Markdown, YAML, shell or Python file the tool just wrote, so a
-# violation is fixed in the same turn and not found by the commit hook, the gate, CI or a reviewer.
+# violation is fixed in the same turn and not found by the commit hook, CI or a reviewer.
 #
 #   scripts/lint-edited-file.sh            (Claude Code passes the tool call as JSON on stdin)
 #
-# The Template ships this script, not the settings file that runs it: an Application wires it in its own .claude/settings.json,
-# with this entry under "hooks" (the Application Factory's own .claude/settings.json holds the same one):
+# The repo ships this script, not the settings file that runs it: wire it in .claude/settings.json with this entry under
+# "hooks":
 #
 #   "PostToolUse": [
 #     {
@@ -14,17 +14,17 @@
 #     }
 #   ]
 #
-# Wiring it is the Application's choice. Until it does, nothing runs this script, and the Owned .claude/rules/markdown-and-yaml-edits.md
-# and script-edits.md tell a session to run the linters for each kind of file on each file it edits.
+# Until it is wired, nothing runs this script, and .claude/rules/markdown-and-yaml-edits.md and script-edits.md tell a session
+# to run the linters for each kind of file on each file it edits.
 #
-# Markdown: markdownlint-cli2 with the repo's .markdownlint-cli2.jsonc, which the pre-commit hook, the gate and CI use too.
-# YAML: yamllint with the repo's .yamllint.yml. A workflow (.github/workflows/*.yml, at the repo root or under any folder, such as the Factory's Template
-# copies) also goes through actionlint and zizmor (offline), and .github/dependabot.yml (same) through zizmor: the checks the Lint Actions workflow runs, which a gate runs only
-# where it lints workflows.
+# Markdown: markdownlint-cli2 with the repo's .markdownlint-cli2.jsonc, which the pre-commit and pre-push hooks and CI use too.
+# YAML: yamllint with the repo's .yamllint.yml. A workflow (.github/workflows/*.yml, at the repo root or under any folder) also goes
+# through actionlint and zizmor (offline), and .github/dependabot.yml (same) through zizmor: the checks the Lint Actions workflow
+# runs, which the pre-push hook runs only when they are switched on.
 # Shell: shellcheck, and shfmt -d with no style flags, so it reads the repo's .editorconfig and wants the style the gate checks. A shell
 # file is one the gate takes for one: a *.sh, an extensionless file in the root's scripts/, or a git hook (pre-* or post-*, commit-msg
 # or prepare-commit-msg) in the root's .github/hooks, or in a .github/hooks under a folder whose .editorconfig has a [.github/hooks/*]
-# section (a repo that keeps a copy of the Template's hooks; only a gate that takes that folder checks those hooks too, and the notes
+# section (a repo that keeps a copy of another repo's hooks; only a gate that takes that folder checks those hooks too, and the notes
 # say so). shfmt skips the extensionless scripts/ files, which no .editorconfig section styles, and runs only when it is v3.14 or a
 # later v3 release, as the gate needs (another release can format the same file differently). Neither tool runs code from the
 # repository, and shfmt reads only .editorconfig. A shellcheck config could let it open the files a source line names
@@ -81,7 +81,8 @@ unset SHELLCHECK_OPTS
 # or a cache would be written. Every RUFF_ variable goes, so ruff runs with the flags below alone.
 # shellcheck disable=SC2046 # one variable name per word, on purpose
 unset $(compgen -v RUFF_)
-# The one ruff release line the gate accepts, and the rules it checks: the same in scripts/gate.sh, which test.sh keeps equal.
+# The one ruff release line the gate accepts, and the rules it checks: keep them equal to ci.yml's Run ruff step and the ruff pin in
+# .github/scripts/requirements-tests.txt.
 RUFF_RELEASE='^ruff 0\.17\.[0-9]+$'
 RUFF_ARGS=(check --isolated --no-cache --select "F,B" --target-version py312)
 
@@ -386,8 +387,8 @@ styles_hooks() {
 # A shell file is linted only where the gate checks it (the header has the rule), and formatted only where .editorconfig styles it.
 shell_format=0
 # What the notes say still checks the file: a repository's gate checks the shell files it takes (its root's hooks among them), but a
-# hook under a nested .github/hooks only where that repository's own gate takes that folder too, as a repo that keeps a copy of the
-# Template's hooks may.
+# hook under a nested .github/hooks only where that repository's own gate takes that folder too, as a repo that keeps a copy of
+# another repo's hooks may.
 gate_checks="the gate still checks it before the push"
 if [[ "$kind" == shell ]]; then
   hooks="${rel%/*}"

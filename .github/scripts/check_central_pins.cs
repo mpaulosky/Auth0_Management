@@ -4,8 +4,8 @@
 // Fail on a central NuGet pin that no project references, under transitive pinning. CheckCentralPins.cs holds the logic; Gh.cs the
 // argument parser and Script.Run.
 //
-// Run by scripts/gate.sh before the build, and by the Build Solution job in .github/workflows/ci.yml right after Setup .NET, each after a
-// step that builds it (dotnet build .github/scripts/check_central_pins.cs):
+// Run by the Build Solution job in .github/workflows/ci.yml right after Setup .NET, after a step that builds it
+// (dotnet build .github/scripts/check_central_pins.cs):
 //
 //     dotnet run --no-build --file .github/scripts/check_central_pins.cs -- --root .
 //
