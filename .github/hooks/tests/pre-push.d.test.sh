@@ -7,7 +7,7 @@
 # only stub tools and a sandbox of system utilities (bash, git, jq, coreutils and the like), so a tool that isn't stubbed
 # isn't there at all.
 #
-# The stubs (dotnet, pnpm, yamllint, actionlint, zizmor) log each call's argv and working folder to $STUB_LOG and exit 1
+# The stubs (dotnet, pnpm, yamllint, actionlint, zizmor, shellcheck, shfmt, ruff) log each call's argv and working folder to $STUB_LOG and exit 1
 # when "<tool> <args>" matches one of the newline-separated globs in STUB_FAIL. The dotnet stub also plays the parts the
 # steps lean on: `dotnet run ... discover_tests.cs ... --list` prints the projects in $STUB_TEST_LIST, `dotnet test` writes
 # its TRX and Cobertura files where the switches say, and `dotnet tool run reportgenerator` expands -reports: and writes a
@@ -16,6 +16,9 @@
 #
 # The step contract (.github/hooks/pre-push.d/README.md and the team's design):
 #   10-repo-tests  runs each .github/ci/tests/*.test.sh, with bash
+#   12-central-pins  dotnet build .github/scripts/check_central_pins.cs, then dotnet run --no-build --file
+#                  .github/scripts/check_central_pins.cs -- --root ., as CI's build job does
+#   14-copilot-sync  bash scripts/sync-copilot-review.sh --check, as the Copilot Review Sync workflow does
 #   20-prepare     bash .github/ci/prepare.sh build (before the build: pnpm's verifyDepsBeforeRun)
 #   30-format      dotnet format <the one *.slnx> --verify-no-changes; exit 1 unless there is exactly one .slnx
 #   40-build       dotnet build <slnx> --configuration Release -warnaserror
@@ -25,6 +28,11 @@
 #                  bash .github/ci/check-coverage.sh "$PREPUSH_OUT/coverage/Summary.json"; when E2E was skipped, its exit 2
 #                  (below the threshold) only warns (the figure isn't comparable to CI's) and exits 0; anything else fails
 #   70-markdownlint  pnpm exec markdownlint-cli2 "**/*.md" (the glob passed literally, as CI does)
+#   72-shellcheck  shellcheck over the tracked files Lint Actions' shellcheck job picks (*.sh, scripts/<no extension>,
+#                  the git hooks); none at all skips (exit 78)
+#   74-shfmt       shfmt -d over the same files but those under .squad/, whose style .editorconfig leaves to Squad
+#   76-ruff        ruff check --isolated --no-cache --select F,B --target-version py312 -- .github/scripts, as the
+#                  python-tests job runs it
 #   80-yamllint    yamllint -c .yamllint.yml .
 #   85-actionlint, 86-zizmor (zizmor --offline --min-severity medium)  off by default (exit 78 with a reason), on with prepush.actionlint /
 #                  prepush.zizmor = true or PREPUSH_ACTIONLINT=1 / PREPUSH_ZIZMOR=1; on but missing fails with a hint
@@ -195,7 +203,7 @@ exit 99'
 
 printf '%s\n%s\n' "$STUB_HEAD" "$DOTNET_BODY" > "$STUBS/dotnet"
 printf '%s\n%s\n' "$STUB_HEAD" "$PNPM_BODY" > "$STUBS/pnpm"
-for tool in yamllint actionlint zizmor; do
+for tool in yamllint actionlint zizmor shellcheck shfmt ruff; do
   printf '%s\nexit 0\n' "$STUB_HEAD" > "$STUBS/$tool"
 done
 for tool in npx npm uvx uv pipx pip pip3 docker curl wget corepack; do
@@ -239,6 +247,17 @@ chmod +x "$BASE/.github/ci/tests/alpha.test.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'printf "repo-test\t%s\thelper\n" "$PWD" >> "$STUB_LOG"' > "$BASE/.github/ci/tests/helper.sh"
 : > "$BASE/.github/scripts/discover_tests.cs"
 printf 'extends: default\n' > "$BASE/.yamllint.yml"
+# The shell files Lint Actions' shellcheck job picks, a Squad one among them, and files it doesn't: a .py, a dotted
+# scripts/ file, a nested script without .sh, and a hook folder's README.
+mkdir -p "$BASE/scripts/lib" "$BASE/.squad/templates" "$BASE/tools"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/usr/bin/env bash' 'printf "copilot-sync\t%s\t%s\n" "$PWD" "$*" >> "$STUB_LOG"' \
+  '[[ -z "${STUB_FAIL_COPILOT_SYNC:-}" ]] || { echo "copilot-instructions.md has drifted" >&2; exit 1; }' \
+  > "$BASE/scripts/sync-copilot-review.sh"
+printf '#!/usr/bin/env bash\n' | tee "$BASE/scripts/tool" "$BASE/scripts/lib/nested" "$BASE/.github/hooks/pre-commit" \
+  "$BASE/.github/hooks/commit-msg" "$BASE/tools/run.sh" "$BASE/.squad/templates/sync.sh" > /dev/null
+printf 'print(1)\n' > "$BASE/.github/scripts/x.py"
+printf 'x\n' > "$BASE/scripts/notes.txt"
 printf '# Fixture\n' > "$BASE/README.md"
 printf '# Doc\n' > "$BASE/docs/doc.md"
 for project in Domain.Tests.Unit UI.Tests.Integration UI.Tests.E2E; do
@@ -251,8 +270,8 @@ git -C "$BASE" add -A
 git -C "$BASE" -c user.name=test -c user.email=test@example.com commit -q -m fixture
 
 # ── Running a step ─────────────────────────────────────────────────────────
-STEP_FILES=(10-repo-tests.sh 20-prepare.sh 30-format.sh 40-build.sh 50-test.sh 60-coverage.sh 70-markdownlint.sh
-  80-yamllint.sh 85-actionlint.sh 86-zizmor.sh)
+STEP_FILES=(10-repo-tests.sh 12-central-pins.sh 14-copilot-sync.sh 20-prepare.sh 30-format.sh 40-build.sh 50-test.sh
+  60-coverage.sh 70-markdownlint.sh 72-shellcheck.sh 74-shfmt.sh 76-ruff.sh 80-yamllint.sh 85-actionlint.sh 86-zizmor.sh)
 
 # step_file <NN>: the step's file name.
 step_file() {
@@ -455,6 +474,43 @@ CASE_ENV=(STUB_FAIL_REPO_TEST=beta)
 run_steps 10
 expect_status "10-repo-tests fails when a repo test fails" nonzero && check "its output shows the failing test" say 'repo test beta: FAIL'
 
+# ── 12-central-pins ────────────────────────────────────────────────────────
+run_steps 12
+if expect_status "12-central-pins passes when every central pin is used" 0; then
+  check "12-central-pins builds check_central_pins.cs, as CI does" has_call dotnet 2 build .github/scripts/check_central_pins.cs
+  check "12-central-pins runs it with --root ., as CI does" \
+    test "$(calls dotnet | grep -c $'^run\t--no-build\t--file\t.github/scripts/check_central_pins.cs\t--\t--root\t.$')" -eq 1
+fi
+
+CASE_ENV=(STUB_FAIL='dotnet run*check_central_pins.cs*')
+run_steps 12
+expect_status "12-central-pins fails when a central pin is unused" nonzero
+
+CASE_ENV=(STUB_FAIL='dotnet build*check_central_pins.cs*')
+run_steps 12
+expect_status "12-central-pins fails when check_central_pins.cs doesn't build" nonzero \
+  && check "it doesn't run the check then" test "$(calls dotnet | grep -c '^run')" -eq 0
+
+MISSING=dotnet
+run_steps 12
+expect_status "12-central-pins without dotnet exits 1" 1 && check "with an install hint naming dotnet" say 'install.*dotnet|dotnet.*install'
+
+# ── 14-copilot-sync ────────────────────────────────────────────────────────
+run_steps 14
+expect_status "14-copilot-sync passes when copilot-instructions.md is in sync" 0 \
+  && check "14-copilot-sync runs exactly sync-copilot-review.sh --check" test "$(logged copilot-sync)" = --check
+
+CASE_ENV=(STUB_FAIL_COPILOT_SYNC=1)
+run_steps 14
+expect_status "14-copilot-sync fails when copilot-instructions.md has drifted" nonzero \
+  && check "its output says so" say 'drifted'
+
+no_sync_script() { git -C "$1" rm -q scripts/sync-copilot-review.sh; }
+PREP=no_sync_script
+run_steps 14
+expect_status "14-copilot-sync without scripts/sync-copilot-review.sh exits 1" 1 \
+  && check "it names the missing script" say 'sync-copilot-review.sh'
+
 # ── 20-prepare ─────────────────────────────────────────────────────────────
 run_steps 20
 expect_status "20-prepare passes when prepare.sh passes" 0 \
@@ -649,6 +705,56 @@ CASE_ENV=(STUB_NO_MARKDOWNLINT=1)
 run_steps 70
 expect_status "70-markdownlint exits 1 when markdownlint-cli2 isn't installed" 1 \
   && check "with the hint to run pnpm install" say 'pnpm install'
+
+# ── 72-shellcheck, 74-shfmt, 76-ruff ───────────────────────────────────────
+SHELL_FILES=$'.github/hooks/commit-msg\t.github/hooks/pre-commit\t.squad/templates/sync.sh\tscripts/lib/nested\tscripts/sync-copilot-review.sh\tscripts/tool\ttools/run.sh'
+run_steps 72
+expect_status "72-shellcheck passes when shellcheck passes" 0 \
+  && check "72-shellcheck runs shellcheck on the files Lint Actions picks, .squad/ too" test "$(calls shellcheck)" = "$SHELL_FILES"
+
+CASE_ENV=(STUB_FAIL='shellcheck*')
+run_steps 72
+expect_status "72-shellcheck fails when shellcheck finds problems" nonzero
+
+MISSING=shellcheck
+run_steps 72
+expect_status "72-shellcheck without shellcheck exits 1" 1 \
+  && check "with an install hint naming shellcheck" say 'install.*shellcheck|shellcheck.*install'
+
+no_shell_files() { git -C "$1" rm -q -r scripts .github/hooks/pre-commit .github/hooks/commit-msg tools .squad; }
+PREP=no_shell_files
+run_steps 72
+expect_status "72-shellcheck with no shell files skips (exit 78)" 78 && check "it doesn't run shellcheck then" no_calls shellcheck
+
+run_steps 74
+expect_status "74-shfmt passes when shfmt finds nothing" 0 \
+  && check "74-shfmt runs shfmt -d on the same files but those under .squad/" \
+    test "$(calls shfmt)" = "-d"$'\t'"${SHELL_FILES/$'.squad/templates/sync.sh\t'/}"
+
+CASE_ENV=(STUB_FAIL='shfmt*')
+run_steps 74
+expect_status "74-shfmt fails when shfmt would reformat a file" nonzero
+
+MISSING=shfmt
+run_steps 74
+expect_status "74-shfmt without shfmt exits 1" 1 && check "with an install hint naming shfmt" say 'install.*shfmt|shfmt.*install'
+
+PREP=no_shell_files
+run_steps 74
+expect_status "74-shfmt with no shell files skips (exit 78)" 78 && check "it doesn't run shfmt then" no_calls shfmt
+
+run_steps 76
+expect_status "76-ruff passes when ruff passes" 0 \
+  && check "76-ruff runs CI's ruff check over .github/scripts" \
+    test "$(calls ruff)" = $'check\t--isolated\t--no-cache\t--select\tF,B\t--target-version\tpy312\t--\t.github/scripts'
+
+CASE_ENV=(STUB_FAIL='ruff*')
+run_steps 76
+expect_status "76-ruff fails when ruff finds problems" nonzero
+
+MISSING=ruff
+run_steps 76
+expect_status "76-ruff without ruff exits 1" 1 && check "with an install hint naming ruff" say 'install.*ruff|ruff.*install'
 
 # ── 80-yamllint ────────────────────────────────────────────────────────────
 run_steps 80
