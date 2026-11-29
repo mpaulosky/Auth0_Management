@@ -23,8 +23,9 @@ public class HomeDiagnosticsTests(WebAppFixture fixture)
 		IPage page = webAppPage.Page;
 
 		// Act
-		// NetworkIdle waits past the `load` event until the SignalR circuit's websocket upgrade settles, so errors
-		// from a failed circuit start or interop call have reached the page before the assertions below run.
+		// NetworkIdle waits past the `load` event until no request has been in flight for 500 ms, so errors from
+		// script work that runs after `load`, such as Blazor's JS initializers and the fetches they start, have
+		// reached the page before the assertions below run.
 		await page.GotoAsync(fixture.BaseAddress.ToString(), new() { WaitUntil = WaitUntilState.NetworkIdle });
 		IReadOnlyList<IConsoleMessage> consoleMessages = await page.ConsoleMessagesAsync();
 		IReadOnlyList<string> pageErrors = await page.PageErrorsAsync();
