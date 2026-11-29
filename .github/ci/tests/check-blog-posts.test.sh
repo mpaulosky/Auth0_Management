@@ -13,7 +13,8 @@
 #     config-pins forbids, and the two can't drift apart. No post is exempt.
 #   - Links: every relative Markdown link target in a post (no scheme, not just an #anchor) must name a file that
 #     exists when read from the post's own folder, after dropping its #anchor. A repo-root path (docs/adr/...) or an
-#     absolute one (/docs/...) fails; ../adr/... passes when the record exists.
+#     absolute one (/docs/...) fails; ../adr/... passes when the record exists. Links inside code spans and fenced
+#     blocks (``` with no other ` after it on the line, or ~~~) aren't read; links inside <code> elements are.
 #   - ADR paths: every docs/adr/NNNN-*.md a post names, linked or not, must be a record in <root>/docs/adr, as
 #     AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file (#30's post named an elided
 #     docs/adr/0004-...md).
