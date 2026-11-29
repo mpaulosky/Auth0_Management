@@ -26,7 +26,6 @@ and the decisions behind the design are in [docs/adr](docs/adr/README.md).
   points it at the AppHost. From Aspire 17, C# AppHosts require the Aspire CLI bundle
   ([Aspire 17.0.0 release notes](https://github.com/microsoft/aspire/releases/tag/v17.0.0)), so the planned move to Aspire 17 makes it a
   requirement ([ADR 0004](docs/adr/0004-target-dotnet-11-csharp-15-and-aspire-17.md)).
-- **Playwright browsers**, for the E2E tests only. The Playwright install script ships with the E2E project's build output and needs PowerShell (`pwsh`).
 - **An Auth0 tenant** with a Sign-in application, and a Post-Login Action that adds the user's roles under your role claim namespace.
 
 ## First run
@@ -62,13 +61,9 @@ and the decisions behind the design are in [docs/adr](docs/adr/README.md).
    `dotnet run` starts the Aspire dashboard, which links to the UI. To run one test project, pass it, for example
    `dotnet test --project tests/Architecture.Tests/Architecture.Tests.csproj`.
 
-4. Before the first E2E run, install the Chromium browser for Playwright, after a build:
-
-   ```bash
-   pwsh tests/UI.Tests.E2E/bin/Debug/net10.0/playwright.ps1 install chromium
-   ```
-
-   The `net10.0` folder becomes `net11.0` after the .NET 11 retarget.
+   The Playwright E2E tests need no separate browser install. Before they start, their fixture (`WebAppFixture`) installs Chromium
+   through Playwright's own installer, which does nothing when Chromium is already there. So the first E2E run downloads Chromium,
+   and the tests stop with an error saying so if the install takes longer than 10 minutes.
 
 ## After every pull
 
