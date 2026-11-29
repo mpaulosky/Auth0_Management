@@ -28,7 +28,6 @@
 // Exit 0 with the body on stdout; 1 when the draft names another PR (the ::error:: on stderr, naming --tag, or "the draft" without one),
 // or when the notes file can't be read (the exception on stderr); 2 on a usage error (argparse's, as draft_release.py gave: --pr and
 // --notes-file are required, --pr must be an int, an option may be given by a unique prefix of its name). The standard library only.
-// draft_release.py, beside it, is the same script in Python, kept for one Rollout: running it in release.yml instead reverts the port.
 using Baseline;
 
 return Script.Run((stdout, stderr) =>

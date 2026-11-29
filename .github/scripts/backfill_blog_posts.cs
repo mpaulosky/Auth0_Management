@@ -29,8 +29,7 @@
 // reads them. Exit 0 with what it wrote logged on stdout; 1 when a gh call or a file write fails (the exception on stderr); 2 on a usage
 // error (argparse's, as backfill_blog_posts.py gave: --pr-numbers and --wait-for-prs must be comma-separated PR numbers, read as
 // str.isdigit() and int() read them, an option may be given by a unique prefix of its name, and --repo is required when neither variable
-// names a repository). The standard library only. backfill_blog_posts.py, beside it, is the same script in Python, kept for one Rollout:
-// running it in the workflows instead reverts the port.
+// names a repository). The standard library only.
 using Baseline;
 
 return Script.Run((stdout, stderr) => BackfillBlogPosts.Command(args, stdout, stderr));

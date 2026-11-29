@@ -62,6 +62,9 @@ unnamed check_owned_files .github/ci/tests/config-pins.test.sh
 result "nothing tracked names check_owned_files" $?
 unnamed baseline:apply .github/ci/tests/config-pins.test.sh
 result "nothing tracked names the baseline:apply label" $?
+gone .github/scripts/release_queue.py .github/scripts/draft_release.py .github/scripts/release_post.py \
+  .github/scripts/backfill_blog_posts.py .github/scripts/post_claude_review.py .github/scripts/tests/test_post_claude_review.py
+result "no Python copies of the C# scripts" $?
 
 echo
 echo "config pins: $PASSED passed, $FAILED failed"

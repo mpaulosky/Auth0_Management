@@ -23,7 +23,6 @@
 // Exit 0 with what it wrote logged on stdout; 1 when a gh call or a file write fails (the exception on stderr); 2 on a usage error
 // (argparse's, as release_post.py gave: --pr and --tag are required, --pr must be an int, an option may be given by a unique prefix of its
 // name, and --repo is required when neither variable names a repository). The standard library only.
-// release_post.py, beside it, is the same script in Python, kept for one Rollout.
 using Baseline;
 
 return Script.Run((stdout, stderr) => ReleasePost.Command(args, stdout, stderr));

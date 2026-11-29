@@ -2196,7 +2196,7 @@ jobs:
       # can push a change to a PR's scripts but not to this file, which a
       # pull_request run takes from the PR's merge commit. It also means a PR
       # cut before this check gets the check its workflow expects.
-      # post_claude_review.py's CREDENTIAL, MAX_TOKEN_RUN, CREDENTIAL_START and redact_credentials must match the ones here.
+      # post_claude_review.cs's Credential, MaxTokenRun, CredentialStart and RedactCredentials must match the ones here.
       - name: Check Claude's answer for secrets
         id: answer
         if: >-
@@ -2242,7 +2242,7 @@ jobs:
           )
           LEAK_WINDOW = 16
 
-          # Mirrors post_claude_review.py: a token holding a run longer than MAX_TOKEN_RUN and one of the
+          # Mirrors post_claude_review.cs: a token holding a run longer than MAX_TOKEN_RUN and one of the
           # strings CREDENTIAL starts with is replaced whole before CREDENTIAL looks, so a long run of
           # `eyJ` isn't rescanned from each one. A long token without one is left alone.
           MAX_TOKEN_RUN = 128
@@ -2267,7 +2267,7 @@ jobs:
 
 
           def redact_path(path):
-              # Mirrors post_claude_review.py: a long name that merely holds a credential start is no credential.
+              # Mirrors post_claude_review.cs: a long name that merely holds a credential start is no credential.
               if len(path) > 1024:
                   return redact_credentials(path)
               return CREDENTIAL.subn("[redacted]", path)
@@ -2386,7 +2386,7 @@ jobs:
 
 
           def malformed(answer):
-              """Why the answer doesn't fit the schema, as post_claude_review.py's parse_findings judges it, or None."""
+              """Why the answer doesn't fit the schema, as post_claude_review.cs judges it, or None."""
               # Each reason is fixed text with at most an index, so it holds nothing from the answer.
               if not isinstance(answer, dict) or not (isinstance(answer.get("summary"), str)
                                                       or isinstance(answer.get("overview"), str)):
@@ -2414,7 +2414,7 @@ jobs:
               return None
 
 
-          # The levels the schema allows, as post_claude_review.py's SEVERITIES.
+          # The levels the schema allows, as post_claude_review.cs's Severities.
           SEVERITIES = ("high", "medium", "low")
           # The fields that describe the PR: today's overview, changes, files, advisory and not_reviewed, or the
           # summary of an answer from before them.
@@ -2787,8 +2787,7 @@ jobs:
           persist-credentials: false
 
       # The SDK the base's global.json pins, for the base's post_claude_review.cs,
-      # never the PR's pin. A base with no .cs yet, whose .py posts (one Rollout,
-      # mpaulosky/Application_Factory#129), needs no SDK.
+      # never the PR's pin. A base with no .cs yet posts nothing, so needs no SDK.
       - name: Take the base's SDK pin
         id: sdk
         run: |
@@ -2810,10 +2809,8 @@ jobs:
       # follows this workflow's completion instead (its workflow_run trigger).
       # The base's post_claude_review.cs is built alone, with the base's
       # global.json, in a folder of its own, so no SDK command reads the PR's
-      # tree, and run as a dll (ADR 0017's checker layout). A base with no .cs
-      # yet runs its post_claude_review.py, until the .py retires. A base with
-      # neither (a PR that brings Claude Review to a repo), or with a .py from
-      # before --effort, warns and posts nothing, like a review that didn't
+      # tree, and run as a dll. A base with no .cs (a PR that brings Claude
+      # Review to a repo) warns and posts nothing, like a review that didn't
       # run, unless the review job withheld the answer (a quoted secret, or one
       # that doesn't fit the schema): that fails, before any build. The build
       # gets neither the token nor the answer: only the dll that posts needs
@@ -2833,7 +2830,6 @@ jobs:
           # The Review step's --effort and --model; a test keeps them equal.
           REVIEW_EFFORT: high (claude-sonnet-5-5)
         run: |
-          script="${RUNNER_TEMP}/post_claude_review.py"
           # The script fails on an answer the review job withheld; where the step posts nothing without it, fail here.
           refuse_withheld() {
             if [ -z "$FINDINGS" ]; then
@@ -2873,21 +2869,6 @@ jobs:
             exec dotnet "$build/out/post_claude_review.dll" --repo "$REPOSITORY" --pr "$PR_NUMBER" --head "$HEAD_SHA" \
               --effort "${REVIEW_EFFORT}, ${batches} ${unit}"
           fi
-          if ! git cat-file -e "HEAD^1:.github/scripts/post_claude_review.py" 2>/dev/null; then
-            refuse_withheld
-            echo "::warning::The base has no .github/scripts/post_claude_review.cs or .py yet, so Claude's review isn't posted." \
-              "The PR needs Copilot's review, or a merge by hand."
-            exit 0
-          fi
-          git show "HEAD^1:.github/scripts/post_claude_review.py" > "$script"
-          # A base script from before the structured answer (it has no --effort) would refuse this one, so
-          # the answer waits, like a base without the script, for the next Apply to bring the base the script.
-          if ! grep -q -e '--effort' "$script"; then
-            refuse_withheld
-            echo "::warning::The base's .github/scripts/post_claude_review.py predates the answer this workflow asks" \
-              "Claude for, so Claude's review isn't posted. Merge the newer script first; until then the PR needs" \
-              "Copilot's review, or a merge by hand."
-            exit 0
-          fi
-          python3 -I "$script" --repo "$REPOSITORY" --pr "$PR_NUMBER" --head "$HEAD_SHA" \
-            --effort "${REVIEW_EFFORT}, ${batches} ${unit}"
+          refuse_withheld
+          echo "::warning::The base has no .github/scripts/post_claude_review.cs yet, so Claude's review isn't posted." \
+            "The PR needs Copilot's review, or a merge by hand."

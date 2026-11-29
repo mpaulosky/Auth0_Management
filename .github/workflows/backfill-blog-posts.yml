@@ -56,7 +56,7 @@ jobs:
 
       # backfill_blog_posts.cs is a C# file-based app (ADR 0017 in the Application Factory): built in a step of its own and then run
       # with --no-build, so the step's log holds only what it prints. Its build output is outside the checkout, so the git status below
-      # sees only the docs. backfill_blog_posts.py, beside it, is the same script in Python, kept for one Rollout.
+      # sees only the docs.
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:

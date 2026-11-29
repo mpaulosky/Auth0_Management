@@ -1,7 +1,7 @@
 """Tests for claude-review.yml's merge-from-main check, run against real git repos.
 
 The check is inline in the workflow, so its heredoc is read out of the file and
-run, as the answer check's is in test_post_claude_review.py. It must agree with
+run, as the answer check's is in test_claude_review_workflow.py. It must agree with
 PR Auto-Merge's rule (pr-automerge.yml's reviewCovering), which
 pr-automerge.test.mjs covers on the same shapes of history.
 """

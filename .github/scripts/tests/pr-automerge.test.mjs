@@ -8,7 +8,6 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import { fileURLToPath } from "node:url";
 
 const WORKFLOW = new URL("../../workflows/pr-automerge.yml", import.meta.url);
 const OWNER = "octo";
@@ -123,7 +122,7 @@ function copilotReviewsOf(...commits) {
 // review without the marker; { oid, offDiff: true } has findings outside the diff;
 // { oid, at } was submitted at that time (default: the Nth minute of 2026-01-02).
 // { oid, findings: [bullet, ...] } is an off-diff review whose "Findings outside
-// the diff" section holds those bullets (as post_claude_review.py writes them),
+// the diff" section holds those bullets (as post_claude_review.cs writes them),
 // { oid, body } is a review with that body, and { oid, threads: n } raised n inline threads (comments.totalCount), which
 // makes the round dirty (mpaulosky/dotfiles#375).
 function claudeReviewsOf(...commits) {
@@ -3300,35 +3299,56 @@ test("the exhaustion comment lists the off-diff findings of Claude's review of t
   assert.ok(!body.includes("second line of the finding") && !body.includes("old/file.py"), body);
 });
 
-// The body post_claude_review.py's build_review writes for the given FINDINGS, every section in it.
-function postedBody(findings) {
-  // fileURLToPath decodes the path: URL.pathname keeps a space as %20.
-  const scripts = fileURLToPath(new URL("..", import.meta.url));
-  const done = spawnSync("python3", ["-I", "-c", [
-    "import json, sys",
-    "sys.path.insert(0, sys.argv[1])",
-    "import post_claude_review as pcr",
-    "report, findings = pcr.parse_findings(sys.argv[2])",
-    "review, _ = pcr.build_review(report, findings, {'src/a.py': {1, 2}}, 'abc123', effort='high (a model), 1 batch')",
-    "print(review['body'], end='')"
-  ].join("\n"), scripts, JSON.stringify(findings)], { encoding: "utf8" });
-  assert.equal(done.status, 0, done.stderr);
-  return done.stdout;
-}
+// A body in post_claude_review.cs's layout, every section in it, for an answer with an overview, changes, a file, an advisory,
+// a not-reviewed note, one finding on the diff (src/a.py:1, high) and two outside it (src/x.py:9, low, with a second line that
+// looks like a bullet, and src/y.py:2, with no severity). Written out, since the test can't run the C# script.
+const POSTED_BODY = [
+  "<!-- claude-review -->",
+  "<!-- claude-review:off-diff -->",
+  "### 🟡 Changes recommended",
+  "",
+  "On the diff",
+  "",
+  "<details open><summary><b>1 open issue</b></summary>",
+  "",
+  "- ![High](https://img.shields.io/badge/High-d1242f?style=flat-square) On the diff",
+  "",
+  "</details>",
+  "",
+  "<details><summary><b>What changed in this PR</b></summary>",
+  "",
+  "Adds a cache.",
+  "",
+  "**Changes:**",
+  "",
+  "- Adds the cache.",
+  "- - Starts like a bullet.",
+  "",
+  "| File | Description |",
+  "| --- | --- |",
+  "| `src/a.py` | The cache. |",
+  "",
+  "</details>",
+  "",
+  "**Advisory (not blocking)**",
+  "",
+  "- A stale comment.",
+  "",
+  "**Not reviewed**",
+  "",
+  "- The vendored code.",
+  "",
+  "Findings outside the diff (no thread to resolve, so they hold the merge until the next push gets a fresh review):",
+  "",
+  "- `src/x.py:9`: Leaks the handle",
+  "  - A second line that looks like a bullet.",
+  "- `src/y.py:2`: Wrong default",
+  "",
+  "<sub>Claude Review · Review effort: high (a model), 1 batch</sub>",
+].join("\n");
 
-test("offDiffFindings reads exactly the off-diff bullets of a body in post_claude_review.py's layout", async () => {
-  const body = postedBody({
-    overview: "Adds a cache.",
-    changes: ["Adds the cache.", "- Starts like a bullet."],
-    files: [{ path: "src/a.py", description: "The cache." }],
-    advisory: ["A stale comment."],
-    not_reviewed: "- The vendored code.",
-    findings: [
-      { path: "src/a.py", line: 1, body: "**On the diff**\n\nA thread.", severity: "high" },
-      { path: "src/x.py", line: 9, body: "Leaks the handle\n- A second line that looks like a bullet.", severity: "low" },
-      { path: "src/y.py", line: 2, body: "Wrong default" }
-    ]
-  });
+test("offDiffFindings reads exactly the off-diff bullets of a body in post_claude_review.cs's layout", async () => {
+  const body = POSTED_BODY;
   assert.ok(body.startsWith(CLAUDE_MARKER + "\n" + OFF_DIFF_MARKER + "\n"), body);
   assert.ok(body.includes("open issue") && body.includes("What changed in this PR") && body.includes("<sub>"), body);
 

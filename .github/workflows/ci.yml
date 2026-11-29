@@ -353,7 +353,7 @@ jobs:
       # ruff's bug-finding rules (F and B) over the repo's Python, with the flags the edit-time lint pass (scripts/lint-edited-file.sh)
       # uses: keep the two equal. --isolated, so no config is read.
       - name: Run ruff
-        run: python -m ruff check --isolated --no-cache --select F,B --target-version py312 -- .github/scripts .claude/skills/hardening-review/scripts
+        run: python -m ruff check --isolated --no-cache --select F,B --target-version py312 -- .github/scripts
 
       - name: Run pytest
         run: python -m pytest .github/scripts/tests
