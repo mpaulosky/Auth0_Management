@@ -21,14 +21,13 @@ name: "CodeQL"
       - "**.csproj"
       - ".github/workflows/**"
 
-  # Not a required check, and main's push and weekly runs still cover the
-  # code, so a docs-only PR (such as a release blog PR) skips the analysis.
+  # No path filter: main-rules' code_scanning rule needs CodeQL's results
+  # for every PR's head, so a docs-only PR (such as release.yml's blog PR)
+  # that skipped the analysis could never merge. Both languages use
+  # build-mode none, so the run is cheap.
   pull_request:
     branches:
       - "**"
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
 
   workflow_dispatch:
     inputs:
