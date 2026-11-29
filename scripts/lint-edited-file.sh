@@ -814,7 +814,7 @@ if ((${#skipped[@]} > 0 || ${#notes[@]} > 0)); then
   ((${#missing[@]} == 0)) || note="${missing[*]} not installed"
   if ((${#inside[@]} > 0)); then
     [[ -z "$note" ]] || note+="; "
-    note+="${inside[*]} found only inside the project or on a relative PATH entry, which this hook runs nothing from (install it outside the project, on an absolute PATH entry, such as pnpm add -g markdownlint-cli2 or uv tool install yamllint; the repo-ci-baseline skill's references/git-hooks.md, Edit-time lint, has the rest)"
+    note+="${inside[*]} found only inside the project or on a relative PATH entry, which this hook runs nothing from (install it outside the project, on an absolute PATH entry, such as pnpm add -g markdownlint-cli2 or uv tool install yamllint)"
   fi
   for extra in ${notes[@]+"${notes[@]}"}; do
     [[ -z "$note" ]] || note+="; "

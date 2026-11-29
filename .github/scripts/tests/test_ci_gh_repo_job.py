@@ -1,5 +1,5 @@
-"""Tests for ci.yml's gh-repo job, which judges a PR's tree by its base branch's check_gh_repo.py (mpaulosky/dotfiles#344,
-R46/R61). No GitHub: the job's `run:` steps are read out of the YAML and run in bash against scratch git repos, with a bare
+"""Tests for ci.yml's gh-repo job, which judges a PR's tree by its base branch's check_gh_repo.py. No
+GitHub: the job's `run:` steps are read out of the YAML and run in bash against scratch git repos, with a bare
 repo as `origin`, as the workflow runs them. They need PyYAML (or uvx) and shfmt v3.14 or a later v3 on PATH; the job's
 shfmt install step is not run here, only checked for its pins.
 

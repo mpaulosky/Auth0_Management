@@ -1,4 +1,4 @@
-"""Tests for check_gh_repo.py (mpaulosky/dotfiles#267, mpaulosky/dotfiles#321): every gh command in a repo's own scripts and
+"""Tests for check_gh_repo.py: every gh command in a repo's own scripts and
 skills is told its repository, so a gh command can't reach gh's default repository (a fork, in a fork's clone). No GitHub.
 They run from the repo root (`python -m pytest .github/scripts/tests`); they need shfmt v3.14 or a later v3 on PATH, as the
 checker does.
@@ -18,7 +18,7 @@ import pytest
 # conftest.py puts .github/scripts on sys.path.
 import check_gh_repo
 
-# The longest backslash chain the old line scanner read back (mpaulosky/Application_Factory#52): the tests still cover chains around it, which shfmt reads whole.
+# The longest backslash chain the old line scanner read back: the tests still cover chains around it, which shfmt reads whole.
 LONG_CHAIN = 100
 
 
@@ -289,7 +289,7 @@ def test_main_exits_2_on_a_decode_error_and_escapes_what_it_prints(tmp_path, cap
     assert "\n::error::" not in err
 
 
-# --- mpaulosky/dotfiles#321: the check covers a repo's own scripts and skills ---
+# --- The check covers a repo's own scripts and skills ---
 
 CHECKER = Path(__file__).resolve().parents[1] / "check_gh_repo.py"
 
@@ -417,7 +417,7 @@ def test_check_repo_doesnt_follow_a_symlink_out_of_the_repo(tmp_path):
     # Act
     found = check_gh_repo.check_repo(repo)
 
-    # Assert: refused (mpaulosky/dotfiles#344 R60), and what is outside the root is not read into the report.
+    # Assert: refused, and what is outside the root is not read into the report.
     assert sorted(entry.split(":")[0] for entry in found) == ["scripts/link.sh", "scripts/linked"]
     assert not any("gh pr view" in entry for entry in found)
 
@@ -802,7 +802,7 @@ def test_the_check_imports_nothing_that_reaches_the_network():
 
 
 def test_check_repo_starts_no_process_but_shfmt(tmp_path, monkeypatch):
-    # Arrange: shfmt parses each script (the Application Factory's repo-ci-baseline ADR 0011); nothing else is started.
+    # Arrange: shfmt parses each script; nothing else is started.
     make_repo(tmp_path, {"scripts/x.sh": UNTOLD, ".claude/skills/mine/SKILL.md": "`gh pr list`\n"})
     started = []
     real_popen = subprocess.Popen
@@ -889,7 +889,7 @@ def test_untold_markdown_still_refuses_the_next_line_after_a_marked_one(tmp_path
     assert [line.split(":")[1] for line in found] == ["2"]
 
 
-# --- mpaulosky/dotfiles#339: follow-ups from the review of #336 ---
+# --- Follow-ups from a review of the checker ---
 
 # R50: an extensionless file with no shebang is skipped even when it holds a gh line (the empty file it replaces had none to find).
 @pytest.mark.parametrize("content", ["\n" + UNTOLD, "# notes\n" + UNTOLD, " #!/bin/bash\n" + UNTOLD])
@@ -1234,7 +1234,7 @@ def test_untold_accepts_a_multi_line_substitution_that_is_told_or_never_run(tmp_
 
 
 def test_untold_reads_the_lines_after_a_substitution_that_never_closes_as_code(tmp_path):
-    # Arrange: the first heredoc's $( never closes, so bash stops at a syntax error; the lines from it on are read as code (mpaulosky/Application_Factory#52).
+    # Arrange: the first heredoc's $( never closes, so bash stops at a syntax error; the lines from it on are read as code.
     text = "cat <<A\n$(\nA\ncat <<B\nneeds gh pr list\nB\n"
 
     # Act
@@ -1378,7 +1378,7 @@ def test_check_repo_refuses_a_placeholder_repository_in_a_skill_by_its_relative_
     assert found == [".claude/skills/mine/SKILL.md:4: gh issue list --repo <owner>/<repo>"]
 
 
-# --- mpaulosky/dotfiles#344: hardening of the checker ---
+# --- Hardening of the checker ---
 
 # R49: a wrapper that drops or unsets GH_REPO before gh runs hides gh from the export.
 @pytest.mark.parametrize("command", [
@@ -2097,7 +2097,7 @@ def test_check_repo_escapes_line_breaks_in_the_name_of_a_symlink_it_refuses(tmp_
     ("if false; then\necho \"a\\\" ; fi \"\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
     ("if false; then\necho 'a\\'; fi\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", []),
     ("if false; then\necho $'\\' ; fi '\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
-    ("if false; then\n'a\\' ; fi $\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export (mpaulosky/Application_Factory#52)
+    ("if false; then\n'a\\' ; fi $\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export
     # ${...} is one word, closed or not; a word after it is an argument
     ("if false; then\necho ${x:-a; fi}\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
     ("if false; then\necho ${x; fi\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
@@ -2121,7 +2121,7 @@ def test_check_repo_escapes_line_breaks_in_the_name_of_a_symlink_it_refuses(tmp_
     ("if false; then\necho $(if x; then y; fi)\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
     # a redirect at the start of a command is followed by an argument; {if is one word, { if starts a block
     ("if false; then\n> fi\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
-    ("if false; then\n{if x; then y; fi\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export (mpaulosky/Application_Factory#52)
+    ("if false; then\n{if x; then y; fi\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export
     ("if false; then\n{\tif y; then z; fi\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
     # a ; or & right after ${...} starts a command
     ("if false; then\necho ${x}; fi\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", []),
@@ -2152,7 +2152,7 @@ def test_check_repo_escapes_line_breaks_in_the_name_of_a_symlink_it_refuses(tmp_
     ("if false; then\necho $(a $(b) fi)\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
     ("if false; then\nx=$(if a; then b; fi) fi\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
     ("if false; then\n(echo $(a)) fi\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", []),
-    ("if false; then\n(true) fi $\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export (mpaulosky/Application_Factory#52)
+    ("if false; then\n(true) fi $\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export
     # parentheses nested in arithmetic or an array are skipped too; the contents end at the matching )
     ("if false; then\nx=$(( (fi) ))\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
     ("if false; then\n(( (if) ))\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
@@ -2174,7 +2174,7 @@ def test_check_repo_escapes_line_breaks_in_the_name_of_a_symlink_it_refuses(tmp_
     ("if false; then\narr=( \"a\\\"b)\" ); if true; then\nfi\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [6]),
     ("if false; then\narr=( \\) ; fi )\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
     ("if false; then\na=( \\\nfi )\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [6]),
-    ("if false; then\nx=( $(fi) )\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export (mpaulosky/Application_Factory#52)
+    ("if false; then\nx=( $(fi) )\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export
     # an escaped $ and the second $ of $$ open no ANSI-C quote; a live $ does, and a backslash then escapes the quote
     ("if false; then\necho \\$'a\\' ; if x; then\n:\nfi\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [7]),
     ("if false; then\necho $$'a\\' ; if x; then\n:\nfi\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [7]),
@@ -2189,9 +2189,9 @@ def test_check_repo_escapes_line_breaks_in_the_name_of_a_symlink_it_refuses(tmp_
     ("if false; then\n[[ $x == +(fi) ]]\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
     ("if false; then\ncase $x in @(if|fi)) :;; esac\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
     # a ( that follows a space inside a $( or a subshell is a subshell, and a fi in it is a syntax error
-    ("if false; then\n( (fi) )\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export (mpaulosky/Application_Factory#52)
-    ("if false; then\n$( (fi) )\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export (mpaulosky/Application_Factory#52)
-    ("if false; then\na=( $( (fi) ) )\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export (mpaulosky/Application_Factory#52)
+    ("if false; then\n( (fi) )\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export
+    ("if false; then\n$( (fi) )\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export
+    ("if false; then\na=( $( (fi) ) )\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export
     ("if false; then\ncase x in (a) if y; then z; fi;; esac\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
     # ${...} in an array or arithmetic is stepped over, closed or not; a block that is open at the end of the line goes on in the next
     ("if false; then\narr=( ${x:-)} ; fi )\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
@@ -2212,7 +2212,7 @@ def test_check_repo_escapes_line_breaks_in_the_name_of_a_symlink_it_refuses(tmp_
     ("if false; then\necho \"$(echo \\\")\" ; fi\nexport GH_REPO=o/r\ngh pr view 1\n", []),
     ("if false; then\necho \"$(echo \")\")\" ; fi\nexport GH_REPO=o/r\ngh pr view 1\n", []),
     ("if false; then\necho \"$(echo '\"')\" ; fi\nexport GH_REPO=o/r\ngh pr view 1\n", []),
-    ("if false; then\necho \"$(echo (x) \")\")\" ; fi\nexport GH_REPO=o/r\ngh pr view 1\n", [4]),  # not valid bash: the lines from the syntax error on trust no export (mpaulosky/Application_Factory#52)
+    ("if false; then\necho \"$(echo (x) \")\")\" ; fi\nexport GH_REPO=o/r\ngh pr view 1\n", [4]),  # not valid bash: the lines from the syntax error on trust no export
     # extglob groups with the prefixes ?, * and ! (@ and + are tested above)
     ("if false; then\n[[ $x == ?(fi) ]]\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
     ("if false; then\n[[ $x == *(fi) ]]\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
@@ -2237,9 +2237,9 @@ def test_check_repo_escapes_line_breaks_in_the_name_of_a_symlink_it_refuses(tmp_
     ("false && y ||\nexport GH_REPO=o/r\ngh pr view 1\n", []),
     ("true || y &&\nexport GH_REPO=o/r\ngh pr view 1\n", []),
     # a stray fi is a syntax error
-    ("fi\nexport GH_REPO=o/r\ngh pr view 1\n", [3]),  # not valid bash: the lines from the syntax error on trust no export (mpaulosky/Application_Factory#52)
+    ("fi\nexport GH_REPO=o/r\ngh pr view 1\n", [3]),  # not valid bash: the lines from the syntax error on trust no export
     # a stray elif before any if is a syntax error
-    ("elif x; then\nexport GH_REPO=o/r\ngh pr view 1\n", [3]),  # not valid bash: the lines from the syntax error on trust no export (mpaulosky/Application_Factory#52)
+    ("elif x; then\nexport GH_REPO=o/r\ngh pr view 1\n", [3]),  # not valid bash: the lines from the syntax error on trust no export
     # a { after an argument is an argument; a keyword follows a pipe; an odd run of three backslashes continues the line
     ("if false; then\necho { fi\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
     ("if false; then\necho x | if y; then z; fi\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
@@ -2284,7 +2284,7 @@ def test_untold_reads_a_file_of_continued_lines_in_linear_time(tmp_path):
 
 @pytest.mark.parametrize("chain", [LONG_CHAIN - 1, LONG_CHAIN, LONG_CHAIN + 1, 10 * LONG_CHAIN])
 def test_untold_trusts_the_export_for_a_gh_after_a_continued_chain_of_any_length(tmp_path, chain):
-    # shfmt reads the chain whole, so a long one hides no sudo that drops GH_REPO: the export still tells the gh (mpaulosky/Application_Factory#52).
+    # shfmt reads the chain whole, so a long one hides no sudo that drops GH_REPO: the export still tells the gh.
     found = untold(tmp_path, "export GH_REPO=o/r\n" + "\\\n" * chain + "gh pr view 1\n")
     assert lines_of(found) == []
 
@@ -2309,7 +2309,7 @@ def test_untold_accepts_a_gh_command_told_by_its_own_assignment_after_a_long_cha
     ("export GH_REPO=o/r\n# sudo \\\ngh pr view 1\n", []),
     ("export GH_REPO=o/r\nsudo env \"FOO=a \\\n; \\\n" + "\\\n" * 101 + "\" gh pr view 1\n", [105]),
     ("export GH_REPO=o/r\n" + "x \\\n" * 100 + "gh pr view 1\n", []),
-    # A chain longer than the old scanner read back is read whole: no cut, so the export still tells the gh (mpaulosky/Application_Factory#52).
+    # A chain longer than the old scanner read back is read whole: no cut, so the export still tells the gh.
     ("export GH_REPO=o/r\n" + "x \\\n" * 101 + "gh pr view 1\n", []),
     ("export GH_REPO=o/r\n" + "echo hi; \\\n" * 100 + "gh pr view 1\n", []),
     ("export GH_REPO=o/r\n" + "echo hi; \\\n" * 101 + "gh pr view 1\n", []),
@@ -2341,7 +2341,7 @@ def test_untold_joins_a_line_through_a_hash_inside_a_string_that_spans_lines(tmp
 
 
 @pytest.mark.parametrize("text, refused", [
-    # A string that spans lines closes before a comment ending in a backslash: the comment joins nothing, so its GH_REPO= tells no later gh (mpaulosky/Application_Factory#51).
+    # A string that spans lines closes before a comment ending in a backslash: the comment joins nothing, so its GH_REPO= tells no later gh.
     ("echo \"x \\\ny\" # GH_REPO=o/r \\\ngh pr view 1\n", [3]),
     # The same with a CRLF file.
     ("echo \"x \\\r\ny\" # GH_REPO=o/r \\\r\ngh pr view 1\r\n", [3]),
@@ -2386,7 +2386,7 @@ def test_untold_refuses_a_gh_after_a_long_chain_line_with_a_hash_in_a_string_or_
 @pytest.mark.parametrize("lines, refused_last", [
     # A real comment ending in a backslash in a long chain ends it, and the heredoc header after it is seen: the body's export does not tell the gh.
     (["echo a \\"] + ["x \\"] * LONG_CHAIN + ["# c \\", "cat <<EOF", "export GH_REPO=o/r", "EOF", "gh pr view 1"], True),
-    # A # in a string the first line of a long chain opened is no comment: the string closes, and the export after the chain tells the gh, as bash does (mpaulosky/Application_Factory#52).
+    # A # in a string the first line of a long chain opened is no comment: the string closes, and the export after the chain tells the gh, as bash does.
     (["echo \"a \\"] + ["x \\"] * LONG_CHAIN + ["y '#' \\", "z\"", "export GH_REPO=o/r", "gh pr view 1"], False),
     # An export before the chain still tells a gh after it, as bash does.
     (["export GH_REPO=o/r", "echo a \\"] + ["x \\"] * LONG_CHAIN + ["# c \\", "echo b", "gh pr view 1"], False),
@@ -2414,7 +2414,7 @@ def test_untold_reads_an_export_after_a_long_chain_as_bash_does(tmp_path, lines,
     # A line that continues an earlier one but starts a command (after && ; then at the end of that line) still counts.
     ("echo a && \\\nexport GH_REPO=o/r\ngh pr view 1\n", []),
     ("echo a; \\\nexport GH_REPO=o/r\ngh pr view 1\n", []),
-    # A command after a | runs in a subshell, so its export doesn't reach the gh after it (mpaulosky/Application_Factory#52).
+    # A command after a | runs in a subshell, so its export doesn't reach the gh after it.
     ("echo a | \\\nexport GH_REPO=o/r\ngh pr view 1\n", [3]),
     ("if true; then \\\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", []),
     # After a heredoc body, a case pattern, the end of a loop and the end of a group.
@@ -2482,8 +2482,8 @@ def test_untold_reads_conditions_tests_and_comments_as_bash_does(tmp_path, text,
 
 @pytest.mark.parametrize("text, lines", [
     # fi, else and elif where a condition's then should be are a syntax error
-    ("if x\nfi\nexport GH_REPO=o/r\ngh pr view 1\n", [4]),  # not valid bash: the lines from the syntax error on trust no export (mpaulosky/Application_Factory#52)
-    ("if false\nelse\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export (mpaulosky/Application_Factory#52)
+    ("if x\nfi\nexport GH_REPO=o/r\ngh pr view 1\n", [4]),  # not valid bash: the lines from the syntax error on trust no export
+    ("if false\nelse\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),  # not valid bash: the lines from the syntax error on trust no export
     # a comment on the first or a later line of a condition
     ("if\nfalse # note\nthen\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [6]),
     ("if true &&\ntrue &&\nfalse\nthen\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", []),
@@ -2492,7 +2492,7 @@ def test_untold_reads_conditions_tests_and_comments_as_bash_does(tmp_path, text,
     ("if true\nthen :; else\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [5]),
     # an if that doesn't start its line is judged too
     ("x; if foo ||\nfalse\nthen\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", []),
-    ("{ if false\nthen\nexport GH_REPO=o/r\n}\nfi\ngh pr view 1\n", [6]),  # not valid bash: the lines from the syntax error on trust no export (mpaulosky/Application_Factory#52)
+    ("{ if false\nthen\nexport GH_REPO=o/r\n}\nfi\ngh pr view 1\n", [6]),  # not valid bash: the lines from the syntax error on trust no export
     ("echo x \\\nif false; if x; then\n:\nelse\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", []),
     # a tab after the if, and a comment on the if line, are read as a blank and a comment
     ("if\tfalse; then\nexport GH_REPO=o/r\nfi\ngh pr view 1\n", [4]),
@@ -2516,7 +2516,7 @@ def test_untold_reads_a_file_with_an_if_that_never_has_a_then_in_linear_time(tmp
 
 
 
-# --- mpaulosky/Application_Factory#52: shfmt parses the script; the line scanner's limits are gone ---
+# --- shfmt parses the script; the line scanner's limits are gone ---
 
 NESTED = 'echo "$(echo ' * 60 + '"; fi"' + ')"' * 60
 
@@ -2675,7 +2675,7 @@ def test_untold_reads_a_script_whose_comments_need_too_many_passes_as_one_that_i
     assert lines_of(untold(tmp_path, "export GH_REPO=o/r\ngh pr view 1\n")) == []
 
 
-# --- mpaulosky/Application_Factory#52: edge cases of the tree-reading checker ---
+# --- Edge cases of the tree-reading checker ---
 
 @pytest.mark.parametrize("text, refused", [
     # A valid script shfmt 3.14 doesn't parse at all, its fi joined onto a comment: the comment's backslash is blanked and it parses.
@@ -2789,7 +2789,7 @@ def test_untold_reads_at_most_before_chars_of_a_gh_s_own_command_before_it(tmp_p
 @pytest.mark.parametrize("text, refused", [
     # A long line of gh words each told by the export, after a syntax error and in one command: the first gh past a cap refuses
     # the line. A long line of short told commands the tree reads passes: each gh reads its own command before it, and at most
-    # AFTER_CHARS after it (mpaulosky/Application_Factory#72).
+    # AFTER_CHARS after it.
     ("export GH_REPO=o/r\n(\n" + "gh pr view 1; " * 20000 + "\n", [3]),
     ("export GH_REPO=o/r\necho " + "gh " * 20000 + "\n", [2]),
     ("export GH_REPO=o/r\n" + "gh pr view 1; " * 20000 + "\n", []),
@@ -2835,7 +2835,7 @@ JQ = "'" + ".[] | select(.name == \"x\") | .id, " * 150 + ".id'"
 
 
 @pytest.mark.parametrize("text", [
-    # A told gh with a filter longer than AFTER_CHARS after it (mpaulosky/Application_Factory#72): told by the export, its own
+    # A told gh with a filter longer than AFTER_CHARS after it: told by the export, its own
     # GH_REPO= or its repository, in code and after a syntax error.
     "export GH_REPO=o/r\ngh api repos/o/r/pulls --jq " + JQ + "\n",
     "GH_REPO=o/r gh api repos/o/r/pulls --jq " + JQ + "\n",
@@ -2865,7 +2865,7 @@ def test_untold_refuses_a_gh_whose_judged_words_are_past_after_chars(tmp_path, t
 
 @pytest.mark.parametrize("rest, refused", [
     # A rest with no blank in its first AFTER_CHARS characters is cut to "(" alone: the gh is refused, though the export tells a
-    # bare gh ended by ; or by a redirection (a false refusal, documented in references/gotchas.md). Its 4095, 4096 and 4097
+    # bare gh ended by ; or by a redirection (a known false refusal). Its 4095, 4096 and 4097
     # characters after the gh, the ; or > included.
     (";" + "x" * 4094, []),
     (";" + "x" * 4095, []),
@@ -3071,7 +3071,7 @@ def fake_shfmt(tmp_path, body):
     ("echo v4.0.0\n", "found 'v4.0.0'"),
     ("echo '(devel)'\n", "found '(devel)'"),
     ("echo v3.14\n", "found 'v3.14'"),
-    # A minor version with a leading zero, which the Application Factory's test.sh refuses too.
+    # A minor version with a leading zero.
     ("echo v3.014.0\n", "found 'v3.014.0'"),
     # shfmt --version itself failing: its exit status and what it printed.
     ("echo broken >&2; exit 3\n", "shfmt --version failed with exit 3 ('broken')"),

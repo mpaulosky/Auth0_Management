@@ -1087,7 +1087,7 @@ def check_repo(root):
 
 HINT = ("check_gh_repo.py: export GH_REPO before the first gh command in a script; in a skill write "
         "GH_REPO=owner/repo (or \"${repo:?}\") before each gh command, or give --repo; gh repo's subcommands "
-        "take the repository first. See references/gotchas.md in mpaulosky/dotfiles' repo-ci-baseline skill.")
+        "take the repository first.")
 
 
 def main(argv):

@@ -308,7 +308,7 @@ for entry in "$repo/node_modules/.bin" "link" "node_modules/.bin"; do
   p=()
   [[ $STATUS -eq 0 ]] || p+=("exit $STATUS, want 0 (not installed)")
   ! log_has "local-markdownlint " || p+=("the copy inside the repo ran")
-  [[ "$(system_message "$STDOUT")" == *"markdownlint-cli2 found only inside the project or on a relative PATH entry, which this hook runs nothing from (install it outside the project, on an absolute PATH entry, such as pnpm add -g markdownlint-cli2 or uv tool install yamllint; the repo-ci-baseline skill's references/git-hooks.md, Edit-time lint, has the rest)"* ]] \
+  [[ "$(system_message "$STDOUT")" == *"markdownlint-cli2 found only inside the project or on a relative PATH entry, which this hook runs nothing from (install it outside the project, on an absolute PATH entry, such as pnpm add -g markdownlint-cli2 or uv tool install yamllint)"* ]] \
     || p+=("no found-inside note with its remedy: $STDOUT")
   [[ "$(system_message "$STDOUT")" != *"not installed"* ]] || p+=("said not installed: $STDOUT")
   check "a markdownlint-cli2 on PATH inside the repo ($entry) is refused, and the note says so with the remedy" ${p[@]+"${p[@]}"}
