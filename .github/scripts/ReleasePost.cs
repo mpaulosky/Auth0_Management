@@ -123,7 +123,7 @@ static class ReleasePost
 	// Dependency bumps get the deterministic sections only: a summary of a version bump adds nothing the title doesn't say.
 	static readonly HashSet<string> NoSummaryAuthors = ["dependabot[bot]"];
 
-	static readonly string[] Areas = ["src/", "tests/", ".github/", ".sandcastle/", "docs/"];
+	static readonly string[] Areas = ["src/", "tests/", ".github/", "docs/"];
 	const string OtherArea = "other";
 
 	// Lock files are noise, and the rest are written by this script.
