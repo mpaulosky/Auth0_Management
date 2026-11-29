@@ -31,6 +31,7 @@ Both still come before any Auth0 feature work. The rest of ADR 0004 stands.
 ## Consequences
 
 - No deprecation suppression is added or tracked; ADR 0004's consequence about scoped suppressions no longer applies.
-- Aspire's major updates reach Dependabot again once `chore/remove-aspire-ignore` merges. They are never auto-merged, so each one is reviewed by hand.
+- Aspire's major updates reach Dependabot again once `chore/remove-aspire-ignore` merges. `dependabot-auto-merge.yml` never arms auto-merge for them,
+  and `pr-automerge.yml` holds them for a person once #35 merges, so each one is reviewed by hand; the ignore comes off only after #35.
 - The framework pin test comes with the .NET 11 chore, not with #24.
 - Until the .NET 11 chore lands, the projects stay on `net10.0` while `global.json` pins the 11.0.100 SDK.

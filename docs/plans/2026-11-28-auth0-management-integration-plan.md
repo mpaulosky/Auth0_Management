@@ -506,8 +506,11 @@ build; Aspire 17 then moved on its own in #24, merged as `9588144`, and [ADR 001
 [ADR 0004](../adr/0004-target-dotnet-11-csharp-15-and-aspire-17.md) to match. The Dependabot major-update gate, #23, merged as
 `8028f92`, CodeQL on every pull request, #26, as `635fe75`, and the release blogs, #22 and #29, as `8303d12` and `e682282`.
 Open: `chore/remove-aspire-ignore`.
-Auto-merge is on for the repo. Since #23, `dependabot-auto-merge.yml` arms it only for Dependabot's semver-patch and semver-minor
-updates; major updates are held for a person, and the user arms any other PR by hand.
+Auto-merge is on for the repo. `dependabot-auto-merge.yml` arms it only for Dependabot's semver-patch and semver-minor updates (#23),
+and `release.yml` and `backfill-blog-posts.yml` arm it for their own docs PRs. `pr-automerge.yml` squash-merges any other same-repo PR
+once its required checks pass, its head is reviewed and its threads are resolved. As of `399f999` that includes a Dependabot major
+update once Copilot has reviewed it; #35 (`chore/automerge-hold-dependabot`) holds those for a person, so it merges before
+`chore/remove-aspire-ignore` (#34).
 
 Phases 5 and 3 were folded into #11 because phase 2 couldn't pass the required checks alone: zizmor raised `dangerous-triggers` on
 `squad-heartbeat.yml`'s `pull_request_target`, which phase 5 fixes, and the Test Suite needed phase 3's `CONTEXT.md`. Both were
