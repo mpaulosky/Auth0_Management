@@ -15,8 +15,15 @@ sealed record Ran(int? Code, byte[] Stdout, byte[] Stderr)
 // Runs a process with its arguments as given (no shell), in a folder, with an environment and stdin of the caller's choosing.
 static class Tool
 {
-	// Variables that would let the caller's own build, test or CI context reach a child: MSBuild's, the test platform's and the runner's.
-	static readonly string[] InheritedPrefixes = ["MSBUILD", "MSBuild", "TESTINGPLATFORM_", "DOTNET_HOST_PATH"];
+	// Variables that would let the caller's own build, test or CI context reach a child: MSBuild's, the test platform's and the runner's,
+	// and the code coverage profiler's. `dotnet test --coverage` attaches the profiler through these, and a child that kept them would
+	// be instrumented too, putting the scripts it runs into this project's coverage report.
+	static readonly string[] InheritedPrefixes =
+	[
+		"MSBUILD", "MSBuild", "TESTINGPLATFORM_", "DOTNET_HOST_PATH",
+		"CODE_COVERAGE_", "CORECLR_ENABLE_PROFILING", "CORECLR_PROFILER", "COR_ENABLE_PROFILING", "COR_PROFILER",
+		"MicrosoftInstrumentationEngine_",
+	];
 
 	// The caller's environment without the variables a build started by `dotnet test` passes down.
 	public static Dictionary<string, string> CleanEnvironment()
