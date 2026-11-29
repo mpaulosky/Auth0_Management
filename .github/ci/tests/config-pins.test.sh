@@ -76,13 +76,13 @@ unmatched() {
 SANDCASTLE_EXEMPT=(
   .github/ci/tests/config-pins.test.sh
   scripts/tests/watch-pr.test.sh
-  docs/adr/0002-unattended-sandcastle-on-a-hosted-runner.md  # its title
-  docs/adr/0013-no-sandcastle-for-now.md                     # its title
-  docs/adr/README.md                                         # the index of those two titles
-  docs/plans/2026-11-28-auth0-management-integration-plan.md # D4's row in its decisions table
-  .github/ci/tests/check-blog-posts.test.sh                  # its case that a post naming it fails
-  .github/scripts/tests/pr-automerge.test.mjs                # its test that the sandcastle:needs-human label holds nothing
-  .github/scripts/tests/test_check_gh_repo.py                # a .sandcastle/ path among its fixture files
+  docs/adr/0002-unattended-sandcastle-on-a-hosted-runner.md         # its title
+  docs/adr/0013-no-sandcastle-for-now.md                            # its title
+  docs/adr/README.md                                                # the index of those two titles
+  docs/plans/2026-11-28-auth0-management-integration-plan.md        # D4's row in its decisions table
+  .github/ci/tests/check-blog-posts.test.sh                         # its case that a post naming it fails
+  .github/scripts/tests/pr-automerge.test.mjs                       # its test that the sandcastle:needs-human label holds nothing
+  .github/scripts/tests/test_check_gh_repo.py                       # a .sandcastle/ path among its fixture files
   tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Sections.cs # a slug of an old PR title
   # PR #11's post, which records its removal (sandcastle.yml and the label)
   docs/blogs/2026-11-29-pr-11-chore-standardize-on-the-repo-ci-baseline-template-phases-1-2-3-and-5.md
