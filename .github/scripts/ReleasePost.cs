@@ -2266,7 +2266,7 @@ static class ReleasePost
 	// docs/README.md links
 
 	// README.md links by path from the repository root (docs/blogs/post.md, src/Web); copied verbatim into docs/ they would resolve one
-	// directory too deep. From TicketManager#104.
+	// directory too deep.
 
 	// What follows an inline link's destination: an optional "title", 'title' or (title), then the closing parenthesis. As in LinkSpace, each
 	// space between them may hold a line ending and the next line's containers.

@@ -90,7 +90,7 @@ check "the file opens with the generated header" first_line_is "<!-- Generated f
 check "the skill's front matter is dropped (name)" target_lacks "^name: code-review"
 check "the skill's front matter is dropped (description)" target_lacks "^description:"
 check "the skill's body is kept" target_has_line "- Check the thing."
-# The exact text is the contract the repos that already carry the file rely on: Blazor-Server's and auth0-management-app's are byte-identical to it.
+# The exact text is the contract: --check compares the committed .github/copilot-instructions.md with it.
 check "the whole file is the header, a blank line, then the body without front matter or its blank line" \
   target_is "$expected_header"$'\n\n# Rules\n\n- Check the thing.'
 run --check

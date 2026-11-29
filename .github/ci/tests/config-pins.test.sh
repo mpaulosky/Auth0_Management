@@ -39,6 +39,16 @@ unnamed() {
     return 1
   }
 }
+# unmatched <perl-regex> <file>...: true when no tracked file but the ones given matches the regex.
+unmatched() {
+  local regex="$1" hits
+  shift
+  hits="$(git -C "$ROOT" grep -lIP -- "$regex" -- . ':!.squad' ':!.claude' "${@/#/:!}" || true)"
+  [[ -z "$hits" ]] || {
+    echo "     matched in: ${hits//$'\n'/ }"
+    return 1
+  }
+}
 
 [[ "$(tr -d '[:space:]' < "$ROOT/.github/ci/coverage-threshold")" == 95 ]]
 result "D6: .github/ci/coverage-threshold is 95" $?
@@ -108,6 +118,20 @@ unnamed Application_Factory .github/ci/tests/config-pins.test.sh
 result "nothing tracked links an mpaulosky/Application_Factory issue" $?
 unnamed mpaulosky/dotfiles .github/ci/tests/config-pins.test.sh
 result "nothing tracked names mpaulosky/dotfiles" $?
+# The repo is self-contained: no comment points at another of the owner's repos, or an issue or PR in one.
+# Third-party citations (dependabot/dependabot-core#15904 in pnpm-workspace.yaml) are fine.
+unmatched '(?i)\b(IssueTracker|IssueManager|TicketManager|atelier-store|auth0-management-app)\b' \
+  .github/ci/tests/config-pins.test.sh
+result "nothing tracked names IssueTracker, IssueManager, TicketManager, atelier-store or auth0-management-app" $?
+unmatched '\b(Blazor-Server|mpaulosky/(?!Auth0_Management\b)[\w.-]+) ?#[0-9]' .github/ci/tests/config-pins.test.sh
+result "nothing tracked cites a Blazor-Server or other mpaulosky repo's issue or PR" $?
+# Left for the D10 rebrand: HomePage.razor's View on GitHub link and HomePageTests.cs's test of it. Fixture data:
+# the repository URLs CommitLabelTests.cs, FooterTests.cs and ReleaseLabelTests.cs parse.
+unmatched 'github\.com[/:]mpaulosky/(?!Auth0_Management\b)' .github/ci/tests/config-pins.test.sh \
+  src/UI/Components/Features/Home/HomePage.razor tests/UI.Tests.Unit/Components/Features/Home/HomePageTests.cs \
+  tests/UI.Tests.Unit/Components/Layout/CommitLabelTests.cs tests/UI.Tests.Unit/Components/Layout/FooterTests.cs \
+  tests/UI.Tests.Unit/Components/Layout/ReleaseLabelTests.cs
+result "nothing tracked but the D10 HomePage link and the label fixtures links another mpaulosky repo" $?
 gone GitVersion.yml
 result "no GitVersion.yml: release.yml computes the version from the semver: labels" $?
 [[ -f "$ROOT/docs/.nojekyll" && -f "$ROOT/docs/blogs/README.md" ]]

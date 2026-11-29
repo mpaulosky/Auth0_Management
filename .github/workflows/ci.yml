@@ -483,11 +483,11 @@ jobs:
         # none is a test project, since a skipped matrix would pass "Test Suite".
         run: dotnet run --no-build --file .github/scripts/discover_tests.cs -- --output "$GITHUB_OUTPUT"
 
-  # Each matrix job restores and builds its own test project. Measured on
-  # IssueTracker#144: sharing the build job's output (with --no-build) saved nothing,
-  # because packing and downloading it costs as much as the build, and one
-  # job running every project used 60% fewer runner-minutes but took about
-  # 1.5 minutes longer. So the matrix stays, with no build cache.
+  # Each matrix job restores and builds its own test project. Sharing the
+  # build job's output (with --no-build) saves nothing, because packing and
+  # downloading it costs as much as the build, and one job running every
+  # project uses fewer runner-minutes but takes longer. So the matrix stays,
+  # with no build cache.
   test:
     if: ${{ needs.discover-tests.outputs.has_tests == 'true' }}
     name: "Tests: ${{ matrix.test_name }}"
@@ -568,8 +568,8 @@ jobs:
 
       - name: Install Playwright browsers
         if: ${{ matrix.requires_playwright }}
-        # A hung install held IssueManager#260 for the job's 45 minutes;
-        # it normally takes a minute or two, so fail fast and rerun instead.
+        # A hung install would hold the job for its full 45 minutes; it
+        # normally takes a minute or two, so fail fast and rerun instead.
         timeout-minutes: 10
         env:
           PROJECT_PATH: ${{ matrix.project_path }}

@@ -14,14 +14,13 @@
 // path, one per line, so the hook tests the same projects CI does. --list prints nothing else on stdout: its messages go to stderr.
 //
 // A project is a test project when IsTestProject resolves to true, read the way MSBuild imports it: the .csproj's own value wins, then the
-// nearest Directory.Build.props above it (atelier-store sets it once in tests/Directory.Build.props). MSBuild imports only that nearest
-// file, so a parent one counts only when the nearest imports it (the usual GetPathOfFileAbove('Directory.Build.props', ...) line). Helper
-// libraries such as IssueTracker's TestingSupport.Library set neither, so they're skipped.
+// nearest Directory.Build.props above it. MSBuild imports only that nearest file, so a parent one counts only when the nearest imports it
+// (the usual GetPathOfFileAbove('Directory.Build.props', ...) line). A helper library that sets neither is skipped.
 //
-// A Condition on IsTestProject or its PropertyGroup is evaluated against the project's name when it has one of the shapes the repos use,
-// optionally negated with !: $(MSBuildProjectName.Contains('x')), .StartsWith('x'), .EndsWith('x'), or '$(MSBuildProjectName)' == 'x'
-// (or !=). Blazor-Server sets it in its root Directory.Build.props only where $(MSBuildProjectName.Contains('.Tests')), so a helper library
-// under tests/ stays out. Any other Condition is logged as a notice (on stderr with --list) and counts as holding.
+// A Condition on IsTestProject or its PropertyGroup is evaluated against the project's name when it has one of these shapes, optionally
+// negated with !: $(MSBuildProjectName.Contains('x')), .StartsWith('x'), .EndsWith('x'), or '$(MSBuildProjectName)' == 'x' (or !=). This
+// repo's root Directory.Build.props sets it only where $(MSBuildProjectName.Contains('.Tests')), so a helper library under tests/ whose
+// name lacks .Tests stays out. Any other Condition is logged as a notice (on stderr with --list) and counts as holding.
 //
 // The projects are every name ending in .csproj under tests/, in pathlib's sorted order (by path part, so tests/a/x.csproj comes before
 // tests/a-b/x.csproj); a symlinked folder is not searched. A repo with no projects under tests/ gets has_tests=false, so the test matrix

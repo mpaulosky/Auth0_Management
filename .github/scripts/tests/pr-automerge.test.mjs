@@ -1511,7 +1511,7 @@ test("merges on Claude's review of the head when Copilot only posted its quota n
 // records the ask in a PR comment, and reads back whether the request registered.
 // A request that fails or doesn't register, or is answered with the quota note,
 // brings review:claude in at once; a record 30 seconds old with nothing pending
-// does the same. Copilot isn't asked again for the PR. This replaces #318's grace.
+// does the same. Copilot isn't asked again for the PR.
 const COPILOT_PENDING = {
   totalCount: 1,
   nodes: [{ requestedReviewer: { __typename: "Bot", login: "copilot-pull-request-reviewer" } }]
