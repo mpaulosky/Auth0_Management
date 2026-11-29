@@ -21,10 +21,11 @@ public partial class AdrLinkTests
 
 	private static readonly string AdrDirectory = Path.Combine(RepositoryRoot, "docs", "adr");
 
-	// Squad owns .squad/ and rewrites it on upgrade, and .claude/ holds other checkouts, so neither is scanned.
+	// Squad owns .squad/ and rewrites it on upgrade, and .claude/ holds other checkouts, so neither is scanned; the
+	// rest are gitignored build, package and IDE folders.
 	private static readonly HashSet<string> s_skippedDirectories = new(StringComparer.Ordinal)
 	{
-		".git", ".claude", ".squad", "node_modules", "bin", "obj", "TestResults",
+		".git", ".claude", ".squad", ".vs", ".idea", "node_modules", "bin", "obj", "TestResults",
 	};
 
 	private static readonly HashSet<string> s_scannedExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -94,6 +95,82 @@ public partial class AdrLinkTests
 		missing.Should().BeEmpty("every ADR number cited in src/ or tests/ must have a record in docs/adr");
 	}
 
+	[Theory]
+	[InlineData("docs", "[ADR](adr/9999-missing.md)")]
+	[InlineData("docs/plans", "[ADR](../adr/9999-missing.md#context)")]
+	[InlineData("docs/adr", "[ADR](./9999-missing.md)")]
+	// Split so that RepositoryFiles_AdrFileLinks_ResolveToARecord, which scans this file, doesn't see a broken link.
+	[InlineData("", "[ADR](docs/" + "adr/9999-missing.md)")]
+	public void FindUnresolvedAdrLinks_LinkToAMissingRecord_IsReported(string linkingDirectory, string markdown)
+	{
+		// Act
+		List<string> unresolved =
+			FindUnresolvedAdrLinks(Path.Combine(RepositoryRoot, linkingDirectory), markdown);
+
+		// Assert
+		unresolved.Should().ContainSingle().Which.Should().EndWith("9999-missing.md");
+	}
+
+	[Theory]
+	[InlineData("docs", "[ADR](adr/0003-scope-is-viewing-users-and-assigning-roles.md)")]
+	[InlineData("docs/plans", "[ADR](../adr/0003-scope-is-viewing-users-and-assigning-roles.md#context)")]
+	[InlineData("docs/adr", "[ADR](0003-scope-is-viewing-users-and-assigning-roles.md)")]
+	[InlineData("", "[ADR](docs/adr/0003-scope-is-viewing-users-and-assigning-roles.md)")]
+	public void FindUnresolvedAdrLinks_LinkToARecord_IsNotReported(string linkingDirectory, string markdown)
+	{
+		// Act
+		List<string> unresolved =
+			FindUnresolvedAdrLinks(Path.Combine(RepositoryRoot, linkingDirectory), markdown);
+
+		// Assert
+		unresolved.Should().BeEmpty();
+	}
+
+	[Fact]
+	public void MarkdownFiles_RelativeAdrLinks_ResolveFromTheLinkingFile()
+	{
+		// Arrange
+		List<string> missing = [];
+
+		// Act
+		foreach (string file in EnumerateScannedFiles(RepositoryRoot)
+			.Where(path => string.Equals(Path.GetExtension(path), ".md", StringComparison.OrdinalIgnoreCase)))
+		{
+			foreach (string target in FindUnresolvedAdrLinks(Path.GetDirectoryName(file)!, File.ReadAllText(file)))
+			{
+				missing.Add($"{Path.GetRelativePath(RepositoryRoot, file)} -> {target}");
+			}
+		}
+
+		// Assert
+		missing.Should().BeEmpty("every relative Markdown link to an ADR must resolve from the file that holds it");
+	}
+
+	// Returns the target of each Markdown link to an NNNN-*.md record in an adr/ folder (or, from docs/adr itself, a
+	// bare sibling) that doesn't resolve to a file when read relative to the linking file's directory.
+	private static List<string> FindUnresolvedAdrLinks(string linkingDirectory, string markdown)
+	{
+		bool fromAdrDirectory = string.Equals(Path.GetFullPath(linkingDirectory).TrimEnd(Path.DirectorySeparatorChar),
+			AdrDirectory, StringComparison.Ordinal);
+		List<string> unresolved = [];
+
+		foreach (Match link in RelativeAdrLinkPattern().Matches(markdown))
+		{
+			string target = link.Groups["target"].Value;
+			bool inAdrFolder = target.StartsWith("adr/", StringComparison.Ordinal) ||
+				target.Contains("/adr/", StringComparison.Ordinal);
+			string siblingName = target.StartsWith("./", StringComparison.Ordinal) ? target[2..] : target;
+			bool isSibling = fromAdrDirectory && !siblingName.Contains('/', StringComparison.Ordinal);
+
+			if ((inAdrFolder || isSibling) && !File.Exists(Path.GetFullPath(Path.Combine(linkingDirectory, target))))
+			{
+				unresolved.Add(target);
+			}
+		}
+
+		return unresolved;
+	}
+
 	private static IEnumerable<string> EnumerateScannedFiles(string directory)
 	{
 		foreach (string file in Directory.EnumerateFiles(directory))
@@ -123,6 +200,10 @@ public partial class AdrLinkTests
 
 	[GeneratedRegex(@"\]\((?:\./)?(?<file>\d{4}-[A-Za-z0-9.-]+?\.md)[)#]")]
 	private static partial Regex SiblingAdrLinkPattern();
+
+	// A relative Markdown link target (no scheme) whose file name is an NNNN-*.md record, ending at ')' or a '#' anchor.
+	[GeneratedRegex(@"\]\((?<target>(?:[A-Za-z0-9._-]+/)*\d{4}-[A-Za-z0-9.-]+?\.md)[)#]")]
+	private static partial Regex RelativeAdrLinkPattern();
 
 	[GeneratedRegex(@"^\d{4}-[a-z0-9-]+\.md$")]
 	private static partial Regex AdrFileNamePattern();
