@@ -39,9 +39,10 @@ to call it. It is never the Sign-in application, and it gets only the Management
 _Avoid_: Service account, API key, backend app
 
 **Management scope**:
-A permission granted to the M2M application on the Management API, such as `read:users`, `read:roles`, `read:role_members` and `update:users`.
-Auth0 requires `update:users` to assign and to remove a user's roles, even though it would also allow profile edits; the app's own ports
-are what keep it to assignment. The minimum set is settled on the dev tenant before the Management API work is signed off.
+A permission granted to the M2M application on the Management API, such as `read:users`, `read:roles` and `read:role_members`.
+Assigning and removing a user's roles needs `update:users` and/or the `*:role_members` scopes (`create:role_members`,
+`delete:role_members`), to be settled on the dev tenant before S0 sign-off. Whatever the set, the app's own ports, not the scopes,
+are what keep it to viewing and assignment.
 _Avoid_: Permission (that word is for Role permissions, which are out of scope), grant
 
 **User**:
