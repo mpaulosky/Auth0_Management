@@ -102,6 +102,16 @@ Code in the UI project's `UI.Security` namespace, such as `LocalReturnUrl`, that
 See [ADR 0007](docs/adr/0007-ui-security-holds-cross-cutting-code.md).
 _Avoid_: Shared slice, security slice
 
+**Theme**:
+The visitor's chosen rendering mode: Light, Dark or System, which follows the OS `prefers-color-scheme` and is the default.
+It is kept in the `theme` cookie and set through the `Features/Themes/` slice.
+_Avoid_: Dark mode (that is one Theme), Palette (that is the accent hue)
+
+**Palette**:
+The accent-colour hue the visitor picks for the UI, one of Tailwind's hue scales other than the grays, with Blue as the default.
+It is kept in the `palette` cookie and set through the `Features/Palettes/` slice.
+_Avoid_: Theme (that is light or dark), colour scheme
+
 **Release**:
 A published, versioned snapshot of the Generated App (`vX.Y.Z`), cut each time a change merges to `main`.
 The footer shows the Release the running build is, or the nearest Release before it.
