@@ -16,13 +16,14 @@ public sealed partial class PostClaudeReviewTests
 
 		public string Gh => System.IO.Path.Combine(Path, "gh");
 
-		// script, when given, is the gh's body instead.
+		// script, when given, is the gh's body instead. gh is a link to the checked-in FailingGh/gh, which sources the body from gh.sh.
+		// Writing an executable and running it would race: a process forked for a parallel test, in the window before its exec, holds
+		// the write handle the File call had open, and running the file then fails with ETXTBSY ("Text file busy"). The test host
+		// writes only gh.sh, which is read rather than run, and never opens the file it runs for writing.
 		public FailingGh(string? script = null)
 		{
-			File.WriteAllText(Gh, "#!/bin/sh\n" + (script ?? "echo '::warning::from gh' >&2\necho '::error::from gh' >&2\nexit 1\n"));
-			// The scripts run on Linux runners; the guard is for the analyzer.
-			if (!OperatingSystem.IsWindows())
-				File.SetUnixFileMode(Gh, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+			File.WriteAllText(Gh + ".sh", script ?? "echo '::warning::from gh' >&2\necho '::error::from gh' >&2\nexit 1\n");
+			File.CreateSymbolicLink(Gh, Repo.Path("tests", "Scripts.Tests.Unit", "PostClaudeReview", "FailingGh", "gh"));
 		}
 
 		public void Dispose() => Directory.Delete(Path, true);
