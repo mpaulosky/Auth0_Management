@@ -73,8 +73,13 @@ result "yamllint leaves 78-pytest's .venv-tests/ alone" $?
 [[ ! -e "$ROOT/.github/workflows/sandcastle.yml" ]]
 result "D4: there is no Sandcastle workflow" $?
 # The two suites that check a Sandcastle label or marker now means nothing are the only ones left to name it.
-unnamed Sandcastle .github/ci/tests/config-pins.test.sh scripts/tests/watch-pr.test.sh
-result "D4: nothing else tracked names Sandcastle" $?
+SANDCASTLE_EXEMPT=(
+  .github/ci/tests/config-pins.test.sh
+  scripts/tests/watch-pr.test.sh
+)
+pin_sandcastle() { unnamed Sandcastle "${SANDCASTLE_EXEMPT[@]}"; }
+pin_sandcastle
+result "D4: nothing tracked but the files SANDCASTLE_EXEMPT lists names Sandcastle" $?
 # The needs-human hold is gone, so nothing describes a hand-back. pr-automerge.test.mjs's test that a
 # sandcastle:needs-human label no longer holds a PR says so in its name.
 unmatched '(?i)\bhand(ed)?[- ]?back' .github/ci/tests/config-pins.test.sh .github/scripts/tests/pr-automerge.test.mjs
@@ -87,8 +92,12 @@ unnamed gate-checks .github/ci/tests/config-pins.test.sh
 result "nothing tracked names gate-checks" $?
 gone .github/workflows/owned-files.yml .github/scripts/check_owned_files.py .github/scripts/tests/test_check_owned_files.py
 result "no Owned-files check: the repo owns every file it has" $?
-unnamed check_owned_files .github/ci/tests/config-pins.test.sh
-result "nothing tracked names check_owned_files" $?
+CHECK_OWNED_FILES_EXEMPT=(
+  .github/ci/tests/config-pins.test.sh
+)
+pin_check_owned_files() { unnamed check_owned_files "${CHECK_OWNED_FILES_EXEMPT[@]}"; }
+pin_check_owned_files
+result "nothing tracked but the files CHECK_OWNED_FILES_EXEMPT lists names check_owned_files" $?
 unnamed baseline:apply .github/ci/tests/config-pins.test.sh
 result "nothing tracked names the baseline:apply label" $?
 gone .github/scripts/release_queue.py .github/scripts/draft_release.py .github/scripts/release_post.py \
@@ -112,14 +121,23 @@ unnamed template/owned .github/ci/tests/config-pins.test.sh
 result "nothing tracked names a template/owned/ path" $?
 unnamed "identical cop" .github/ci/tests/config-pins.test.sh
 result "Claude Review leaves out no identical copies of a Template file" $?
-unnamed re-Apply .github/ci/tests/config-pins.test.sh
-result "nothing tracked names a re-Apply" $?
+RE_APPLY_EXEMPT=(
+  .github/ci/tests/config-pins.test.sh
+)
+pin_re_apply() { unnamed re-Apply "${RE_APPLY_EXEMPT[@]}"; }
+pin_re_apply
+result "nothing tracked but the files RE_APPLY_EXEMPT lists names a re-Apply" $?
 unnamed reapply.sh .github/ci/tests/config-pins.test.sh
 result "nothing tracked names reapply.sh" $?
 unnamed references/tokens.md .github/ci/tests/config-pins.test.sh
 result "nothing tracked points at the skill's references/tokens.md" $?
-unnamed .sandcastle/ .github/ci/tests/config-pins.test.sh .github/scripts/tests/test_check_gh_repo.py
-result "nothing tracked names .sandcastle/ but a test_check_gh_repo.py fixture" $?
+SANDCASTLE_DIR_EXEMPT=(
+  .github/ci/tests/config-pins.test.sh
+  .github/scripts/tests/test_check_gh_repo.py
+)
+pin_sandcastle_dir() { unnamed .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"; }
+pin_sandcastle_dir
+result "nothing tracked but the files SANDCASTLE_DIR_EXEMPT lists names .sandcastle/" $?
 ! grep -q Template "$ROOT/.github/workflows/claude-review.yml" "$ROOT/.github/workflows/pr-automerge.yml" \
   "$ROOT/scripts/tests/lint-edited-file.test.sh"
 result "claude-review.yml, pr-automerge.yml and lint-edited-file.test.sh name no Template" $?
@@ -177,6 +195,81 @@ result "docs/index.html opens and closes its <main>" $?
 awk '/^\[/ { in_section = ($0 == "[docs/index.html]") } in_section && $0 == "indent_style = space" { found = 1 } END { exit !found }' \
   "$ROOT/.editorconfig"
 result ".editorconfig indents docs/index.html with spaces, as ReleasePost.cs writes it" $?
+
+# still_named <text> <path>...: true when each path that is tracked still names the text, so no exemption outlives
+# its reason. Paths a later branch adds (the ADRs, the plan, the parity cases) are skipped until they're tracked.
+still_named() {
+  local text="$1" path stale=()
+  shift
+  for path in "$@"; do
+    [[ -n "$(git -C "$ROOT" ls-files -- "$path")" ]] || continue
+    git -C "$ROOT" grep -qF -- "$text" -- "$path" || stale+=("$path")
+  done
+  [[ ${#stale[@]} -eq 0 ]] || {
+    echo "     no longer names $text: ${stale[*]}"
+    return 1
+  }
+}
+still_named Sandcastle "${SANDCASTLE_EXEMPT[@]}"
+result "every file SANDCASTLE_EXEMPT lists still names Sandcastle" $?
+still_named .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"
+result "every file SANDCASTLE_DIR_EXEMPT lists still names .sandcastle/" $?
+still_named check_owned_files "${CHECK_OWNED_FILES_EXEMPT[@]}"
+result "every file CHECK_OWNED_FILES_EXEMPT lists still names check_owned_files" $?
+still_named re-Apply "${RE_APPLY_EXEMPT[@]}"
+result "every file RE_APPLY_EXEMPT lists still names re-Apply" $?
+
+# The ADR and plan exemptions, on scratch repos: each of the four pins above passes on just the files it lists, and
+# still fails on any other file naming its word, a new ADR or another plan included.
+# planted <scratch> <pin function> <path> <text>: the pin's exit with only <path>, holding <text>, tracked in a new
+# repo under <scratch>.
+planted() {
+  local repo="$1/$2-${3//\//-}"
+  mkdir -p "$repo/$(dirname "$3")"
+  git -C "$repo" init -q
+  echo "$4" > "$repo/$3"
+  git -C "$repo" add -A
+  (ROOT="$repo" && "$2" > /dev/null)
+}
+ADR=docs/adr
+PLAN_FILE=docs/plans/2026-11-28-auth0-management-integration-plan.md
+# Each pin, its word, and the docs/ files it exempts.
+EXEMPTION_CASES=(
+  "pin_sandcastle Sandcastle $ADR/0002-unattended-sandcastle-on-a-hosted-runner.md $ADR/0013-no-sandcastle-for-now.md
+    $ADR/README.md $PLAN_FILE"
+  "pin_sandcastle_dir .sandcastle/ $ADR/0002-unattended-sandcastle-on-a-hosted-runner.md
+    $ADR/0013-no-sandcastle-for-now.md $PLAN_FILE"
+  "pin_check_owned_files check_owned_files $ADR/0014-auth0-management-owns-its-ci-hooks-and-checks.md"
+  "pin_re_apply re-Apply $ADR/0012-squad-is-kept-alongside-the-baseline.md
+    $ADR/0014-auth0-management-owns-its-ci-hooks-and-checks.md"
+)
+exemptions() {
+  local scratch case pin word path exempt all=() others
+  scratch="$(mktemp -d)" || return 1
+  for case in "${EXEMPTION_CASES[@]}"; do
+    read -r -d '' pin word exempt <<< "$case"
+    for path in $exempt; do all+=("$path"); done
+  done
+  for case in "${EXEMPTION_CASES[@]}"; do
+    read -r -d '' pin word exempt <<< "$case"
+    # Another pin's exemptions aren't this one's.
+    others=()
+    for path in "${all[@]}"; do
+      [[ " ${exempt//$'\n'/ } " == *" $path "* || " ${others[*]} " == *" $path "* ]] || others+=("$path")
+    done
+    for path in docs/notes.md "$ADR/0099-a-new-decision.md" "$ADR/README-draft.md" \
+      docs/plans/2026-12-01-another-plan.md "${others[@]}"; do
+      planted "$scratch" "$pin" "$path" "We dropped $word."
+      result "$pin still fails on $path naming $word" "$((! $?))"
+    done
+    for path in $exempt; do
+      planted "$scratch" "$pin" "$path" "We dropped $word."
+      result "$pin passes on $path naming $word" $?
+    done
+  done
+  rm -rf "$scratch"
+}
+exemptions
 
 echo
 echo "config pins: $PASSED passed, $FAILED failed"
