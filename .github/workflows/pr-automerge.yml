@@ -182,7 +182,6 @@ name: PR Auto-Merge
       - "PR Review Submitted"
       - "Claude Review"
       - "Copilot Review Sync"
-      - "repo-ci-baseline Template"
     types: [completed]
   # Resolving a review thread has no Actions trigger, so a PR whose last
   # blocker was an open thread is picked up by this sweep. Off the round
