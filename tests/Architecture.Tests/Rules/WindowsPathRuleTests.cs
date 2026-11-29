@@ -96,30 +96,31 @@ public class WindowsPathRuleTests
 	}
 
 	[Fact]
-	public void FindViolations_PathAtMaxPath_IsNotReported()
+	public void FindViolations_PathAtTrackedPathLimit_IsNotReported()
 	{
-		// Arrange
-		string path = "a/" + new string('b', WindowsPathRule.MaxPathLength - 2);
+		// Arrange: 200 characters, which with a 60-character clone root still fits in MAX_PATH's 260
+		string path = "a/" + new string('b', 198);
 
 		// Act
 		IReadOnlyList<string> violations = WindowsPathRule.FindViolations([path]);
 
 		// Assert
-		path.Length.Should().Be(260);
+		path.Length.Should().Be(200);
 		violations.Should().BeEmpty();
 	}
 
 	[Fact]
-	public void FindViolations_PathOverMaxPath_IsReported()
+	public void FindViolations_PathOverTrackedPathLimit_IsReported()
 	{
-		// Arrange
-		string path = "a/" + new string('b', WindowsPathRule.MaxPathLength - 1);
+		// Arrange: 201 characters is short of 260 on its own, but not once the clone's root is in front of it
+		string path = "a/" + new string('b', 199);
 
 		// Act
 		IReadOnlyList<string> violations = WindowsPathRule.FindViolations([path]);
 
 		// Assert
-		violations.Should().ContainSingle().Which.Should().Be($"{path}: is 261 characters, over 260");
+		violations.Should().ContainSingle().Which.Should().Be(
+			$"{path}: is 201 characters, over 200 (MAX_PATH's 260 less 60 for the clone's root)");
 	}
 
 	[Fact]

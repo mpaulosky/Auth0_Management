@@ -11,10 +11,19 @@ namespace Architecture.Tests.Rules;
 
 // Says which repository paths (as git ls-files prints them, / separated and relative to the root) Git for Windows or
 // a case-insensitive filesystem can't check out: a name with a character NTFS forbids, a name ending in a dot or a
-// space (Windows drops it), a reserved device name, a path over MAX_PATH, or two paths that differ only in case.
+// space (Windows drops it), a reserved device name, a path too long for MAX_PATH once cloned, or two paths that differ
+// only in case.
 internal static class WindowsPathRule
 {
+	// Windows applies MAX_PATH to the absolute path, and git ls-files prints the path relative to the clone's root.
 	internal const int MaxPathLength = 260;
+
+	// What the clone's root takes of MAX_PATH: its folder with the separator after it, and the terminating NUL MAX_PATH
+	// counts. C:\Users\<name>\source\repos\Auth0_Management\ is about 50 characters, and a CI runner's
+	// D:\a\Auth0_Management\Auth0_Management\ about 38; a clone deeper than 60 needs core.longpaths.
+	internal const int CloneRootBudget = 60;
+
+	internal const int MaxTrackedPathLength = MaxPathLength - CloneRootBudget;
 
 	// CON, PRN, AUX, NUL, COM1-9 and LPT1-9 with the superscript ¹ ² ³ forms Windows reserves too, and the console's
 	// CONIN$ and CONOUT$ (Git for Windows refuses those as well). A name is reserved whatever its case and extension:
@@ -37,9 +46,10 @@ internal static class WindowsPathRule
 		{
 			violations.AddRange(NameViolations(path));
 
-			if (path.Length > MaxPathLength)
+			if (path.Length > MaxTrackedPathLength)
 			{
-				violations.Add($"{path}: is {path.Length} characters, over {MaxPathLength}");
+				violations.Add(
+					$"{path}: is {path.Length} characters, over {MaxTrackedPathLength} (MAX_PATH's {MaxPathLength} less {CloneRootBudget} for the clone's root)");
 			}
 		}
 
