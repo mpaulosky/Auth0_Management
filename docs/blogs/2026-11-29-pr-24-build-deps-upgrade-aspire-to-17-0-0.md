@@ -23,9 +23,8 @@ post_date: "2026-11-29"
 ### Why
 
 Aspire 17.0.0 deprecates `Aspire.AppHost.Sdk` and <code>AddProject&#60;T&#62;</code>, and its C# AppHost builds only with the Aspire CLI
-bundle. This is the Aspire part of [ADR 0004](docs/adr/0004-target-dotnet-11-csharp-15-and-aspire-17.md), done the same
-way as in the other repos (Blazor-Server, auth0-management-app, Articles, TicketManager). The .NET 11 retarget stays a
-separate chore.
+bundle. This is the Aspire part of [ADR 0004](../adr/0004-target-dotnet-11-csharp-15-and-aspire-17.md), done the same
+way as in the owner's other Aspire repos. The .NET 11 retarget stays a separate chore.
 
 ### What changed
 
