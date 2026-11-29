@@ -28,8 +28,7 @@ updates:
     cooldown:
       default-days: 7
     # claude-code-action stays at the version claude-review.yml's sandbox
-    # notes were checked against. Move it by hand, once they're checked again
-    # (mpaulosky/dotfiles#228).
+    # notes were checked against. Move it by hand, once they're checked again.
     ignore:
       - dependency-name: "anthropics/claude-code-action"
     labels:

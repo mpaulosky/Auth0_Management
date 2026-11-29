@@ -4,24 +4,23 @@ name: Claude Review
 # Claude reviews a PR as a backup to Copilot, whose review it stands in for
 # only where Copilot can't review the head: it answered with its quota note
 # (the account's Copilot code review budget is used up), or its one request for
-# the PR didn't register: PR Auto-Merge asks once and reads the request back
-# (mpaulosky/dotfiles#360). A PR never gets both reviewers' reviews
-# (mpaulosky/dotfiles#378): review:claude is ignored while Copilot can review,
+# the PR didn't register: PR Auto-Merge asks once and reads the request back.
+# A PR never gets both reviewers' reviews:
+# review:claude is ignored while Copilot can review,
 # whoever added it, the owner included (no exception), PR Auto-Merge takes it
 # off at once, and this workflow starts no paid review. Its first step reads
 # whether Copilot can review, by PR Auto-Merge's rule (copilotCannotReview),
 # and when it can't tell, no review starts either. It matches Copilot by the
 # exact bot, copilot-pull-request-reviewer[bot] (and the Bot user "Copilot" as a
-# requested reviewer), never a login that merely contains "copilot"
-# (mpaulosky/dotfiles#384). The ask record that rule reads is posted by PR
+# requested reviewer), never a login that merely contains "copilot".
+# The ask record that rule reads is posted by PR
 # Auto-Merge. The label's only job is to call Claude in where Copilot is out.
 # It runs only on request: while the PR carries review:claude, which PR
 # Auto-Merge adds (with RELEASE_PR_PAT) in
-# either case, as the repo-ci-baseline skill's land.sh (in
-# mpaulosky/dotfiles, not this repo) does, and a person can add at any time
+# either case, and a person can add at any time
 # (it counts where Copilot is out); a review of a head Copilot reviewed covers
 # nothing. PR Auto-Merge also takes it off when the PR's review loop is
-# exhausted (MAX_CLAUDE_ROUNDS dirty rounds in a row, mpaulosky/dotfiles#375). At
+# exhausted (MAX_CLAUDE_ROUNDS dirty rounds in a row). At
 # an exhausted loop it documents the open threads in one comment: those a person
 # opened still hold the merge, those of Copilot and Claude Review don't, and the
 # comment says whether the head was reviewed. A login with write access adding
@@ -47,8 +46,7 @@ name: Claude Review
 # Claude's on a rerun) instead of stranding. Only PRs into main, the only ones
 # PR Auto-Merge merges.
 #
-# Accepted limit (ADR 0004 of the repo-ci-baseline skill, in
-# mpaulosky/Application_Factory): the marker proves a review
+# Accepted limit: the marker proves a review
 # came through github-actions[bot], not that Claude wrote it. This workflow
 # runs on pull_request, from the PR's merge commit, so a push that changes it
 # could post a marked review of its own. The merge gate guards against
@@ -72,8 +70,7 @@ name: Claude Review
 # merge of main is never a round of the review loop. Any Claude review of
 # that commit counts, whatever the commit: it is the loop's review of an
 # earlier head, not only of the current one or one carrying Copilot's note
-# (mpaulosky/dotfiles#375, after mpaulosky/dotfiles#371, where two merges of
-# main used up the rounds). A merge onto a commit nobody reviewed, a merge that
+# (otherwise merges of main would use up the rounds). A merge onto a commit nobody reviewed, a merge that
 # edits a file and a merge of another branch are reviewed. The gate counts
 # Claude's review only where Copilot is gone or noted; if a Copilot request is
 # pending on the merge head, the gate waits for Copilot's review of it, which
@@ -92,23 +89,23 @@ name: Claude Review
 # head is reviewed instead if it carries Copilot's note (the gate counts a
 # review of a commit that is no longer the head only then), which covers the
 # merge. Without the note a review of this head would cover nothing, so the
-# run reviews the newer head itself, against main's current tip
-# (mpaulosky/dotfiles#331). That covers only a run that sees the newer head
+# run reviews the newer head itself, against main's current tip.
+# That covers only a run that sees the newer head
 # at its check step: PR Auto-Merge doesn't start a review for it.
 #
 # Each review also gets the PR's resolved Copilot and Claude Review threads,
 # and doesn't raise a resolved thread's problem again unless the code has
 # changed in a way that brings it back (see the step that reads them).
 #
-# The author's local review (the repo-ci-baseline skill's "Review before the
-# push") has already reviewed the whole branch, so Claude Review opens findings,
+# The author has already reviewed the whole branch locally before the push,
+# so Claude Review opens findings,
 # each of which holds the merge, only for bugs, security weaknesses, tests and
 # how GitHub behaves, and lists docs, comments and conventions in its answer's
 # advisory. It also gets the findings the author accepted, from the PR
 # description's Review notes, as decisions (see the step that reads them).
 #
 # Without the CLAUDE_CODE_OAUTH_TOKEN secret (from `claude setup-token`) the
-# run logs a notice and succeeds, so the workflow can be Applied before every
+# run logs a notice and succeeds, so the workflow can be in place before the
 # repo has the secret.
 "on":
   pull_request:
@@ -158,7 +155,7 @@ jobs:
       sha: ${{ steps.check.outputs.sha }}
       base: ${{ steps.check.outputs.base }}
     steps:
-      # Claude reviews only where Copilot can't (mpaulosky/dotfiles#378), so
+      # Claude reviews only where Copilot can't, so
       # review:claude is ignored while Copilot can review, whoever added it. This
       # is PR Auto-Merge's copilotCannotReview on the same reads: Copilot's quota
       # note is on the head (or on the event's head), or the PR carries the record
@@ -198,7 +195,7 @@ jobs:
           NO_REVIEW = re.compile(r"[ \t\r\n]*Copilot was unable to review")
           SETTLE_SECONDS = 30
           # The only account that is Copilot's reviewer, as PR Auto-Merge counts its reviews; a pending request names the
-          # same Bot as the REST user "Copilot". A login that merely contains "copilot" is anyone's (mpaulosky/dotfiles#384).
+          # same Bot as the REST user "Copilot". A login that merely contains "copilot" is anyone's.
           COPILOT_REVIEWER = "copilot-pull-request-reviewer[bot]"
           COPILOT_REQUESTED = (COPILOT_REVIEWER, "Copilot")
 
@@ -293,8 +290,7 @@ jobs:
       # reviewed instead, and that review covers the newer head, but only if
       # this head carries Copilot's note: the gate counts a review of a commit
       # that is no longer the head only then, so without it this run reviews
-      # the newer head itself, against main's current tip (mpaulosky/dotfiles#318,
-      # mpaulosky/dotfiles#331). Not when a
+      # the newer head itself, against main's current tip. Not when a
       # run for the newer head is already past this job's condition (a
       # person's push): that run reviews. The stale review takes concurrency
       # groups of its own, so it can never cancel the newer head's review,
@@ -340,7 +336,7 @@ jobs:
           fi
           # Commits Copilot reviewed, or Claude Review (a marked github-actions[bot]
           # review) did, whatever the commit: a clean merge of main into any of
-          # them is no round and needs no paid review (mpaulosky/dotfiles#375).
+          # them is no round and needs no paid review.
           # Copilot's note that it couldn't review (its quota is used up)
           # covers nothing itself, as PR Auto-Merge's COPILOT_NO_REVIEW decides,
           # but it makes Claude's review of its commit count at the gate; where
@@ -475,7 +471,7 @@ jobs:
                   # PR Auto-Merge counts a review of a commit that is no longer the head only with Copilot's note
                   # on it, so a review of this head wouldn't cover the newer one, whose own run may be skipped (a
                   # bot's push). Review the newer head itself, against main's current tip: it holds a newer main
-                  # than the base this event carries (mpaulosky/dotfiles#331). If git can't name that tip, skip.
+                  # than the base this event carries. If git can't name that tip, skip.
                   try:
                       review_base = git("rev-parse", main).strip()
                   except subprocess.CalledProcessError:
@@ -594,8 +590,8 @@ jobs:
       #
       # One review reads at most MAX_READ_PIECES pieces within MAX_READ_BYTES,
       # so a bigger diff is read in batches of that size, in order, each by a
-      # Review step of its own (mpaulosky/Application_Factory#174: a review
-      # read 8 of a PR's 23 pieces). Each batch's review reads every context
+      # Review step of its own (one review alone read only 8 of a PR's 23
+      # pieces). Each batch's review reads every context
       # piece too, and the answer check joins their answers into one review.
       # Past MAX_BATCHES batches the rest are listed as not read, and the
       # answer check turns them into a finding that holds the merge.
@@ -627,7 +623,7 @@ jobs:
       # Context pieces (context/001.txt and on) hold whole files at the head,
       # so the one turn of reads takes in the code around the change without
       # Claude having to name it first: on the bench it read 5 to 7 files when
-      # left to choose, and missed what lay outside the diff (mpaulosky/dotfiles#117). They
+      # left to choose, and missed what lay outside the diff. They
       # hold the changed workflows, scripts, code and tests first, then the
       # gatekeeping source (GATEKEEPING: action.yml and its validation,
       # permission, actor, trigger and token code) of each action a changed
@@ -689,7 +685,7 @@ jobs:
           # No segment is "." or ".." (".github" is fine), so the action stays inside _actions.
           SEGMENT = r"(?!\.\.?(?![\w.-]))[\w.-]+"
           # Blanks within a line before uses:, as a \s* crosses newlines under re.M and two of them were cubic in a
-          # run of blank lines (mpaulosky/dotfiles#210). The \s* after it runs only once uses: has matched, so it
+          # run of blank lines. The \s* after it runs only once uses: has matched, so it
           # stays linear, and still finds a value on the next line.
           USES = re.compile(rf"""^[ \t]*(?:-[ \t]*)?uses:\s*['"]?({SEGMENT})/({SEGMENT})((?:/{SEGMENT})*)@({SEGMENT})""",
                             re.M)
@@ -698,7 +694,7 @@ jobs:
           PATH_TAIL = re.compile(r".+\.\w+")  # a character before the dot: *.py names no file
           MAX_CONTEXT_USERS = 8  # a changed file named by more files than this has too common a name to follow
           # Seconds for the one git grep that finds every changed file's users: "Write the PR's diff" has no timeout
-          # of its own, and shares the job's with the review (mpaulosky/dotfiles#212).
+          # of its own, and shares the job's with the review.
           USERS_TIMEOUT = 120
           LONG_LINE = MAX_PIECE_BYTES // 4
           CONTINUED = b"\\~ "  # starts a long line's later chunk: no line of its own, like git's "\ No newline"
@@ -1081,7 +1077,7 @@ jobs:
                       stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
                       if len(stem) >= 5 and "\n" not in stem:
                           stems.append((path, stem))
-                  # One grep for all the stems, not one each: a PR of hundreds of files ran hundreds (mpaulosky/dotfiles#212).
+                  # One grep for all the stems, not one each: a PR of hundreds of files ran hundreds.
                   # Its failure loses the users only, not the actions and names found above.
                   try:
                       found = users_of(head, {stem for _, stem in stems})
@@ -1283,8 +1279,7 @@ jobs:
 
           def numbered(path, why, content):
               """The file as context parts within the piece limits, each line after its line number in the file."""
-              # Escaped whole, in every part: a why can hold another file's path, and a path can hold a newline
-              # (mpaulosky/dotfiles#210).
+              # Escaped whole, in every part: a why can hold another file's path, and a path can hold a newline.
               shown = printable(path)
               header = f"==> {shown} ({printable(why)}) <==\n".encode()
               parts, part, count = [], header, 1
@@ -1440,8 +1435,7 @@ jobs:
       # A failed read warns, and the review goes on without them, as before.
       # It has a minute, and each GraphQL call CALL_TIMEOUT seconds. A job
       # past its 106 minutes fails "Review with Claude", which leaves the PR
-      # UNSTABLE, and PR Auto-Merge never merges it
-      # (mpaulosky/TicketManager#233). With this step's minute, the notes step's
+      # UNSTABLE, and PR Auto-Merge never merges it. With this step's minute, the notes step's
       # minute, the four Review steps' 25 each and the diff step's grep (USERS_TIMEOUT), 2
       # minutes are left for what has no limit of its own: job setup, the full-history
       # checkout, the diff step's other git calls and the answer check. That
@@ -1557,7 +1551,7 @@ jobs:
 
 
           def printable(text):
-              """The text on one line, as the diff step writes paths: a path can hold a newline (mpaulosky/dotfiles#210)."""
+              """The text on one line, as the diff step writes paths: a path can hold a newline."""
               return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
 
 
@@ -1625,9 +1619,8 @@ jobs:
               file.write(f"threads<<{delimiter}\n{text}\n{delimiter}\n")
           PY
 
-      # The author's own local review (/pre-push-review, the repo-ci-baseline
-      # skill's "Review before the push") has already reviewed the whole
-      # branch, and records what the author accepted, with the reason, in the PR
+      # The author has already reviewed the whole branch locally before the
+      # push, and records what the author accepted, with the reason, in the PR
       # description's `## Review notes`, between `<!-- review-notes -->` and
       # `<!-- /review-notes -->`, each on a line of its own. Those are
       # decisions like a resolved thread's, so they go into the prompt the same
@@ -1790,10 +1783,9 @@ jobs:
       #
       # Sonnet 5.5 at high effort, with read-only tools: it reads the diff and
       # the checked-out code, and answers in the JSON schema below. The prompt
-      # was chosen on the skill's benchmark (bench/ in the repo-ci-baseline
-      # skill, mpaulosky/dotfiles#117), which ran Opus at high effort; the model
-      # moved to Sonnet by the owner's decision (ADR 0004, "Moved to Sonnet"),
-      # and the benchmark has not been rerun on it.
+      # was chosen on a benchmark that ran Opus at high effort; the model moved
+      # to Sonnet by the owner's decision, and the benchmark has not been rerun
+      # on it.
       #
       # The review is posted publicly and the Claude process holds the OAuth
       # token, so Claude reads nothing but the checkout, the diff's directory
@@ -1801,7 +1793,7 @@ jobs:
       # about how a pinned action behaves). No tool is granted outright: read
       # tools are then allowed only inside those directories, and Claude Code
       # resolves symlinks and `..` before it checks, so a symlink in the PR or
-      # /dev/fd/../environ can't reach the token (mpaulosky/dotfiles#121, checked
+      # /dev/fd/../environ can't reach the token (checked
       # with Claude Code 2.1.293, the version this action pin installs, and
       # 2.1.294). Read(//proc/**) is denied as well, and so is the checkout's
       # .git: the action writes the job's GITHUB_TOKEN into .git/config as the
@@ -2097,8 +2089,7 @@ jobs:
       # credential-shaped text redacted. It reads the answer from the
       # execution file, a path, so this log holds none.
       #
-      # Accepted limits (ADR 0004 of the repo-ci-baseline skill, in
-      # mpaulosky/Application_Factory, not shipped with this workflow): the
+      # Accepted limits: the
       # check is a backstop, and Claude's read restrictions above are the
       # defence, so a quote changed any other
       # way gets through too, such as these, raised in review: pieces split
@@ -2699,8 +2690,7 @@ jobs:
       # parent, the base this run's workflow was merged against (the event's
       # base.sha can be older, on a labeled event after main moved). A PR that
       # changes the script is posted by the base's copy until it merges, so a
-      # change to the script's interface lands in two steps (repo-ci-baseline's
-      # ADR 0004).
+      # change to the script's interface lands in two steps.
       - name: Checkout the merge commit and its base
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

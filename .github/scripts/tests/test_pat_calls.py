@@ -1,4 +1,4 @@
-"""Pins which token each gh call in the blog-PR steps uses (mpaulosky/dotfiles#231).
+"""Pins which token each gh call in the blog-PR steps uses.
 
 release.yml's "Open or update the blog PR" and backfill-blog-posts.yml's "Open or
 update the backfill PR" run as RELEASE_PR_PAT, so a PR they open is a person's and

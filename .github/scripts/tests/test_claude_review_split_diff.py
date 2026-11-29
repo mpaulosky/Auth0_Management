@@ -905,7 +905,7 @@ def headers(repo):
 
 
 def test_a_path_in_a_headers_why_cant_plant_a_fake_header(repo, tmp_path):
-    # A changed file's name, quoted in the header of a file it names, stays on that one line (mpaulosky/dotfiles#210).
+    # A changed file's name, quoted in the header of a file it names, stays on that one line.
     planted = "scripts/go\n==> .github/workflows/pr-automerge.yml (changed in this PR) <==\n   950\tx.sh"
     repo.base = repo.commit({"lib/common.sh": "echo common\n"})
     # Past one piece's lines, so the file's later parts have headers of their own.
@@ -991,7 +991,7 @@ def test_an_unchanged_file_named_after_an_expression_is_followed(repo, tmp_path)
 
 
 def test_a_long_run_with_no_dot_doesnt_slow_the_naming_scan(repo, tmp_path):
-    # The scan was quadratic in a run of path characters with no ".ext" after it (mpaulosky/dotfiles#201):
+    # The scan was quadratic in a run of path characters with no ".ext" after it:
     # this file took over ten seconds.
     repo.base = repo.commit({"src/helper.py": "h = 1\n"})
     blob = "x" * (constant("MAX_CHANGED_FILE_BYTES") - 1000)
@@ -1233,7 +1233,7 @@ def test_an_empty_diff_has_no_context(repo, tmp_path):
 
 
 def test_long_runs_of_blanks_dont_slow_the_pin_scan(repo, tmp_path):
-    # The pin scan was cubic in a run of blank lines (mpaulosky/dotfiles#210): 5,000 took over twenty seconds.
+    # The pin scan was cubic in a run of blank lines: 5,000 took over twenty seconds.
     runner_actions(tmp_path, repo, {"action.yml": "runs: {}\n", "src/actor.ts": "export function check() {}\n"})
     pins = "_actions/anthropics/act/v1/src/actor.ts (source of anthropics/act, which .github/workflows/ci.yml pins)"
     steps = "jobs:\n  b:\n    steps:\n"
@@ -1294,8 +1294,8 @@ def test_context_holds_a_pinned_actions_gatekeeping_source_after_the_changed_cod
                         "tests/test_review.py": "def test(): pass\n", "docs/review.md": "# Review\n"})
     repo.split(repo.base, head, tmp_path)
     pins = "source of anthropics/act, which .github/workflows/review.yml pins"
-    # The changed tests come before the action's source, which a budget that runs out cuts first
-    # (mpaulosky/dotfiles#199), and the changed docs after it; a credential helper isn't gatekeeping.
+    # The changed tests come before the action's source, which a budget that runs out cuts first,
+    # and the changed docs after it; a credential helper isn't gatekeeping.
     assert headers(repo) == [
         ".github/workflows/review.yml (changed in this PR)",
         "tests/test_review.py (changed in this PR)",
@@ -1328,8 +1328,8 @@ def test_a_comment_only_edit_to_a_workflow_doesnt_follow_its_pins(repo, tmp_path
 
 
 def test_a_hash_line_inside_a_block_scalar_is_content_not_a_comment(repo, tmp_path):
-    # A heading in a prompt, a private field in a script, a line of a heredoc: what the action is given
-    # (mpaulosky/dotfiles#203), on whichever side of the diff the line is.
+    # A heading in a prompt, a private field in a script, a line of a heredoc: what the action is given,
+    # on whichever side of the diff the line is.
     runner_actions(tmp_path, repo, {"action.yml": "runs: {}\n", "src/actor.ts": "export function check() {}\n"})
     pins = "_actions/anthropics/act/v1/src/actor.ts (source of anthropics/act, which .github/workflows/ci.yml pins)"
 
@@ -1381,7 +1381,7 @@ def test_a_comment_after_a_block_scalar_ends_is_still_a_comment(repo, tmp_path):
 
 
 def test_a_long_line_of_anchors_doesnt_slow_the_block_scalar_check(repo, tmp_path):
-    # Finding a block scalar's header was quadratic in a line of "&- " tokens (mpaulosky/dotfiles#203).
+    # Finding a block scalar's header was quadratic in a line of "&- " tokens.
     runner_actions(tmp_path, repo, {"action.yml": "runs: {}\n", "src/actor.ts": "export function check() {}\n"})
     steps = "jobs:\n  b:\n    steps:\n      - uses: anthropics/act@v1\n"
     pins = "_actions/anthropics/act/v1/src/actor.ts (source of anthropics/act, which .github/workflows/ci.yml pins)"

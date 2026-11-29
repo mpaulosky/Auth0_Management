@@ -127,8 +127,7 @@ class Repo:
 
 
 # Enough of pr-automerge.yml for the check to see that it honours the skip: it has reviewCovering and the review
-# loop (reviewLoopState), which counts a Claude review of an earlier commit as cover for a merge from main on top of it
-# (mpaulosky/dotfiles#375).
+# loop (reviewLoopState), which counts a Claude review of an earlier commit as cover for a merge from main on top of it.
 PR_AUTO_MERGE = (
     "name: PR Auto-Merge\n"
     "# async function reviewCovering(sha, reviewedCommits, base, depth = 0) {\n"
@@ -242,7 +241,7 @@ def test_fails_without_a_skip_when_git_errors(repo, tmp_path):
 
 
 def test_reviews_a_clean_merge_where_main_has_no_pr_auto_merge(repo, tmp_path):
-    # dotfiles carries this workflow without PR Auto-Merge, which alone honours the skip.
+    # A repo can carry this workflow without PR Auto-Merge, which alone honours the skip.
     repo.git("checkout", "-q", "main")
     repo.commit({".github/workflows/pr-automerge.yml": None}, "no PR Auto-Merge")
     repo.git("checkout", "-q", "feature")
@@ -262,7 +261,7 @@ def test_reviews_a_clean_merge_where_mains_pr_auto_merge_predates_the_rule(repo,
 
 def test_reviews_a_clean_merge_where_mains_pr_auto_merge_has_the_old_gate(repo, tmp_path):
     # reviewCovering without the review loop: the old gate counts a Claude review of an earlier commit only with
-    # Copilot's note on it, so the merge needs a review of its own (mpaulosky/dotfiles#375).
+    # Copilot's note on it, so the merge needs a review of its own.
     repo.git("checkout", "-q", "main")
     repo.commit({".github/workflows/pr-automerge.yml":
                  "name: PR Auto-Merge\n# async function reviewCovering(sha, reviewedCommits, base, depth = 0) {\n"}, "old gate")
@@ -276,7 +275,7 @@ def test_skips_a_clean_merge_where_mains_pr_auto_merge_has_the_review_loop(repo,
     assert repo.check(head, [repo.rev], tmp_path)[:2] == (0, "true")
 
 
-# The commits the step lists as reviewed (mpaulosky/dotfiles#375): a clean merge of main into any of them is skipped, so
+# The commits the step lists as reviewed: a clean merge of main into any of them is skipped, so
 # no paid review is spent on a merge head and no round is made of it.
 
 
@@ -301,7 +300,7 @@ def test_lists_a_copilot_review_but_not_its_quota_note_or_anyone_elses_review():
 
 
 def test_skips_a_clean_merge_into_a_commit_claude_reviewed_that_is_neither_the_head_nor_noted(repo, tmp_path):
-    # The shape of mpaulosky/dotfiles#371: Claude reviewed the real commit, main was merged in.
+    # Claude reviewed the real commit, then main was merged in.
     head = repo.merge("main")
     reviewed = reviewed_commits([review(ACTIONS, repo.rev, CLAUDE_MARKER + "\nNo findings.")], head)
     assert repo.check(head, reviewed, tmp_path, noted=[])[:2] == (0, "true")
@@ -354,7 +353,7 @@ def test_a_label_added_to_a_clean_merge_head_still_asks_for_its_review():
 
 
 def test_the_workflow_says_the_label_comes_off_when_the_review_loop_is_exhausted_and_lists_every_claude_review():
-    # mpaulosky/dotfiles#375: not "at the review cap and at MAX_CLAUDE_ROUNDS", and no Claude review "isn't listed".
+    # Not "at the review cap and at MAX_CLAUDE_ROUNDS", and no Claude review "isn't listed".
     text = WORKFLOW.read_text()
     header = text.split('\n"on":', 1)[0]
     assert re.search(r"exhaust", header, re.IGNORECASE)
@@ -446,8 +445,8 @@ def test_stale_reviews_cant_cancel_the_newer_heads(repo):
 
 
 def test_reviews_a_bot_pushed_clean_merge_itself_when_the_stale_head_has_no_copilot_note(repo, tmp_path):
-    # PR Auto-Merge counts a Claude review of an earlier commit only with Copilot's note on it (mpaulosky/dotfiles#318),
-    # so a review of rev can't cover the newer clean merge. This run reviews the merge itself (mpaulosky/dotfiles#331).
+    # PR Auto-Merge counts a Claude review of an earlier commit only with Copilot's note on it,
+    # so a review of rev can't cover the newer clean merge. This run reviews the merge itself.
     newer = repo.merge("main")
     outputs = {}
     code, skip, out = repo.check(repo.rev, [], tmp_path, current=newer, runs=["skipped"], noted=[], outputs=outputs)

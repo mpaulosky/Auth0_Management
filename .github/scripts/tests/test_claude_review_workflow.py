@@ -225,7 +225,7 @@ def test_a_secret_in_an_extra_field_is_withheld_too(tmp_path):
     assert withheld(tmp_path, {"summary": "s", "findings": [], SECRET[20:40]: 1}, [SECRET])
 
 
-# Six of the accepted limits in ADR 0004 of the repo-ci-baseline skill (mpaulosky/Application_Factory), pinned so a
+# Six of the answer check's accepted limits (claude-review.yml lists them), pinned so a
 # change to them is deliberate. Pieces are joined by a character of the body
 # that isn't next to them in it, so no window across a join is a window of
 # the secret, whatever order the seed gives.
@@ -1223,7 +1223,7 @@ def test_the_warning_survives_a_missing_execution_file(tmp_path):
     assert done.returncode == 0 and "once a usage limit has reset" in done.stdout
 
 
-# The comments at the top of claude-review.yml (mpaulosky/dotfiles#214)
+# The comments at the top of claude-review.yml
 
 
 def test_header_names_pr_automerge_among_what_adds_review_claude():

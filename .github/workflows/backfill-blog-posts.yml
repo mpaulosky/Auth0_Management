@@ -54,7 +54,7 @@ jobs:
           # when the RELEASE_PR_PAT secret isn't configured.
           token: ${{ secrets.RELEASE_PR_PAT || secrets.GITHUB_TOKEN }}
 
-      # backfill_blog_posts.cs is a C# file-based app (ADR 0017 in the Application Factory): built in a step of its own and then run
+      # backfill_blog_posts.cs is a C# file-based app: built in a step of its own and then run
       # with --no-build, so the step's log holds only what it prints. Its build output is outside the checkout, so the git status below
       # sees only the docs.
       - name: Setup .NET
@@ -96,7 +96,7 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_PR_PAT || secrets.GITHUB_TOKEN }}
           # The PR lookups and the docs-only label need no PAT, so they use
           # GITHUB_TOKEN, whose rate limit is this repo's own rather than the
-          # PAT owner's shared one (mpaulosky/dotfiles#231).
+          # PAT owner's shared one.
           JOB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HAS_RELEASE_PR_PAT: ${{ secrets.RELEASE_PR_PAT != '' }}
         run: |

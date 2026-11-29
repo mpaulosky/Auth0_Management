@@ -1,4 +1,4 @@
-"""Tests for claude-review.yml's "Skip while Copilot can review" step (mpaulosky/dotfiles#378).
+"""Tests for claude-review.yml's "Skip while Copilot can review" step.
 
 Claude reviews only where Copilot can't: its quota note is on the head, or it was asked, the ask settled and no
 request is pending. While Copilot can review, review:claude means nothing and the workflow starts no paid review. The
@@ -170,7 +170,7 @@ def test_an_ask_less_than_30_seconds_old_means_copilot_can_review(tmp_path):
 
 
 def test_a_real_copilot_review_of_the_head_means_copilot_can_review_even_after_a_settled_ask(tmp_path):
-    # A settled ask with no request pending is also what a finished Copilot review leaves behind (mpaulosky/dotfiles#270).
+    # A settled ask with no request pending is also what a finished Copilot review leaves behind.
     assert run_step(tmp_path, serve(comments=[ask_record(3600)], reviews=[copilot_review()]))[0] == "true"
 
 
@@ -186,7 +186,7 @@ def test_a_settled_ask_with_no_request_pending_means_copilot_cant_review(tmp_pat
 
 
 def test_an_ask_record_by_the_repository_owner_counts(tmp_path):
-    # land.sh writes the same record as the owner.
+    # The owner can write the record by hand.
     assert run_step(tmp_path, serve(comments=[ask_record(3600, login="octo")]))[0] == "false"
 
 
@@ -320,7 +320,7 @@ def test_the_header_says_claude_reviews_only_where_copilot_cant_and_the_label_is
     assert re.search(r"never (gets|reviews)|only where Copilot can't|no exception", header, re.IGNORECASE)
 
 
-# ── Acceptance criterion 2 (mpaulosky/dotfiles#384): Copilot is the exact bot, as in PR Auto-Merge ──
+# ── Acceptance criterion 2: Copilot is the exact bot, as in PR Auto-Merge ──
 # On a public repo anyone can register a login such as copilot-x. A review, a requested reviewer or a quota note from
 # an account whose login merely contains "copilot" is not Copilot's.
 
@@ -407,7 +407,7 @@ def test_the_step_names_the_exact_bot_login_and_no_longer_matches_copilot_loosel
     assert not re.search(r're\.compile\(\s*["\']copilot["\']', script, re.IGNORECASE), "the step still matches any login containing 'copilot'"
 
 
-# ── Acceptance criterion 3 (mpaulosky/dotfiles#384): the header names the exact bot ──
+# ── Acceptance criterion 3: the header names the exact bot ──
 
 def test_the_header_says_pr_auto_merge_posts_the_ask_record_and_that_copilot_is_the_exact_bot():
     header = WORKFLOW.read_text().split('\n"on":', 1)[0]

@@ -37,7 +37,7 @@ const run = new AsyncFunction("github", "context", "core", "getOctokit", inlineS
 // A same-repo PR into main that is ready to merge unless a test changes it.
 // Claude's reviews count as backup for Copilot's quota note on the same
 // commit (or, for the head, where Copilot can't review it: PR Auto-Merge asked
-// once, and the request didn't register, mpaulosky/dotfiles#360), so each
+// once, and the request didn't register), so each
 // Claude review given here comes with that note, unless { quotaNotes: false }
 // says Copilot never posted one, or the test's own copilotReviews already
 // hold the notes it wants.
@@ -98,8 +98,8 @@ const COPILOT_QUOTA_NOTE =
 // Copilot reviews of each given commit, oldest first. A { oid, merge: true }
 // entry is a merge commit, such as a merge from main; { oid, note: true } is
 // Copilot's quota note rather than a review; { oid, threads: n } raised n
-// inline threads (comments.totalCount), which makes the round dirty
-// (mpaulosky/dotfiles#375), and { oid, at } was submitted at that time. A review
+// inline threads (comments.totalCount), which makes the round dirty,
+// and { oid, at } was submitted at that time. A review
 // with neither has no submittedAt and no comments count, as the older fakes had.
 function copilotReviewsOf(...commits) {
   return {
@@ -123,7 +123,7 @@ function copilotReviewsOf(...commits) {
 // { oid, findings: [bullet, ...] } is an off-diff review whose "Findings outside
 // the diff" section holds those bullets (as post_claude_review.cs writes them),
 // { oid, body } is a review with that body, and { oid, threads: n } raised n inline threads (comments.totalCount), which
-// makes the round dirty (mpaulosky/dotfiles#375).
+// makes the round dirty.
 function claudeReviewsOf(...commits) {
   return {
     nodes: commits.map((commit, index) => {
@@ -198,7 +198,7 @@ const ACTIONS = "github-actions";
 const CLAUDE_MARKER = "<!-- claude-review -->";
 const OFF_DIFF_MARKER = "<!-- claude-review:off-diff -->";
 // The comment PR Auto-Merge posts once a PR's review loop is exhausted
-// (mpaulosky/dotfiles#375) ends with this marker and the head it names.
+// ends with this marker and the head it names.
 const EXHAUSTED_MARKER = "<!-- pr-automerge:review-loop-exhausted";
 const exhaustedMarker = (head) => `${EXHAUSTED_MARKER} ${head} -->`;
 // When a comment this run posts is shown as created: after every default review time.
@@ -216,7 +216,7 @@ function labeledEvent(label, login) {
   return { event: "labeled", label: { name: label }, actor: { login } };
 }
 
-// ── The review loop (mpaulosky/dotfiles#375) ────────────────────────────────
+// ── The review loop ────────────────────────────────
 // A round is a review of a non-merge commit; it is dirty when it raised a
 // thread or an off-diff finding. The loop is exhausted after MAX_CLAUDE_ROUNDS
 // (3) dirty rounds in a row, counted back from the newest reviewed commit.
@@ -340,7 +340,7 @@ async function evaluate(pr, events = [], options = {}) {
     byNumber = {},
     // PR numbers whose read throws.
     readErrors = [],
-    // What happens to PR Auto-Merge's one Copilot request (mpaulosky/dotfiles#360):
+    // What happens to PR Auto-Merge's one Copilot request:
     // "drops" (GitHub accepts the call and registers nothing, as it does
     // without Copilot code review budget), "registers" (Copilot shows as
     // requested on every later read), "quota-note" (Copilot answers with its
@@ -356,7 +356,7 @@ async function evaluate(pr, events = [], options = {}) {
     // COPILOT_ASK_WAIT_MS and COPILOT_ASK_POLL_MS).
     askWaitMs = 0,
     askPollMs = 0,
-    // A second run's record of the same ask (mpaulosky/dotfiles#369): it shows
+    // A second run's record of the same ask: it shows
     // on every read after this run posted its own, by rivalLogin, with a
     // createdAt rivalOffsetMs after this run's (negative: before it). Only its
     // createdAt follows the offset; where it is listed follows rivalFirst. The
@@ -387,7 +387,7 @@ async function evaluate(pr, events = [], options = {}) {
     rivalFirst,
     // The pause between the re-reads, in ms (the workflow's COPILOT_ASK_REREAD_MS).
     askRereadMs = 0,
-    // The exhaustion comment (mpaulosky/dotfiles#375): an error thrown by posting it,
+    // The exhaustion comment: an error thrown by posting it,
     // by deleting a duplicate of it, and a rival run's comment of the same
     // exhaustion, which shows listed before this run's own once this run posted it
     // (the first read, before this run posted, never shows it).
@@ -395,10 +395,10 @@ async function evaluate(pr, events = [], options = {}) {
     deleteCommentError,
     exhaustionRival = false,
     // The collaborator permission each login has ("admin", "write", "read", "none"; an Error is thrown by the
-    // lookup), mpaulosky/dotfiles#378. The owner has admin; a login not named has none.
+    // lookup). The owner has admin; a login not named has none.
     permissions = {},
     // All of the PR's comments as REST lists them (the full read of an exhausted loop whose marker may have scrolled
-    // off the last 100, mpaulosky/dotfiles#378), and an error that read throws. Unset, the full read is `comments`.
+    // off the last 100), and an error that read throws. Unset, the full read is `comments`.
     allComments,
     allCommentsError
   } = options;
@@ -444,7 +444,7 @@ async function evaluate(pr, events = [], options = {}) {
   const pullRequests = Array.isArray(pr) ? [...pr] : [pr];
   const reads = {};
   const eventSets = Array.isArray(events[0]) ? [...events] : [events];
-  // The Copilot ask (mpaulosky/dotfiles#360): the record comments GITHUB_TOKEN
+  // The Copilot ask: the record comments GITHUB_TOKEN
   // posted, the PAT's review requests, and every ask-related step in order.
   const asked = [];
   // When each record in asked was written.
@@ -530,7 +530,7 @@ async function evaluate(pr, events = [], options = {}) {
       }),
       // GITHUB_TOKEN: the record that Copilot was asked.
       createComment: viaToken("issues.createComment", async (params) => {
-        // The exhaustion comment (mpaulosky/dotfiles#375) is not the ask's record.
+        // The exhaustion comment is not the ask's record.
         if ((params.body ?? "").includes(EXHAUSTED_MARKER)) {
           order.push("exhaustion-record");
           if (exhaustionCommentError) {
@@ -763,7 +763,7 @@ async function evaluate(pr, events = [], options = {}) {
     };
   };
   const patClient = patOnly("patClient", {
-    // The one Copilot review request (mpaulosky/dotfiles#360): GitHub treats a
+    // The one Copilot review request: GitHub treats a
     // request from a person's token differently from an Actions token's.
     graphql: viaPat("graphql", async (query, variables) => {
       order.push("request");
@@ -935,7 +935,7 @@ test("waits when Copilot's only review of the head is its quota note", async () 
   assert.ok(logs.some((line) => line.includes("no Copilot or Claude review of " + HEAD)), logs.join("\n"));
 });
 
-// Calling in Claude (mpaulosky/dotfiles#190): Copilot's quota note on the head means no review of it is coming.
+// Calling in Claude: Copilot's quota note on the head means no review of it is coming.
 const DECLINED = copilotReviewsOf("one", { oid: HEAD, note: true });
 
 test("calls in Claude with the PAT when Copilot's quota note is the head's only review and its checks passed", async () => {
@@ -981,7 +981,7 @@ test("doesn't call in Claude while a required check runs, after one failed, or b
   }
 });
 
-test("calls in Claude, with a notice, when no check is required and the head's checks have all settled (mpaulosky/dotfiles#216)", async () => {
+test("calls in Claude, with a notice, when no check is required and the head's checks have all settled", async () => {
   const headRef = checksOn(HEAD, requiredCheck("Lint", { isRequired: false }), requiredCheck("Docs", { isRequired: false }));
   const { addedLabels, logs } = await evaluate(readyPr({ copilotReviews: DECLINED, headRef }), [], { push: true, requiredChecks: [] });
 
@@ -990,7 +990,7 @@ test("calls in Claude, with a notice, when no check is required and the head's c
   assert.ok(!logs.some((line) => line.startsWith("Not calling in Claude for PR #7 yet")), logs.join("\n"));
 });
 
-test("calls in Claude with no required check when the settled head's only failure is Claude Review's own (mpaulosky/dotfiles#216)", async () => {
+test("calls in Claude with no required check when the settled head's only failure is Claude Review's own", async () => {
   const headRef = checksOn(
     HEAD,
     requiredCheck("Lint", { isRequired: false }),
@@ -1001,7 +1001,7 @@ test("calls in Claude with no required check when the settled head's only failur
   assert.equal(addedLabels.length, 1);
 });
 
-test("doesn't call in Claude with no required check while a check is still running or one failed (mpaulosky/dotfiles#216)", async () => {
+test("doesn't call in Claude with no required check while a check is still running or one failed", async () => {
   const cases = {
     "a check running": checksOn(HEAD, requiredCheck("Lint", { isRequired: false }), requiredCheck("Detect Changes", { isRequired: false, status: "IN_PROGRESS", conclusion: null })),
     "a status pending": checksOn(HEAD, requiredCheck("Lint", { isRequired: false }), { __typename: "StatusContext", context: "ci/legacy", state: "PENDING", createdAt: "2026-01-01T00:00:00Z" }),
@@ -1015,14 +1015,14 @@ test("doesn't call in Claude with no required check while a check is still runni
 });
 
 // The notice for a head with no CI check tells the owner to review and merge by hand, and no longer to add the label,
-// since Claude's review of such a head never counts (mpaulosky/dotfiles#331).
+// since Claude's review of such a head never counts.
 const NO_CI_ADVICE_TEXT = /review and merge it by hand/;
 const NO_CI_ADVICE = {
   test: (line) => NO_CI_ADVICE_TEXT.test(line) && !line.includes(CLAUDE_LABEL) && line.includes("Claude isn't called in")
 };
 
-// A head whose only checks are Claude Review's, or this job's own, says nothing of CI (mpaulosky/dotfiles#233).
-test("doesn't call in Claude with no required check when the head has only Claude Review's SKIPPED checks (mpaulosky/dotfiles#233)", async () => {
+// A head whose only checks are Claude Review's, or this job's own, says nothing of CI.
+test("doesn't call in Claude with no required check when the head has only Claude Review's SKIPPED checks", async () => {
   const skipped = (name) => requiredCheck(name, { isRequired: false, conclusion: "SKIPPED" });
   const cases = {
     "Claude Review's skipped checks": checksOn(HEAD, skipped("Check for a merge from main"), skipped("Review with Claude"), skipped("Post Claude's review")),
@@ -1033,14 +1033,14 @@ test("doesn't call in Claude with no required check when the head has only Claud
   for (const [name, headRef] of Object.entries(cases)) {
     const { addedLabels, logs } = await evaluate(readyPr({ copilotReviews: DECLINED, headRef }), [], { push: true, requiredChecks: [] });
     assert.deepEqual(addedLabels, [], name);
-    // Every one is a quiet head CI never reported on, which tells the owner (mpaulosky/dotfiles#236).
+    // Every one is a quiet head CI never reported on, which tells the owner.
     assert.ok(logs.some((line) => line.startsWith("notice: PR #7") && line.includes("no CI check")), `${name}: ${logs.join("\n")}`);
     assert.ok(!logs.some((line) => line.includes("no required check") && line.startsWith("notice: ")), `${name}: ${logs.join("\n")}`);
   }
 });
 
-// Nothing will start the workflow again for a head CI skips, so the owner is told what to do (mpaulosky/dotfiles#233).
-test("tells the owner when a quiet head has no CI check and no workflow run is active, and waits when CI is still running (mpaulosky/dotfiles#233)", async () => {
+// Nothing will start the workflow again for a head CI skips, so the owner is told what to do.
+test("tells the owner when a quiet head has no CI check and no workflow run is active, and waits when CI is still running", async () => {
   const skipped = (name) => requiredCheck(name, { isRequired: false, conclusion: "SKIPPED" });
   const headRef = checksOn(HEAD, skipped("Review with Claude"), requiredCheck("Merge same-repo PRs when ready", { isRequired: false }));
   const pr = readyPr({ copilotReviews: DECLINED, headRef });
@@ -1060,7 +1060,7 @@ test("tells the owner when a quiet head has no CI check and no workflow run is a
   assert.ok(running.logs.some((line) => line.startsWith("Not calling in Claude for PR #7 yet")), running.logs.join("\n"));
 });
 
-// A held run has created no checks yet, so a head with one isn't settled (mpaulosky/dotfiles#236).
+// A held run has created no checks yet, so a head with one isn't settled.
 const heldCiRun = (shape, overrides = {}) => ({
   id: 3,
   head_sha: HEAD,
@@ -1071,12 +1071,12 @@ const heldCiRun = (shape, overrides = {}) => ({
 });
 
 // A held run gets the notice that asks the owner to approve the PR's workflow runs; the quiet
-// "Not calling in Claude yet" info line isn't enough (mpaulosky/dotfiles#238).
+// "Not calling in Claude yet" info line isn't enough.
 function asksForApproval(logs) {
   return logs.some((line) => line.startsWith("notice: PR #7") && /approve the PR's workflow runs/i.test(line));
 }
 
-test("doesn't call in Claude with no required check while a CI run for the head is held for approval (mpaulosky/dotfiles#236)", async () => {
+test("doesn't call in Claude with no required check while a CI run for the head is held for approval", async () => {
   const headRef = checksOn(HEAD, requiredCheck("Lint", { isRequired: false }));
   for (const shape of ["status", "conclusion"]) {
     const headRuns = [{ id: 1, head_sha: HEAD, status: "completed", conclusion: "success" }, heldCiRun(shape)];
@@ -1087,7 +1087,7 @@ test("doesn't call in Claude with no required check while a CI run for the head 
   }
 });
 
-test("doesn't tell the owner there is no CI while a CI run for the head is held for approval (mpaulosky/dotfiles#236)", async () => {
+test("doesn't tell the owner there is no CI while a CI run for the head is held for approval", async () => {
   const skipped = (name) => requiredCheck(name, { isRequired: false, conclusion: "SKIPPED" });
   const headRef = checksOn(HEAD, skipped("Review with Claude"), requiredCheck("Merge same-repo PRs when ready", { isRequired: false }));
   for (const shape of ["status", "conclusion"]) {
@@ -1102,7 +1102,7 @@ test("doesn't tell the owner there is no CI while a CI run for the head is held 
   }
 });
 
-test("doesn't hold the PR for a held run that a later run of the same workflow and event has replaced (mpaulosky/dotfiles#238)", async () => {
+test("doesn't hold the PR for a held run that a later run of the same workflow and event has replaced", async () => {
   const headRef = checksOn(HEAD, requiredCheck("Lint", { isRequired: false }));
   const ci = { path: ".github/workflows/ci.yml", event: "push" };
   const completedRun = (id, overrides = {}) => ({ id, head_sha: HEAD, ...ci, status: "completed", conclusion: "success", ...overrides });
@@ -1146,7 +1146,7 @@ test("doesn't hold the PR for a held run that a later run of the same workflow a
   }
 });
 
-test("doesn't count PR Review Submitted's, Claude Review's or this job's own held runs as held CI (mpaulosky/dotfiles#236)", async () => {
+test("doesn't count PR Review Submitted's, Claude Review's or this job's own held runs as held CI", async () => {
   const ownRuns = (shape) => [
     heldCiRun(shape, { id: 4, name: "PR Review Submitted", path: ".github/workflows/pr-review-submitted.yml" }),
     heldCiRun(shape, { id: 5, name: "Claude Review", path: ".github/workflows/claude-review.yml" }),
@@ -1174,8 +1174,8 @@ test("doesn't count PR Review Submitted's, Claude Review's or this job's own hel
   }
 });
 
-// GraphQL returns a null statusCheckRollup for a head no check has reported on, as for one pushed with GITHUB_TOKEN (mpaulosky/dotfiles#236).
-test("tells the owner when a head has no status check rollup and no workflow run is active, outside a PR event (mpaulosky/dotfiles#236)", async () => {
+// GraphQL returns a null statusCheckRollup for a head no check has reported on, as for one pushed with GITHUB_TOKEN.
+test("tells the owner when a head has no status check rollup and no workflow run is active, outside a PR event", async () => {
   const noRollup = { target: { oid: HEAD, statusCheckRollup: null } };
   const pr = readyPr({ copilotReviews: DECLINED, headRef: noRollup });
   const options = { push: true, requiredChecks: [] };
@@ -1211,7 +1211,7 @@ test("tells the owner when a head has no status check rollup and no workflow run
   assert.ok(!onPr.logs.some((line) => line.includes("no CI check")), onPr.logs.join("\n"));
 });
 
-test("calls in Claude with no required check once a check outside Claude Review's and this job's own has finished (mpaulosky/dotfiles#233)", async () => {
+test("calls in Claude with no required check once a check outside Claude Review's and this job's own has finished", async () => {
   const headRef = checksOn(
     HEAD,
     requiredCheck("Review with Claude", { isRequired: false, conclusion: "SKIPPED" }),
@@ -1223,7 +1223,7 @@ test("calls in Claude with no required check once a check outside Claude Review'
   assert.equal(addedLabels.length, 1);
 });
 
-test("doesn't call in Claude with no required check while a workflow run for the head is queued, waiting or in progress (mpaulosky/dotfiles#233)", async () => {
+test("doesn't call in Claude with no required check while a workflow run for the head is queued, waiting or in progress", async () => {
   const headRef = checksOn(HEAD, requiredCheck("Lint", { isRequired: false }));
   for (const status of ["requested", "queued", "pending", "waiting", "in_progress"]) {
     const headRuns = [{ id: 1, head_sha: HEAD, status: "completed", conclusion: "success" }, { id: 2, head_sha: HEAD, status }];
@@ -1238,7 +1238,7 @@ test("doesn't call in Claude with no required check while a workflow run for the
   }
 });
 
-test("calls in Claude with no required check when the head's workflow runs have all completed, or a run is for another head (mpaulosky/dotfiles#233)", async () => {
+test("calls in Claude with no required check when the head's workflow runs have all completed, or a run is for another head", async () => {
   const headRef = checksOn(HEAD, requiredCheck("Lint", { isRequired: false }));
   const headRuns = [
     { id: 1, head_sha: HEAD, status: "completed", conclusion: "success" },
@@ -1250,8 +1250,8 @@ test("calls in Claude with no required check when the head's workflow runs have 
   assert.equal(addedLabels.length, 1);
 });
 
-// A run's checks can land between the snapshot and the runs read (mpaulosky/dotfiles#233).
-test("doesn't call in Claude with no required check when the head's checks changed while its workflow runs were read (mpaulosky/dotfiles#233)", async () => {
+// A run's checks can land between the snapshot and the runs read.
+test("doesn't call in Claude with no required check when the head's checks changed while its workflow runs were read", async () => {
   const lint = (overrides) => requiredCheck("Lint", { isRequired: false, ...overrides });
   const before = readyPr({ copilotReviews: DECLINED, headRef: checksOn(HEAD, lint({ databaseId: 1 })) });
   // The run finished, failing, after the first snapshot: its check run is new.
@@ -1270,8 +1270,8 @@ test("doesn't call in Claude with no required check when the head's checks chang
   assert.deepEqual(changed.addedLabels, [], changed.logs.join("\n"));
 });
 
-// The runs read fails: not settled (mpaulosky/dotfiles#233).
-test("doesn't call in Claude with no required check when the head's workflow runs can't be read (mpaulosky/dotfiles#233)", async () => {
+// The runs read fails: not settled.
+test("doesn't call in Claude with no required check when the head's workflow runs can't be read", async () => {
   const headRef = checksOn(HEAD, requiredCheck("Lint", { isRequired: false }));
   const pr = readyPr({ copilotReviews: DECLINED, headRef });
   const headRunsError = Object.assign(new Error("Server Error"), { status: 500 });
@@ -1287,7 +1287,7 @@ test("doesn't call in Claude with no required check when the head's workflow run
   assert.ok(!onRun.logs.some((line) => line.startsWith("failed: ")), onRun.logs.join("\n"));
 });
 
-test("a sweep stops when reading the head's workflow runs hits a rate limit (mpaulosky/dotfiles#233)", async () => {
+test("a sweep stops when reading the head's workflow runs hits a rate limit", async () => {
   const headRef = checksOn(HEAD, requiredCheck("Lint", { isRequired: false }));
   const pr = readyPr({ copilotReviews: DECLINED, headRef });
   const headRunsError = Object.assign(new Error("Too many requests"), { status: 429 });
@@ -1296,8 +1296,8 @@ test("a sweep stops when reading the head's workflow runs hits a rate limit (mpa
   assert.equal(thrown, headRunsError);
 });
 
-// The notice follows the decision (mpaulosky/dotfiles#233): it says Claude is called in, so it comes after addLabels succeeds.
-test("logs the no-required-check notice only once review:claude is added (mpaulosky/dotfiles#233)", async () => {
+// The notice follows the decision: it says Claude is called in, so it comes after addLabels succeeds.
+test("logs the no-required-check notice only once review:claude is added", async () => {
   const headRef = checksOn(HEAD, requiredCheck("Lint", { isRequired: false }));
   const pr = readyPr({ copilotReviews: DECLINED, headRef });
   const noticed = (logs) => logs.some((line) => line.startsWith("notice: ") && line.includes("no required check"));
@@ -1318,7 +1318,7 @@ test("logs the no-required-check notice only once review:claude is added (mpaulo
   assert.ok(!noticed(noPat.logs), noPat.logs.join("\n"));
 });
 
-test("with no required check, doesn't log the notice when a person took review:claude off (mpaulosky/dotfiles#233)", async () => {
+test("with no required check, doesn't log the notice when a person took review:claude off", async () => {
   const headRef = checksOn(HEAD, requiredCheck("Lint", { isRequired: false }));
   const pr = readyPr({ copilotReviews: DECLINED, headRef });
   const events = [labeledEvent(CLAUDE_LABEL, "octo"), unlabeledEvent(CLAUDE_LABEL, "octo")];
@@ -1330,7 +1330,7 @@ test("with no required check, doesn't log the notice when a person took review:c
   assert.ok(!logs.some((line) => line.includes("called in")), logs.join("\n"));
 });
 
-test("doesn't call in Claude for a head with a merge conflict, as Landing.Decide blocks on it", async () => {
+test("doesn't call in Claude for a head with a merge conflict, which blocks the merge", async () => {
   for (const conflict of [{ mergeable: "CONFLICTING", mergeStateStatus: "DIRTY" }, { mergeable: "UNKNOWN", mergeStateStatus: "DIRTY" }]) {
     const { addedLabels, logs } = await evaluate(readyPr({ copilotReviews: DECLINED, ...conflict }));
     assert.deepEqual(addedLabels, []);
@@ -1351,7 +1351,7 @@ test("doesn't add review:claude when it's already on", async () => {
   assert.deepEqual(addedLabels, []);
 });
 
-test("says so when review:claude is on but Claude Review won't review the head (mpaulosky/dotfiles#209)", async () => {
+test("says so when review:claude is on but Claude Review won't review the head", async () => {
   const labelledAt = "2026-10-18T10:00:00Z";
   const events = [{ ...labeledEvent(CLAUDE_LABEL, "octo"), created_at: labelledAt }];
   const run = (login, conclusion, createdAt = "2026-10-18T11:00:00Z", status = "completed", rerunBy = login) => ({
@@ -1416,7 +1416,7 @@ test("says so when review:claude is on but Claude Review won't review the head (
   assert.ok(dependabot.logs.some((line) => line.startsWith("notice: PR #7") && line.includes("by hand")), dependabot.logs.join("\n"));
 });
 
-test("a sweep stops when reading Claude Review's runs hits a rate limit (mpaulosky/dotfiles#209)", async () => {
+test("a sweep stops when reading Claude Review's runs hits a rate limit", async () => {
   const pr = readyPr({ copilotReviews: DECLINED, labels: labelled(CLAUDE_LABEL) });
   const claudeRunsError = Object.assign(new Error("Too many requests"), { status: 429 });
   const thrown = await evaluate(pr, [], { push: true, openPrs: [7], claudeRunsError }).then(() => null, (e) => e);
@@ -1424,7 +1424,7 @@ test("a sweep stops when reading Claude Review's runs hits a rate limit (mpaulos
   assert.equal(thrown, claudeRunsError);
 });
 
-test("calls Claude in for the next head after fewer than MAX_CLAUDE_ROUNDS dirty rounds, whatever merges of main Claude reviewed (mpaulosky/dotfiles#375)", async () => {
+test("calls Claude in for the next head after fewer than MAX_CLAUDE_ROUNDS dirty rounds, whatever merges of main Claude reviewed", async () => {
   // Three commits Claude reviewed, two of them merges of main, which are never rounds.
   const merges = [{ oid: "m1", merge: true, threads: 1 }, { oid: "m2", merge: true, threads: 1 }];
   const pr = readyPr({ copilotReviews: DECLINED, claudeReviews: claudeReviewsOf(dirty("one"), ...merges) });
@@ -1439,7 +1439,7 @@ test("doesn't put review:claude back after a person took it off, but does after 
   const pr = readyPr({ copilotReviews: DECLINED });
   const byPerson = await evaluate(pr, [labeledEvent(CLAUDE_LABEL, "octo"), unlabeledEvent(CLAUDE_LABEL, "octo")]);
   assert.deepEqual(byPerson.addedLabels, []);
-  // A notice, so the stalled PR shows on the run, not only in its log (mpaulosky/dotfiles#215).
+  // A notice, so the stalled PR shows on the run, not only in its log.
   assert.ok(
     byPerson.logs.some((line) => {
       return line.startsWith("notice: PR #7") && line.includes("Copilot couldn't review") &&
@@ -1479,7 +1479,7 @@ test("doesn't call in Claude for a draft or a PR whose review loop is exhausted"
   assert.deepEqual(exhausted.addedLabels, []);
 });
 
-test("doesn't call in Claude for Dependabot's PR, which Claude Review never reviews (mpaulosky/dotfiles#201)", async () => {
+test("doesn't call in Claude for Dependabot's PR, which Claude Review never reviews", async () => {
   for (const login of ["dependabot", "dependabot[bot]"]) {
     const { addedLabels, logs } = await evaluate(readyPr({ copilotReviews: DECLINED, author: { login } }));
     assert.deepEqual(addedLabels, [], login);
@@ -1506,7 +1506,7 @@ test("merges on Claude's review of the head when Copilot only posted its quota n
   assert.equal(merges.length, 1);
 });
 
-// ── Ask Copilot once per PR, then fall back to Claude (mpaulosky/dotfiles#360) ──
+// ── Ask Copilot once per PR, then fall back to Claude ──
 // PR Auto-Merge asks for Copilot's review of a PR's first reviewable head once,
 // records the ask in a PR comment, and reads back whether the request registered.
 // A request that fails or doesn't register, or is answered with the quota note,
@@ -1529,7 +1529,7 @@ function commentsOf(...nodes) {
 }
 
 // Copilot can't review the PR: it was asked long ago and nothing is pending (copilotGone), so review:claude stands
-// and Claude's reviews count (mpaulosky/dotfiles#378). Spread into a readyPr() that needs the label to stay.
+// and Claude's reviews count. Spread into a readyPr() that needs the label to stay.
 const COPILOT_GONE = () => ({ comments: commentsOf(askedBy(ACTIONS, 3600)) });
 
 // A head Copilot hasn't reviewed (it reviewed an earlier commit only), whose checks passed.
@@ -1541,7 +1541,7 @@ const noAsk = ({ asked, requests }, scenario) => {
   assert.deepEqual(requests, [], `${scenario}: no Copilot request`);
 };
 
-test("asks Copilot once for an unreviewed head: a record comment from GITHUB_TOKEN, then one request from the PAT, then a read-back (mpaulosky/dotfiles#360)", async () => {
+test("asks Copilot once for an unreviewed head: a record comment from GITHUB_TOKEN, then one request from the PAT, then a read-back", async () => {
   const result = await evaluate(readyPr(unreviewed));
 
   assert.equal(result.asked.length, 1);
@@ -1563,7 +1563,7 @@ test("asks Copilot once for an unreviewed head: a record comment from GITHUB_TOK
   assert.ok(result.order.indexOf("read-back") > request, result.order.join(","));
 });
 
-test("adds review:claude in the same run when the request reads back as dropped, without waiting 30 seconds (mpaulosky/dotfiles#360)", async () => {
+test("adds review:claude in the same run when the request reads back as dropped, without waiting 30 seconds", async () => {
   const { merges, addedLabels, logs, requests } = await evaluate(readyPr(unreviewed));
 
   assert.equal(requests.length, 1);
@@ -1574,7 +1574,7 @@ test("adds review:claude in the same run when the request reads back as dropped,
   assert.ok(!logs.some((line) => line.includes("no review and no request pending")), "the old wording is gone");
 });
 
-test("keeps waiting when the request registers: no label, no merge, no second request (mpaulosky/dotfiles#360)", async () => {
+test("keeps waiting when the request registers: no label, no merge, no second request", async () => {
   const { merges, addedLabels, requests, asked, logs } = await evaluate(readyPr(unreviewed), [], { copilotRequest: "registers" });
 
   assert.deepEqual(addedLabels, []);
@@ -1584,7 +1584,7 @@ test("keeps waiting when the request registers: no label, no merge, no second re
   assert.ok(logs.some((line) => line.includes("registered")), logs.join("\n"));
 });
 
-test("adds review:claude when Copilot answers the request with its quota note (mpaulosky/dotfiles#360)", async () => {
+test("adds review:claude when Copilot answers the request with its quota note", async () => {
   const { addedLabels, requests, merges } = await evaluate(readyPr(unreviewed), [], { copilotRequest: "quota-note" });
 
   assert.equal(requests.length, 1);
@@ -1592,7 +1592,7 @@ test("adds review:claude when Copilot answers the request with its quota note (m
   assert.deepEqual(merges, []);
 });
 
-test("reads the request back until it registers, within the window (mpaulosky/dotfiles#360)", async () => {
+test("reads the request back until it registers, within the window", async () => {
   const { addedLabels, merges, requests, order } = await evaluate(readyPr(unreviewed), [], {
     copilotRequest: "registers",
     registersAfterReads: 2,
@@ -1606,7 +1606,7 @@ test("reads the request back until it registers, within the window (mpaulosky/do
   assert.ok(order.filter((step) => step === "read-back").length >= 3, order.join(","));
 });
 
-test("reads a dropped request back for the whole window before calling in Claude (mpaulosky/dotfiles#360)", async () => {
+test("reads a dropped request back for the whole window before calling in Claude", async () => {
   const started = Date.now();
   const { addedLabels, order } = await evaluate(readyPr(unreviewed), [], { askWaitMs: 80, askPollMs: 10 });
 
@@ -1615,7 +1615,7 @@ test("reads a dropped request back for the whole window before calling in Claude
   assert.ok(order.filter((step) => step === "read-back").length >= 2, order.join(","));
 });
 
-test("adds review:claude only after the rest of the settle window when the request fails (mpaulosky/Application_Factory#23)", async () => {
+test("adds review:claude only after the rest of the settle window when the request fails", async () => {
   const started = Date.now();
   const { addedLabels, requests, logs } = await evaluate(readyPr(unreviewed), [], {
     copilotRequest: Object.assign(new Error("Resource not accessible by personal access token"), { status: 403 }),
@@ -1639,7 +1639,7 @@ for (const [name, options] of [
   // "moved" is an ordinary commit on top of the head, so the caller's merge checks accept it.
   ["the head moved under the read-back", { readBackHeadRefOid: "moved", commits: graph({ moved: { parents: [HEAD], files: { app: "app3", lib: "lib0" } } }) }]
 ]) {
-  test(`adds review:claude only once the record has settled when ${name} (mpaulosky/Application_Factory#40)`, async () => {
+  test(`adds review:claude only once the record has settled when ${name}`, async () => {
     mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse("2026-01-02T00:00:00Z") });
     let result;
     let finishedAt;
@@ -1668,7 +1668,7 @@ for (const [name, options] of [
 // A read-back that finds no PR counts as a head that moved: the record still settles, but the caller reads the PR again, finds
 // it gone and adds nothing. This pins that guard (`!seen`), not a state GitHub is known to return: a lookup of a deleted PR
 // normally throws, which takes the read-back-error path above.
-test("holds a read-back that finds no PR until the record has settled, and calls in no Claude (mpaulosky/Application_Factory#53)", async () => {
+test("holds a read-back that finds no PR until the record has settled, and calls in no Claude", async () => {
   mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse("2026-01-02T00:00:00Z") });
   let result;
   let finishedAt;
@@ -1689,7 +1689,7 @@ test("holds a read-back that finds no PR until the record has settled, and calls
   assert.ok(finishedAt - result.askedAt[0] <= 30 * 1000 + 1000, `the run ended ${(finishedAt - result.askedAt[0]) / 1000} s after the record`);
 });
 
-test("a registered request needs no settle wait: the run ends as soon as the read-back sees it (mpaulosky/Application_Factory#40)", async () => {
+test("a registered request needs no settle wait: the run ends as soon as the read-back sees it", async () => {
   mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse("2026-01-02T00:00:00Z") });
   let result;
   let finishedAt;
@@ -1763,7 +1763,7 @@ async function underClock(promise) {
   return value;
 }
 
-test("a failed request after a slow record write holds review:claude until the persisted record has settled for every workflow (mpaulosky/Application_Factory#23)", async () => {
+test("a failed request after a slow record write holds review:claude until the persisted record has settled for every workflow", async () => {
   mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse("2026-01-02T00:00:00Z") });
   let result;
   let recordAgeAtLabel;
@@ -1801,7 +1801,7 @@ test("a failed request after a slow record write holds review:claude until the p
   assert.equal(claudeReviewGate(25), "can_review=true");
 });
 
-test("makes no request and adds no label when the record comment can't be posted (mpaulosky/dotfiles#360)", async () => {
+test("makes no request and adds no label when the record comment can't be posted", async () => {
   const { addedLabels, requests, merges, logs } = await evaluate(readyPr(unreviewed), [], {
     askCommentError: Object.assign(new Error("Resource not accessible by integration"), { status: 403 })
   });
@@ -1812,7 +1812,7 @@ test("makes no request and adds no label when the record comment can't be posted
   assert.ok(logs.some((line) => line.startsWith("warning: ") && line.includes("Resource not accessible")), logs.join("\n"));
 });
 
-test("a record 31 seconds old with nothing pending adds review:claude with no ask, and one 29 seconds old waits (mpaulosky/dotfiles#360)", async () => {
+test("a record 31 seconds old with nothing pending adds review:claude with no ask, and one 29 seconds old waits", async () => {
   const settled = await evaluate(readyPr({ ...unreviewed, comments: commentsOf(askedBy(ACTIONS, 31)) }));
   noAsk(settled, "a settled record");
   assert.deepEqual(settled.addedLabels, LABEL_FOR_CLAUDE);
@@ -1823,7 +1823,7 @@ test("a record 31 seconds old with nothing pending adds review:claude with no as
   assert.ok(fresh.logs.some((line) => line.startsWith("Not calling in Claude for PR #7 yet")), fresh.logs.join("\n"));
 });
 
-test("a record with Copilot's request pending keeps waiting however old it is (mpaulosky/dotfiles#360)", async () => {
+test("a record with Copilot's request pending keeps waiting however old it is", async () => {
   const result = await evaluate(readyPr({ ...unreviewed, reviewRequests: COPILOT_PENDING, comments: commentsOf(askedBy(ACTIONS, 3600)) }));
 
   noAsk(result, "a pending request");
@@ -1831,7 +1831,7 @@ test("a record with Copilot's request pending keeps waiting however old it is (m
   assert.deepEqual(result.merges, []);
 });
 
-test("the settle time is 30 seconds, and the 5-minute grace and its timeline query are gone (mpaulosky/dotfiles#360)", () => {
+test("the settle time is 30 seconds, and the 5-minute grace and its timeline query are gone", () => {
   const source = readFileSync(WORKFLOW, "utf8");
 
   assert.match(source, /const COPILOT_ASK_SETTLE_MS = 30 \* 1000;/);
@@ -1845,8 +1845,8 @@ test("the settle time is 30 seconds, and the 5-minute grace and its timeline que
 // Many events start a run for one PR within seconds, and the workflow has no
 // concurrency group, so two runs can both read "no record", both post one and
 // both request. Each run re-reads the comments after posting its record and
-// only the run whose record is listed first makes the request (mpaulosky/dotfiles#369).
-test("doesn't request Copilot's review when a second run's record is earlier than its own (mpaulosky/dotfiles#369)", async () => {
+// only the run whose record is listed first makes the request.
+test("doesn't request Copilot's review when a second run's record is earlier than its own", async () => {
   const { asked, requests, addedLabels, merges, order } = await evaluate(readyPr(unreviewed), [], { rivalOffsetMs: -50 });
 
   assert.equal(asked.length, 1, "it still posts its record: the read before it showed none");
@@ -1856,7 +1856,7 @@ test("doesn't request Copilot's review when a second run's record is earlier tha
   assert.ok(!order.includes("request"), order.join(","));
 });
 
-test("requests Copilot's review once when a second run's record is later than its own (mpaulosky/dotfiles#369)", async () => {
+test("requests Copilot's review once when a second run's record is later than its own", async () => {
   const { asked, requests, addedLabels } = await evaluate(readyPr(unreviewed), [], { rivalOffsetMs: 50 });
 
   assert.equal(asked.length, 1);
@@ -1864,7 +1864,7 @@ test("requests Copilot's review once when a second run's record is later than it
   assert.deepEqual(addedLabels, LABEL_FOR_CLAUDE);
 });
 
-test("re-reads the PR after posting its record and before it requests (mpaulosky/dotfiles#369)", async () => {
+test("re-reads the PR after posting its record and before it requests", async () => {
   const { order } = await evaluate(readyPr(unreviewed), [], { rivalOffsetMs: 50 });
   const record = order.indexOf("record");
   const request = order.indexOf("request");
@@ -1874,44 +1874,44 @@ test("re-reads the PR after posting its record and before it requests (mpaulosky
   assert.ok(reRead > record && reRead < request, order.join(","));
 });
 
-test("an earlier record from someone else doesn't make the run stand down: only github-actions' and the owner's records count (mpaulosky/dotfiles#369)", async () => {
+test("an earlier record from someone else doesn't make the run stand down: only github-actions' and the owner's records count", async () => {
   const { asked, requests } = await evaluate(readyPr(unreviewed), [], { rivalOffsetMs: -50, rivalLogin: "stranger" });
 
   assert.equal(asked.length, 1);
   assert.equal(requests.length, 1);
 });
 
-test("an earlier record from the owner makes the run stand down too (mpaulosky/dotfiles#369)", async () => {
+test("an earlier record from the owner makes the run stand down too", async () => {
   const { requests, addedLabels } = await evaluate(readyPr(unreviewed), [], { rivalOffsetMs: -50, rivalLogin: OWNER });
 
   assert.deepEqual(requests, []);
   assert.deepEqual(addedLabels, []);
 });
 
-test("the losing run in a sweep asks nothing more of Copilot and its second pass over the PR adds no request (mpaulosky/dotfiles#369)", async () => {
+test("the losing run in a sweep asks nothing more of Copilot and its second pass over the PR adds no request", async () => {
   const { asked, requests } = await evaluate(readyPr(unreviewed), [], { push: true, openPrs: [7, 7], rivalOffsetMs: -50 });
 
   assert.equal(asked.length, 1);
   assert.deepEqual(requests, []);
 });
 
-test("retries the re-read when its own record doesn't show yet and requests once it does (mpaulosky/dotfiles#369)", async () => {
+test("retries the re-read when its own record doesn't show yet and requests once it does", async () => {
   const { requests, order } = await evaluate(readyPr(unreviewed), [], { ownRecordHiddenReads: 1 });
 
   assert.equal(requests.length, 1);
   assert.equal(order.filter((step) => step === "re-read").length, 2, order.join(","));
 });
 
-test("retries the re-read when it throws and requests once a read works (mpaulosky/dotfiles#369)", async () => {
+test("retries the re-read when it throws and requests once a read works", async () => {
   const { requests, order } = await evaluate(readyPr(unreviewed), [], { reReadErrors: 1 });
 
   assert.equal(requests.length, 1);
   assert.equal(order.filter((step) => step === "re-read").length, 2, order.join(","));
 });
 
-// mpaulosky/dotfiles#374: a record that never shows no longer leaves the request unmade. A repeat
+// A record that never shows doesn't leave the request unmade. A repeat
 // request with union: true is idempotent, so the worst case is a second request, never a second review.
-test("requests anyway when its own record never shows in the re-reads, and warns that it does (mpaulosky/dotfiles#374)", async () => {
+test("requests anyway when its own record never shows in the re-reads, and warns that it does", async () => {
   const { asked, requests, order, logs } = await evaluate(readyPr(unreviewed), [], { ownRecordHiddenReads: 3 });
 
   assert.equal(asked.length, 1, "the record stays");
@@ -1924,7 +1924,7 @@ test("requests anyway when its own record never shows in the re-reads, and warns
   assert.ok(!logs.some((line) => /so it wasn't made/.test(line)), logs.join("\n"));
 });
 
-test("requests anyway when every re-read throws a plain error, and warns that it does (mpaulosky/dotfiles#374)", async () => {
+test("requests anyway when every re-read throws a plain error, and warns that it does", async () => {
   const { asked, requests, order, logs } = await evaluate(readyPr(unreviewed), [], { reReadErrors: 3 });
 
   assert.equal(asked.length, 1, "the record stays");
@@ -1937,7 +1937,7 @@ test("requests anyway when every re-read throws a plain error, and warns that it
   assert.ok(!logs.some((line) => /so it wasn't made/.test(line)), logs.join("\n"));
 });
 
-test("a read-back that throws after the request doesn't fail the run: the request is taken as made and Claude is called in (mpaulosky/dotfiles#374)", async () => {
+test("a read-back that throws after the request doesn't fail the run: the request is taken as made and Claude is called in", async () => {
   const { requests, addedLabels, logs, order } = await evaluate(readyPr(unreviewed), [], { reReadErrors: 3, readBackErrors: 1 });
 
   assert.equal(requests.length, 1);
@@ -1947,7 +1947,7 @@ test("a read-back that throws after the request doesn't fail the run: the reques
   assert.deepEqual(addedLabels, LABEL_FOR_CLAUDE);
 });
 
-test("a sweep whose read-back fails with an error that ends the run rethrows it (mpaulosky/dotfiles#374)", async () => {
+test("a sweep whose read-back fails with an error that ends the run rethrows it", async () => {
   await assert.rejects(
     () => evaluate(readyPr(unreviewed), [], { push: true, readBackErrors: 1, readBackError: Object.assign(new Error("Rate limited"), { status: 429 }) }),
     (error) => {
@@ -1958,14 +1958,14 @@ test("a sweep whose read-back fails with an error that ends the run rethrows it 
   );
 });
 
-test("a run that requests anyway makes the request after its last re-read (mpaulosky/dotfiles#374)", async () => {
+test("a run that requests anyway makes the request after its last re-read", async () => {
   const { requests, order } = await evaluate(readyPr(unreviewed), [], { ownRecordHiddenReads: 3 });
 
   assert.equal(requests.length, 1);
   assert.ok(order.indexOf("request") > order.lastIndexOf("re-read"), order.join(","));
 });
 
-test("a sweep requests anyway when its own record never shows in the re-reads (mpaulosky/dotfiles#374)", async () => {
+test("a sweep requests anyway when its own record never shows in the re-reads", async () => {
   const { requests } = await evaluate(readyPr(unreviewed), [], { push: true, ownRecordHiddenReads: 3 });
 
   assert.equal(requests.length, 1);
@@ -1975,7 +1975,7 @@ test("a sweep requests anyway when its own record never shows in the re-reads (m
 const endsRunWith = (status) => Object.assign(new Error(status === 429 ? "Rate limited" : "Bad credentials"), { status });
 
 for (const status of [429, 401]) {
-  test(`a sweep whose re-read fails with a ${status} ends the run at once: no retry and no request (mpaulosky/dotfiles#369)`, async () => {
+  test(`a sweep whose re-read fails with a ${status} ends the run at once: no retry and no request`, async () => {
     await assert.rejects(
       () => evaluate(readyPr(unreviewed), [], { push: true, reReadErrors: 3, reReadError: endsRunWith(status) }),
       (error) => {
@@ -1987,7 +1987,7 @@ for (const status of [429, 401]) {
     );
   });
 
-  test(`a PR event whose re-read fails with a ${status} doesn't retry it, makes no request and warns (mpaulosky/dotfiles#369)`, async () => {
+  test(`a PR event whose re-read fails with a ${status} doesn't retry it, makes no request and warns`, async () => {
     const { asked, requests, order, logs } = await evaluate(readyPr(unreviewed), [], { reReadErrors: 3, reReadError: endsRunWith(status) });
 
     assert.equal(asked.length, 1, "the record stays");
@@ -1997,7 +1997,7 @@ for (const status of [429, 401]) {
   });
 }
 
-test("finds its own record by its id: another run's visible record doesn't stand in for a hidden one, so it requests anyway (mpaulosky/dotfiles#374)", async () => {
+test("finds its own record by its id: another run's visible record doesn't stand in for a hidden one, so it requests anyway", async () => {
   const hidden = await evaluate(readyPr(unreviewed), [], { ownRecordHiddenReads: 3, rivalOffsetMs: 50 });
 
   assert.equal(hidden.requests.length, 1);
@@ -2010,14 +2010,14 @@ test("finds its own record by its id: another run's visible record doesn't stand
   assert.ok(!lagging.logs.some((line) => /anyway/.test(line)), "no warning when the record shows");
 });
 
-test("a run whose own record shows listed after another run's still stands down, with no request and no warning (mpaulosky/dotfiles#374)", async () => {
+test("a run whose own record shows listed after another run's still stands down, with no request and no warning", async () => {
   const { requests, logs } = await evaluate(readyPr(unreviewed), [], { rivalOffsetMs: -50 });
 
   assert.deepEqual(requests, []);
   assert.ok(!logs.some((line) => /anyway/.test(line)), logs.join("\n"));
 });
 
-test("the record listed first wins whatever the createdAt says, and a tie goes to the one listed first (mpaulosky/dotfiles#369)", async () => {
+test("the record listed first wins whatever the createdAt says, and a tie goes to the one listed first", async () => {
   const tieRivalFirst = await evaluate(readyPr(unreviewed), [], { rivalOffsetMs: 0, rivalFirst: true });
   const tieOwnFirst = await evaluate(readyPr(unreviewed), [], { rivalOffsetMs: 0, rivalFirst: false });
   const rivalListedFirstButStamped = await evaluate(readyPr(unreviewed), [], { rivalOffsetMs: 50, rivalFirst: true });
@@ -2027,14 +2027,14 @@ test("the record listed first wins whatever the createdAt says, and a tie goes t
   assert.deepEqual(rivalListedFirstButStamped.requests, [], "listed first, stamped later: GitHub's order decides, as it does for every run");
 });
 
-test("pauses between the re-reads (mpaulosky/dotfiles#369)", async () => {
+test("pauses between the re-reads", async () => {
   const started = Date.now();
   await evaluate(readyPr(unreviewed), [], { ownRecordHiddenReads: 3, askRereadMs: 40 });
 
   assert.ok(Date.now() - started >= 70, "two pauses of 40 ms");
 });
 
-test("asks for the PR's last 100 comments with their author, body and time, and not the reviewable events (mpaulosky/dotfiles#360)", async () => {
+test("asks for the PR's last 100 comments with their author, body and time, and not the reviewable events", async () => {
   const { queries } = await evaluate(readyPr());
 
   assert.ok(queries.length > 0);
@@ -2046,28 +2046,28 @@ test("asks for the PR's last 100 comments with their author, body and time, and 
 });
 
 // A head Copilot answered, or that Claude must call in, never gets a second ask.
-test("doesn't ask when Copilot's quota note is on the head, and adds review:claude (mpaulosky/dotfiles#360)", async () => {
+test("doesn't ask when Copilot's quota note is on the head, and adds review:claude", async () => {
   const result = await evaluate(readyPr({ copilotReviews: DECLINED }));
 
   noAsk(result, "a quota note");
   assert.deepEqual(result.addedLabels, LABEL_FOR_CLAUDE);
 });
 
-test("doesn't ask when Copilot has really reviewed the head (mpaulosky/dotfiles#360)", async () => {
+test("doesn't ask when Copilot has really reviewed the head", async () => {
   const result = await evaluate(readyPr({ copilotReviews: copilotReviewsOf(HEAD) }));
 
   noAsk(result, "a Copilot review of the head");
   assert.equal(result.merges.length, 1);
 });
 
-test("doesn't ask when Copilot's request is already pending (the ruleset's own), and waits (mpaulosky/dotfiles#360)", async () => {
+test("doesn't ask when Copilot's request is already pending (the ruleset's own), and waits", async () => {
   const result = await evaluate(readyPr({ ...unreviewed, reviewRequests: COPILOT_PENDING }));
 
   noAsk(result, "a pending request");
   assert.deepEqual(result.addedLabels, []);
 });
 
-test("doesn't ask Copilot again for a later head: it goes to review:claude with no comment or request (mpaulosky/dotfiles#360)", async () => {
+test("doesn't ask Copilot again for a later head: it goes to review:claude with no comment or request", async () => {
   // The record is two hours old, written for an earlier head; this head has no Copilot review and no request.
   const result = await evaluate(readyPr({ ...unreviewed, comments: commentsOf(askedBy(ACTIONS, 7200)) }));
 
@@ -2075,7 +2075,7 @@ test("doesn't ask Copilot again for a later head: it goes to review:claude with 
   assert.deepEqual(result.addedLabels, LABEL_FOR_CLAUDE);
 });
 
-test("doesn't ask for a later head either when Claude already reviewed an earlier one (mpaulosky/dotfiles#360)", async () => {
+test("doesn't ask for a later head either when Claude already reviewed an earlier one", async () => {
   const pr = readyPr({
     copilotReviews: copilotReviewsOf("one"),
     claudeReviews: claudeReviewsOf("one"),
@@ -2090,14 +2090,14 @@ test("doesn't ask for a later head either when Claude already reviewed an earlie
   assert.deepEqual(result.merges, []);
 });
 
-test("waits for a later head's pending request, and still doesn't ask (mpaulosky/dotfiles#360)", async () => {
+test("waits for a later head's pending request, and still doesn't ask", async () => {
   const result = await evaluate(readyPr({ ...unreviewed, reviewRequests: COPILOT_PENDING, comments: commentsOf(askedBy(ACTIONS, 7200)) }));
 
   noAsk(result, "a later head with a request pending");
   assert.deepEqual(result.addedLabels, []);
 });
 
-test("a second sweep over the same PR asks nothing more, whether the first request registered or was dropped (mpaulosky/dotfiles#360)", async () => {
+test("a second sweep over the same PR asks nothing more, whether the first request registered or was dropped", async () => {
   for (const copilotRequest of ["registers", "drops"]) {
     const { asked, requests, addedLabels } = await evaluate(readyPr(unreviewed), [], { push: true, openPrs: [7, 7], copilotRequest });
 
@@ -2107,7 +2107,7 @@ test("a second sweep over the same PR asks nothing more, whether the first reque
   }
 });
 
-test("doesn't ask for a draft, a cross-repository PR, one with auto-merge armed, one with an exhausted review loop or one a clean merge covers (mpaulosky/dotfiles#360)", async () => {
+test("doesn't ask for a draft, a cross-repository PR, one with auto-merge armed, one with an exhausted review loop or one a clean merge covers", async () => {
   const cases = {
     draft: readyPr({ ...unreviewed, isDraft: true }),
     "cross-repository": readyPr({ ...unreviewed, isCrossRepository: true }),
@@ -2121,28 +2121,28 @@ test("doesn't ask for a draft, a cross-repository PR, one with auto-merge armed,
 });
 
 // Claude's review counts at the gate once Copilot can't review the head.
-test("counts Claude's review of the head under a record 31 seconds old with nothing pending, and merges (mpaulosky/dotfiles#360)", async () => {
+test("counts Claude's review of the head under a record 31 seconds old with nothing pending, and merges", async () => {
   const result = await evaluate(readyPr({ ...claudeOnly(), comments: commentsOf(askedBy(ACTIONS, 31)) }));
 
   noAsk(result, "a settled record");
   assert.equal(result.merges.length, 1);
 });
 
-test("counts Claude's review of the head in the run that asked, when the request reads back as dropped (mpaulosky/dotfiles#360)", async () => {
+test("counts Claude's review of the head in the run that asked, when the request reads back as dropped", async () => {
   const result = await evaluate(readyPr(claudeOnly()));
 
   assert.equal(result.requests.length, 1);
   assert.equal(result.merges.length, 1);
 });
 
-test("doesn't count Claude's review of the head when the request the run just made registered (mpaulosky/dotfiles#360)", async () => {
+test("doesn't count Claude's review of the head when the request the run just made registered", async () => {
   const result = await evaluate(readyPr(claudeOnly()), [], { copilotRequest: "registers" });
 
   assert.equal(result.requests.length, 1);
   assert.deepEqual(result.merges, []);
 });
 
-test("doesn't count Claude's review of the head under a record 29 seconds old, a pending request or an unread record (mpaulosky/dotfiles#360)", async () => {
+test("doesn't count Claude's review of the head under a record 29 seconds old, a pending request or an unread record", async () => {
   const manyComments = { totalCount: 150, nodes: Array.from({ length: 100 }, () => askedBy("someone", 3600, "Looks good.")) };
   const cases = {
     "a record 29 seconds old": { comments: commentsOf(askedBy(ACTIONS, 29)) },
@@ -2158,7 +2158,7 @@ test("doesn't count Claude's review of the head under a record 29 seconds old, a
   }
 });
 
-test("neither asks nor adds review:claude when the record can't be read, and never infers a dropped request (mpaulosky/dotfiles#360)", async () => {
+test("neither asks nor adds review:claude when the record can't be read, and never infers a dropped request", async () => {
   const manyComments = { totalCount: 150, nodes: Array.from({ length: 100 }, () => askedBy("someone", 3600, "Looks good.")) };
   for (const comments of [undefined, null, manyComments]) {
     const result = await evaluate(readyPr({ ...unreviewed, comments }));
@@ -2169,7 +2169,7 @@ test("neither asks nor adds review:claude when the record can't be read, and nev
   }
 });
 
-test("finds the record among more comments than one page when it is in the last 100 (mpaulosky/dotfiles#360)", async () => {
+test("finds the record among more comments than one page when it is in the last 100", async () => {
   const nodes = [...Array.from({ length: 99 }, () => askedBy("someone", 3600, "Looks good.")), askedBy(ACTIONS, 3600)];
   const result = await evaluate(readyPr({ ...unreviewed, comments: { totalCount: 150, nodes } }));
 
@@ -2177,7 +2177,7 @@ test("finds the record among more comments than one page when it is in the last 
   assert.deepEqual(result.addedLabels, LABEL_FOR_CLAUDE);
 });
 
-test("trusts a record only from github-actions or the repository owner, and asks when a stranger left the marker (mpaulosky/dotfiles#360)", async () => {
+test("trusts a record only from github-actions or the repository owner, and asks when a stranger left the marker", async () => {
   for (const login of [ACTIONS, OWNER]) {
     const result = await evaluate(readyPr({ ...unreviewed, comments: commentsOf(askedBy(login, 3600)) }));
 
@@ -2193,13 +2193,13 @@ test("trusts a record only from github-actions or the repository owner, and asks
   }
 });
 
-test("ignores a comment by github-actions that lacks the marker (mpaulosky/dotfiles#360)", async () => {
+test("ignores a comment by github-actions that lacks the marker", async () => {
   const result = await evaluate(readyPr({ ...unreviewed, comments: commentsOf(askedBy(ACTIONS, 3600, "PR Auto-Merge asked Copilot.")) }), [], { copilotRequest: "registers" });
 
   assert.equal(result.requests.length, 1);
 });
 
-test("a labelled head with no CI check and a settled record merges on Claude's review (mpaulosky/dotfiles#360)", async () => {
+test("a labelled head with no CI check and a settled record merges on Claude's review", async () => {
   const skipped = (name) => requiredCheck(name, { isRequired: false, conclusion: "SKIPPED" });
   const headRef = checksOn(HEAD, skipped("Review with Claude"), requiredCheck("Merge same-repo PRs when ready", { isRequired: false }));
   const result = await evaluate(readyPr({ ...claudeOnly(), headRef, comments: commentsOf(askedBy(ACTIONS, 31)) }), [], { push: true, requiredChecks: [] });
@@ -2209,14 +2209,14 @@ test("a labelled head with no CI check and a settled record merges on Claude's r
 });
 
 // The rest of the Claude flow is unchanged after the ask.
-test("doesn't take Claude's review of an earlier commit for a review of the head (mpaulosky/dotfiles#360)", async () => {
+test("doesn't take Claude's review of an earlier commit for a review of the head", async () => {
   const result = await evaluate(readyPr({ ...claudeOnly(), claudeReviews: claudeReviewsOf("older"), comments: commentsOf(askedBy(ACTIONS, 31)) }));
 
   assert.deepEqual(result.merges, []);
   assert.ok(result.logs.some((line) => line.includes("no Copilot or Claude review of")), result.logs.join("\n"));
 });
 
-test("exhausts the loop on Claude's dirty reviews of earlier commits once Copilot is gone, quota notes or not (mpaulosky/dotfiles#375)", async () => {
+test("exhausts the loop on Claude's dirty reviews of earlier commits once Copilot is gone, quota notes or not", async () => {
   const pr = readyPr({ ...claudeOnly(), claudeReviews: claudeRounds("d d d"), comments: commentsOf(askedBy(ACTIONS, 31)) });
   const { merges, exhaustionPosts } = await evaluate(pr);
 
@@ -2224,7 +2224,7 @@ test("exhausts the loop on Claude's dirty reviews of earlier commits once Copilo
   assert.equal(merges.length, 1);
 });
 
-test("doesn't exhaust the loop on Claude's clean reviews of earlier commits (mpaulosky/dotfiles#360)", async () => {
+test("doesn't exhaust the loop on Claude's clean reviews of earlier commits", async () => {
   const pr = readyPr({ ...claudeOnly(), claudeReviews: claudeRounds("c c c"), comments: commentsOf(askedBy(ACTIONS, 31)) });
   const { merges, exhaustionPosts } = await evaluate(pr);
 
@@ -2232,7 +2232,7 @@ test("doesn't exhaust the loop on Claude's clean reviews of earlier commits (mpa
   assert.deepEqual(exhaustionPosts, []);
 });
 
-test("doesn't count Claude's reviews of earlier commits while Copilot's request is pending and they carry no quota note (mpaulosky/dotfiles#375)", async () => {
+test("doesn't count Claude's reviews of earlier commits while Copilot's request is pending and they carry no quota note", async () => {
   const pr = readyPr({
     ...claudeOnly(),
     claudeReviews: claudeRounds("d d d"),
@@ -2273,7 +2273,7 @@ test("fails closed when Copilot's pending request can't be seen: too many reques
   }
 });
 
-test("only the Copilot bot's exact identity is Copilot's pending request, not a copilot-x user, bot or team (mpaulosky/Application_Factory#22)", async () => {
+test("only the Copilot bot's exact identity is Copilot's pending request, not a copilot-x user, bot or team", async () => {
   const pendingBy = (requestedReviewer) => ({ totalCount: 1, nodes: [{ requestedReviewer }] });
   const others = [
     { __typename: "User", login: "copilot-x" },
@@ -2306,7 +2306,7 @@ test("calls in Claude past a still-pending Copilot request when its quota note i
   assert.equal(addedLabels.length, 1);
 });
 
-test("doesn't call in Claude for a dropped request while a required check is still running (mpaulosky/dotfiles#360)", async () => {
+test("doesn't call in Claude for a dropped request while a required check is still running", async () => {
   const pr = readyPr({
     ...unreviewed,
     comments: commentsOf(askedBy(ACTIONS, 3600)),
@@ -2318,7 +2318,7 @@ test("doesn't call in Claude for a dropped request while a required check is sti
   assert.ok(logs.some((line) => line.startsWith("Not calling in Claude for PR #7 yet")), logs.join("\n"));
 });
 
-test("tells the owner about a head with no CI check even though Copilot was asked (mpaulosky/dotfiles#360)", async () => {
+test("tells the owner about a head with no CI check even though Copilot was asked", async () => {
   const skipped = (name) => requiredCheck(name, { isRequired: false, conclusion: "SKIPPED" });
   const headRef = checksOn(HEAD, skipped("Review with Claude"), requiredCheck("Merge same-repo PRs when ready", { isRequired: false }));
   const { addedLabels, logs } = await evaluate(readyPr({ ...unreviewed, headRef }), [], { push: true, requiredChecks: [] });
@@ -2327,14 +2327,14 @@ test("tells the owner about a head with no CI check even though Copilot was aske
   assert.ok(logs.some((line) => line.startsWith("notice: PR #7") && line.includes("no CI check")), logs.join("\n"));
 });
 
-// A head with no check besides Claude Review's and the job's own: the unlabelled head's notice says to review and merge by hand (mpaulosky/dotfiles#331).
+// A head with no check besides Claude Review's and the job's own: the unlabelled head's notice says to review and merge by hand.
 const noCiHead = () => {
   const skipped = (name) => requiredCheck(name, { isRequired: false, conclusion: "SKIPPED" });
   return checksOn(HEAD, skipped("Review with Claude"), requiredCheck("Merge same-repo PRs when ready", { isRequired: false }));
 };
 const noCiNotice = (logs) => logs.find((line) => line.startsWith("notice: PR #7") && line.includes("no CI check"));
 
-test("tells the owner to review and merge by hand for an unlabelled no-CI head whether or not Copilot left a note (mpaulosky/dotfiles#331)", async () => {
+test("tells the owner to review and merge by hand for an unlabelled no-CI head whether or not Copilot left a note", async () => {
   for (const copilotReviews of [copilotReviewsOf(), copilotReviewsOf("one"), copilotReviewsOf({ oid: HEAD, note: true })]) {
     const { merges, addedLabels, logs } = await evaluate(readyPr({ copilotReviews, headRef: noCiHead() }), [], { push: true, requiredChecks: [] });
 
@@ -2346,15 +2346,15 @@ test("tells the owner to review and merge by hand for an unlabelled no-CI head w
   }
 });
 
-// A bot-pushed clean merge H2 (the head) needs a Claude review of its own: a review of H1 with no Copilot note covers nothing (mpaulosky/dotfiles#331).
-test("merges on Claude's review of the head when an earlier Claude review of the previous head has no Copilot note (mpaulosky/dotfiles#331)", async () => {
+// A bot-pushed clean merge H2 (the head) needs a Claude review of its own: a review of H1 with no Copilot note covers nothing.
+test("merges on Claude's review of the head when an earlier Claude review of the previous head has no Copilot note", async () => {
   const pr = readyPr({ ...claudeOnly(), claudeReviews: claudeReviewsOf("older", HEAD), comments: commentsOf(askedBy(ACTIONS, 31)) });
   const { merges } = await evaluate(pr);
 
   assert.equal(merges.length, 1);
 });
 
-test("doesn't merge a bot-pushed clean merge on Claude's review of the previous head alone when there is no Copilot note (mpaulosky/dotfiles#331)", async () => {
+test("doesn't merge a bot-pushed clean merge on Claude's review of the previous head alone when there is no Copilot note", async () => {
   const pr = readyPr({ ...claudeOnly(), claudeReviews: claudeReviewsOf("older"), comments: commentsOf(askedBy(ACTIONS, 31)) });
   const { merges, logs } = await evaluate(pr);
 
@@ -2485,7 +2485,7 @@ test("takes review:claude off a PR whose review loop is exhausted, and merges it
   assert.ok(logs.some((line) => line.includes("removed review:claude")), logs.join("\n"));
 });
 
-test("takes review:claude off once Copilot has really reviewed the head, so it has budget (mpaulosky/dotfiles#270)", async () => {
+test("takes review:claude off once Copilot has really reviewed the head, so it has budget", async () => {
   const pr = readyPr({ copilotReviews: copilotReviewsOf(HEAD), labels: labelled(CLAUDE_LABEL) });
   const { removedLabels, logs } = await evaluate(pr);
 
@@ -2509,7 +2509,7 @@ test("leaves review:claude on below the review cap and MAX_CLAUDE_ROUNDS", async
   assert.deepEqual(removedLabels, []);
 });
 
-test("keeps review:claude on after a second round with findings, so the fix is reviewed too (mpaulosky/dotfiles#193)", async () => {
+test("keeps review:claude on after a second round with findings, so the fix is reviewed too", async () => {
   // Claude reviewed two commits; the second left a thread, and a fix was pushed.
   const pr = readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeReviewsOf("one", "two"), labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE() });
   const { removedLabels, merges, logs } = await evaluate(pr, [claudeLabelled("2026-01-01T00:00:00Z")]);
@@ -2519,14 +2519,14 @@ test("keeps review:claude on after a second round with findings, so the fix is r
   assert.ok(logs.some((line) => line.includes("no Copilot or Claude review of " + HEAD)), logs.join("\n"));
 });
 
-test("merges on a clean review of the head after rounds with findings: that's when reviewing is done (mpaulosky/dotfiles#193)", async () => {
+test("merges on a clean review of the head after rounds with findings: that's when reviewing is done", async () => {
   const pr = readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeReviewsOf("one", HEAD), labels: labelled(CLAUDE_LABEL) });
   const { merges } = await evaluate(pr, [claudeLabelled("2026-01-01T00:00:00Z")]);
 
   assert.equal(merges.length, 1);
 });
 
-test("takes review:claude off once Claude's last MAX_CLAUDE_ROUNDS rounds were dirty, whoever added it; merges of main aren't rounds (mpaulosky/dotfiles#190, mpaulosky/dotfiles#375)", async () => {
+test("takes review:claude off once Claude's last MAX_CLAUDE_ROUNDS rounds were dirty, whoever added it; merges of main aren't rounds", async () => {
   const label = [claudeLabelled("2026-01-01T00:00:00Z")];
   const exhausted = await evaluate(exhaustedClaude(), label);
 
@@ -2762,7 +2762,7 @@ test("ignores off-diff findings on an older head once the loop is exhausted: the
   assert.equal(merges.length, 1);
 });
 
-// ── The review loop: dirty rounds in a row, merges of main never rounds (mpaulosky/dotfiles#375) ──
+// ── The review loop: dirty rounds in a row, merges of main never rounds ──
 // Copilot first, Claude Review when Copilot can't review. A round is a review of
 // a non-merge commit, dirty when it raised a thread or an off-diff finding. The
 // loop is exhausted after MAX_CLAUDE_ROUNDS dirty rounds in a row, counted back
@@ -2782,16 +2782,15 @@ const exhaustionBody = (result) => {
 };
 const bulletsOf = (body) => body.split("\n").filter((line) => line.startsWith("- "));
 
-test("the review loop's constants: COPILOT_REVIEW_CAP stays for github-settings.sh and equals MAX_CLAUDE_ROUNDS, 3 (mpaulosky/dotfiles#375)", () => {
+test("the review loop's constants: COPILOT_REVIEW_CAP stays under its old name and equals MAX_CLAUDE_ROUNDS, 3", () => {
   const code = scriptCode();
 
   assert.match(code, /const COPILOT_REVIEW_CAP = 3;/);
   assert.match(code, /const MAX_CLAUDE_ROUNDS = 3;/);
-  // github/Landing.cs's ExhaustedMarker must equal this one (a test there holds the two together).
   assert.match(code, /const EXHAUSTED_MARKER = "<!-- pr-automerge:review-loop-exhausted";/);
 });
 
-test("asks for what the review loop counts: each review's submission time and thread count, a thread's first comment, a comment's id (mpaulosky/dotfiles#375)", async () => {
+test("asks for what the review loop counts: each review's submission time and thread count, a thread's first comment, a comment's id", async () => {
   const { queries } = await evaluate(readyPr());
   const query = queries[0];
   const between = (from, to) => query.slice(query.indexOf(from), query.indexOf(to));
@@ -2805,7 +2804,7 @@ test("asks for what the review loop counts: each review's submission time and th
 });
 
 // Criterion 1: a merge of main is never a round, for either reviewer.
-test("a reviewed merge of main is no round: the loop ends the same with and without it, Copilot's rounds (mpaulosky/dotfiles#375)", async () => {
+test("a reviewed merge of main is no round: the loop ends the same with and without it, Copilot's rounds", async () => {
   for (const [without, withMerge, documented] of [
     ["d d", "d d m", 0],
     ["d d", "d m d", 0],
@@ -2822,7 +2821,7 @@ test("a reviewed merge of main is no round: the loop ends the same with and with
   }
 });
 
-test("a reviewed merge of main is no round: the loop ends the same with and without it, Claude's rounds (mpaulosky/dotfiles#375)", async () => {
+test("a reviewed merge of main is no round: the loop ends the same with and without it, Claude's rounds", async () => {
   for (const [without, withMerge, exhausted] of [
     ["d d", "d d m", false],
     ["d d", "d n d", false],
@@ -2838,7 +2837,7 @@ test("a reviewed merge of main is no round: the loop ends the same with and with
   }
 });
 
-test("PR Auto-Merge's own update-branch merge, once reviewed, covers the head and counts as no round (mpaulosky/dotfiles#375)", async () => {
+test("PR Auto-Merge's own update-branch merge, once reviewed, covers the head and counts as no round", async () => {
   const head = (reviews) => ({ headRefOid: "um", headRef: checksOn("um", requiredCheck("Build Solution")), ...reviews });
   const update = { oid: "um", merge: true, at: "2026-01-02T00:09:00Z" };
 
@@ -2879,7 +2878,7 @@ const LOOP_CASES = [
   ["d c d d", false, "a clean round two back"]
 ];
 
-test("exhausts Copilot's loop after MAX_CLAUDE_ROUNDS dirty rounds in a row, and no sooner (mpaulosky/dotfiles#375)", async () => {
+test("exhausts Copilot's loop after MAX_CLAUDE_ROUNDS dirty rounds in a row, and no sooner", async () => {
   for (const [pattern, exhausted, why] of LOOP_CASES) {
     const result = await evaluate(readyPr({ copilotReviews: copilotRounds(pattern) }));
 
@@ -2892,7 +2891,7 @@ test("exhausts Copilot's loop after MAX_CLAUDE_ROUNDS dirty rounds in a row, and
   }
 });
 
-test("exhausts Claude's loop the same way, taking review:claude off only then (mpaulosky/dotfiles#375)", async () => {
+test("exhausts Claude's loop the same way, taking review:claude off only then", async () => {
   for (const [pattern, exhausted, why] of LOOP_CASES) {
     const pr = readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeRounds(pattern), labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE() });
     const result = await evaluate(pr);
@@ -2903,7 +2902,7 @@ test("exhausts Claude's loop the same way, taking review:claude off only then (m
   }
 });
 
-test("a Claude review with findings outside the diff is a dirty round, and a Copilot review with inline threads is too (mpaulosky/dotfiles#375)", async () => {
+test("a Claude review with findings outside the diff is a dirty round, and a Copilot review with inline threads is too", async () => {
   const claude = claudeReviewsOf(
     dirty("one"),
     { oid: "two", offDiff: true, at: "2026-01-02T00:01:00Z" },
@@ -2919,7 +2918,7 @@ test("a Claude review with findings outside the diff is a dirty round, and a Cop
   assert.equal(clean.exhaustionPosts.length, 0);
 });
 
-test("two reviews of one commit are one round, dirty when either raised a thread (mpaulosky/dotfiles#375)", async () => {
+test("two reviews of one commit are one round, dirty when either raised a thread", async () => {
   const reviews = copilotReviewsOf(
     { oid: "one", threads: 0, at: "2026-01-02T00:00:00Z" },
     { oid: "one", threads: 2, at: "2026-01-02T00:01:00Z" },
@@ -2934,17 +2933,17 @@ test("two reviews of one commit are one round, dirty when either raised a thread
   assert.equal(two.exhaustionPosts.length, 0);
 });
 
-test("a clean review of the head after dirty rounds merges: that is when reviewing is done (mpaulosky/dotfiles#375)", async () => {
+test("a clean review of the head after dirty rounds merges: that is when reviewing is done", async () => {
   const reviews = copilotReviewsOf(dirty("one"), dirty("two"), { oid: HEAD, threads: 0 });
   const { merges, exhaustionPosts, removedLabels } = await evaluate(readyPr({ copilotReviews: reviews, labels: labelled(CLAUDE_LABEL) }));
 
   assert.equal(merges.length, 1);
   assert.deepEqual(exhaustionPosts, []);
-  // Copilot really reviewed the head, so Claude's label comes off for that reason (mpaulosky/dotfiles#270), not for exhaustion.
+  // Copilot really reviewed the head, so Claude's label comes off for that reason, not for exhaustion.
   assert.equal(removedLabels.length, 1);
 });
 
-test("counts a Claude review of an earlier commit as a round once Copilot is gone, and doesn't while it isn't (mpaulosky/dotfiles#375)", async () => {
+test("counts a Claude review of an earlier commit as a round once Copilot is gone, and doesn't while it isn't", async () => {
   const claude = claudeRounds("d d d");
   const base = { copilotReviews: copilotReviewsOf(), claudeReviews: claude, labels: labelled(CLAUDE_LABEL), quotaNotes: false };
   // Asked and settled, nothing pending: gone, so every Claude review counts, whatever its commit.
@@ -2974,7 +2973,7 @@ const LABEL_REMOVED_BY_WORKFLOW = [
   labelEventAt("unlabeled", CLAUDE_LABEL, "2026-01-02T01:00:00Z", "github-actions[bot]")
 ];
 
-test("queues the fix commit for review after a real commit with threads and two merges of main, even though an earlier cap removed the label (mpaulosky/dotfiles#371)", async () => {
+test("queues the fix commit for review after a real commit with threads and two merges of main, even though an earlier cap removed the label", async () => {
   const { addedLabels, exhaustionPosts, merges, calls, logs } = await evaluate(stalledPr(), LABEL_REMOVED_BY_WORKFLOW);
 
   assert.deepEqual(addedLabels, LABEL_FOR_CLAUDE);
@@ -2984,7 +2983,7 @@ test("queues the fix commit for review after a real commit with threads and two 
   assert.ok(!logs.some((line) => line.includes("the owner decides")), logs.join("\n"));
 });
 
-test("queues the fix commit whether Claude reviewed the merges of main or not (mpaulosky/dotfiles#371)", async () => {
+test("queues the fix commit whether Claude reviewed the merges of main or not", async () => {
   for (const claudeReviews of [claudeReviewsOf(dirty("real")), claudeReviewsOf(dirty("real"), { oid: "um1", merge: true }), claudeReviewsOf(dirty("real"), { oid: "um1", merge: true }, { oid: "um2", merge: true, threads: 1 })]) {
     const { addedLabels } = await evaluate(stalledPr({ claudeReviews }), LABEL_REMOVED_BY_WORKFLOW);
 
@@ -2992,7 +2991,7 @@ test("queues the fix commit whether Claude reviewed the merges of main or not (m
   }
 });
 
-test("queues a new head after dirty, dirty, clean, dirty, and not after dirty ×3 (mpaulosky/dotfiles#375)", async () => {
+test("queues a new head after dirty, dirty, clean, dirty, and not after dirty ×3", async () => {
   const headNoted = (pattern) => readyPr({
     copilotReviews: copilotReviewsOf(...roundEntries(pattern), { oid: HEAD, note: true }),
     claudeReviews: claudeRounds(pattern),
@@ -3005,7 +3004,7 @@ test("queues a new head after dirty, dirty, clean, dirty, and not after dirty ×
   assert.deepEqual(exhausted.addedLabels, []);
 });
 
-test("doesn't queue the fix commit when review:claude is already on, or when a person took it off (mpaulosky/dotfiles#375)", async () => {
+test("doesn't queue the fix commit when review:claude is already on, or when a person took it off", async () => {
   const on = await evaluate(stalledPr({ labels: labelled(CLAUDE_LABEL) }), [labelEventAt("labeled", CLAUDE_LABEL, "2026-01-01T00:00:00Z")]);
   assert.deepEqual(on.addedLabels, []);
   assert.deepEqual(on.removedLabels, []);
@@ -3016,7 +3015,7 @@ test("doesn't queue the fix commit when review:claude is already on, or when a p
 });
 
 // Criterion 5: on exhaustion, the label comes off, one comment, then the merge.
-test("documents an exhausted loop in one comment on the PR with GITHUB_TOKEN, takes review:claude off, then merges (mpaulosky/dotfiles#375)", async () => {
+test("documents an exhausted loop in one comment on the PR with GITHUB_TOKEN, takes review:claude off, then merges", async () => {
   const result = await evaluate(exhaustedClaude());
 
   assert.equal(result.exhaustionPosts.length, 1);
@@ -3035,7 +3034,7 @@ test("documents an exhausted loop in one comment on the PR with GITHUB_TOKEN, ta
   assert.deepEqual(result.asked, []);
 });
 
-test("merges an exhausted loop with the unresolved threads Copilot and Claude opened still open, and says how many (mpaulosky/dotfiles#375, mpaulosky/dotfiles#378)", async () => {
+test("merges an exhausted loop with the unresolved threads Copilot and Claude opened still open, and says how many", async () => {
   const pr = readyPr({
     copilotReviews: exhaustedCopilot(),
     reviewThreads: threadsBy(COPILOT, COPILOT, { login: ACTIONS, reviewBody: CLAUDE_MARKER }, { login: COPILOT, resolved: true })
@@ -3046,7 +3045,7 @@ test("merges an exhausted loop with the unresolved threads Copilot and Claude op
   assert.ok(logs.some((line) => line.includes("Review loop exhausted") && line.includes("3 unresolved")), logs.join("\n"));
 });
 
-test("merges an exhausted loop with a Claude finding outside the diff unanswered on the head (mpaulosky/dotfiles#375)", async () => {
+test("merges an exhausted loop with a Claude finding outside the diff unanswered on the head", async () => {
   const claude = claudeReviewsOf(dirty("one"), dirty("two"), { oid: HEAD, findings: ["- `src/x.py:9`: Leaks the handle"] });
   const { merges, exhaustionPosts } = await evaluate(readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claude, labels: labelled(CLAUDE_LABEL) }));
 
@@ -3054,7 +3053,7 @@ test("merges an exhausted loop with a Claude finding outside the diff unanswered
   assert.equal(exhaustionPosts.length, 1);
 });
 
-test("merges an exhausted loop whose head a clean merge from main covers, with threads still open (mpaulosky/dotfiles#375)", async () => {
+test("merges an exhausted loop whose head a clean merge from main covers, with threads still open", async () => {
   const pr = mergedPr("merge1", {
     copilotReviews: copilotReviewsOf(dirty("one"), dirty("two"), dirty("rev")),
     reviewThreads: threadsBy(COPILOT)
@@ -3065,7 +3064,7 @@ test("merges an exhausted loop whose head a clean merge from main covers, with t
   assert.equal(exhaustionPosts.length, 1);
 });
 
-test("still holds an exhausted loop's merge for a failing or running required check, a conflict and BEHIND (mpaulosky/dotfiles#375)", async () => {
+test("still holds an exhausted loop's merge for a failing or running required check, a conflict and BEHIND", async () => {
   const threads = { reviewThreads: threadsBy(COPILOT) };
   const cases = {
     "a failed required check": { mergeStateStatus: "BLOCKED", headRef: checksOn(HEAD, requiredCheck("Build Solution", { conclusion: "FAILURE" })) },
@@ -3086,7 +3085,7 @@ test("still holds an exhausted loop's merge for a failing or running required ch
   assert.equal(behind.updates.length, 1);
 });
 
-test("still holds a merge below exhaustion for an unresolved thread (mpaulosky/dotfiles#375)", async () => {
+test("still holds a merge below exhaustion for an unresolved thread", async () => {
   const pr = readyPr({
     copilotReviews: copilotReviewsOf(dirty("one"), dirty("two"), { oid: HEAD, threads: 0 }),
     reviewThreads: threadsBy(COPILOT)
@@ -3098,7 +3097,7 @@ test("still holds a merge below exhaustion for an unresolved thread (mpaulosky/d
   assert.ok(logs.some((line) => line.includes("1 unresolved review thread(s)")), logs.join("\n"));
 });
 
-test("a second run over an exhausted, documented PR posts nothing new and merges (mpaulosky/dotfiles#375)", async () => {
+test("a second run over an exhausted, documented PR posts nothing new and merges", async () => {
   const pr = readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(exhaustionComment("2026-01-03T00:00:00Z")), reviewThreads: threadsBy(COPILOT) });
   const { exhaustionPosts, merges } = await evaluate(pr);
 
@@ -3106,7 +3105,7 @@ test("a second run over an exhausted, documented PR posts nothing new and merges
   assert.equal(merges.length, 1);
 });
 
-test("a second run over a documented PR whose head changed since posts nothing either (mpaulosky/dotfiles#375)", async () => {
+test("a second run over a documented PR whose head changed since posts nothing either", async () => {
   // PR Auto-Merge's own update-branch moved the head after the comment named an earlier one.
   const pr = readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(exhaustionComment("2026-01-03T00:00:00Z", { head: "olderhead" })) });
   const { exhaustionPosts } = await evaluate(pr);
@@ -3114,7 +3113,7 @@ test("a second run over a documented PR whose head changed since posts nothing e
   assert.deepEqual(exhaustionPosts, []);
 });
 
-test("a comment with the marker from anyone but github-actions doesn't count as the record (mpaulosky/dotfiles#375)", async () => {
+test("a comment with the marker from anyone but github-actions doesn't count as the record", async () => {
   for (const login of ["mallory", OWNER]) {
     const pr = readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(exhaustionComment("2026-01-03T00:00:00Z", { login })) });
     const { exhaustionPosts } = await evaluate(pr);
@@ -3123,13 +3122,13 @@ test("a comment with the marker from anyone but github-actions doesn't count as 
   }
 });
 
-test("one run posts the comment once, though it evaluates the PR twice (mpaulosky/dotfiles#375)", async () => {
+test("one run posts the comment once, though it evaluates the PR twice", async () => {
   const { exhaustionPosts } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }), [], { push: true, openPrs: [7, 7] });
 
   assert.equal(exhaustionPosts.length, 1);
 });
 
-test("posts a new comment for a dirty round that lands after the comment (mpaulosky/dotfiles#375)", async () => {
+test("posts a new comment for a dirty round that lands after the comment", async () => {
   const reviews = copilotReviewsOf(
     dirty("one", { at: "2026-01-02T00:00:00Z" }),
     dirty("two", { at: "2026-01-02T00:01:00Z" }),
@@ -3142,13 +3141,13 @@ test("posts a new comment for a dirty round that lands after the comment (mpaulo
   assert.equal(merges.length, 1);
 });
 
-test("posts no comment while the loop isn't exhausted (mpaulosky/dotfiles#375)", async () => {
+test("posts no comment while the loop isn't exhausted", async () => {
   for (const overrides of [{ copilotReviews: copilotRounds("d d") }, { copilotReviews: copilotRounds("d d c") }]) {
     assert.deepEqual((await evaluate(readyPr(overrides))).exhaustionPosts, []);
   }
 });
 
-test("the exhaustion comment lists every unresolved thread: path and line, the first line of its first comment, and a link (mpaulosky/dotfiles#375)", async () => {
+test("the exhaustion comment lists every unresolved thread: path and line, the first line of its first comment, and a link", async () => {
   const urls = ["https://github.com/octo/repo/pull/7#discussion_r11", "https://github.com/octo/repo/pull/7#discussion_r12", "https://github.com/octo/repo/pull/7#discussion_r13"];
   const pr = readyPr({
     copilotReviews: exhaustedCopilot(),
@@ -3169,7 +3168,7 @@ test("the exhaustion comment lists every unresolved thread: path and line, the f
   assert.ok(!body.includes("Already fixed") && !body.includes("src/done.py") && !body.includes(urls[2]), body);
 });
 
-test("the exhaustion comment names a thread without a line by its original line, or by its path alone, or without a path (mpaulosky/dotfiles#375)", async () => {
+test("the exhaustion comment names a thread without a line by its original line, or by its path alone, or without a path", async () => {
   const pr = readyPr({
     copilotReviews: exhaustedCopilot(),
     reviewThreads: threadsBy(
@@ -3189,7 +3188,7 @@ test("the exhaustion comment names a thread without a line by its original line,
   }
 });
 
-test("the exhaustion comment lists the off-diff findings of Claude's review of the head, each by its first line (mpaulosky/dotfiles#375)", async () => {
+test("the exhaustion comment lists the off-diff findings of Claude's review of the head, each by its first line", async () => {
   const claude = claudeReviewsOf(
     { oid: "one", findings: ["- `old/file.py:1`: A finding on an older commit"] },
     dirty("two"),
@@ -3271,7 +3270,7 @@ test("offDiffFindings reads exactly the off-diff bullets of a body in post_claud
   assert.deepEqual(bullets, ["- `src/x.py:9`: Leaks the handle", "- `src/y.py:2`: Wrong default"]);
 });
 
-test("the exhaustion comment has no bullets when nothing is left open, and ends with the marker naming the head (mpaulosky/dotfiles#375)", async () => {
+test("the exhaustion comment has no bullets when nothing is left open, and ends with the marker naming the head", async () => {
   const body = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot() })));
 
   assert.deepEqual(bulletsOf(body), []);
@@ -3280,7 +3279,7 @@ test("the exhaustion comment has no bullets when nothing is left open, and ends 
   assert.equal(body.split(EXHAUSTED_MARKER).length - 1, 1, "the marker appears once");
 });
 
-test("the exhaustion comment ends with the marker when threads and findings are listed too (mpaulosky/dotfiles#375)", async () => {
+test("the exhaustion comment ends with the marker when threads and findings are listed too", async () => {
   const claude = claudeReviewsOf(dirty("one"), dirty("two"), { oid: HEAD, findings: ["- `src/x.py:9`: Leaks the handle"] });
   const pr = readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claude, labels: labelled(CLAUDE_LABEL), reviewThreads: threadsBy(COPILOT) });
   const body = exhaustionBody(await evaluate(pr));
@@ -3289,7 +3288,7 @@ test("the exhaustion comment ends with the marker when threads and findings are 
   assert.ok(body.trimEnd().endsWith(exhaustedMarker(HEAD)), body);
 });
 
-test("the exhaustion comment quotes PR-controlled text safely: no ping, tag, link, forged marker or control character (mpaulosky/dotfiles#375)", async () => {
+test("the exhaustion comment quotes PR-controlled text safely: no ping, tag, link, forged marker or control character", async () => {
   const hostile = `Ping @octocat <b>bold</b> [x](http://evil.example) ${COPILOT_ASKED_MARKER} ${exhaustedMarker("forged")} ‮evil​ end`;
   const pr = readyPr({
     copilotReviews: exhaustedCopilot(),
@@ -3306,7 +3305,7 @@ test("the exhaustion comment quotes PR-controlled text safely: no ping, tag, lin
   assert.ok(body.trimEnd().endsWith(exhaustedMarker(HEAD)), body);
 });
 
-test("the exhaustion comment cuts a long first line and names at most 50 bullets, counting the rest (mpaulosky/dotfiles#375)", async () => {
+test("the exhaustion comment cuts a long first line and names at most 50 bullets, counting the rest", async () => {
   const long = threadsBy({ login: COPILOT, body: "a".repeat(400) });
   const longBody = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: long })));
   assert.ok(!longBody.includes("a".repeat(201)), longBody);
@@ -3320,7 +3319,7 @@ test("the exhaustion comment cuts a long first line and names at most 50 bullets
   assert.match(manyBody, /\b10 more\b/);
 });
 
-test("doesn't merge an exhausted loop whose comment can't be posted, and warns (mpaulosky/dotfiles#375)", async () => {
+test("doesn't merge an exhausted loop whose comment can't be posted, and warns", async () => {
   const exhaustionCommentError = Object.assign(new Error("Resource not accessible by integration"), { status: 403 });
   const { merges, logs, exhaustionPosts } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }), [], { exhaustionCommentError });
 
@@ -3330,7 +3329,7 @@ test("doesn't merge an exhausted loop whose comment can't be posted, and warns (
   assert.ok(!logs.some((line) => line.startsWith("failed:")), logs.join("\n"));
 });
 
-test("doesn't merge an exhausted loop whose comments can't be read in full, and posts nothing (mpaulosky/dotfiles#375)", async () => {
+test("doesn't merge an exhausted loop whose comments can't be read in full, and posts nothing", async () => {
   const manyComments = { totalCount: 150, nodes: Array.from({ length: 100 }, () => askedBy("someone", 3600, "Looks good.")) };
   for (const comments of [manyComments, undefined]) {
     const { merges, exhaustionPosts, logs } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments }));
@@ -3341,7 +3340,7 @@ test("doesn't merge an exhausted loop whose comments can't be read in full, and 
   }
 });
 
-test("keeps only the earliest of two runs' exhaustion comments: a run whose own comes second deletes it and still merges (mpaulosky/dotfiles#375)", async () => {
+test("keeps only the earliest of two runs' exhaustion comments: a run whose own comes second deletes it and still merges", async () => {
   const result = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }), [], { exhaustionRival: true });
 
   assert.deepEqual(result.deletedComments, [{ owner: OWNER, repo: "demo", comment_id: 9000 }]);
@@ -3353,13 +3352,13 @@ test("keeps only the earliest of two runs' exhaustion comments: a run whose own 
   assert.ok(post !== -1 && post < del && del < merge, result.order.join(","));
 });
 
-test("a run whose own exhaustion comment is first deletes nothing (mpaulosky/dotfiles#375)", async () => {
+test("a run whose own exhaustion comment is first deletes nothing", async () => {
   const result = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
 
   assert.deepEqual(result.deletedComments, []);
 });
 
-test("a failure to delete the duplicate exhaustion comment only warns, and the merge goes on (mpaulosky/dotfiles#375)", async () => {
+test("a failure to delete the duplicate exhaustion comment only warns, and the merge goes on", async () => {
   const deleteCommentError = Object.assign(new Error("Not Found"), { status: 404 });
   const { merges, logs } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }), [], { exhaustionRival: true, deleteCommentError });
 
@@ -3379,7 +3378,7 @@ const newRound = (oid, minute, extra = {}) => dirty(oid, { at: `2026-01-02T03:${
 const documented = () => commentsOf(askedBy(ACTIONS, 3600), exhaustionComment(MARKER_AT));
 const readded = (extra = []) => [labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT), ...extra];
 
-test("the owner re-adding review:claude after the comment starts a new loop: earlier rounds don't count (mpaulosky/dotfiles#375)", async () => {
+test("the owner re-adding review:claude after the comment starts a new loop: earlier rounds don't count", async () => {
   const pr = readyPr({ copilotReviews: copilotReviewsOf(...oldRounds(), newRound("four", 0)), comments: documented(), labels: labelled(CLAUDE_LABEL) });
   const { merges, exhaustionPosts, removedLabels, logs } = await evaluate(pr, readded());
 
@@ -3389,7 +3388,7 @@ test("the owner re-adding review:claude after the comment starts a new loop: ear
   assert.ok(logs.some((line) => line.includes("no Copilot or Claude review of " + HEAD)), logs.join("\n"));
 });
 
-test("a new loop exhausts after MAX_CLAUDE_ROUNDS new dirty rounds, and is documented again (mpaulosky/dotfiles#375)", async () => {
+test("a new loop exhausts after MAX_CLAUDE_ROUNDS new dirty rounds, and is documented again", async () => {
   const reviews = copilotReviewsOf(...oldRounds(), newRound("four", 0), newRound("five", 1), newRound("six", 2));
   const pr = readyPr({ copilotReviews: reviews, comments: documented(), labels: labelled(CLAUDE_LABEL) });
   const { merges, exhaustionPosts, removedLabels } = await evaluate(pr, readded());
@@ -3399,7 +3398,7 @@ test("a new loop exhausts after MAX_CLAUDE_ROUNDS new dirty rounds, and is docum
   assert.equal(merges.length, 1);
 });
 
-test("a new loop's clean review of the head merges, however the old loop ended (mpaulosky/dotfiles#375)", async () => {
+test("a new loop's clean review of the head merges, however the old loop ended", async () => {
   const reviews = copilotReviewsOf(...oldRounds(), newRound("four", 0), { oid: HEAD, threads: 0, at: "2026-01-02T03:10:00Z" });
   const { merges, exhaustionPosts } = await evaluate(readyPr({ copilotReviews: reviews, comments: documented() }), readded());
 
@@ -3407,13 +3406,13 @@ test("a new loop's clean review of the head merges, however the old loop ended (
   assert.deepEqual(exhaustionPosts, []);
 });
 
-// A design decision (mpaulosky/dotfiles#375, mpaulosky/dotfiles#378): the loop
+// A design decision: the loop
 // restarts at the first review:claude added by a login with write access after
 // the exhausting round. An add by PR Auto-Merge later in the new loop (its PAT
 // adds as the owner, once Copilot took the label off), before the loop is
 // exhausted again, mustn't discard the loop's rounds, or the loop could never
 // be exhausted.
-test("restarts at the first review:claude added after the exhausting round, not at a later add inside the new loop (mpaulosky/dotfiles#375)", async () => {
+test("restarts at the first review:claude added after the exhausting round, not at a later add inside the new loop", async () => {
   const reviews = copilotReviewsOf(...oldRounds(), newRound("four", 0), newRound("five", 10), newRound("six", 20));
   const pr = readyPr({ copilotReviews: reviews, comments: documented() });
   const events = readded([
@@ -3426,7 +3425,7 @@ test("restarts at the first review:claude added after the exhausting round, not 
   assert.equal(merges.length, 1);
 });
 
-test("ignores other labels and unlabeled events when finding the owner's re-add (mpaulosky/dotfiles#375)", async () => {
+test("ignores other labels and unlabeled events when finding the owner's re-add", async () => {
   const pr = readyPr({ copilotReviews: copilotReviewsOf(...oldRounds(), newRound("four", 0)), comments: documented() });
   const events = [
     labelEventAt("labeled", "enhancement", RE_ADDED_AT),
@@ -3442,7 +3441,7 @@ test("ignores other labels and unlabeled events when finding the owner's re-add 
 // Automation never adds the label while the comment is the newest word.
 const CLEAN_AFTER_COMMENT = () => copilotReviewsOf(...oldRounds(), { oid: "four", threads: 0, at: "2026-01-02T01:30:00Z" }, { oid: HEAD, note: true });
 
-test("never adds review:claude while the exhaustion comment is the newest word on the PR (mpaulosky/dotfiles#375)", async () => {
+test("never adds review:claude while the exhaustion comment is the newest word on the PR", async () => {
   const stalled = await evaluate(readyPr({ copilotReviews: CLEAN_AFTER_COMMENT(), comments: documented() }));
   assert.deepEqual(stalled.addedLabels, []);
 
@@ -3451,8 +3450,8 @@ test("never adds review:claude while the exhaustion comment is the newest word o
   assert.deepEqual(control.addedLabels, LABEL_FOR_CLAUDE);
 });
 
-test("adds review:claude again once a person has added it after the comment (mpaulosky/dotfiles#375)", async () => {
-  // PR Auto-Merge took the label off at exhaustion, before the person's re-add (mpaulosky/dotfiles#381: a removal after an add
+test("adds review:claude again once a person has added it after the comment", async () => {
+  // PR Auto-Merge took the label off at exhaustion, before the person's re-add (a removal after an add
   // and before the next round would make the add an ignored one).
   const events = [labelEventAt("unlabeled", CLAUDE_LABEL, "2026-01-02T01:45:00Z", "github-actions[bot]"), ...readded()];
   const { addedLabels } = await evaluate(readyPr({ copilotReviews: CLEAN_AFTER_COMMENT(), comments: documented() }), events);
@@ -3460,7 +3459,7 @@ test("adds review:claude again once a person has added it after the comment (mpa
   assert.deepEqual(addedLabels, LABEL_FOR_CLAUDE);
 });
 
-test("neither merges nor adds review:claude, and warns, when the label events can't be read for a documented PR (mpaulosky/dotfiles#375)", async () => {
+test("neither merges nor adds review:claude, and warns, when the label events can't be read for a documented PR", async () => {
   // The first read is the review loop's.
   const pr = readyPr({ copilotReviews: exhaustedCopilot(), comments: documented() });
   const { merges, addedLabels, exhaustionPosts, logs, eventRequests } = await evaluate(pr, [], { eventsError: new Error("Server Error") });
@@ -3472,7 +3471,7 @@ test("neither merges nor adds review:claude, and warns, when the label events ca
   assert.ok(logs.some((line) => line.startsWith("warning: ") && line.includes("label events")), logs.join("\n"));
 });
 
-test("reads the label events for the loop once its dirty streak has reached MAX_CLAUDE_ROUNDS, with or without a comment, and not before (mpaulosky/dotfiles#378)", async () => {
+test("reads the label events for the loop once its dirty streak has reached MAX_CLAUDE_ROUNDS, with or without a comment, and not before", async () => {
   const none = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
   const marked = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: documented() }));
   // Copilot's request is pending, so the run waits for it: an unreviewed head with no ask on record would be asked for
@@ -3484,7 +3483,7 @@ test("reads the label events for the loop once its dirty streak has reached MAX_
   assert.ok(marked.eventRequests.length > 0, String(marked.eventRequests.length));
 });
 
-test("says in the workflow header that merges of main are no rounds and that an exhausted loop is documented, then merges (mpaulosky/dotfiles#375)", () => {
+test("says in the workflow header that merges of main are no rounds and that an exhausted loop is documented, then merges", () => {
   const header = workflowLines().slice(0, workflowLines().findIndex((line) => line.startsWith('"on":'))).join("\n");
 
   assert.match(header, /exhaust/i);
@@ -3494,7 +3493,7 @@ test("says in the workflow header that merges of main are no rounds and that an 
   assert.ok(!/at the cap[^.]*owner decides|the owner decides/.test(header), "no wait for the owner at the cap");
 });
 
-test("says in the comment above github-token that GITHUB_TOKEN also posts the exhaustion comment and deletes a duplicate (mpaulosky/dotfiles#375)", () => {
+test("says in the comment above github-token that GITHUB_TOKEN also posts the exhaustion comment and deletes a duplicate", () => {
   const comment = commentAbove(/^\s*github-token: /);
 
   assert.match(comment, /exhaust/i);
@@ -3544,12 +3543,12 @@ test("waits on a merge from main that also changes a file", async () => {
   assertWaitsForReview(await evaluate(mergedPr("merge1"), [], { commits }), "merge1");
 });
 
-test("waits on a merge from main that only changes a file's mode (mpaulosky/dotfiles#155)", async () => {
+test("waits on a merge from main that only changes a file's mode", async () => {
   const commits = graph({ merge1: { parents: ["rev", "main1"], files: { app: { sha: "app1", mode: "100755" }, lib: "lib1" } } });
   assertWaitsForReview(await evaluate(mergedPr("merge1"), [], { commits }), "merge1");
 });
 
-test("waits on a merge from main that swaps a file for a symlink with the same blob (mpaulosky/dotfiles#155)", async () => {
+test("waits on a merge from main that swaps a file for a symlink with the same blob", async () => {
   const commits = graph({ merge1: { parents: ["rev", "main1"], files: { app: "app1", lib: { sha: "lib1", mode: "120000" } } } });
   assertWaitsForReview(await evaluate(mergedPr("merge1"), [], { commits }), "merge1");
 });
@@ -4020,7 +4019,7 @@ test("a push to main sweeps the open PRs and brings the ready ones up to date", 
   );
 });
 
-test("a sweep brings only one ready BEHIND PR up to date, the first listed (mpaulosky/dotfiles#155)", async () => {
+test("a sweep brings only one ready BEHIND PR up to date, the first listed", async () => {
   const behind = readyPr({ mergeStateStatus: "BEHIND" });
   const { updates, logs } = await evaluate(behind, [], { push: true, openPrs: [7, 8, 9] });
 
@@ -4195,7 +4194,7 @@ test("runs on a push to main", () => {
   assert.match(workflow, /\n {2}push:\n {4}branches: \[main\]\n/);
 });
 
-// The comments that say what the PAT and GITHUB_TOKEN do (mpaulosky/dotfiles#214).
+// The comments that say what the PAT and GITHUB_TOKEN do.
 // A repo's owner sets up RELEASE_PR_PAT from them, so they must say the PAT
 // adds review:claude and needs Pull requests (or Issues) write to do it, and
 // that GITHUB_TOKEN takes the label off.
@@ -4213,11 +4212,11 @@ function commentAbove(anchor) {
   return block.join(" ").replace(/\s+/g, " ");
 }
 
-// Which client makes each API call (mpaulosky/dotfiles#231). A PAT is the
+// Which client makes each API call. A PAT is the
 // owner's account, whose 5,000 REST requests an hour everything acting as the
 // owner shares, so only the calls GitHub must treat as a person's use it:
 // the ones that have to start another workflow, and `@dependabot rebase`, and
-// the one Copilot review request (mpaulosky/dotfiles#360), which GitHub should
+// the one Copilot review request, which GitHub should
 // treat as a person's. Every other call is made with GITHUB_TOKEN, which has an
 // allowance of its own for this repo.
 const PAT_CALLS = [
@@ -4259,7 +4258,7 @@ function scriptCode() {
     .join("\n");
 }
 
-test("pins which client makes each call: the PAT's six calls, GITHUB_TOKEN's reads and its record comment (mpaulosky/dotfiles#231, mpaulosky/dotfiles#360)", () => {
+test("pins which client makes each call: the PAT's six calls, GITHUB_TOKEN's reads and its record comment", () => {
   const code = scriptCode();
   const used = { patClient: new Set(), github: new Set() };
   for (const [, client, call] of code.matchAll(/\b(github|patClient)\.(graphql|paginate|rest\.\w+\.\w+)/g)) {
@@ -4275,7 +4274,7 @@ test("pins which client makes each call: the PAT's six calls, GITHUB_TOKEN's rea
   assert.deepEqual(PAT_CALLS.filter((name) => TOKEN_CALLS.includes(name)).sort(), [...BOTH_CALLS].sort(), "calls on both lists");
 });
 
-test("has no client but github and patClient in front of .rest, so a read can't go through an alias (mpaulosky/dotfiles#231)", () => {
+test("has no client but github and patClient in front of .rest, so a read can't go through an alias", () => {
   const code = scriptCode();
   const clients = new Set([...code.matchAll(/([\w$]+)\.rest\./g)].map((match) => match[1]));
 
@@ -4283,7 +4282,7 @@ test("has no client but github and patClient in front of .rest, so a read can't 
   assert.ok(!/eventsClient/.test(code), "eventsClient is gone: github is GITHUB_TOKEN's client now");
 });
 
-test("makes the one PAT client from PAT_TOKEN and nothing else (mpaulosky/dotfiles#231)", () => {
+test("makes the one PAT client from PAT_TOKEN and nothing else", () => {
   const code = scriptCode();
 
   assert.equal(code.match(/getOctokit\(/g)?.length, 1);
@@ -4307,7 +4306,7 @@ function assertClients({ calls }, scenario) {
 const patCallsOf = ({ calls }) => calls.filter(({ client }) => client === "pat").map(({ call }) => call);
 const tokenCallsOf = ({ calls }) => calls.filter(({ client }) => client === "token").map(({ call }) => call);
 
-test("makes every read with GITHUB_TOKEN and only the PAT's six calls with the PAT (mpaulosky/dotfiles#231)", async () => {
+test("makes every read with GITHUB_TOKEN and only the PAT's six calls with the PAT", async () => {
   const exhausted = readyPr({
     copilotReviews: copilotReviewsOf(),
     claudeReviews: claudeReviewsOf(dirty("one"), dirty("two"), dirty(HEAD)),
@@ -4338,22 +4337,22 @@ test("makes every read with GITHUB_TOKEN and only the PAT's six calls with the P
       pat: ["issues.addLabels"],
       token: ["graphql"]
     },
-    "asking Copilot once, then calling in Claude when the request is dropped (mpaulosky/dotfiles#360)": {
+    "asking Copilot once, then calling in Claude when the request is dropped": {
       run: await evaluate(readyPr({ copilotReviews: copilotReviewsOf("one") })),
       pat: ["graphql", "issues.addLabels"],
       token: ["graphql", "issues.createComment"]
     },
-    "taking review:claude off, documenting the exhausted loop and merging it with a thread open (mpaulosky/dotfiles#375)": {
+    "taking review:claude off, documenting the exhausted loop and merging it with a thread open": {
       run: await evaluate(exhausted),
       pat: ["pulls.merge"],
       token: ["issues.removeLabel", "issues.createComment"]
     },
-    "deleting this run's exhaustion comment when another run's is ahead of it (mpaulosky/dotfiles#375)": {
+    "deleting this run's exhaustion comment when another run's is ahead of it": {
       run: await evaluate(exhausted, [], { exhaustionRival: true }),
       pat: ["pulls.merge"],
       token: ["issues.removeLabel", "issues.createComment", "issues.deleteComment"]
     },
-    "reading the permission of the login that added review:claude after an exhausted loop (mpaulosky/dotfiles#378)": {
+    "reading the permission of the login that added review:claude after an exhausted loop": {
       run: await evaluate(
         readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(askedBy(ACTIONS, 3600), exhaustionComment("2026-01-02T01:00:00Z")) }),
         [labelEventAt("labeled", CLAUDE_LABEL, "2026-01-02T00:30:00Z", "colleague")],
@@ -4383,7 +4382,7 @@ test("makes every read with GITHUB_TOKEN and only the PAT's six calls with the P
   }
 });
 
-test("reads a head's workflow runs with GITHUB_TOKEN when no check is required, and adds review:claude with the PAT (mpaulosky/dotfiles#231)", async () => {
+test("reads a head's workflow runs with GITHUB_TOKEN when no check is required, and adds review:claude with the PAT", async () => {
   const headRef = checksOn(HEAD, requiredCheck("Build Solution", { isRequired: false }));
   const result = await evaluate(readyPr({ copilotReviews: DECLINED, headRef }), [], { push: true, requiredChecks: [] });
 
@@ -4392,7 +4391,7 @@ test("reads a head's workflow runs with GITHUB_TOKEN when no check is required, 
   assert.deepEqual(patCallsOf(result), ["issues.addLabels"]);
 });
 
-test("makes no PAT call at all when it writes nothing (mpaulosky/dotfiles#231)", async () => {
+test("makes no PAT call at all when it writes nothing", async () => {
   const failing = { mergeStateStatus: "BLOCKED", headRef: checksOn(HEAD, requiredCheck("Build Solution", { conclusion: "FAILURE" })) };
   const result = await evaluate(readyPr(failing));
 
@@ -4402,12 +4401,12 @@ test("makes no PAT call at all when it writes nothing (mpaulosky/dotfiles#231)",
 });
 
 // The workflow's own text: the token each client is made from, and the
-// permissions GITHUB_TOKEN's reads need (mpaulosky/dotfiles#231).
+// permissions GITHUB_TOKEN's reads need.
 function workflowLines() {
   return readFileSync(WORKFLOW, "utf8").split("\n");
 }
 
-test("authenticates github with GITHUB_TOKEN and the PAT client with RELEASE_PR_PAT, falling back to GITHUB_TOKEN (mpaulosky/dotfiles#231)", () => {
+test("authenticates github with GITHUB_TOKEN and the PAT client with RELEASE_PR_PAT, falling back to GITHUB_TOKEN", () => {
   const lines = workflowLines();
 
   assert.ok(lines.some((line) => /^\s*github-token: \$\{\{ secrets\.GITHUB_TOKEN \}\}\s*$/.test(line)), "with: github-token");
@@ -4419,7 +4418,7 @@ test("authenticates github with GITHUB_TOKEN and the PAT client with RELEASE_PR_
   assert.ok(!lines.some((line) => /^\s*github-token: .*RELEASE_PR_PAT/.test(line)), "with: github-token is not the PAT");
 });
 
-test("grants the job the permissions GITHUB_TOKEN's reads need (mpaulosky/dotfiles#231)", () => {
+test("grants the job the permissions GITHUB_TOKEN's reads need", () => {
   const lines = workflowLines();
   const at = lines.findIndex((line) => /^permissions:\s*$/.test(line));
   assert.notEqual(at, -1, "pr-automerge.yml has no permissions: block");
@@ -4609,7 +4608,7 @@ test("asks GraphQL for each thread's path, comments, their authors and their rev
   }
 });
 
-// ── Claude reviews only where Copilot can't (mpaulosky/dotfiles#378) ────────
+// ── Claude reviews only where Copilot can't ────────
 // A PR never gets both reviewers' reviews. review:claude means "call Claude in",
 // and only where Copilot can't review the PR: its quota note is on the head, or
 // it was asked, the ask settled and no request is pending (copilotGone). While
@@ -4624,7 +4623,7 @@ const claudeLabelRemoval = [{ owner: OWNER, repo: "demo", issue_number: 7, name:
 const ADDED_AT = "2026-01-01T00:00:00Z";
 const mentions = (logs, ...fragments) => logs.some((line) => fragments.every((fragment) => line.includes(fragment)));
 
-test("takes review:claude off in the same run while Copilot's request is pending, whoever added the label, and logs why (mpaulosky/dotfiles#378)", async () => {
+test("takes review:claude off in the same run while Copilot's request is pending, whoever added the label, and logs why", async () => {
   for (const login of [OWNER, POSTER, "github-actions[bot]", "stranger"]) {
     const pr = labelOn({ reviewRequests: COPILOT_PENDING, comments: commentsOf(askedBy(ACTIONS, 3600)) });
     const { removedLabels, addedLabels, merges, logs } = await evaluate(pr, [labelEventAt("labeled", CLAUDE_LABEL, ADDED_AT, login)]);
@@ -4636,28 +4635,28 @@ test("takes review:claude off in the same run while Copilot's request is pending
   }
 });
 
-test("takes review:claude off a PR Copilot was asked for less than 30 seconds ago (mpaulosky/dotfiles#378)", async () => {
+test("takes review:claude off a PR Copilot was asked for less than 30 seconds ago", async () => {
   const { removedLabels, logs } = await evaluate(labelOn({ comments: commentsOf(askedBy(ACTIONS, 5)) }));
 
   assert.deepEqual(removedLabels, claudeLabelRemoval);
   assert.ok(mentions(logs, "PR #7", "30 seconds"), logs.join("\n"));
 });
 
-test("takes review:claude off a PR Copilot was never asked for, and says so (mpaulosky/dotfiles#378)", async () => {
+test("takes review:claude off a PR Copilot was never asked for, and says so", async () => {
   const { removedLabels, logs } = await evaluate(labelOn(), [labelEventAt("labeled", CLAUDE_LABEL, ADDED_AT)]);
 
   assert.deepEqual(removedLabels, claudeLabelRemoval);
   assert.ok(mentions(logs, "PR #7", "not been asked"), logs.join("\n"));
 });
 
-test("takes review:claude off a PR whose record of Copilot's ask can't be read, and says so (mpaulosky/dotfiles#378)", async () => {
+test("takes review:claude off a PR whose record of Copilot's ask can't be read, and says so", async () => {
   const { removedLabels, logs } = await evaluate(labelOn({ comments: undefined }));
 
   assert.deepEqual(removedLabels, claudeLabelRemoval);
   assert.ok(mentions(logs, "PR #7", "couldn't be read"), logs.join("\n"));
 });
 
-test("takes review:claude off even from a draft or a red PR, since the removal precedes any check that ends the run (mpaulosky/dotfiles#378)", async () => {
+test("takes review:claude off even from a draft or a red PR, since the removal precedes any check that ends the run", async () => {
   for (const overrides of [{ isDraft: true }, { mergeStateStatus: "UNSTABLE" }]) {
     const { removedLabels, merges } = await evaluate(labelOn(overrides));
 
@@ -4666,13 +4665,13 @@ test("takes review:claude off even from a draft or a red PR, since the removal p
   }
 });
 
-test("leaves review:claude alone on a fork PR and on a PR into another branch, whatever Copilot can do (mpaulosky/dotfiles#378)", async () => {
+test("leaves review:claude alone on a fork PR and on a PR into another branch, whatever Copilot can do", async () => {
   for (const overrides of [{ isCrossRepository: true }, { baseRefName: "release" }, { state: "MERGED" }]) {
     assert.deepEqual((await evaluate(labelOn(overrides))).removedLabels, [], JSON.stringify(overrides));
   }
 });
 
-test("takes review:claude off in a sweep too, and a failed removal is a warning, never a failed run (mpaulosky/dotfiles#378)", async () => {
+test("takes review:claude off in a sweep too, and a failed removal is a warning, never a failed run", async () => {
   const sweep = await evaluate(labelOn(), [], { push: true });
   assert.deepEqual(sweep.removedLabels, claudeLabelRemoval);
 
@@ -4682,7 +4681,7 @@ test("takes review:claude off in a sweep too, and a failed removal is a warning,
   assert.ok(!logs.some((line) => line.startsWith("failed:")), logs.join("\n"));
 });
 
-test("leaves review:claude on where Copilot can't review: its note on the head, or gone (mpaulosky/dotfiles#378)", async () => {
+test("leaves review:claude on where Copilot can't review: its note on the head, or gone", async () => {
   const noted = await evaluate(labelOn({ copilotReviews: DECLINED }));
   const gone = await evaluate(labelOn({ ...COPILOT_GONE() }));
 
@@ -4693,7 +4692,7 @@ test("leaves review:claude on where Copilot can't review: its note on the head, 
   assert.ok(mentions(gone.logs, "PR #7"), gone.logs.join("\n"));
 });
 
-test("takes review:claude off when Copilot is gone but has really reviewed the head, since its budget is back (mpaulosky/dotfiles#270, mpaulosky/dotfiles#378)", async () => {
+test("takes review:claude off when Copilot is gone but has really reviewed the head, since its budget is back", async () => {
   const pr = labelOn({ copilotReviews: copilotReviewsOf(HEAD), ...COPILOT_GONE() });
   const { removedLabels, logs } = await evaluate(pr);
 
@@ -4701,7 +4700,7 @@ test("takes review:claude off when Copilot is gone but has really reviewed the h
   assert.ok(logs.some((line) => line.includes("Copilot has reviewed the head")), logs.join("\n"));
 });
 
-test("a Claude review of the head counts only where Copilot can't review: gone covers it, a pending request does not (mpaulosky/dotfiles#378)", async () => {
+test("a Claude review of the head counts only where Copilot can't review: gone covers it, a pending request does not", async () => {
   const claude = { copilotReviews: copilotReviewsOf(), claudeReviews: claudeReviewsOf(HEAD), labels: labelled(CLAUDE_LABEL), quotaNotes: false };
   const gone = await evaluate(readyPr({ ...claude, ...COPILOT_GONE() }));
   assert.equal(gone.merges.length, 1);
@@ -4712,7 +4711,7 @@ test("a Claude review of the head counts only where Copilot can't review: gone c
   assert.deepEqual(pending.removedLabels, claudeLabelRemoval);
 });
 
-test("never adds review:claude while Copilot can review, and removes nothing from a PR without it (mpaulosky/dotfiles#378)", async () => {
+test("never adds review:claude while Copilot can review, and removes nothing from a PR without it", async () => {
   const pending = await evaluate(readyPr({ copilotReviews: copilotReviewsOf("older"), reviewRequests: COPILOT_PENDING, comments: commentsOf(askedBy(ACTIONS, 3600)) }));
 
   assert.deepEqual(pending.addedLabels, []);
@@ -4746,14 +4745,14 @@ function jobRuns({ eventName = "pull_request_target", ref = "refs/heads/main", a
   return Boolean(new Function("github", `return (${expression});`)(github));
 }
 
-test("starts on a labeled event, and the job runs for it only when the label is review:claude (mpaulosky/dotfiles#378)", () => {
+test("starts on a labeled event, and the job runs for it only when the label is review:claude", () => {
   assert.ok(triggerTypes().includes("labeled"), triggerTypes().join(","));
   assert.ok(!triggerTypes().includes("unlabeled"), "removing a label makes no PR ready, so it starts nothing");
   assert.equal(jobRuns({ action: "labeled", label: CLAUDE_LABEL }), true);
   assert.equal(jobRuns({ action: "labeled", label: "enhancement" }), false);
 });
 
-test("the job still runs for every other event, and a manual sweep only from main (mpaulosky/dotfiles#378)", () => {
+test("the job still runs for every other event, and a manual sweep only from main", () => {
   assert.equal(jobRuns({ action: "synchronize" }), true);
   assert.equal(jobRuns({ eventName: "push", action: undefined }), true);
   assert.equal(jobRuns({ eventName: "workflow_dispatch", ref: "refs/heads/main" }), true);
@@ -4765,7 +4764,7 @@ test("the job still runs for every other event, and a manual sweep only from mai
 const CLAUDE_BOT_THREAD = { login: ACTIONS, reviewBody: CLAUDE_MARKER };
 const heldByPerson = (logs) => logs.some((line) => line.includes("PR #7") && /opened by a person/.test(line));
 
-test("an exhausted loop's merge waits for an unresolved thread a person opened, and the comment is posted once (mpaulosky/dotfiles#378)", async () => {
+test("an exhausted loop's merge waits for an unresolved thread a person opened, and the comment is posted once", async () => {
   const pr = readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: threadsBy(OWNER) });
   const { merges, exhaustionPosts, logs } = await evaluate(pr);
 
@@ -4774,7 +4773,7 @@ test("an exhausted loop's merge waits for an unresolved thread a person opened, 
   assert.ok(heldByPerson(logs), logs.join("\n"));
 });
 
-test("an exhausted loop merges with Copilot's and Claude's unresolved threads still open (mpaulosky/dotfiles#378)", async () => {
+test("an exhausted loop merges with Copilot's and Claude's unresolved threads still open", async () => {
   const pr = readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: threadsBy(COPILOT, CLAUDE_BOT_THREAD, { login: COPILOT, kind: "Bot", resolved: true }) });
   const { merges, exhaustionPosts, logs } = await evaluate(pr);
 
@@ -4783,7 +4782,7 @@ test("an exhausted loop merges with Copilot's and Claude's unresolved threads st
   assert.ok(!heldByPerson(logs), logs.join("\n"));
 });
 
-test("a person's thread holds an exhausted loop's merge when bots' threads are open too (mpaulosky/dotfiles#378)", async () => {
+test("a person's thread holds an exhausted loop's merge when bots' threads are open too", async () => {
   const pr = readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: threadsBy(COPILOT, OWNER, CLAUDE_BOT_THREAD) });
   const { merges, logs } = await evaluate(pr);
 
@@ -4791,7 +4790,7 @@ test("a person's thread holds an exhausted loop's merge when bots' threads are o
   assert.ok(heldByPerson(logs) && logs.some((line) => line.includes("1 unresolved")), logs.join("\n"));
 });
 
-test("a thread whose author can't be read, or that has no opening comment, holds an exhausted loop's merge (mpaulosky/dotfiles#378)", async () => {
+test("a thread whose author can't be read, or that has no opening comment, holds an exhausted loop's merge", async () => {
   const noOpening = { totalCount: 1, nodes: [{ isResolved: false, path: "src/a.py", line: 3, originalLine: 3, comments: { totalCount: 0, nodes: [] } }] };
   for (const reviewThreads of [threadsBy({ login: null }), noOpening]) {
     const { merges, logs } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads }));
@@ -4801,7 +4800,7 @@ test("a thread whose author can't be read, or that has no opening comment, holds
   }
 });
 
-test("only Copilot's and Claude Review's threads are bots': a user named like Copilot and an unmarked github-actions thread hold (mpaulosky/dotfiles#378)", async () => {
+test("only Copilot's and Claude Review's threads are bots': a user named like Copilot and an unmarked github-actions thread hold", async () => {
   for (const author of [{ login: COPILOT, kind: "User" }, { login: ACTIONS, kind: "Bot" }, { login: ACTIONS, kind: "Bot", reviewBody: "Another workflow's review." }, { login: "dependabot", kind: "Bot" }]) {
     const { merges } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: threadsBy(author) }));
 
@@ -4809,13 +4808,13 @@ test("only Copilot's and Claude Review's threads are bots': a user named like Co
   }
 });
 
-test("a person's thread, once resolved, no longer holds an exhausted loop's merge (mpaulosky/dotfiles#378)", async () => {
+test("a person's thread, once resolved, no longer holds an exhausted loop's merge", async () => {
   const { merges } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: threadsBy({ login: OWNER, resolved: true }, COPILOT) }));
 
   assert.equal(merges.length, 1);
 });
 
-test("more review threads than one page at an exhausted loop hold the merge, with a notice naming the PR (mpaulosky/dotfiles#378)", async () => {
+test("more review threads than one page at an exhausted loop hold the merge, with a notice naming the PR", async () => {
   const many = threadsBy(...Array.from({ length: 100 }, () => COPILOT));
   const { merges, logs } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: { ...many, totalCount: 150 } }));
 
@@ -4823,7 +4822,7 @@ test("more review threads than one page at an exhausted loop hold the merge, wit
   assert.ok(logs.some((line) => line.startsWith("notice: ") && line.includes("PR #7") && /by hand/.test(line)), logs.join("\n"));
 });
 
-test("the exhaustion comment lists both kinds of thread and marks the ones that hold the merge (mpaulosky/dotfiles#378)", async () => {
+test("the exhaustion comment lists both kinds of thread and marks the ones that hold the merge", async () => {
   const pr = readyPr({
     copilotReviews: exhaustedCopilot(),
     reviewThreads: threadsBy(
@@ -4842,7 +4841,7 @@ test("the exhaustion comment lists both kinds of thread and marks the ones that 
   assert.match(body, /Copilot or Claude Review[^.]*no longer hold|no longer hold[^.]*Copilot or Claude Review/i);
 });
 
-test("the exhaustion comment lists a person's threads before the bots', so the 50-bullet cut never drops them (mpaulosky/dotfiles#378)", async () => {
+test("the exhaustion comment lists a person's threads before the bots', so the 50-bullet cut never drops them", async () => {
   const bots = Array.from({ length: 60 }, (_, index) => ({ login: COPILOT, path: `src/f${index}.py`, line: index + 1, body: `Finding ${index}` }));
   const pr = readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: threadsBy(...bots, { login: OWNER, path: "src/last.py", line: 1, body: "A person's remark" }) });
   const bullets = bulletsOf(exhaustionBody(await evaluate(pr)));
@@ -4851,7 +4850,7 @@ test("the exhaustion comment lists a person's threads before the bots', so the 5
   assert.ok(bullets.length <= 51);
 });
 
-test("below exhaustion a person's thread holds as before, and so does a bot's (mpaulosky/dotfiles#378)", async () => {
+test("below exhaustion a person's thread holds as before, and so does a bot's", async () => {
   const reviews = copilotReviewsOf(dirty("one"), dirty("two"), { oid: HEAD, threads: 0 });
   for (const author of [OWNER, COPILOT]) {
     const { merges, exhaustionPosts } = await evaluate(readyPr({ copilotReviews: reviews, reviewThreads: threadsBy(author) }));
@@ -4863,20 +4862,20 @@ test("below exhaustion a person's thread holds as before, and so does a bot's (m
 
 // ── The comment names the head, and says whether a review covers it ────────
 
-test("the exhaustion comment says the head was not reviewed when no review covers it (mpaulosky/dotfiles#378)", async () => {
+test("the exhaustion comment says the head was not reviewed when no review covers it", async () => {
   const body = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot() })));
 
   assert.ok(body.includes(`The head \`${HEAD.slice(0, 7)}\` was not reviewed.`), body);
 });
 
-test("the exhaustion comment says the head was reviewed when a review covers it (mpaulosky/dotfiles#378)", async () => {
+test("the exhaustion comment says the head was reviewed when a review covers it", async () => {
   const body = exhaustionBody(await evaluate(readyPr({ copilotReviews: copilotReviewsOf(dirty("one"), dirty("two"), dirty(HEAD)) })));
 
   assert.ok(body.includes(`The head \`${HEAD.slice(0, 7)}\` was reviewed.`), body);
   assert.ok(!body.includes("was not reviewed"), body);
 });
 
-test("the exhaustion comment names the commit a clean merge of main sits on, and says the head itself wasn't reviewed (mpaulosky/dotfiles#378)", async () => {
+test("the exhaustion comment names the commit a clean merge of main sits on, and says the head itself wasn't reviewed", async () => {
   const pr = mergedPr("merge1", { copilotReviews: copilotReviewsOf(dirty("one"), dirty("two"), dirty("rev")) });
   const body = exhaustionBody(await evaluate(pr));
 
@@ -4885,7 +4884,7 @@ test("the exhaustion comment names the commit a clean merge of main sits on, and
   assert.ok(!body.includes("The head `merge1` was not reviewed."), body);
 });
 
-test("the exhaustion comment advises adding review:claude again only where Copilot can't review the head (mpaulosky/dotfiles#378)", async () => {
+test("the exhaustion comment advises adding review:claude again only where Copilot can't review the head", async () => {
   const gone = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(askedBy(ACTIONS, 3600)) })));
   const available = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot() })));
 
@@ -4894,7 +4893,7 @@ test("the exhaustion comment advises adding review:claude again only where Copil
   assert.ok(available.includes("starts no new loop while Copilot can review the head"), available);
 });
 
-test("the unreviewed head is still merged at an exhausted loop: nothing else about merging changed (mpaulosky/dotfiles#378)", async () => {
+test("the unreviewed head is still merged at an exhausted loop: nothing else about merging changed", async () => {
   const { merges } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
 
   assert.equal(merges.length, 1);
@@ -4902,7 +4901,7 @@ test("the unreviewed head is still merged at an exhausted loop: nothing else abo
 
 // ── The comment is accurate and posted when the PR is ready ─────────────────
 
-test("the exhaustion comment says review:claude is off when the removal succeeded, or was already off (mpaulosky/dotfiles#378)", async () => {
+test("the exhaustion comment says review:claude is off when the removal succeeded, or was already off", async () => {
   const removed = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), labels: labelled(CLAUDE_LABEL) })));
   const absent = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot() })));
 
@@ -4912,7 +4911,7 @@ test("the exhaustion comment says review:claude is off when the removal succeede
   }
 });
 
-test("the exhaustion comment says review:claude is being removed when the removal failed (mpaulosky/dotfiles#378)", async () => {
+test("the exhaustion comment says review:claude is being removed when the removal failed", async () => {
   const removeLabelError = Object.assign(new Error("Resource not accessible"), { status: 403 });
   const result = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), labels: labelled(CLAUDE_LABEL) }), [], { removeLabelError });
   const body = exhaustionBody(result);
@@ -4922,7 +4921,7 @@ test("the exhaustion comment says review:claude is being removed when the remova
   assert.equal(result.merges.length, 1);
 });
 
-test("the exhaustion comment waits until the PR is not BEHIND, has no conflict and its required checks are green (mpaulosky/dotfiles#378)", async () => {
+test("the exhaustion comment waits until the PR is not BEHIND, has no conflict and its required checks are green", async () => {
   const running = checksOn(HEAD, requiredCheck("Build Solution", { status: "IN_PROGRESS", conclusion: null }));
   const failing = checksOn(HEAD, requiredCheck("Build Solution", { conclusion: "FAILURE" }));
   const cases = {
@@ -4947,7 +4946,7 @@ test("the exhaustion comment waits until the PR is not BEHIND, has no conflict a
   assert.equal(ready.merges.length, 1);
 });
 
-test("a person's thread doesn't keep the comment from a PR that is BEHIND, whose update goes ahead (mpaulosky/dotfiles#378)", async () => {
+test("a person's thread doesn't keep the comment from a PR that is BEHIND, whose update goes ahead", async () => {
   const behind = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: threadsBy(OWNER), mergeStateStatus: "BEHIND" }));
 
   assert.equal(behind.updates.length, 1);
@@ -4957,7 +4956,7 @@ test("a person's thread doesn't keep the comment from a PR that is BEHIND, whose
   assert.deepEqual(ready.merges, []);
 });
 
-test("a new dirty round after the comment gets a new comment (mpaulosky/dotfiles#378, ADR 0002)", async () => {
+test("a new dirty round after the comment gets a new comment", async () => {
   const reviews = copilotReviewsOf(
     dirty("one", { at: "2026-01-02T00:00:00Z" }),
     dirty("two", { at: "2026-01-02T00:01:00Z" }),
@@ -4979,7 +4978,7 @@ function withBody(reviews, index, body) {
 }
 const NO_COMMENTS_BODY = "Copilot reviewed 4 out of 4 changed files in this pull request and generated no comments.";
 
-test("a Copilot review with only a body and no inline comments is a clean round: it ends the count (mpaulosky/dotfiles#378)", async () => {
+test("a Copilot review with only a body and no inline comments is a clean round: it ends the count", async () => {
   const reviews = withBody(copilotReviewsOf(dirty("one", { at: "2026-01-02T00:00:00Z" }), dirty("two", { at: "2026-01-02T00:01:00Z" }), bodyOnly("three", "2026-01-02T00:02:00Z"), dirty("four", { at: "2026-01-02T00:03:00Z" })), 2, NO_COMMENTS_BODY);
   const { merges, exhaustionPosts, logs } = await evaluate(readyPr({ copilotReviews: reviews }));
 
@@ -4988,7 +4987,7 @@ test("a Copilot review with only a body and no inline comments is a clean round:
   assert.ok(logs.some((line) => line.includes("no Copilot or Claude review of " + HEAD)), logs.join("\n"));
 });
 
-test("a body-only Copilot review of the head merges it below exhaustion, with nothing documented (mpaulosky/dotfiles#378)", async () => {
+test("a body-only Copilot review of the head merges it below exhaustion, with nothing documented", async () => {
   const reviews = withBody(copilotReviewsOf(dirty("one", { at: "2026-01-02T00:00:00Z" }), dirty("two", { at: "2026-01-02T00:01:00Z" }), bodyOnly(HEAD, "2026-01-02T00:02:00Z")), 2, NO_COMMENTS_BODY);
   const { merges, exhaustionPosts } = await evaluate(readyPr({ copilotReviews: reviews }));
 
@@ -5009,7 +5008,7 @@ const fillerRest = (count) => Array.from({ length: count }, (_, index) => ({ id:
 const scrolledOff = () => ({ totalCount: 150, nodes: Array.from({ length: 100 }, () => askedBy("someone", 3600, "Looks good.")) });
 const MARKER_COMMENT_AT = "2026-01-03T00:00:00Z";
 
-test("pages through the comments of an exhausted loop whose marker scrolled off the last 100, and finds it (mpaulosky/dotfiles#378)", async () => {
+test("pages through the comments of an exhausted loop whose marker scrolled off the last 100, and finds it", async () => {
   const allComments = [restComment(exhaustionComment(MARKER_COMMENT_AT)), ...fillerRest(149)];
   const { merges, exhaustionPosts, commentRequests, logs } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: scrolledOff() }), [], { allComments });
 
@@ -5020,7 +5019,7 @@ test("pages through the comments of an exhausted loop whose marker scrolled off 
   assert.ok(!logs.some((line) => line.startsWith("warning: ")), logs.join("\n"));
 });
 
-test("pages through the comments, finds no marker, and documents the exhaustion once (mpaulosky/dotfiles#378)", async () => {
+test("pages through the comments, finds no marker, and documents the exhaustion once", async () => {
   const { merges, exhaustionPosts, commentRequests } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: scrolledOff() }), [], { allComments: fillerRest(150) });
 
   assert.ok(commentRequests.length >= 1);
@@ -5028,7 +5027,7 @@ test("pages through the comments, finds no marker, and documents the exhaustion 
   assert.equal(merges.length, 1);
 });
 
-test("a PR with more than 100 comments whose full read fails gets a notice naming it, posts nothing and doesn't merge (mpaulosky/dotfiles#378)", async () => {
+test("a PR with more than 100 comments whose full read fails gets a notice naming it, posts nothing and doesn't merge", async () => {
   const allCommentsError = new Error("Server Error");
   const { merges, exhaustionPosts, logs } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: scrolledOff() }), [], { allCommentsError });
 
@@ -5038,13 +5037,13 @@ test("a PR with more than 100 comments whose full read fails gets a notice namin
   assert.ok(logs.some((line) => line.startsWith("warning: ")), logs.join("\n"));
 });
 
-test("a sweep stops on a rate-limit error reading the full comments (mpaulosky/dotfiles#378)", async () => {
+test("a sweep stops on a rate-limit error reading the full comments", async () => {
   const allCommentsError = Object.assign(new Error("API rate limit exceeded"), { status: 429 });
 
   await assert.rejects(evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: scrolledOff() }), [], { push: true, allCommentsError }), /rate limit/);
 });
 
-test("reads the full comments only for a loop that could be exhausted, and only when the marker isn't among the last 100 (mpaulosky/dotfiles#378)", async () => {
+test("reads the full comments only for a loop that could be exhausted, and only when the marker isn't among the last 100", async () => {
   const below = await evaluate(readyPr({ copilotReviews: copilotRounds("d d"), comments: scrolledOff() }), [], { allComments: fillerRest(150) });
   assert.deepEqual(below.commentRequests, []);
 
@@ -5067,7 +5066,7 @@ const addedBy = (login, at = AFTER_ROUNDS, type) => ({
 const documentedLoop = (overrides = {}) => readyPr({ copilotReviews: exhaustedCopilot(), comments: documented(), ...overrides });
 const restartedBy = (result) => result.merges.length === 0 && result.logs.some((line) => line.includes("no Copilot or Claude review of " + HEAD));
 
-test("an add by a login with write or admin access restarts the loop (mpaulosky/dotfiles#378)", async () => {
+test("an add by a login with write or admin access restarts the loop", async () => {
   for (const permission of ["write", "admin"]) {
     const result = await evaluate(documentedLoop(), [addedBy("colleague")], { permissions: { colleague: permission } });
 
@@ -5077,7 +5076,7 @@ test("an add by a login with write or admin access restarts the loop (mpaulosky/
   }
 });
 
-test("an add by a login with read or no access starts no loop: the PR merges as exhausted (mpaulosky/dotfiles#378)", async () => {
+test("an add by a login with read or no access starts no loop: the PR merges as exhausted", async () => {
   for (const permission of ["read", "none", "triage"]) {
     const result = await evaluate(documentedLoop(), [addedBy("stranger")], { permissions: { stranger: permission } });
 
@@ -5086,7 +5085,7 @@ test("an add by a login with read or no access starts no loop: the PR merges as 
   }
 });
 
-test("an add by a bot, by github-actions or by an account that no longer exists starts no loop, and costs no permission lookup (mpaulosky/dotfiles#378)", async () => {
+test("an add by a bot, by github-actions or by an account that no longer exists starts no loop, and costs no permission lookup", async () => {
   for (const event of [addedBy("some-app", AFTER_ROUNDS, "Bot"), addedBy("github-actions[bot]"), addedBy("dependabot[bot]"), addedBy(null)]) {
     const result = await evaluate(documentedLoop(), [event], { permissions: { "some-app": "admin", "github-actions[bot]": "admin", "dependabot[bot]": "write" } });
 
@@ -5095,14 +5094,14 @@ test("an add by a bot, by github-actions or by an account that no longer exists 
   }
 });
 
-test("the first add by a writer after any number by readers is the restart (mpaulosky/dotfiles#378)", async () => {
+test("the first add by a writer after any number by readers is the restart", async () => {
   const events = [addedBy("stranger", "2026-01-02T00:30:00Z"), addedBy("passerby", "2026-01-02T00:40:00Z"), addedBy("colleague", "2026-01-02T00:50:00Z")];
   const result = await evaluate(documentedLoop(), events, { permissions: { stranger: "read", passerby: "none", colleague: "write" } });
 
   assert.ok(restartedBy(result), result.logs.join("\n"));
 });
 
-test("a permission that can't be read starts no loop, waits and warns, and posts and merges nothing (mpaulosky/dotfiles#378)", async () => {
+test("a permission that can't be read starts no loop, waits and warns, and posts and merges nothing", async () => {
   const permissions = { stranger: new Error("Server Error") };
   const { merges, exhaustionPosts, addedLabels, logs } = await evaluate(documentedLoop(), [addedBy("stranger")], { permissions });
 
@@ -5112,27 +5111,27 @@ test("a permission that can't be read starts no loop, waits and warns, and posts
   assert.ok(logs.some((line) => line.startsWith("warning: ") && /permission/i.test(line)), logs.join("\n"));
 });
 
-test("a sweep stops on a rate-limit error reading a permission (mpaulosky/dotfiles#378)", async () => {
+test("a sweep stops on a rate-limit error reading a permission", async () => {
   const permissions = { stranger: Object.assign(new Error("API rate limit exceeded"), { status: 429 }) };
 
   await assert.rejects(evaluate(documentedLoop(), [addedBy("stranger")], { push: true, permissions }), /rate limit/);
 });
 
-test("a login's permission is read once, however many times it added the label (mpaulosky/dotfiles#378)", async () => {
+test("a login's permission is read once, however many times it added the label", async () => {
   const events = [addedBy("stranger", "2026-01-02T00:30:00Z"), addedBy("stranger", "2026-01-02T00:40:00Z"), addedBy("stranger", "2026-01-02T00:50:00Z")];
   const { permissionRequests } = await evaluate(documentedLoop(), events, { permissions: { stranger: "read" } });
 
   assert.equal(permissionRequests.filter((login) => login === "stranger").length, 1, JSON.stringify(permissionRequests));
 });
 
-test("reads GITHUB_TOKEN's collaborator permission for the login, in this repository (mpaulosky/dotfiles#378)", async () => {
+test("reads GITHUB_TOKEN's collaborator permission for the login, in this repository", async () => {
   const { calls } = await evaluate(documentedLoop(), [addedBy("colleague")], { permissions: { colleague: "write" } });
 
   assert.ok(calls.some(({ client, call }) => client === "token" && call === "repos.getCollaboratorPermissionLevel"), JSON.stringify(calls));
   assert.ok(!calls.some(({ client, call }) => client === "pat" && call === "repos.getCollaboratorPermissionLevel"));
 });
 
-// ── A recognised restart stays recognised (mpaulosky/dotfiles#381) ──────────
+// ── A recognised restart stays recognised ──────────
 // Whether a writer's add restarts the loop is decided from the label events and the rounds, not from whether Copilot
 // can review the head now: an add counts unless github-actions removed review:claude after it, before the next round
 // (PR Auto-Merge removes at once an add made while Copilot can review).
@@ -5142,7 +5141,7 @@ const removedByActions = (at) => ({ ...labelEventAt("unlabeled", CLAUDE_LABEL, a
 const REVIEWED_HEAD_AT = "2026-01-02T03:00:00Z";
 const copilotReviewedDirtyHead = () => copilotReviewsOf(...roundEntries("d d d"), { oid: HEAD, threads: 1, at: REVIEWED_HEAD_AT });
 
-test("a writer's restart still counts once Copilot really reviews a later head: d d d, add, one dirty review is a streak of 1, not 4 (mpaulosky/dotfiles#381, criterion 1)", async () => {
+test("a writer's restart still counts once Copilot really reviews a later head: d d d, add, one dirty review is a streak of 1, not 4", async () => {
   const pr = readyPr({ copilotReviews: copilotReviewedDirtyHead(), comments: documented(), reviewThreads: threadsBy(COPILOT) });
   const result = await evaluate(pr, [addedBy(OWNER)]);
 
@@ -5151,7 +5150,7 @@ test("a writer's restart still counts once Copilot really reviews a later head: 
   assert.deepEqual(result.removedLabels, []);
 });
 
-test("a writer's restart still counts while a Copilot request is pending for the new head (mpaulosky/dotfiles#381, criterion 1)", async () => {
+test("a writer's restart still counts while a Copilot request is pending for the new head", async () => {
   const pr = documentedLoop({ reviewRequests: COPILOT_PENDING });
   const result = await evaluate(pr, [addedBy(OWNER)]);
 
@@ -5161,7 +5160,7 @@ test("a writer's restart still counts while a Copilot request is pending for the
 
 const copilotRequestedAt = (at, reviewer = { login: "Copilot", type: "Bot" }) => ({ event: "review_requested", created_at: at, requested_reviewer: reviewer, actor: { login: "ruleset" } });
 
-test("a request for a copilot-x user or team does not save an add that PR Auto-Merge removed (mpaulosky/Application_Factory#22)", async () => {
+test("a request for a copilot-x user or team does not save an add that PR Auto-Merge removed", async () => {
   for (const event of [
     { event: "review_requested", created_at: "2026-01-02T00:30:03Z", requested_reviewer: { login: "copilot-x", type: "User" }, actor: { login: "ruleset" } },
     { event: "review_requested", created_at: "2026-01-02T00:30:03Z", requested_team: { name: "copilot-team" }, actor: { login: "ruleset" } },
@@ -5173,7 +5172,7 @@ test("a request for a copilot-x user or team does not save an add that PR Auto-M
   }
 });
 
-test("a writer's restart survives PR Auto-Merge's removal made for a Copilot request that came after the add (mpaulosky/dotfiles#381, criterion 1)", async () => {
+test("a writer's restart survives PR Auto-Merge's removal made for a Copilot request that came after the add", async () => {
   // d d d, the owner's add while Copilot can't review, then a request goes pending (a ruleset on a push) and PR Auto-Merge takes the label off.
   const pr = documentedLoop({ reviewRequests: COPILOT_PENDING });
   const events = [addedBy(OWNER), copilotRequestedAt("2026-01-02T00:30:03Z"), removedByActions("2026-01-02T00:30:05Z")];
@@ -5183,7 +5182,7 @@ test("a writer's restart survives PR Auto-Merge's removal made for a Copilot req
   assert.deepEqual(result.merges, [], "the new loop waits for its review");
 });
 
-test("a dirty Copilot review of the new head after such a removal is a streak of 1, not 4 (mpaulosky/dotfiles#381, criterion 1)", async () => {
+test("a dirty Copilot review of the new head after such a removal is a streak of 1, not 4", async () => {
   const pr = readyPr({ copilotReviews: copilotReviewedDirtyHead(), comments: documented(), reviewThreads: threadsBy(COPILOT) });
   const events = [addedBy(OWNER), copilotRequestedAt("2026-01-02T00:30:03Z"), removedByActions("2026-01-02T00:30:05Z")];
   const result = await evaluate(pr, events);
@@ -5192,7 +5191,7 @@ test("a dirty Copilot review of the new head after such a removal is a streak of
   assert.deepEqual(result.merges, [], "Copilot's new thread holds the merge");
 });
 
-test("a Copilot request before the add, or a request for someone else, does not save an add that PR Auto-Merge removed (mpaulosky/dotfiles#381, criterion 2)", async () => {
+test("a Copilot request before the add, or a request for someone else, does not save an add that PR Auto-Merge removed", async () => {
   const before = await evaluate(documentedLoop({ reviewRequests: COPILOT_PENDING }),
     [copilotRequestedAt("2026-01-02T00:29:00Z"), addedBy(OWNER), removedByActions("2026-01-02T00:30:05Z")]);
   assert.equal(before.merges.length, 1, before.logs.join("\n"));
@@ -5202,7 +5201,7 @@ test("a Copilot request before the add, or a request for someone else, does not 
   assert.equal(other.merges.length, 1, other.logs.join("\n"));
 });
 
-test("a restart by a collaborator with write access stays recognised after Copilot reviews too (mpaulosky/dotfiles#381, criterion 1)", async () => {
+test("a restart by a collaborator with write access stays recognised after Copilot reviews too", async () => {
   const pr = readyPr({ copilotReviews: copilotReviewedDirtyHead(), comments: documented(), reviewThreads: threadsBy(COPILOT) });
   const result = await evaluate(pr, [addedBy("colleague")], { permissions: { colleague: "write" } });
 
@@ -5210,7 +5209,7 @@ test("a restart by a collaborator with write access stays recognised after Copil
   assert.deepEqual(result.merges, []);
 });
 
-test("two dirty rounds after a recognised restart are not an exhausted loop, three are (mpaulosky/dotfiles#381, criterion 1)", async () => {
+test("two dirty rounds after a recognised restart are not an exhausted loop, three are", async () => {
   const twoMore = copilotReviewsOf(...roundEntries("d d d"), { oid: "four", threads: 1, at: "2026-01-02T02:00:00Z" }, { oid: HEAD, threads: 1, at: REVIEWED_HEAD_AT });
   const two = await evaluate(readyPr({ copilotReviews: twoMore, comments: documented(), reviewThreads: threadsBy(COPILOT) }), [addedBy(OWNER)]);
   assert.deepEqual(two.exhaustionPosts, []);
@@ -5223,7 +5222,7 @@ test("two dirty rounds after a recognised restart are not an exhausted loop, thr
   assert.equal(three.merges.length, 1);
 });
 
-test("an add that PR Auto-Merge removed (made while Copilot could review) is not a restart, even when Copilot can't review now (mpaulosky/dotfiles#381, criterion 2)", async () => {
+test("an add that PR Auto-Merge removed (made while Copilot could review) is not a restart, even when Copilot can't review now", async () => {
   const events = [addedBy(OWNER, AFTER_ROUNDS), removedByActions("2026-01-02T00:30:05Z")];
   const result = await evaluate(documentedLoop(), events);
 
@@ -5231,7 +5230,7 @@ test("an add that PR Auto-Merge removed (made while Copilot could review) is not
   assert.deepEqual(result.exhaustionPosts, []);
 });
 
-test("an add removed by PR Auto-Merge is not a restart once Copilot reviewed the head either (mpaulosky/dotfiles#381, criterion 2)", async () => {
+test("an add removed by PR Auto-Merge is not a restart once Copilot reviewed the head either", async () => {
   const pr = readyPr({ copilotReviews: copilotReviewedDirtyHead(), comments: documented(), reviewThreads: threadsBy(COPILOT) });
   const result = await evaluate(pr, [addedBy(OWNER, AFTER_ROUNDS), removedByActions("2026-01-02T00:30:05Z")]);
 
@@ -5239,14 +5238,14 @@ test("an add removed by PR Auto-Merge is not a restart once Copilot reviewed the
   assert.equal(result.merges.length, 1);
 });
 
-test("a removal by a person is not PR Auto-Merge's: the add it follows still restarts (mpaulosky/dotfiles#381, criterion 2)", async () => {
+test("a removal by a person is not PR Auto-Merge's: the add it follows still restarts", async () => {
   const events = [addedBy(OWNER, AFTER_ROUNDS), labelEventAt("unlabeled", CLAUDE_LABEL, "2026-01-02T00:30:05Z", "octo")];
   const result = await evaluate(documentedLoop(), events);
 
   assert.deepEqual(result.merges, []);
 });
 
-test("a removal after the next round does not undo the restart that round belongs to (mpaulosky/dotfiles#381, criterion 1)", async () => {
+test("a removal after the next round does not undo the restart that round belongs to", async () => {
   const pr = readyPr({ copilotReviews: copilotReviewedDirtyHead(), comments: documented(), reviewThreads: threadsBy(COPILOT) });
   const result = await evaluate(pr, [addedBy(OWNER, AFTER_ROUNDS), removedByActions("2026-01-02T04:00:00Z")]);
 
@@ -5254,7 +5253,7 @@ test("a removal after the next round does not undo the restart that round belong
   assert.deepEqual(result.merges, []);
 });
 
-test("an add by a login without write access is no restart even after Copilot reviewed a later head (mpaulosky/dotfiles#381, criterion 2)", async () => {
+test("an add by a login without write access is no restart even after Copilot reviewed a later head", async () => {
   const pr = readyPr({ copilotReviews: copilotReviewedDirtyHead(), comments: documented(), reviewThreads: threadsBy(COPILOT) });
   const result = await evaluate(pr, [addedBy("stranger")], { permissions: { stranger: "read" } });
 
@@ -5262,11 +5261,11 @@ test("an add by a login without write access is no restart even after Copilot re
   assert.equal(result.merges.length, 1);
 });
 
-// ── A 404 from the permission lookup is no write access (mpaulosky/dotfiles#381) ──
+// ── A 404 from the permission lookup is no write access ──
 
 const notFound = () => Object.assign(new Error("Not Found"), { status: 404 });
 
-test("a 404 from the permission lookup counts as no write access: the add is no restart and the loop is read (mpaulosky/dotfiles#381, criterion 3)", async () => {
+test("a 404 from the permission lookup counts as no write access: the add is no restart and the loop is read", async () => {
   const result = await evaluate(documentedLoop(), [addedBy("ghost")], { permissions: { ghost: notFound() } });
 
   assert.equal(result.merges.length, 1, result.logs.join("\n"));
@@ -5275,7 +5274,7 @@ test("a 404 from the permission lookup counts as no write access: the add is no 
   assert.ok(result.permissionRequests.includes("ghost"));
 });
 
-test("a 404 is cached like a found permission: a login that 404s is asked once however many adds (mpaulosky/dotfiles#381, criterion 3)", async () => {
+test("a 404 is cached like a found permission: a login that 404s is asked once however many adds", async () => {
   const events = [addedBy("ghost", "2026-01-02T00:30:00Z"), addedBy("ghost", "2026-01-02T00:40:00Z"), addedBy("ghost", "2026-01-02T00:50:00Z")];
   const { permissionRequests, merges } = await evaluate(documentedLoop(), events, { permissions: { ghost: notFound() } });
 
@@ -5283,14 +5282,14 @@ test("a 404 is cached like a found permission: a login that 404s is asked once h
   assert.equal(merges.length, 1);
 });
 
-test("a login that 404s doesn't hide a later add by a writer: that one restarts the loop (mpaulosky/dotfiles#381, criterion 3)", async () => {
+test("a login that 404s doesn't hide a later add by a writer: that one restarts the loop", async () => {
   const events = [addedBy("ghost", "2026-01-02T00:30:00Z"), addedBy("colleague", "2026-01-02T00:50:00Z")];
   const result = await evaluate(documentedLoop(), events, { permissions: { ghost: notFound(), colleague: "write" } });
 
   assert.ok(restartedBy(result), result.logs.join("\n"));
 });
 
-test("a 5xx, a network error and a rate limit still leave the loop unread: nothing is posted or merged, and it warns (mpaulosky/dotfiles#381, criterion 3)", async () => {
+test("a 5xx, a network error and a rate limit still leave the loop unread: nothing is posted or merged, and it warns", async () => {
   const errors = {
     "a 500": Object.assign(new Error("Internal Server Error"), { status: 500 }),
     "a 502": Object.assign(new Error("Bad Gateway"), { status: 502 }),
@@ -5309,7 +5308,7 @@ test("a 5xx, a network error and a rate limit still leave the loop unread: nothi
   }
 });
 
-test("a sweep still stops on a 429 reading a permission, and a 404 in a sweep is no write access (mpaulosky/dotfiles#381, criterion 3)", async () => {
+test("a sweep still stops on a 429 reading a permission, and a 404 in a sweep is no write access", async () => {
   const limited = { stranger: Object.assign(new Error("Too Many Requests"), { status: 429 }) };
   await assert.rejects(evaluate(documentedLoop(), [addedBy("stranger")], { push: true, permissions: limited }), /Too Many Requests/);
 
@@ -5319,16 +5318,16 @@ test("a sweep still stops on a 429 reading a permission, and a 404 in a sweep is
 
 // ── An owner's add on an exhausted PR starts a new loop, comment or not ─────
 
-test("an add before the exhausting round is no restart (mpaulosky/dotfiles#378)", async () => {
+test("an add before the exhausting round is no restart", async () => {
   const { merges, exhaustionPosts } = await evaluate(documentedLoop(), [addedBy(OWNER, "2026-01-02T00:01:30Z")]);
 
   assert.equal(merges.length, 1);
   assert.deepEqual(exhaustionPosts, []);
 });
 
-test("an add while Copilot can review is ignored: the loop stays exhausted, is documented and merges (mpaulosky/dotfiles#378)", async () => {
+test("an add while Copilot can review is ignored: the loop stays exhausted, is documented and merges", async () => {
   // No record that Copilot was asked, so it may still review: the label means nothing.
-  // PR Auto-Merge removed it at once (mpaulosky/dotfiles#381): a removal by github-actions after the add is what tells it apart.
+  // PR Auto-Merge removed it at once: a removal by github-actions after the add is what tells it apart.
   const { merges, exhaustionPosts, permissionRequests } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }), [addedBy(OWNER), removedByActions("2026-01-02T00:30:05Z")]);
 
   assert.equal(exhaustionPosts.length, 1);
@@ -5336,7 +5335,7 @@ test("an add while Copilot can review is ignored: the loop stays exhausted, is d
   assert.deepEqual(permissionRequests, [], "no permission is read for an add that can't count");
 });
 
-test("an add while a Copilot request is pending is ignored too (mpaulosky/dotfiles#378)", async () => {
+test("an add while a Copilot request is pending is ignored too", async () => {
   const pr = documentedLoop({ reviewRequests: COPILOT_PENDING });
   const { merges, exhaustionPosts } = await evaluate(pr, [addedBy(OWNER), removedByActions("2026-01-02T00:30:05Z")]);
 
@@ -5344,7 +5343,7 @@ test("an add while a Copilot request is pending is ignored too (mpaulosky/dotfil
   assert.equal(merges.length, 1);
 });
 
-test("an add counts once Copilot's quota note is on the head, with no record of an ask (mpaulosky/dotfiles#378)", async () => {
+test("an add counts once Copilot's quota note is on the head, with no record of an ask", async () => {
   const pr = readyPr({ copilotReviews: copilotReviewsOf(...roundEntries("d d d"), { oid: HEAD, note: true }), comments: documented() });
   const result = await evaluate(pr, [addedBy(OWNER)]);
 
@@ -5352,7 +5351,7 @@ test("an add counts once Copilot's quota note is on the head, with no record of 
   assert.deepEqual(result.exhaustionPosts, []);
 });
 
-test("the owner's add on an exhausted PR with no comment documents the old loop first, then starts a new one (mpaulosky/dotfiles#378)", async () => {
+test("the owner's add on an exhausted PR with no comment documents the old loop first, then starts a new one", async () => {
   const pr = readyPr({ copilotReviews: exhaustedCopilot(), labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE() });
   const result = await evaluate(pr, [addedBy(OWNER)]);
   const body = exhaustionBody(result);
@@ -5368,7 +5367,7 @@ test("the owner's add on an exhausted PR with no comment documents the old loop 
   assert.ok(result.order.indexOf("exhaustion-record") !== -1);
 });
 
-test("the old loop's comment is posted once, and rounds after the add count only toward the new loop (mpaulosky/dotfiles#378)", async () => {
+test("the old loop's comment is posted once, and rounds after the add count only toward the new loop", async () => {
   const reviews = copilotReviewsOf(...oldRounds(), newRound("four", 0), newRound("five", 1));
   const pr = readyPr({ copilotReviews: reviews, ...COPILOT_GONE() });
   const result = await evaluate(pr, readded());
@@ -5377,7 +5376,7 @@ test("the old loop's comment is posted once, and rounds after the add count only
   assert.deepEqual(result.merges, [], "two dirty rounds of the new loop don't exhaust it");
 });
 
-test("a restart whose old loop's comment can't be posted waits and warns (mpaulosky/dotfiles#378)", async () => {
+test("a restart whose old loop's comment can't be posted waits and warns", async () => {
   const exhaustionCommentError = Object.assign(new Error("Resource not accessible by integration"), { status: 403 });
   const pr = readyPr({ copilotReviews: exhaustedCopilot(), ...COPILOT_GONE() });
   const { merges, exhaustionPosts, logs } = await evaluate(pr, [addedBy(OWNER)], { exhaustionCommentError });
@@ -5387,7 +5386,7 @@ test("a restart whose old loop's comment can't be posted waits and warns (mpaulo
   assert.ok(logs.some((line) => line.startsWith("warning: ")), logs.join("\n"));
 });
 
-test("an add by a login without write access, on a PR with no comment, starts no loop: it is documented and merged (mpaulosky/dotfiles#378)", async () => {
+test("an add by a login without write access, on a PR with no comment, starts no loop: it is documented and merged", async () => {
   const pr = readyPr({ copilotReviews: exhaustedCopilot(), ...COPILOT_GONE() });
   const result = await evaluate(pr, [addedBy("stranger")], { permissions: { stranger: "read" } });
 
@@ -5395,7 +5394,7 @@ test("an add by a login without write access, on a PR with no comment, starts no
   assert.equal(result.merges.length, 1);
 });
 
-test("a second exhaustion after a restart is documented again, and the next add restarts again (mpaulosky/dotfiles#378)", async () => {
+test("a second exhaustion after a restart is documented again, and the next add restarts again", async () => {
   const second = [newRound("four", 0), newRound("five", 1), newRound("six", 2)];
   const reviews = copilotReviewsOf(...oldRounds(), ...second);
   // Documented once; the loop restarted at 02:00; its three rounds exhausted it again, and nobody documented that yet.
@@ -5409,7 +5408,7 @@ test("a second exhaustion after a restart is documented again, and the next add 
   assert.deepEqual(third.merges, []);
 });
 
-test("the comment of a loop that a restart already replaced is not posted again (mpaulosky/dotfiles#378)", async () => {
+test("the comment of a loop that a restart already replaced is not posted again", async () => {
   // The first loop was documented after the add, say, by an earlier run: a comment no older than its newest round is on record.
   const pr = readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(askedBy(ACTIONS, 3600), exhaustionComment("2026-01-02T01:00:00Z")), ...{} });
   const result = await evaluate(pr, [addedBy(OWNER, "2026-01-02T02:00:00Z")]);
@@ -5420,7 +5419,7 @@ test("the comment of a loop that a restart already replaced is not posted again 
 
 // ── The headers and the pinned calls ────────────────────────────────────────
 
-test("says in the workflow header that review:claude is ignored while Copilot can review and that a person's threads hold at an exhausted loop (mpaulosky/dotfiles#378)", () => {
+test("says in the workflow header that review:claude is ignored while Copilot can review and that a person's threads hold at an exhausted loop", () => {
   const lines = workflowLines();
   const header = lines.slice(0, lines.findIndex((line) => line.startsWith('"on":'))).join("\n");
 
