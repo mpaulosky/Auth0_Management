@@ -34,7 +34,24 @@ if ! terms="$(bash "$HERE/tests/config-pins.test.sh" --terms-only "$scratch")"; 
   failed=1
 fi
 
-# The links: each relative target, without its #anchor, must be a file read from docs/blogs/.
+# prose <post>: the post without its fenced blocks and code spans, so text shaped like a link inside code
+# (handlers[i](args)) isn't read as one. A fence opens with 3 or more ~, or 3 or more ` with no other ` after them on
+# the line (```x``` is a span), and closes with a run of the same character at least as long; a span closes with a
+# backtick run as long as the one that opened it, on the same line. A <code> element is prose: ReleasePost writes the
+# symbols inside it as entities, so a link-shaped text in one is a real link.
+prose() {
+  perl -ne '
+    if (defined $fence) {
+      undef $fence if /^ {0,3}(`{3,}|~{3,})\s*$/ && substr($1, 0, 1) eq substr($fence, 0, 1) && length($1) >= length($fence);
+      next;
+    }
+    if (/^ {0,3}(`{3,})(?!.*`)/ || /^ {0,3}(~{3,})/) { $fence = $1; next }
+    s/(`+)(?!`).*?(?<!`)\1(?!`)//g;
+    print;
+  ' -- "$1"
+}
+
+# The links: each relative target outside code, without its #anchor, must be a file read from docs/blogs/.
 for post in "${posts[@]}"; do
   while IFS= read -r target; do
     path="${target%%#*}"
@@ -43,7 +60,7 @@ for post in "${posts[@]}"; do
       echo "${post#"$ROOT"/}: the link ($target) doesn't resolve from docs/blogs/"
       failed=1
     fi
-  done < <(grep -oP '\]\(\K[^)\s]+' -- "$post")
+  done < <(prose "$post" | grep -oP '\]\(\K[^)\s]+')
 done
 
 # The ADR paths: each docs/adr/NNNN-*.md a post names, linked or not, must be a record, as
