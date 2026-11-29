@@ -34,9 +34,14 @@
 # A cursor given but empty is part of the key too (comments.<id>.), so it never passes for a first page. A cursor of digits
 # alone is unmatched: <key>.<digits> names the nth call's fixture below, so comments.<id>.1.json would answer both the page
 # after cursor 1 and the first un-paged call, and a case would pass on the wrong answer. Every key part has
-# each / replaced by _, so a value can't name a file outside FAKE_GH_DIR. The nth call with a key is answered from
-# FAKE_GH_DIR/<key>.<n>.json or .fail when there is one, else from <key>.json or <key>.fail, so a looping run can see a
-# repo change between polls: a .json is printed on stdout (exit 0), a .fail on stderr (exit 1: a GitHub failure). For a
+# each / replaced by _, so a value can't name a file outside FAKE_GH_DIR. A key's file name is the key with % and every
+# character Windows forbids in a name (< > : " | ? * \ and U+0001 to U+001F) percent-encoded as %XX, upper-case hex: %
+# first, so the name is one key's alone and decodes back to it, and every fixture can be checked out on Windows. The
+# key rest.repos_o_app_pulls_2_files?per_page=100 is answered from rest.repos_o_app_pulls_2_files%3Fper_page=100.json,
+# and a path's own %20 is %2520 in the name. The log and every message name the key, not the file. The nth call with a
+# key is answered from FAKE_GH_DIR/<file name>.<n>.json or .fail when there is one, else from <file name>.json or
+# <file name>.fail, so a looping run can see a repo change between polls: a .json is printed on stdout (exit 0), a .fail
+# on stderr (exit 1: a GitHub failure). For a
 # `gh pr view` or `gh pr list`, the .json holds what its --jq would print: the fake runs no jq there, and the expression is in the logged
 # argv, which a port must send unchanged. For a REST call, the .json holds the API's response, and with --jq the fake runs
 # real jq over it and prints each result as gh does (a string raw, null as an empty line, anything else as compact JSON
@@ -74,6 +79,17 @@ unmatched() {
 }
 
 part() { printf '%s' "${1//\//_}"; }
+
+# A key as its fixture's file name: % as %25, then each character Windows forbids in a name as %XX.
+file_name() {
+  local name="${1//%/%25}" code hex char
+  for code in {1..31} 34 42 58 60 62 63 92 124; do
+    printf -v hex %02X "$code"
+    printf -v char '%b' "\\x$hex"
+    name="${name//"$char"/%$hex}"
+  done
+  printf '%s' "$name"
+}
 
 # One argument as the log writes it: as it is when it is plain, else quoted with its specials escaped.
 plain='^[A-Za-z0-9_./:@,+=#-]+$'
@@ -255,7 +271,8 @@ if [[ -f "$FAKE_GH_LOG" ]]; then
   done < "$FAKE_GH_LOG"
 fi
 
-for fixture in "$key.$n.json" "$key.$n.fail" "$key.json" "$key.fail"; do
+base="$(file_name "$key")"
+for fixture in "$base.$n.json" "$base.$n.fail" "$base.json" "$base.fail"; do
   file="$FAKE_GH_DIR/$fixture"
   [[ -e "$file" ]] || continue
   [[ -f "$file" && -r "$file" ]] || unmatched "$key (its fixture $fixture is not a readable file)"
