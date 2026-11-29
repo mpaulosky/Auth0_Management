@@ -141,12 +141,15 @@ unnamed reapply.sh .github/ci/tests/config-pins.test.sh
 result "nothing tracked names reapply.sh" $?
 unnamed references/tokens.md .github/ci/tests/config-pins.test.sh
 result "nothing tracked points at the skill's references/tokens.md" $?
-# The hostile-markdown parity cases are recordings: their gh input lists a .sandcastle/ file, and their post lists it under "other".
+# The hostile-markdown parity cases are recordings: their gh input lists a .sandcastle/ file, and their post lists it
+# under "other". Only those four files are exempt, not the rest of either case.
 SANDCASTLE_DIR_EXEMPT=(
   .github/ci/tests/config-pins.test.sh
   .github/scripts/tests/test_check_gh_repo.py
-  .github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus
-  .github/scripts/parity/release_post/08-the-hostile-markdown-corpus
+  .github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus/expected.tree/docs/blogs/2026-03-01-pr-2-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
+  ".github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus/gh/rest.repos_o_app_pulls_2_files?per_page=100.json"
+  .github/scripts/parity/release_post/08-the-hostile-markdown-corpus/expected.tree/docs/blogs/2026-03-01-pr-7-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
+  ".github/scripts/parity/release_post/08-the-hostile-markdown-corpus/gh/rest.repos_o_app_pulls_7_files?per_page=100.json"
   docs/adr/0002-unattended-sandcastle-on-a-hosted-runner.md
   docs/adr/0013-no-sandcastle-for-now.md
   docs/plans/2026-11-28-auth0-management-integration-plan.md # D4's row in its decisions table
