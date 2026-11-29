@@ -12,7 +12,7 @@ made for this app take 0003, 0004 and 0008 onward. `AdrLinkTests` fails if a cit
 | [0001](0001-shared-kernel-in-domain-project.md) | The Shared Kernel is in the Domain project | Accepted (retroactive) |
 | [0002](0002-unattended-sandcastle-on-a-hosted-runner.md) | Unattended Sandcastle on a hosted runner | Superseded by 0013 |
 | [0003](0003-scope-is-viewing-users-and-assigning-roles.md) | The scope is viewing users and roles, and assigning roles | Accepted |
-| [0004](0004-target-dotnet-11-csharp-15-and-aspire-17.md) | Target .NET 11 and C# 15, with Aspire 17 | Accepted (planned) |
+| [0004](0004-target-dotnet-11-csharp-15-and-aspire-17.md) | Target .NET 11 and C# 15, with Aspire 17 | Accepted (planned, amended by 0015) |
 | [0005](0005-feature-slices-live-in-the-ui-project.md) | Feature slices live in the UI project, including the Auth0 adapter | Accepted (retroactive, extended) |
 | [0006](0006-servicedefaults-is-cross-cutting-aspire-wiring.md) | ServiceDefaults is cross-cutting Aspire wiring | Accepted (retroactive) |
 | [0007](0007-ui-security-holds-cross-cutting-code.md) | UI.Security holds cross-cutting security code | Accepted (retroactive) |
@@ -23,3 +23,4 @@ made for this app take 0003, 0004 and 0008 onward. `AdrLinkTests` fails if a cit
 | [0012](0012-squad-is-kept-alongside-the-baseline.md) | Squad is kept alongside the Baseline | Accepted (amended by 0014) |
 | [0013](0013-no-sandcastle-for-now.md) | No Sandcastle for now | Accepted |
 | [0014](0014-auth0-management-owns-its-ci-hooks-and-checks.md) | Auth0_Management owns its CI, hooks and checks; nothing is re-applied from a Template | Accepted |
+| [0015](0015-aspire-17-moves-before-the-net-11-retarget.md) | Aspire 17 moves before the .NET 11 retarget | Accepted |
