@@ -56,6 +56,12 @@ unnamed gate.sh .github/ci/tests/config-pins.test.sh
 result "nothing tracked names gate.sh" $?
 unnamed gate-checks .github/ci/tests/config-pins.test.sh
 result "nothing tracked names gate-checks" $?
+gone .github/workflows/owned-files.yml .github/scripts/check_owned_files.py .github/scripts/tests/test_check_owned_files.py
+result "no Owned-files check: the repo owns every file it has" $?
+unnamed check_owned_files .github/ci/tests/config-pins.test.sh
+result "nothing tracked names check_owned_files" $?
+unnamed baseline:apply .github/ci/tests/config-pins.test.sh
+result "nothing tracked names the baseline:apply label" $?
 
 echo
 echo "config pins: $PASSED passed, $FAILED failed"

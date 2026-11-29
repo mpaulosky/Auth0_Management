@@ -1,8 +1,7 @@
 """Tests for check_gh_repo.py (mpaulosky/dotfiles#267, mpaulosky/dotfiles#321): every gh command in a repo's own scripts and
 skills is told its repository, so a gh command can't reach gh's default repository (a fork, in a fork's clone). No GitHub.
-They ship with the checker in the Baseline and run from the repo root (`python -m pytest .github/scripts/tests`); they need
-shfmt v3.14 or a later v3 on PATH, as the checker does. The tests that need the Application Factory's own files (the Template's
-folders, references/gotchas.md) are in its repo-ci-baseline skill, under tests/gh_repo/.
+They run from the repo root (`python -m pytest .github/scripts/tests`); they need shfmt v3.14 or a later v3 on PATH, as the
+checker does.
 """
 
 import ast
@@ -114,7 +113,7 @@ def test_untold_refuses_a_gh_command_not_told_its_repository(tmp_path, text, lin
     # gh ending a quoted word, as a test's stub does.
     "export GH_REPO=o/r\ncat > \"$work/bin/gh\" <<EOF\n",
     "export GH_REPO=o/r\nchmod +x \"$work/bin/gh\"\n",
-    "export GH_REPO=o/r\necho \"gate.sh: needs gh\"\n",
+    "export GH_REPO=o/r\necho \"check.sh: needs gh\"\n",
     "export GH_REPO=o/r\nfor t in \"gh\" jq; do\n",
     "export GH_REPO=o/r\ncommand -v gh >/dev/null || exit 1\n",
     "export GH_REPO=o/r\ncommand -v gh &>/dev/null\n",
@@ -176,32 +175,32 @@ def test_untold_refuses_gh_repo_without_its_repository(tmp_path, text, line):
 
 def test_untold_names_the_file_and_line(tmp_path):
     # Arrange, Act
-    found = untold(tmp_path, "echo\ngh pr view 1\n", name="gate.sh")
+    found = untold(tmp_path, "echo\ngh pr view 1\n", name="check.sh")
 
     # Assert
-    assert found == [f"{tmp_path / 'gate.sh'}:2: gh pr view 1"]
+    assert found == [f"{tmp_path / 'check.sh'}:2: gh pr view 1"]
 
 
 @pytest.mark.parametrize("separator", ["\x0c", "\x0b", "\x1c", "\x85", "\u2028"])
 def test_untold_counts_lines_as_bash_does(tmp_path, separator):
     # Arrange, Act
-    found = untold(tmp_path, f"echo a{separator}b\ngh pr view 1\n", name="gate.sh")
+    found = untold(tmp_path, f"echo a{separator}b\ngh pr view 1\n", name="check.sh")
 
     # Assert
-    assert found == [f"{tmp_path / 'gate.sh'}:2: gh pr view 1"]
+    assert found == [f"{tmp_path / 'check.sh'}:2: gh pr view 1"]
 
 
 def test_untold_reads_crlf_line_endings(tmp_path):
     # Arrange, Act
-    found = untold(tmp_path, "export GH_REPO=o/r\r\ngh pr view 1\r\ngh repo view\r\n", name="gate.sh")
+    found = untold(tmp_path, "export GH_REPO=o/r\r\ngh pr view 1\r\ngh repo view\r\n", name="check.sh")
 
     # Assert
-    assert found == [f"{tmp_path / 'gate.sh'}:3: gh repo view"]
+    assert found == [f"{tmp_path / 'check.sh'}:3: gh repo view"]
 
 
 def test_untold_reads_a_script_that_isnt_utf8(tmp_path):
     # Arrange: a comment saved as cp1252.
-    path = tmp_path / "gate.sh"
+    path = tmp_path / "check.sh"
     path.write_bytes(b"# caf\xe9\ngh pr view 1\n")
 
     # Act
@@ -290,7 +289,7 @@ def test_main_exits_2_on_a_decode_error_and_escapes_what_it_prints(tmp_path, cap
     assert "\n::error::" not in err
 
 
-# --- mpaulosky/dotfiles#321: the gate checks a repo's own scripts and skills ---
+# --- mpaulosky/dotfiles#321: the check covers a repo's own scripts and skills ---
 
 CHECKER = Path(__file__).resolve().parents[1] / "check_gh_repo.py"
 
@@ -339,7 +338,7 @@ def test_check_repo_passes_a_script_that_exports_gh_repo(tmp_path):
     assert found == []
 
 
-@pytest.mark.parametrize("name", ["scripts/x.sh", "scripts/x.bash", ".github/ci/gate-checks.sh",
+@pytest.mark.parametrize("name", ["scripts/x.sh", "scripts/x.bash", ".github/ci/prepare.sh",
                                   "scripts/tests/y.test.sh", ".claude/skills/mine/run.sh"])
 def test_check_repo_checks_shell_files_in_scope(tmp_path, name):
     # Arrange, Act
@@ -436,58 +435,40 @@ def test_check_repo_reports_each_file_with_its_own_path(tmp_path):
     found = repo_check(tmp_path, {
         "scripts/a.sh": UNTOLD,
         "scripts/b.sh": TOLD,
-        ".github/ci/gate-checks.sh": "echo\ngh issue list\n",
+        ".github/ci/prepare.sh": "echo\ngh issue list\n",
         ".claude/skills/mine/SKILL.md": "Run `gh pr list`.\n",
     })
 
     # Assert
     assert sorted(found) == [
         ".claude/skills/mine/SKILL.md:1: Run `gh pr list`.",
-        ".github/ci/gate-checks.sh:2: gh issue list",
+        ".github/ci/prepare.sh:2: gh issue list",
         "scripts/a.sh:1: gh pr view 1",
     ]
 
 
-# The Owned Baseline files are skipped.
+# Every file in scope is checked: the repo owns all its scripts and skills, so none is skipped.
 
 @pytest.mark.parametrize("name", [
-    "scripts/gate.sh",
     "scripts/check-branch-name.sh",
     "scripts/check-pr-title.sh",
     "scripts/check-git-hooks.sh",
     "scripts/lint-edited-file.sh",
-    "scripts/review.sh",
     "scripts/sync-copilot-review.sh",
-    "scripts/tests/check-branch-name.test.sh",
-    "scripts/tests/check-pr-title.test.sh",
-    "scripts/tests/check-git-hooks.test.sh",
-    "scripts/tests/lint-edited-file.test.sh",
-    "scripts/tests/sync-copilot-review.test.sh",
+    "scripts/watch-pr.sh",
     "scripts/cleanup.sh",
     "scripts/work-issue.sh",
-    "scripts/tests/cleanup.test.sh",
-    "scripts/tests/work-issue.test.sh",
+    "scripts/tests/check-branch-name.test.sh",
+    "scripts/tests/sync-copilot-review.test.sh",
+    "scripts/tests/other.test.sh",
+    "scripts/other.sh",
+    ".claude/skills/README.md",
+    ".claude/skills/mine/SKILL.md",
     ".claude/skills/pre-push-review/SKILL.md",
     ".claude/skills/pre-push-review/references/more.md",
     ".claude/skills/hardening-review/SKILL.md",
-    ".claude/skills/hardening-review/scripts/mutate.py",
 ])
-def test_check_repo_skips_the_owned_baseline_files(tmp_path, name):
-    # Arrange, Act
-    found = repo_check(tmp_path, {name: "gh pr view 1\n`gh pr list`\n"})
-
-    # Assert
-    assert found == []
-
-
-@pytest.mark.parametrize("name", [
-    "scripts/other.sh",
-    "scripts/tests/other.test.sh",
-    ".claude/skills/mine/SKILL.md",
-    ".claude/skills/pre-push-review-2/SKILL.md",
-    "scripts/gate.sh.bak.sh",
-])
-def test_check_repo_checks_what_isnt_an_owned_baseline_file(tmp_path, name):
+def test_check_repo_checks_every_script_and_skill_in_scope(tmp_path, name):
     # Arrange, Act
     found = repo_check(tmp_path, {name: "`gh pr view 1`\n" if name.endswith(".md") else "gh pr view 1\n"})
 
@@ -495,26 +476,10 @@ def test_check_repo_checks_what_isnt_an_owned_baseline_file(tmp_path, name):
     assert [line.split(":")[0] for line in found] == [name]
 
 
-SHIELDS = (".github/scripts/Directory.Build.props", ".github/scripts/Directory.Build.targets", ".github/scripts/Directory.Packages.props")
-CSHARP = (".github/scripts/Gh.cs", ".github/scripts/discover_tests.cs", ".github/scripts/DiscoverTests.cs", ".github/scripts/load_test_env.cs",
-          ".github/scripts/LoadTestEnv.cs", ".github/scripts/draft_release.cs", ".github/scripts/DraftRelease.cs",
-          ".github/scripts/release_post.cs", ".github/scripts/ReleasePost.cs", ".github/scripts/HtmlEntities.cs", ".github/scripts/release_queue.cs",
-          ".github/scripts/ReleaseQueue.cs", ".github/scripts/backfill_blog_posts.cs", ".github/scripts/BackfillBlogPosts.cs",
-          ".github/scripts/post_claude_review.cs")
-
-
-def test_owned_names_files_and_folders_under_scripts_the_skills_readme_the_review_skills_global_json_the_shields_and_the_csharp_only():
-    # Arrange, Act, Assert: global.json is the one root file, the SDK pin (mpaulosky/Application_Factory#103), and the C# scripts'
-    # three shields (mpaulosky/Application_Factory#125), the C# of discover_tests and load_test_env with the Gh.cs they include
-    # (mpaulosky/Application_Factory#162), the C# of draft_release (mpaulosky/Application_Factory#163) and the C# of release_post,
-    # release_queue and backfill_blog_posts (mpaulosky/Application_Factory#128) and the C# of post_claude_review
-    # (mpaulosky/Application_Factory#129) the only files in .github/scripts/.
-    assert check_gh_repo.OWNED
-    assert "global.json" in check_gh_repo.OWNED
-    assert all(entry in check_gh_repo.OWNED for entry in (*SHIELDS, *CSHARP))
-    assert all(entry in ("global.json", *SHIELDS, *CSHARP)
-               or entry.startswith(("scripts/", ".claude/skills/README.md", ".claude/skills/pre-push-review/", ".claude/skills/hardening-review/"))
-               for entry in check_gh_repo.OWNED)
+def test_the_checker_keeps_no_list_of_files_to_skip():
+    # Arrange, Act, Assert: the Owned list and its lookup went with the Owned-files check.
+    assert not hasattr(check_gh_repo, "OWNED")
+    assert not hasattr(check_gh_repo, "is_owned")
 
 
 def test_scope_is_scripts_github_ci_and_skills():
@@ -800,8 +765,8 @@ def test_main_repo_mode_runs_as_a_script(tmp_path):
 
 
 def test_main_directory_mode_still_checks_every_file_and_skips_nothing(tmp_path, capsys):
-    # Arrange: the Owned names, a Markdown file and a .py file are all read as shell in this mode.
-    make_repo(tmp_path, {"gate.sh": UNTOLD, "a.md": UNTOLD, "b.py": UNTOLD, "ok.sh": TOLD})
+    # Arrange: a script, a Markdown file and a .py file are all read as shell in this mode.
+    make_repo(tmp_path, {"check.sh": UNTOLD, "a.md": UNTOLD, "b.py": UNTOLD, "ok.sh": TOLD})
 
     # Act
     code = check_gh_repo.main([str(tmp_path)])
@@ -809,7 +774,7 @@ def test_main_directory_mode_still_checks_every_file_and_skips_nothing(tmp_path,
     # Assert
     assert code == 1
     assert sorted(line.split(":")[0].rsplit("/", 1)[1] for line in capsys.readouterr().out.splitlines()) == [
-        "a.md", "b.py", "gate.sh"]
+        "a.md", "b.py", "check.sh"]
 
 
 def test_main_directory_mode_prints_no_hint(tmp_path, capsys):
@@ -823,7 +788,7 @@ def test_main_directory_mode_prints_no_hint(tmp_path, capsys):
     assert capsys.readouterr().err == ""
 
 
-# Cheap: it runs on every gate.
+# Cheap: it runs on every PR.
 
 def test_the_check_imports_nothing_that_reaches_the_network():
     # Arrange
@@ -1964,10 +1929,10 @@ def test_untold_accepts_a_continued_gh_that_inherits_the_export_or_follows_no_wr
     assert found == []
 
 
-# A symlink must not hide the folder it points at, nor make a file Owned that isn't.
+# A symlink must not hide the folder it points at.
 
 def test_check_repo_checks_the_real_folder_a_symlink_sorting_before_it_points_at(tmp_path):
-    # Arrange: hardening-review sorts before zzz, and its link path is Owned.
+    # Arrange: hardening-review sorts before zzz.
     repo = make_repo(tmp_path / "repo", {".claude/skills/zzz/run.sh": UNTOLD})
     (repo / ".claude" / "skills" / "hardening-review").symlink_to("zzz", target_is_directory=True)
 
@@ -1978,7 +1943,7 @@ def test_check_repo_checks_the_real_folder_a_symlink_sorting_before_it_points_at
     assert found == [".claude/skills/zzz/run.sh:1: gh pr view 1"]
 
 
-def test_check_repo_checks_a_folder_outside_the_scope_that_an_owned_symlink_points_at(tmp_path):
+def test_check_repo_checks_a_folder_outside_the_scope_that_a_symlink_in_scope_points_at(tmp_path):
     # Arrange
     repo = make_repo(tmp_path / "repo", {"docs/x/run.sh": UNTOLD, "scripts/ok.sh": TOLD})
     (repo / ".claude" / "skills").mkdir(parents=True)
@@ -1987,7 +1952,7 @@ def test_check_repo_checks_a_folder_outside_the_scope_that_an_owned_symlink_poin
     # Act
     found = check_gh_repo.check_repo(repo)
 
-    # Assert: the link's path is Owned, but the folder it points at is not, and it is checked as itself.
+    # Assert: the folder the link points at is checked as itself, by its real path.
     assert found == ["docs/x/run.sh:1: gh pr view 1"]
 
 
