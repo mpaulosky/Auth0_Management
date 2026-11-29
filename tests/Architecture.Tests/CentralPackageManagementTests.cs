@@ -21,6 +21,9 @@ public partial class CentralPackageManagementTests
 	[GeneratedRegex("<Project\\s+Sdk\\s*=\\s*\"([^\"]+)\"")]
 	private static partial Regex ProjectSdkPattern();
 
+	[GeneratedRegex("<AspireCliInvocationMode>\\s*([^<]*?)\\s*</AspireCliInvocationMode>")]
+	private static partial Regex AspireCliInvocationModePattern();
+
 	[GeneratedRegex("<PackageVersion\\s+Include\\s*=\\s*\"Aspire\\.Hosting\\.AppHost\"\\s+Version\\s*=\\s*\"([^\"]+)\"")]
 	private static partial Regex AspireHostingAppHostVersionPattern();
 
@@ -74,6 +77,22 @@ public partial class CentralPackageManagementTests
 		sdkMatch.Success.Should().BeTrue("AppHost.csproj names its SDK in the Project element");
 		sdkMatch.Groups[1].Value.Should().Be("Microsoft.NET.Sdk",
 			"Aspire 13.x's Aspire.AppHost.Sdk is obsolete from Aspire 17; the AppHost is a plain SDK project that references Aspire.Hosting.AppHost and Aspire.Hosting.Dotnet");
+	}
+
+	[Fact]
+	public void AppHostCsproj_AspireCliInvocationMode_IsDnxPinned()
+	{
+		// Arrange
+		string repositoryRoot = ProjectReferenceRule.FindRepositoryRoot();
+		string appHostCsprojPath = Path.Combine(repositoryRoot, "src", "AppHost", "AppHost.csproj");
+
+		// Act
+		MatchCollection modeMatches = AspireCliInvocationModePattern().Matches(File.ReadAllText(appHostCsprojPath));
+
+		// Assert
+		modeMatches.Should().ContainSingle("AppHost.csproj sets AspireCliInvocationMode once");
+		modeMatches[0].Groups[1].Value.Should().Be("DnxPinned",
+			"the build gets the Aspire CLI bundle through `dnx aspire.cli@<Aspire.Hosting.AppHost version>`, the same locally and in CI; Aspire 17's default (Path) uses any aspire CLI on PATH, of any version, so the local build and CI could use different bundles");
 	}
 
 	[Fact]
