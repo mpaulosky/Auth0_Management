@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks the release blog posts: that they name nothing config-pins.test.sh forbids, and that each relative link
-# reaches a file from the post's own folder. The release workflow writes a post from a PR's title, description and
+# Checks the release blog posts: that they name nothing config-pins.test.sh forbids, that each relative link
+# reaches a file from the post's own folder, and that each docs/adr/ path they name is a record. The release workflow writes a post from a PR's title, description and
 # commits, and its blog PR is docs-only, so CI's build and tests skip it. Lint Markdown's markdownlint job, a required
 # check on every PR, runs this, so a bad post fails its own blog PR rather than reaching main.
 # Usage: bash .github/ci/check-blog-posts.sh [<root>]   (default <root>: this repo)
@@ -46,8 +46,19 @@ for post in "${posts[@]}"; do
   done < <(grep -oP '\]\(\K[^)\s]+' -- "$post")
 done
 
+# The ADR paths: each docs/adr/NNNN-*.md a post names, linked or not, must be a record, as
+# AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file. Same pattern as its AdrPathPattern.
+for post in "${posts[@]}"; do
+  while IFS= read -r record; do
+    if [[ ! -f "$ROOT/docs/adr/$record" ]]; then
+      echo "${post#"$ROOT"/}: docs/adr/$record names no record in docs/adr"
+      failed=1
+    fi
+  done < <(grep -oP 'docs/adr/\K\d{4}-[A-Za-z0-9.-]+?\.md' -- "$post" | sort -u)
+done
+
 if ((failed)); then
-  echo "::error::A release blog post fails the checks above. Reword it, or fix the link relative to docs/blogs/."
+  echo "::error::A release blog post fails the checks above. Reword it, fix the link relative to docs/blogs/, or name the ADR record in full."
   exit 1
 fi
 echo "✅ ${#posts[@]} blog post(s) pass the config pins and resolve their links."
