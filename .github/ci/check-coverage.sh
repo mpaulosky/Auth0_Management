@@ -6,15 +6,20 @@
 # The threshold is a whole percentage (0 to 100) in the file COVERAGE_THRESHOLD_FILE names, or in
 # coverage-threshold beside this script. There is no default: a missing or malformed threshold fails.
 # CI's coverage job and the pre-push hook's coverage step both run this, so they can't disagree.
-# Needs jq, not bc. Exits 0 when the coverage is at or above the threshold, 1 otherwise.
+# Needs jq, not bc. Exits 0 when the coverage is at or above the threshold, 2 when it is below, and 1 on every other
+# failure (no report, a bad report or a bad threshold), so a caller such as the pre-push coverage step can tell a low
+# figure from a broken check.
 set -uo pipefail
 
-# On a GitHub runner, failures are also error annotations.
-die() {
+# On a GitHub runner, failures are also error annotations. fail <exit code> <message>.
+fail() {
+  local code="$1"
+  shift
   if [[ "${GITHUB_ACTIONS:-}" == true ]]; then echo "::error::$*"; fi
   echo "❌ $*" >&2
-  exit 1
+  exit "$code"
 }
+die() { fail 1 "$@"; }
 
 command -v jq > /dev/null 2>&1 || die "jq isn't installed; check-coverage.sh needs it to read the report."
 
@@ -41,6 +46,6 @@ fi
 
 # jq compares the numbers exactly as written: 94.6 against 95 fails, with no rounding.
 if [[ "$(jq -n --argjson c "$coverage" --argjson t "$threshold" '$c >= $t')" != true ]]; then
-  die "Line coverage ${coverage}% is below the ${threshold}% threshold."
+  fail 2 "Line coverage ${coverage}% is below the ${threshold}% threshold."
 fi
 echo "✅ Line coverage ${coverage}% meets the ${threshold}% threshold."
