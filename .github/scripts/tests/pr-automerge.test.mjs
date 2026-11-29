@@ -201,6 +201,9 @@ const OFF_DIFF_MARKER = "<!-- claude-review:off-diff -->";
 // ends with this marker and the head it names.
 const EXHAUSTED_MARKER = "<!-- pr-automerge:review-loop-exhausted";
 const exhaustedMarker = (head) => `${EXHAUSTED_MARKER} ${head} -->`;
+// The comment PR Auto-Merge posts, once per PR, on a Dependabot PR whose
+// auto-merge isn't armed: a person reviews and merges that one.
+const DEPENDABOT_HOLD_MARKER = "<!-- pr-automerge:dependabot-hold -->";
 // When a comment this run posts is shown as created: after every default review time.
 const POSTED_AT = "2026-06-01T00:00:00Z";
 
@@ -453,6 +456,8 @@ async function evaluate(pr, events = [], options = {}) {
   const order = [];
   // The exhaustion comments GITHUB_TOKEN posted, and the ones it deleted.
   const exhaustionPosts = [];
+  // The Dependabot hold comments GITHUB_TOKEN posted.
+  const holdPosts = [];
   const deletedComments = [];
   let readsSinceRequest = 0;
   let requested = false;
@@ -530,6 +535,12 @@ async function evaluate(pr, events = [], options = {}) {
       }),
       // GITHUB_TOKEN: the record that Copilot was asked.
       createComment: viaToken("issues.createComment", async (params) => {
+        // Nor is the comment that holds a Dependabot PR for a person.
+        if ((params.body ?? "").includes(DEPENDABOT_HOLD_MARKER)) {
+          order.push("hold");
+          holdPosts.push(params);
+          return { data: { id: 7000 + holdPosts.length - 1 } };
+        }
         // The exhaustion comment is not the ask's record.
         if ((params.body ?? "").includes(EXHAUSTED_MARKER)) {
           order.push("exhaustion-record");
@@ -838,7 +849,7 @@ async function evaluate(pr, events = [], options = {}) {
   return {
     merges, updates, posted, logs, eventRequests, queries, patTokens, calls, graphqlRequests, rulesRequests, removedLabels,
     addedLabels, listRequests, runRequests, headRunRequests, asked, requests, order, exhaustionPosts, deletedComments,
-    permissionRequests, commentRequests, askedAt, addedLabelAt
+    permissionRequests, commentRequests, askedAt, addedLabelAt, holdPosts
   };
 }
 
@@ -3989,6 +4000,120 @@ test("doesn't ask Dependabot to rebase without RELEASE_PR_PAT", async () => {
   const { posted } = await evaluate(dependabotPr(), [], { prCommits: DEPENDABOT_COMMITS, pat: false });
 
   assert.deepEqual(posted, []);
+});
+
+// ── Dependabot's PR without auto-merge armed waits for a person ──
+// dependabot-auto-merge.yml arms auto-merge on the updates it lets through, and
+// leaves the rest (a major update) for a person to review and merge. PR
+// Auto-Merge doesn't merge one of those: it says so once per PR, in a comment
+// posted with GITHUB_TOKEN, and does nothing else with it: no Copilot ask, no
+// Claude, no update, no `@dependabot rebase`, no exhaustion comment, no merge.
+const DEPENDABOT_LOGINS = ["dependabot", "dependabot[bot]"];
+const unarmedDependabotPr = (login, overrides = {}) =>
+  readyPr({ author: { login }, autoMergeRequest: null, mergeStateStatus: "CLEAN", ...overrides });
+const HOLD_BODY = `PR Auto-Merge doesn't merge this PR: auto-merge isn't armed.\n\n${DEPENDABOT_HOLD_MARKER}`;
+// A hold comment by login (null: a deleted account), as REST lists it and as the comments query reports it.
+const holdCommentBy = (login) => ({ user: login === null ? null : { login }, body: HOLD_BODY });
+const holdNodeBy = (login) => askedBy(login, 60, HOLD_BODY);
+
+function assertHeld(result, label) {
+  const why = `${label}\n${result.logs.join("\n")}`;
+  assert.deepEqual(result.merges, [], why);
+  assert.deepEqual(result.updates, [], why);
+  // Nothing through the PAT: no `@dependabot rebase`, and no hold comment either.
+  assert.deepEqual(result.posted, [], why);
+  assert.deepEqual(result.requests, [], why);
+  assert.deepEqual(result.asked, [], why);
+  assert.deepEqual(result.addedLabels, [], why);
+  assert.deepEqual(result.exhaustionPosts, [], why);
+  assert.equal(result.holdPosts.length, 1, why);
+  assert.equal(result.holdPosts[0].issue_number, 7, why);
+  assert.ok(result.holdPosts[0].body.includes(DEPENDABOT_HOLD_MARKER), result.holdPosts[0].body);
+  assert.doesNotMatch(result.holdPosts[0].body, /^@dependabot/m);
+  assert.ok(
+    result.logs.some((line) => line.includes("PR #7") && /auto-merge/i.test(line) && /(by hand|a person)/i.test(line)),
+    why
+  );
+}
+
+test("holds Dependabot's PR that auto-merge isn't armed on, where it would merge, for a person", async () => {
+  for (const login of DEPENDABOT_LOGINS) {
+    assertHeld(await evaluate(unarmedDependabotPr(login), [], { prCommits: DEPENDABOT_COMMITS }), login);
+    // The hold comment goes through GITHUB_TOKEN, so it doesn't need the PAT.
+    assertHeld(await evaluate(unarmedDependabotPr(login), [], { prCommits: DEPENDABOT_COMMITS, pat: false }), `${login}, no PAT`);
+    assertHeld(await evaluate(unarmedDependabotPr(login), [], { prCommits: DEPENDABOT_COMMITS, push: true }), `${login}, sweep`);
+  }
+});
+
+test("holds Dependabot's unarmed PR only once", async () => {
+  for (const login of DEPENDABOT_LOGINS) {
+    const pr = unarmedDependabotPr(login, { comments: commentsOf(holdNodeBy(ACTIONS)) });
+    const result = await evaluate(pr, [], { prCommits: DEPENDABOT_COMMITS, comments: [holdCommentBy("github-actions[bot]")] });
+    const why = `${login}\n${result.logs.join("\n")}`;
+    assert.deepEqual(result.holdPosts, [], why);
+    assert.deepEqual(result.posted, [], why);
+    assert.deepEqual(result.merges, [], why);
+    assert.deepEqual(result.updates, [], why);
+    assert.deepEqual(result.requests, [], why);
+    assert.deepEqual(result.exhaustionPosts, [], why);
+  }
+});
+
+test("doesn't count a hold marker someone else posted", async () => {
+  for (const other of ["stranger", POSTER, null]) {
+    const pr = unarmedDependabotPr("dependabot", { comments: commentsOf(holdNodeBy(other)) });
+    const result = await evaluate(pr, [], { prCommits: DEPENDABOT_COMMITS, comments: [holdCommentBy(other)] });
+    assertHeld(result, `marker by ${other}`);
+  }
+});
+
+test("holds Dependabot's unarmed BEHIND PR without updating it or asking Dependabot to rebase", async () => {
+  const foreign = [...DEPENDABOT_COMMITS, { sha: "fix", author: { login: "mpaulosky" } }];
+  for (const login of DEPENDABOT_LOGINS) {
+    for (const prCommits of [DEPENDABOT_COMMITS, foreign]) {
+      const result = await evaluate(unarmedDependabotPr(login, { mergeStateStatus: "BEHIND" }), [], { prCommits });
+      assertHeld(result, `${login}, ${prCommits.length} commits`);
+    }
+  }
+});
+
+test("holds Dependabot's unarmed PR at an exhausted review loop, with no exhaustion comment", async () => {
+  for (const login of DEPENDABOT_LOGINS) {
+    const result = await evaluate(unarmedDependabotPr(login, { copilotReviews: exhaustedCopilot() }), [], { prCommits: DEPENDABOT_COMMITS });
+    assertHeld(result, login);
+  }
+});
+
+test("holds Dependabot's unarmed grouped and security PRs the same way", async () => {
+  const kinds = [
+    { title: "Bump the nuget group with 4 updates", labels: labelled("dependencies", ".NET") },
+    { title: "Bump the npm_and_yarn group across 1 directory with 2 updates", labels: labelled("dependencies", "javascript") },
+    { title: "Bump System.Text.Json from 8.0.0 to 8.0.5 [security]", labels: labelled("dependencies", "security") },
+    { title: "Bump actions/checkout from 4 to 5", labels: labelled("dependencies", "github_actions") }
+  ];
+  for (const login of DEPENDABOT_LOGINS) {
+    for (const kind of kinds) {
+      assertHeld(await evaluate(unarmedDependabotPr(login, kind), [], { prCommits: DEPENDABOT_COMMITS }), `${login}: ${kind.title}`);
+    }
+  }
+});
+
+test("doesn't hold a PR whose author only looks like Dependabot", async () => {
+  for (const login of ["dependabot-preview-fan", "notdependabot[bot]", "dependabot[bot]-fan", "xdependabot"]) {
+    const { merges, holdPosts, logs } = await evaluate(readyPr({ author: { login } }));
+    assert.equal(merges.length, 1, `${login}\n${logs.join("\n")}`);
+    assert.deepEqual(holdPosts, [], login);
+  }
+});
+
+test("doesn't hold Dependabot's PR that auto-merge is armed on", async () => {
+  for (const login of DEPENDABOT_LOGINS) {
+    for (const mergeStateStatus of ["BEHIND", "CLEAN"]) {
+      const { holdPosts, merges } = await evaluate(dependabotPr({ author: { login }, mergeStateStatus }), [], { prCommits: DEPENDABOT_COMMITS });
+      assert.deepEqual(holdPosts, [], `${login}, ${mergeStateStatus}`);
+      assert.deepEqual(merges, [], `${login}, ${mergeStateStatus}`);
+    }
+  }
 });
 
 test("asks again while GitHub still computes the merge state", async () => {
