@@ -75,10 +75,6 @@ Text with &nbsp;&copy;&#x1F600;&bogus; and 😀 𝔘, ſcript and SCRİPT. Sam
 
 - `.github/workflows/ci.yml` (+5 / -0)
 
-### .sandcastle/
-
-- `.sandcastle/run.mts` (+1 / -1)
-
 ### docs/
 
 - `docs/blogs/old.md` (+0 / -9)
@@ -86,6 +82,7 @@ Text with &nbsp;&copy;&#x1F600;&bogus; and 😀 𝔘, ſcript and SCRİPT. Sam
 ### other
 
 - <code> leading space&#46;txt</code> (+1 / -0)
+- `.sandcastle/run.mts` (+1 / -1)
 - <code>other&#47;&#60;b&#62;&#46;txt</code> (+1 / -0)
 - `package-lock.json` (+900 / -800)
 

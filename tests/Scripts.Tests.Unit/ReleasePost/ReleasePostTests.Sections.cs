@@ -363,11 +363,10 @@ public sealed partial class ReleasePostTests
 				+ "- `tests/Web.Tests/ThemeTests.cs` (+5 / -0)\n\n"
 				+ "### .github/\n\n"
 				+ "- `.github/workflows/ci.yml` (+1 / -1)\n\n"
-				+ "### .sandcastle/\n\n"
-				+ "- `.sandcastle/main.mts` (+3 / -3)\n\n"
 				+ "### docs/\n\n"
 				+ "- `docs/adr/0001.md` (+4 / -0)\n\n"
 				+ "### other\n\n"
+				+ "- `.config/main.mts` (+3 / -3)\n"
 				+ "- `Directory.Packages.props` (+1 / -0)\n"
 				+ "- `package-lock.json` (+900 / -800)\n",
 				section);

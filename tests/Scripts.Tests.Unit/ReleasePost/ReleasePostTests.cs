@@ -4,8 +4,7 @@ using System.Text.Json.Nodes;
 namespace Baseline.Tests;
 
 // This repo's .github/scripts/ReleasePost.cs: test_release_post.py's tests, one method each (renamed to Method_Scenario_Expected here), with the
-// same cases and assertions, on throwaway folders. The pytest judged release_post.py beside them until the cut-over retired it
-// (mpaulosky/Application_Factory#128).
+// same cases and assertions, on throwaway folders.
 // This file holds the module's helpers; the tests are in the partial class's other files, in the pytest's order, except the two that
 // time the scanning, which are in ReleasePostTimingTests.cs so they run alone (their shapes stay here). A pytest that patched urlopen
 // hands RequestSummary a stand-in UrlOpen, and capsys is the log writer the methods take.
@@ -66,7 +65,7 @@ public sealed partial class ReleasePostTests : IDisposable
 				  {"filename": "src/Web/Theme.cs", "additions": 10, "deletions": 2, "patch": "@@ -1 +1 @@\n-a\n+b"},
 				  {"filename": "tests/Web.Tests/ThemeTests.cs", "additions": 5, "deletions": 0, "patch": "@@ +1 @@\n+t"},
 				  {"filename": ".github/workflows/ci.yml", "additions": 1, "deletions": 1, "patch": "@@\n-x\n+y"},
-				  {"filename": ".sandcastle/main.mts", "additions": 3, "deletions": 3, "patch": "@@\n-m\n+n"},
+				  {"filename": ".config/main.mts", "additions": 3, "deletions": 3, "patch": "@@\n-m\n+n"},
 				  {"filename": "docs/adr/0001.md", "additions": 4, "deletions": 0, "patch": "@@\n+adr"},
 				  {"filename": "package-lock.json", "additions": 900, "deletions": 800, "patch": "@@\n+lock"},
 				  {"filename": "Directory.Packages.props", "additions": 1, "deletions": 0, "patch": "@@\n+pkg"}
