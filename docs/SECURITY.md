@@ -11,7 +11,7 @@ A fix ships as a new release; earlier releases are not patched.
 
 Report it privately through
 [GitHub's private vulnerability reporting](https://github.com/mpaulosky/Auth0_Management/security/advisories/new).
-Only the maintainers can see a report sent this way.
+Only you and the maintainers can see a report sent this way: GitHub adds the reporter to it as a collaborator.
 
 Please include:
 

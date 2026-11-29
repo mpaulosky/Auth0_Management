@@ -62,10 +62,14 @@ Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement, the maintainer
 [@mpaulosky](https://github.com/mpaulosky). To report privately, use the
 repository's [private reporting form](https://github.com/mpaulosky/Auth0_Management/security/advisories/new) and start the title with
-`[Conduct]`: only the maintainers can see it. For abusive content on GitHub
-itself, you can also use GitHub's
+`[Conduct]`: only you and the maintainers can see it, since GitHub adds the
+reporter to the report as a collaborator. Maintainers close a `[Conduct]`
+report once it is handled, and never accept it as a draft security advisory.
+For abusive content on GitHub itself, you can also use GitHub's
 [Report content](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam)
-option.
+option. If you don't have that option (GitHub offers it to owners,
+collaborators, prior contributors and people with write access), use
+[GitHub Support's report-abuse form](https://support.github.com/contact/report-abuse?category=report-abuse&report=other&report_type=unspecified).
 All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the

@@ -28,7 +28,7 @@ Below are guidelines to help you get started. If you have suggestions, please su
 
 We have adopted a code of conduct from the Contributor Covenant. Contributors to this project are expected to adhere to this code.
 Please report unwanted behavior privately through the repository's [private reporting form](https://github.com/mpaulosky/Auth0_Management/security/advisories/new),
-with a title that starts `[Conduct]`; see the [Code of Conduct](CODE_OF_CONDUCT.md#enforcement). The maintainer is [@mpaulosky](https://github.com/mpaulosky).
+with a title that starts `[Conduct]`; only you and the maintainers can see it. See the [Code of Conduct](CODE_OF_CONDUCT.md#enforcement). The maintainer is [@mpaulosky](https://github.com/mpaulosky).
 
 ## Quick Start
 
