@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # A fake python3 for pre-push.d.test.sh's 78-pytest cases, linked onto the sandbox PATH as python3. It logs each call
 # (tool, working folder, argv, tab-separated) to $STUB_LOG and fails when "python3 <args>" matches a glob in STUB_FAIL.
-#   -c <code>       the step's probe for the venv and ensurepip modules: fails with STUB_NO_VENV set
+#   -c <code>       code naming sys.hexversion is the step's interpreter probe: prints STUB_PYTHON_ID, or
+#                   "cpython-312 30c00f0" (3.12.0's cache_tag and hexversion) without it; any other code is the probe
+#                   for the venv and ensurepip modules, which fails with STUB_NO_VENV set
 #   -m venv <dir>   makes <dir>/bin/python, a link to venv-python.sh; with STUB_NO_VENV set it fails the way Debian's
 #                   python3 does without python3-venv, leaving a half-made <dir> behind
 set -uo pipefail
@@ -20,6 +22,7 @@ while IFS= read -r pattern; do
 done <<< "${STUB_FAIL:-}"
 
 case "${1:-} ${2:-}" in
+  "-c "*hexversion*) echo "${STUB_PYTHON_ID:-cpython-312 30c00f0}" ;;
   "-c "*)
     if [[ -n "${STUB_NO_VENV:-}" ]]; then
       echo "ModuleNotFoundError: No module named 'ensurepip'" >&2

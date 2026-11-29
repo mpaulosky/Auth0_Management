@@ -2,6 +2,7 @@
 # A fake venv python for pre-push.d.test.sh's 78-pytest cases: python3.sh links <venv>/bin/python to it. It logs each
 # call (venv-python, working folder, argv, tab-separated) to $STUB_LOG and fails when "venv-python <args>" matches a glob
 # in STUB_FAIL.
+#   -c pass             passes: the step's check that the venv's python starts
 #   -m pip install ...  passes; with STUB_PIP_PARTIAL set it writes part of a package into the venv, then fails
 #   -m pytest ...       passes, printing a pytest-like summary
 set -uo pipefail
@@ -19,6 +20,7 @@ while IFS= read -r pattern; do
 done <<< "${STUB_FAIL:-}"
 
 case "${1:-} ${2:-}" in
+  "-c pass") ;;
   "-m pip")
     if [[ -n "${STUB_PIP_PARTIAL:-}" ]]; then
       venv="$(dirname "$(dirname "$0")")"

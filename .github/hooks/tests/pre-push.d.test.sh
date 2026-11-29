@@ -35,7 +35,8 @@
 #                  python-tests job runs it
 #   78-pytest      .venv-tests/bin/python -m pytest .github/scripts/tests -q -p no:cacheprovider, in a git-ignored venv
 #                  built with CI's pip install from .github/scripts/requirements-tests.txt and rebuilt only when the
-#                  file's sha256 (stamped in the venv, last) changes; skips (78) unless the changes since the merge-base
+#                  stamp written in the venv last (the file's sha256 and python3's cache_tag and hexversion) changes, is
+#                  in an older format, or the venv's python doesn't start (-c pass); skips (78) unless the changes since the merge-base
 #                  with origin/main touch .github/scripts/, .github/workflows/ or .github/ci/, and runs when that base
 #                  can't be found; off (78) with prepush.pytest=false or PREPUSH_PYTEST=0, the variable winning; a missing
 #                  python3, or one without venv/ensurepip, exits 1 with a hint; never calls pip, uv or uvx itself
@@ -804,11 +805,17 @@ branch_touching() {
 sha_of() {
   (cd "$1" && sha256sum "$2" | cut -d' ' -f1)
 }
-# A venv as 78-pytest leaves one, its stamp the requirements file's hash.
+# The fake python3's identity (sys.implementation.cache_tag and hexversion) unless STUB_PYTHON_ID says otherwise.
+PY_ID="cpython-312 30c00f0"
+# stamp_text <repo> [<python3 identity>]: the stamp 78-pytest writes for the repo's requirements file.
+stamp_text() {
+  printf 'requirements-sha256 %s\npython %s' "$(sha_of "$1" "$REQ")" "${2:-$PY_ID}"
+}
+# A venv as 78-pytest leaves one, stamped for the requirements file and the fake python3.
 built_venv() {
   mkdir -p "$1/$VENV/bin"
   ln -s "$HERE/fakes/venv-python.sh" "$1/$VENV/bin/python"
-  sha_of "$1" "$REQ" > "$1/$STAMP"
+  printf '%s\n' "$(stamp_text "$1")" > "$1/$STAMP"
 }
 pytest_ran() {
   has_call venv-python 2 -m pytest .github/scripts/tests -q -p no:cacheprovider
@@ -819,8 +826,9 @@ pip_installed_like_ci() {
 venv_made() {
   test "$(count_calls python3 $'^-m\tvenv\t')" -eq 1
 }
+# stamp_is_current [<python3 identity>]
 stamp_is_current() {
-  [[ -f "$FIX/$STAMP" && "$(cat "$FIX/$STAMP")" == "$(sha_of "$FIX" "$REQ")" ]]
+  [[ -f "$FIX/$STAMP" && "$(cat "$FIX/$STAMP")" == "$(stamp_text "$FIX" "${1:-$PY_ID}")" ]]
 }
 
 # The path gate: each path the python-tests job covers runs it; anything else skips.
@@ -894,7 +902,7 @@ run_steps 78
 if expect_status "78-pytest with no venv builds one and passes" 0; then
   check "it makes the venv with python3 -m venv $VENV" has_call python3 3 -m venv "$VENV"
   check "it installs with CI's pip switches, from the venv's python" pip_installed_like_ci
-  check "it stamps the venv with the requirements file's sha256" stamp_is_current
+  check "it stamps the venv with the requirements file's sha256 and python3's identity" stamp_is_current
   check "it runs pytest -q -p no:cacheprovider from the venv" pytest_ran
 fi
 PREP=built_venv
@@ -903,6 +911,8 @@ if expect_status "78-pytest with a current stamp passes" 0; then
   check "a current stamp makes no venv" test "$(count_calls python3 $'^-m\tvenv')" -eq 0
   check "a current stamp installs nothing" test "$(count_calls venv-python $'^-m\tpip')" -eq 0
   check "a current stamp still runs pytest" pytest_ran
+  check "a current stamp first checks the venv's python starts (-c pass)" has_call venv-python 2 -c pass
+  check "it says it reuses the venv" say 'Reusing'
 fi
 stale_stamp() {
   built_venv "$1"
@@ -931,6 +941,56 @@ PREP=venv_without_python
 run_steps 78
 expect_status "78-pytest rebuilds a stamped venv that has no bin/python" 0 && check "it makes the venv again" venv_made
 
+# The interpreter: a python3 upgrade leaves bin/python resolving and the requirements unchanged, so the stamp names
+# python3 too, and a venv whose python doesn't start is rebuilt.
+NEW_PY_ID="cpython-313 30d00f0"
+built_venv_with_leftover() {
+  built_venv "$1"
+  : > "$1/$VENV/leftover"
+}
+PREP=built_venv_with_leftover
+CASE_ENV=(STUB_PYTHON_ID="$NEW_PY_ID")
+run_steps 78
+if expect_status "78-pytest rebuilds the venv after python3 changes version" 0; then
+  check "it says python3 changed" say 'python3'
+  check "it deletes the old venv first" test ! -e "$FIX/$VENV/leftover"
+  check "it makes the venv again" venv_made
+  check "it installs again" pip_installed_like_ci
+  check "it stamps the new python3" stamp_is_current "$NEW_PY_ID"
+  check "it runs pytest" pytest_ran
+fi
+old_format_stamp() {
+  built_venv "$1"
+  sha_of "$1" "$REQ" > "$1/$STAMP"
+}
+PREP=old_format_stamp
+run_steps 78
+expect_status "78-pytest rebuilds a venv whose stamp is the old format (the requirements sha256 alone)" 0 \
+  && check "it makes the venv again" venv_made && check "it installs again" pip_installed_like_ci \
+  && check "it stamps the new format" stamp_is_current
+broken_venv_python() {
+  built_venv "$1"
+  rm "$1/$VENV/bin/python"
+  ln -s "$(type -P false)" "$1/$VENV/bin/python"
+}
+PREP=broken_venv_python
+run_steps 78
+if expect_status "78-pytest rebuilds a stamped venv whose python doesn't start" 0; then
+  check "it says the venv's python didn't start" say "start"
+  check "it makes the venv again" venv_made
+  check "it installs again" pip_installed_like_ci
+  check "it stamps the venv" stamp_is_current
+  check "it runs pytest from the new venv" pytest_ran
+fi
+CASE_ENV=(STUB_FAIL='python3 -c*')
+PREP=built_venv
+run_steps 78
+expect_status "78-pytest fails when python3 can't report its version" 1 && {
+  check "it says python3 couldn't report its version" say 'python3.*version'
+  check "it leaves the venv alone" test -L "$FIX/$VENV/bin/python"
+  check "it doesn't run pytest then" test "$(count_calls venv-python $'^-m\tpytest')" -eq 0
+}
+
 # A failed install leaves no stamp, so the next run rebuilds.
 CASE_ENV=(STUB_PIP_PARTIAL=1)
 run_steps 78
@@ -944,6 +1004,16 @@ CASE_ENV=(STUB_PIP_PARTIAL=1)
 run_steps 78
 expect_status "78-pytest fails when the rebuild's install fails" 1 \
   && check "the old stamp doesn't survive the failed rebuild" test ! -e "$FIX/$STAMP"
+PREP=built_venv
+CASE_ENV=(STUB_PYTHON_ID="$NEW_PY_ID" STUB_PIP_PARTIAL=1)
+run_steps 78
+expect_status "78-pytest fails when the rebuild after a python3 change fails" 1 \
+  && check "it leaves no stamp, so the next run rebuilds" test ! -e "$FIX/$STAMP"
+PREP=broken_venv_python
+CASE_ENV=(STUB_PIP_PARTIAL=1)
+run_steps 78
+expect_status "78-pytest fails when the rebuild of a venv whose python doesn't start fails" 1 \
+  && check "it leaves no stamp, so the next run rebuilds" test ! -e "$FIX/$STAMP"
 
 # Missing tools.
 MISSING=python3
