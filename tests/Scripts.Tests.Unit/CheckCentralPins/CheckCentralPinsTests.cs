@@ -8,9 +8,10 @@ using YamlDotNet.RepresentationModel;
 namespace Baseline.Tests;
 
 // Tests of this repo's .github/scripts/CheckCentralPins.cs, one method each (named Method_Scenario_Expected), on throwaway folders. A test
-// that needs a smaller limit gives the check its own Caps; one that needs os.lstat, os.open, os.fstat or os.scandir to fail gives it a
-// Files that stands in for that call. Where a case turns on the runtime (an encoding it can't decode), the name says .NET. No test checks
-// the Python version: the SDK the C# runs on is the one global.json names. The last tests cover what only the C# port needs.
+// that needs a smaller limit gives the check its own Caps; one that needs os.lstat, os.open, os.fstat or os.scandir to fail, or to report
+// what a race would leave, gives it a Files that stands in for that call. Where a case turns on the runtime (an encoding it can't decode),
+// the name says .NET. No test checks the Python version: the SDK the C# runs on is the one global.json names. The last tests cover what
+// only the C# port needs.
 public sealed class CheckCentralPinsTests : IDisposable
 {
 	const string Transitive = "<PropertyGroup><CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled></PropertyGroup>";
