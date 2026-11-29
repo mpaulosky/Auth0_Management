@@ -136,6 +136,8 @@ unmatched 'github\.com[/:]mpaulosky/(?!Auth0_Management\b)' .github/ci/tests/con
   tests/UI.Tests.Unit/Components/Layout/CommitLabelTests.cs tests/UI.Tests.Unit/Components/Layout/FooterTests.cs \
   tests/UI.Tests.Unit/Components/Layout/ReleaseLabelTests.cs
 result "nothing tracked but the D10 HomePage link and the label fixtures links another mpaulosky repo" $?
+! grep -qF 'code-review` skill' "$ROOT/docs/PROCESS.md"
+result "docs/PROCESS.md points at no code-review skill: the repo has none" $?
 gone GitVersion.yml
 result "no GitVersion.yml: release.yml computes the version from the semver: labels" $?
 [[ -f "$ROOT/docs/.nojekyll" && -f "$ROOT/docs/blogs/README.md" ]]

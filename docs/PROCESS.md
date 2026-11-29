@@ -100,7 +100,7 @@ post, word for word. Keep it current: after every follow-up commit, update it so
   doesn't say which thread an accepted security finding is on. A Claude Code session ends every reply and comment it
   posts with `<!-- claude-session -->`: it posts with the owner's token, so nothing else tells its comments from the
   owner's. When a reviewer on GitHub finds a problem the pre-push hook missed, fix it with a lesson, so the next branch
-  catches it locally: a test, a check in `.github/ci/tests/`, or a sharper lens in the repo's `code-review` skill.
+  catches it locally: add a test, or a check in `.github/ci/tests/`.
 - **PR Auto-Merge squash-merges** a same-repo PR once its checks pass, Copilot has reviewed its latest commit and every
   thread is resolved. It asks Copilot for a review of the PR once; where Copilot can't review a head (a quota note, or a request that didn't
   register, which it reads back, or 30 seconds after the ask with no review or request showing), it adds `review:claude` itself and accepts Claude's review instead.
