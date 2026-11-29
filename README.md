@@ -41,10 +41,10 @@ and the decisions behind the design are in [docs/adr](docs/adr/README.md).
   pnpm installs the Tailwind CSS CLI the UI build uses.
 - **Aspire**: the AppHost runs with `dotnet run`; the Aspire CLI (`aspire run`) also works, and [aspire.config.json](aspire.config.json)
   points it at the AppHost. From Aspire 17, building a C# AppHost needs the Aspire CLI bundle (the dashboard and DCP)
-  ([Aspire 17.0.0 release notes](https://github.com/microsoft/aspire/releases/tag/v17.0.0)): the build uses the
-  [Aspire CLI](https://aspire.dev/get-started/install-cli/) on `PATH`, or sets up the matching one with `dnx aspire.cli` when `dnx`
-  (in the .NET SDK's folder) is on `PATH`, and fails with ASPIRE009 without either. CI puts the SDK folder on `PATH` in
-  `.github/ci/expose-dnx.sh`.
+  ([Aspire 17.0.0 release notes](https://github.com/microsoft/aspire/releases/tag/v17.0.0)): the AppHost sets
+  `AspireCliInvocationMode` to `DnxPinned`, so the build always gets it through `dnx aspire.cli@<the AppHost's Aspire version>`,
+  and needs `dnx` (in the .NET SDK's folder) on `PATH`. An installed [Aspire CLI](https://aspire.dev/get-started/install-cli/)
+  is only for `aspire run`; the build never uses it. CI puts the SDK folder on `PATH` in `.github/ci/expose-dnx.sh`.
 - **An Auth0 tenant** with a Sign-in application, and a Post-Login Action that adds the user's roles under your role claim namespace.
 
 ## First run
