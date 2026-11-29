@@ -166,6 +166,15 @@ if grep -qF '(args)' <<< "$OUTPUT" || ! grep -qF '(notes.md)' <<< "$OUTPUT"; the
 else
   pass "only the link outside the span is reported"
 fi
+# A run of 3 backticks with another backtick after it on the line is a code span, not a fence, so it hides nothing
+# after it. A <code> element isn't code to the check: ReleasePost writes the symbols inside it as entities.
+expect_fail "a link after an inline triple-backtick span on the same line still fails" \
+  "$(site inline-triple "${FENCE}x${FENCE} then [y](missing.md).")" "the link (missing.md)"
+expect_fail "a link in a later paragraph after an inline triple-backtick span still fails" \
+  "$(site inline-triple-later "$(printf '%sx%s then more.\n\nLater, [y](missing.md).' "$FENCE" "$FENCE")")" \
+  "the link (missing.md)"
+expect_fail "a link inside a <code> element still fails" \
+  "$(site code-element '<code>[x](missing.md)</code>')" "the link (missing.md)"
 
 # Substrings aren't the term: a post lists every file its PR changed, so a path that only holds an old script's name
 # inside a longer word passes (#31's review). The old names themselves still fail.
