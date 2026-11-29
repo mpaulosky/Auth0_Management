@@ -361,8 +361,9 @@ jobs:
       - name: Run pytest
         run: python -m pytest .github/scripts/tests
 
-  # Tests for .github/hooks/pre-commit, .github/hooks/pre-push and scripts/gate.sh,
-  # with stubbed tools, and for scripts/check-branch-name.sh, check-pr-title.sh,
+  # Tests for .github/hooks/pre-commit and .github/hooks/pre-push (its guards
+  # and step runner), with stubbed tools and fake steps, for
+  # .github/ci/check-coverage.sh, and for scripts/check-branch-name.sh, check-pr-title.sh,
   # sync-copilot-review.sh, watch-pr.sh, cleanup.sh, work-issue.sh,
   # lint-edited-file.sh and check-git-hooks.sh. Also not a required status check.
   hook-tests:
@@ -376,8 +377,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # pre-push.test.sh runs the gate, whose gh check reads each script's syntax tree from shfmt and whose Shell format step
-      # runs shfmt -d, so it needs shfmt v3.14 or a later v3: the gh-repo job's pinned and checked release.
+      # lint-edited-file.test.sh's real-linter block needs shfmt v3.14 or a later v3: the gh-repo job's pinned and checked release.
       - name: Install shfmt
         env:
           SHFMT_VERSION: "3.14.1"
@@ -388,13 +388,6 @@ jobs:
           echo "${SHFMT_SHA256}  shfmt" | sha256sum -c -
           sudo install -m 0755 shfmt /usr/local/bin/shfmt
           shfmt --version
-
-      # pre-push.test.sh stubs dotnet but hands the gate's C# step (dotnet format and the build of each script in .github/scripts/) to
-      # the real one, so its cases check the Owned C# scripts build as the gate builds them: that needs the SDK global.json names.
-      - name: Setup .NET
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
 
       - name: Run pre-push hook tests
         run: bash .github/hooks/tests/pre-push.test.sh
