@@ -675,12 +675,13 @@ jobs:
         with:
           path: coverage-reports
 
+      # The version is pinned in .config/dotnet-tools.json.
       - name: Install ReportGenerator
-        run: dotnet tool install -g dotnet-reportgenerator-globaltool
+        run: dotnet tool restore
 
       - name: Generate coverage report
         run: |
-          reportgenerator \
+          dotnet tool run reportgenerator \
             -reports:"coverage-reports/**/*.cobertura.xml" \
             -targetdir:"./coverage-output" \
             -reporttypes:"Html;Cobertura;JsonSummary" \
