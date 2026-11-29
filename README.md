@@ -1,5 +1,22 @@
 # Auth0 Management
 
+[![Build and Test Suite](https://github.com/mpaulosky/Auth0_Management/actions/workflows/ci.yml/badge.svg)](https://github.com/mpaulosky/Auth0_Management/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/mpaulosky/Auth0_Management/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/mpaulosky/Auth0_Management/actions/workflows/codeql-analysis.yml)
+[![.NET code metrics](https://github.com/mpaulosky/Auth0_Management/actions/workflows/code-metrics.yml/badge.svg)](https://github.com/mpaulosky/Auth0_Management/actions/workflows/code-metrics.yml)
+[![Lint Markdown](https://github.com/mpaulosky/Auth0_Management/actions/workflows/lint-markdown.yml/badge.svg)](https://github.com/mpaulosky/Auth0_Management/actions/workflows/lint-markdown.yml)
+[![Lint YAML](https://github.com/mpaulosky/Auth0_Management/actions/workflows/lint-yaml.yml/badge.svg)](https://github.com/mpaulosky/Auth0_Management/actions/workflows/lint-yaml.yml)
+
+[![Codecov](https://img.shields.io/codecov/c/github/mpaulosky/Auth0_Management?logo=codecov)](https://codecov.io/gh/mpaulosky/Auth0_Management)
+[![Latest release](https://img.shields.io/github/v/release/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/releases/latest)
+[![License](https://img.shields.io/github/license/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/blob/main/LICENSE)
+[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet)](https://dotnet.microsoft.com/download/dotnet/10.0)
+
+[![Open issues](https://img.shields.io/github/issues/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/issues)
+[![Closed issues](https://img.shields.io/github/issues-closed/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/issues?q=is%3Aissue+is%3Aclosed)
+[![Open PRs](https://img.shields.io/github/issues-pr/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/pulls)
+[![Closed PRs](https://img.shields.io/github/issues-pr-closed/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/pulls?q=is%3Apr+is%3Aclosed)
+[![Stars](https://img.shields.io/github/stars/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/stargazers)
+
 A Blazor Server app, run with Aspire, for the administrators of one Auth0 tenant. It signs in with Auth0 and, through the Auth0
 Management API, will let an Admin view users and roles and assign or unassign roles for a user. It does not create, update or delete
 users or roles ([ADR 0003](docs/adr/0003-scope-is-viewing-users-and-assigning-roles.md)).
