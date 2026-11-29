@@ -3,10 +3,17 @@
 # pre-push hook: D6 (coverage threshold 95), D11 (the lint configs, .gitignore
 # and .editorconfig leave the files Squad writes alone) and D4 (no Sandcastle
 # workflow). It also pins what phase 2 removed, so it doesn't come back.
-# Usage: bash .github/ci/tests/config-pins.test.sh
+# Usage: bash .github/ci/tests/config-pins.test.sh [--terms-only <work tree>]
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# --terms-only <work tree> runs only the forbidden-term pins below, against the files tracked in another git work
+# tree: .github/ci/check-blog-posts.sh checks the release blog posts that way, with this list rather than a copy of it.
+TERMS_ONLY=false
+if [[ "${1:-}" == --terms-only ]]; then
+  ROOT="$(cd "${2:?usage: config-pins.test.sh [--terms-only <work tree>]}" && pwd)" || exit 2
+  TERMS_ONLY=true
+fi
 PASSED=0
 FAILED=0
 result() {
@@ -50,6 +57,113 @@ unmatched() {
   }
 }
 
+# The two suites that check a Sandcastle label or marker now means nothing are the only ones left to name it.
+# The ADRs and the integration plan record superseded or settled decisions by name, so this pin and the
+# check_owned_files, re-Apply and .sandcastle/ ones below exempt the ones that name their word, file by file: a new
+# ADR or plan that names it still fails. The other-repo and hand-back pins exempt none of them.
+SANDCASTLE_EXEMPT=(
+  .github/ci/tests/config-pins.test.sh
+  scripts/tests/watch-pr.test.sh
+  docs/adr/0002-unattended-sandcastle-on-a-hosted-runner.md  # its title
+  docs/adr/0013-no-sandcastle-for-now.md                     # its title
+  docs/adr/README.md                                         # the index of those two titles
+  docs/plans/2026-11-28-auth0-management-integration-plan.md # D4's row in its decisions table
+)
+pin_sandcastle() { unnamed Sandcastle "${SANDCASTLE_EXEMPT[@]}"; }
+CHECK_OWNED_FILES_EXEMPT=(
+  .github/ci/tests/config-pins.test.sh
+  docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md # records check_owned_files.py's removal
+)
+pin_check_owned_files() { unnamed check_owned_files "${CHECK_OWNED_FILES_EXEMPT[@]}"; }
+RE_APPLY_EXEMPT=(
+  .github/ci/tests/config-pins.test.sh
+  docs/adr/0012-squad-is-kept-alongside-the-baseline.md          # records that there is no re-Apply
+  docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md # records that there is no re-Apply
+)
+pin_re_apply() { unnamed re-Apply "${RE_APPLY_EXEMPT[@]}"; }
+# The hostile-markdown parity cases are recordings: their gh input lists a .sandcastle/ file, and their post lists it
+# under "other". Only those four files are exempt, not the rest of either case.
+SANDCASTLE_DIR_EXEMPT=(
+  .github/ci/tests/config-pins.test.sh
+  .github/scripts/tests/test_check_gh_repo.py
+  .github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus/expected.tree/docs/blogs/2026-03-01-pr-2-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
+  ".github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus/gh/rest.repos_o_app_pulls_2_files?per_page=100.json"
+  .github/scripts/parity/release_post/08-the-hostile-markdown-corpus/expected.tree/docs/blogs/2026-03-01-pr-7-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
+  ".github/scripts/parity/release_post/08-the-hostile-markdown-corpus/gh/rest.repos_o_app_pulls_7_files?per_page=100.json"
+  docs/adr/0002-unattended-sandcastle-on-a-hosted-runner.md
+  docs/adr/0013-no-sandcastle-for-now.md
+  docs/plans/2026-11-28-auth0-management-integration-plan.md # D4's row in its decisions table
+)
+pin_sandcastle_dir() { unnamed .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"; }
+
+# The forbidden-term pins: what no tracked file may name, but the files each one exempts.
+term_pins() {
+  pin_sandcastle
+  result "D4: nothing tracked but the files SANDCASTLE_EXEMPT lists names Sandcastle" $?
+  # The needs-human hold is gone, so nothing describes a hand-back. pr-automerge.test.mjs's test that a
+  # sandcastle:needs-human label no longer holds a PR says so in its name.
+  unmatched '(?i)\bhand(ed)?[- ]?back' .github/ci/tests/config-pins.test.sh .github/scripts/tests/pr-automerge.test.mjs
+  result "D4: nothing else tracked describes a Sandcastle hand-back" $?
+  unnamed gate.sh .github/ci/tests/config-pins.test.sh
+  result "nothing tracked names gate.sh" $?
+  unnamed gate-checks .github/ci/tests/config-pins.test.sh
+  result "nothing tracked names gate-checks" $?
+  pin_check_owned_files
+  result "nothing tracked but the files CHECK_OWNED_FILES_EXEMPT lists names check_owned_files" $?
+  unnamed baseline:apply .github/ci/tests/config-pins.test.sh
+  result "nothing tracked names the baseline:apply label" $?
+  unnamed "Owned by the repo-ci-baseline" .github/ci/tests/config-pins.test.sh
+  result "nothing tracked says it is Owned by the repo-ci-baseline Template" $?
+  unnamed "overwritten on every Apply" .github/ci/tests/config-pins.test.sh
+  result "nothing tracked says an Apply overwrites it" $?
+  unnamed "Seed file" .github/ci/tests/config-pins.test.sh
+  result "nothing tracked calls itself a Seed file" $?
+  unnamed .security/ .github/ci/tests/config-pins.test.sh
+  result "nothing tracked names .security/" $?
+  unnamed TEMPLATE_COPY .github/ci/tests/config-pins.test.sh
+  result "nothing tracked names TEMPLATE_COPY" $?
+  unnamed template/owned .github/ci/tests/config-pins.test.sh
+  result "nothing tracked names a template/owned/ path" $?
+  unnamed "identical cop" .github/ci/tests/config-pins.test.sh
+  result "Claude Review leaves out no identical copies of a Template file" $?
+  pin_re_apply
+  result "nothing tracked but the files RE_APPLY_EXEMPT lists names a re-Apply" $?
+  unnamed reapply.sh .github/ci/tests/config-pins.test.sh
+  result "nothing tracked names reapply.sh" $?
+  unnamed references/tokens.md .github/ci/tests/config-pins.test.sh
+  result "nothing tracked points at the skill's references/tokens.md" $?
+  pin_sandcastle_dir
+  result "nothing tracked but the files SANDCASTLE_DIR_EXEMPT lists names .sandcastle/" $?
+  unnamed "Application Factory" .github/ci/tests/config-pins.test.sh
+  result "nothing tracked names the Application Factory" $?
+  unnamed Application_Factory .github/ci/tests/config-pins.test.sh
+  result "nothing tracked links an mpaulosky/Application_Factory issue" $?
+  unnamed mpaulosky/dotfiles .github/ci/tests/config-pins.test.sh
+  result "nothing tracked names mpaulosky/dotfiles" $?
+  # The repo is self-contained: no comment points at another of the owner's repos, or an issue or PR in one.
+  # Third-party citations (dependabot/dependabot-core#15904 in pnpm-workspace.yaml) are fine.
+  unmatched '(?i)\b(IssueTracker|IssueManager|TicketManager|atelier-store|auth0-management-app)\b' \
+    .github/ci/tests/config-pins.test.sh
+  result "nothing tracked names IssueTracker, IssueManager, TicketManager, atelier-store or auth0-management-app" $?
+  unmatched '\b(Blazor-Server|mpaulosky/(?!Auth0_Management\b)[\w.-]+) ?#[0-9]' .github/ci/tests/config-pins.test.sh
+  result "nothing tracked cites a Blazor-Server or other mpaulosky repo's issue or PR" $?
+  # Left for the D10 rebrand: HomePage.razor's View on GitHub link and HomePageTests.cs's test of it. Fixture data:
+  # the repository URLs CommitLabelTests.cs, FooterTests.cs and ReleaseLabelTests.cs parse.
+  unmatched 'github\.com[/:]mpaulosky/(?!Auth0_Management\b)' .github/ci/tests/config-pins.test.sh \
+    src/UI/Components/Features/Home/HomePage.razor tests/UI.Tests.Unit/Components/Features/Home/HomePageTests.cs \
+    tests/UI.Tests.Unit/Components/Layout/CommitLabelTests.cs tests/UI.Tests.Unit/Components/Layout/FooterTests.cs \
+    tests/UI.Tests.Unit/Components/Layout/ReleaseLabelTests.cs
+  result "nothing tracked but the D10 HomePage link and the label fixtures links another mpaulosky repo" $?
+}
+
+if [[ $TERMS_ONLY == true ]]; then
+  term_pins
+  echo
+  echo "config pins (terms only): $PASSED passed, $FAILED failed"
+  [[ $FAILED -eq 0 ]]
+  exit
+fi
+
 [[ "$(tr -d '[:space:]' < "$ROOT/.github/ci/coverage-threshold")" == 95 ]]
 result "D6: .github/ci/coverage-threshold is 95" $?
 has .gitignore .squad/orchestration-log/ .squad/log/ .squad/decisions/inbox/ .squad/sessions/ .squad-workstream "*.local-backup"
@@ -72,114 +186,21 @@ has .yamllint.yml '  .venv-tests/'
 result "yamllint leaves 78-pytest's .venv-tests/ alone" $?
 [[ ! -e "$ROOT/.github/workflows/sandcastle.yml" ]]
 result "D4: there is no Sandcastle workflow" $?
-# The two suites that check a Sandcastle label or marker now means nothing are the only ones left to name it.
-# The ADRs and the integration plan record superseded or settled decisions by name, so this pin and the
-# check_owned_files, re-Apply and .sandcastle/ ones below exempt the ones that name their word, file by file: a new
-# ADR or plan that names it still fails. The other-repo and hand-back pins exempt none of them.
-SANDCASTLE_EXEMPT=(
-  .github/ci/tests/config-pins.test.sh
-  scripts/tests/watch-pr.test.sh
-  docs/adr/0002-unattended-sandcastle-on-a-hosted-runner.md  # its title
-  docs/adr/0013-no-sandcastle-for-now.md                     # its title
-  docs/adr/README.md                                         # the index of those two titles
-  docs/plans/2026-11-28-auth0-management-integration-plan.md # D4's row in its decisions table
-)
-pin_sandcastle() { unnamed Sandcastle "${SANDCASTLE_EXEMPT[@]}"; }
-pin_sandcastle
-result "D4: nothing tracked but the files SANDCASTLE_EXEMPT lists names Sandcastle" $?
-# The needs-human hold is gone, so nothing describes a hand-back. pr-automerge.test.mjs's test that a
-# sandcastle:needs-human label no longer holds a PR says so in its name.
-unmatched '(?i)\bhand(ed)?[- ]?back' .github/ci/tests/config-pins.test.sh .github/scripts/tests/pr-automerge.test.mjs
-result "D4: nothing else tracked describes a Sandcastle hand-back" $?
 gone scripts/gate.sh .github/ci/gate-checks.sh .github/ci/tests/gate-checks.test.sh
 result "no scripts/gate.sh or gate-checks.sh: .github/hooks/pre-push runs the local checks" $?
-unnamed gate.sh .github/ci/tests/config-pins.test.sh
-result "nothing tracked names gate.sh" $?
-unnamed gate-checks .github/ci/tests/config-pins.test.sh
-result "nothing tracked names gate-checks" $?
 gone .github/workflows/owned-files.yml .github/scripts/check_owned_files.py .github/scripts/tests/test_check_owned_files.py
 result "no Owned-files check: the repo owns every file it has" $?
-CHECK_OWNED_FILES_EXEMPT=(
-  .github/ci/tests/config-pins.test.sh
-  docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md # records check_owned_files.py's removal
-)
-pin_check_owned_files() { unnamed check_owned_files "${CHECK_OWNED_FILES_EXEMPT[@]}"; }
-pin_check_owned_files
-result "nothing tracked but the files CHECK_OWNED_FILES_EXEMPT lists names check_owned_files" $?
-unnamed baseline:apply .github/ci/tests/config-pins.test.sh
-result "nothing tracked names the baseline:apply label" $?
 gone .github/scripts/release_queue.py .github/scripts/draft_release.py .github/scripts/release_post.py \
   .github/scripts/backfill_blog_posts.py .github/scripts/post_claude_review.py .github/scripts/tests/test_post_claude_review.py
 result "no Python copies of the C# scripts" $?
-unnamed "Owned by the repo-ci-baseline" .github/ci/tests/config-pins.test.sh
-result "nothing tracked says it is Owned by the repo-ci-baseline Template" $?
-unnamed "overwritten on every Apply" .github/ci/tests/config-pins.test.sh
-result "nothing tracked says an Apply overwrites it" $?
-unnamed "Seed file" .github/ci/tests/config-pins.test.sh
-result "nothing tracked calls itself a Seed file" $?
 gone .security
 result "no .security/: the repo has no review script to keep a record of findings" $?
 ! grep -qF .security "$ROOT/.gitignore"
 result ".gitignore has no .security/ rule" $?
-unnamed .security/ .github/ci/tests/config-pins.test.sh
-result "nothing tracked names .security/" $?
-unnamed TEMPLATE_COPY .github/ci/tests/config-pins.test.sh
-result "nothing tracked names TEMPLATE_COPY" $?
-unnamed template/owned .github/ci/tests/config-pins.test.sh
-result "nothing tracked names a template/owned/ path" $?
-unnamed "identical cop" .github/ci/tests/config-pins.test.sh
-result "Claude Review leaves out no identical copies of a Template file" $?
-RE_APPLY_EXEMPT=(
-  .github/ci/tests/config-pins.test.sh
-  docs/adr/0012-squad-is-kept-alongside-the-baseline.md          # records that there is no re-Apply
-  docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md # records that there is no re-Apply
-)
-pin_re_apply() { unnamed re-Apply "${RE_APPLY_EXEMPT[@]}"; }
-pin_re_apply
-result "nothing tracked but the files RE_APPLY_EXEMPT lists names a re-Apply" $?
-unnamed reapply.sh .github/ci/tests/config-pins.test.sh
-result "nothing tracked names reapply.sh" $?
-unnamed references/tokens.md .github/ci/tests/config-pins.test.sh
-result "nothing tracked points at the skill's references/tokens.md" $?
-# The hostile-markdown parity cases are recordings: their gh input lists a .sandcastle/ file, and their post lists it
-# under "other". Only those four files are exempt, not the rest of either case.
-SANDCASTLE_DIR_EXEMPT=(
-  .github/ci/tests/config-pins.test.sh
-  .github/scripts/tests/test_check_gh_repo.py
-  .github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus/expected.tree/docs/blogs/2026-03-01-pr-2-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
-  ".github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus/gh/rest.repos_o_app_pulls_2_files?per_page=100.json"
-  .github/scripts/parity/release_post/08-the-hostile-markdown-corpus/expected.tree/docs/blogs/2026-03-01-pr-7-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
-  ".github/scripts/parity/release_post/08-the-hostile-markdown-corpus/gh/rest.repos_o_app_pulls_7_files?per_page=100.json"
-  docs/adr/0002-unattended-sandcastle-on-a-hosted-runner.md
-  docs/adr/0013-no-sandcastle-for-now.md
-  docs/plans/2026-11-28-auth0-management-integration-plan.md # D4's row in its decisions table
-)
-pin_sandcastle_dir() { unnamed .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"; }
-pin_sandcastle_dir
-result "nothing tracked but the files SANDCASTLE_DIR_EXEMPT lists names .sandcastle/" $?
 ! grep -q Template "$ROOT/.github/workflows/claude-review.yml" "$ROOT/.github/workflows/pr-automerge.yml" \
   "$ROOT/scripts/tests/lint-edited-file.test.sh"
 result "claude-review.yml, pr-automerge.yml and lint-edited-file.test.sh name no Template" $?
-unnamed "Application Factory" .github/ci/tests/config-pins.test.sh
-result "nothing tracked names the Application Factory" $?
-unnamed Application_Factory .github/ci/tests/config-pins.test.sh
-result "nothing tracked links an mpaulosky/Application_Factory issue" $?
-unnamed mpaulosky/dotfiles .github/ci/tests/config-pins.test.sh
-result "nothing tracked names mpaulosky/dotfiles" $?
-# The repo is self-contained: no comment points at another of the owner's repos, or an issue or PR in one.
-# Third-party citations (dependabot/dependabot-core#15904 in pnpm-workspace.yaml) are fine.
-unmatched '(?i)\b(IssueTracker|IssueManager|TicketManager|atelier-store|auth0-management-app)\b' \
-  .github/ci/tests/config-pins.test.sh
-result "nothing tracked names IssueTracker, IssueManager, TicketManager, atelier-store or auth0-management-app" $?
-unmatched '\b(Blazor-Server|mpaulosky/(?!Auth0_Management\b)[\w.-]+) ?#[0-9]' .github/ci/tests/config-pins.test.sh
-result "nothing tracked cites a Blazor-Server or other mpaulosky repo's issue or PR" $?
-# Left for the D10 rebrand: HomePage.razor's View on GitHub link and HomePageTests.cs's test of it. Fixture data:
-# the repository URLs CommitLabelTests.cs, FooterTests.cs and ReleaseLabelTests.cs parse.
-unmatched 'github\.com[/:]mpaulosky/(?!Auth0_Management\b)' .github/ci/tests/config-pins.test.sh \
-  src/UI/Components/Features/Home/HomePage.razor tests/UI.Tests.Unit/Components/Features/Home/HomePageTests.cs \
-  tests/UI.Tests.Unit/Components/Layout/CommitLabelTests.cs tests/UI.Tests.Unit/Components/Layout/FooterTests.cs \
-  tests/UI.Tests.Unit/Components/Layout/ReleaseLabelTests.cs
-result "nothing tracked but the D10 HomePage link and the label fixtures links another mpaulosky repo" $?
+term_pins
 ! grep -qF 'code-review` skill' "$ROOT/docs/PROCESS.md"
 result "docs/PROCESS.md points at no code-review skill: the repo has none" $?
 # post_claude_review.cs is the one entry script a test project compiles, where dotnet format reads its #! line wrong;
