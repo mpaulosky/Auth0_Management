@@ -117,9 +117,9 @@ name: PR Auto-Merge
 #
 # main-rules requires a branch to be up to date before it merges, and every
 # merge to main (a release-blog PR's included) leaves the other open PRs
-# BEHIND. A PR that is otherwise ready (checks green, no hand-back label, and
-# either its head reviewed and its threads resolved or the review loop
-# exhausted), or that has native auto-merge armed and green checks, is
+# BEHIND. A PR that is otherwise ready (checks green, and either its head
+# reviewed and its threads resolved or the review loop exhausted), or that
+# has native auto-merge armed and green checks, is
 # brought up to date here: update-branch
 # pinned to its head, with RELEASE_PR_PAT, since a GITHUB_TOKEN push starts no
 # CI. Only ready PRs: an update reruns all of CI, and a PR still waiting on a
@@ -2133,9 +2133,8 @@ jobs:
               // Whether review:claude is off, when this run tried to take it
               // off; null when it didn't (the exhaustion comment says so).
               let labelRemoved = null;
-              // Before any check that can end this run: a draft, a handed-back
-              // PR or a red one is still reviewed on every push while the
-              // label is on.
+              // Before any check that can end this run: a draft or a red PR
+              // is still reviewed on every push while the label is on.
               if (isOpenSameRepoPrIntoMain(pr) && pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL)) {
                 // The label is ignored while Copilot can review, whoever added
                 // it: Claude reviews only where
@@ -2153,11 +2152,12 @@ jobs:
                 return;
               }
 
-              // Reading the label events takes a while, so take a fresh
-              // snapshot and check the hand-back state again on it. Every
-              // check below reads this snapshot, so anything that changed
-              // meanwhile (a new label or thread, a new head, a failing
-              // check) counts, and the merge is pinned to its head.
+              // Taking review:claude off and reading the review loop's label
+              // events take a while, so take a fresh snapshot and judge the
+              // PR again on it. Every check below reads this snapshot, so
+              // anything that changed meanwhile (a new label or thread, a new
+              // head, a failing check) counts, and the merge is pinned to its
+              // head.
               pr = await snapshot();
               for (let attempt = 0; pr?.mergeStateStatus === "UNKNOWN" && attempt < MERGE_STATE_RETRIES; attempt++) {
                 await new Promise((resolve) => setTimeout(resolve, MERGE_STATE_RETRY_MS));

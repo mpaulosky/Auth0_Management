@@ -68,6 +68,10 @@ result "D4: there is no Sandcastle workflow" $?
 # The two suites that check a Sandcastle label or marker now means nothing are the only ones left to name it.
 unnamed Sandcastle .github/ci/tests/config-pins.test.sh scripts/tests/watch-pr.test.sh
 result "D4: nothing else tracked names Sandcastle" $?
+# The needs-human hold is gone, so nothing describes a hand-back. pr-automerge.test.mjs's test that a
+# sandcastle:needs-human label no longer holds a PR says so in its name.
+unmatched '(?i)\bhand(ed)?[- ]?back' .github/ci/tests/config-pins.test.sh .github/scripts/tests/pr-automerge.test.mjs
+result "D4: nothing else tracked describes a Sandcastle hand-back" $?
 gone scripts/gate.sh .github/ci/gate-checks.sh .github/ci/tests/gate-checks.test.sh
 result "no scripts/gate.sh or gate-checks.sh: .github/hooks/pre-push runs the local checks" $?
 unnamed gate.sh .github/ci/tests/config-pins.test.sh
