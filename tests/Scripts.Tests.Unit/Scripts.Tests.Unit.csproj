@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- Unit tests of the C# scripts in .github/scripts/, ported from the Application Factory's
+	     repo-ci-baseline Template tests. The scripts' own files are compiled into this assembly (below), so
+	     the tests call their classes directly. -->
+	<PropertyGroup>
+		<!-- ADR 0004's planned retarget: the scripts run on the SDK global.json names, so their tests do too. -->
+		<TargetFramework>net11.0</TargetFramework>
+		<!-- The scripts were written for the Factory's analyzer settings, not this repo's AnalysisMode=All, which
+		     raises about a hundred diagnostics in them. Default analysis is a stopgap until those are fixed in a
+		     follow-up. GenerateDocumentationFile is off for the same reason: the scripts' public members carry
+		     plain comments, not XML docs, so CS1591 and friends would fire in code this project only links. -->
+		<AnalysisMode>Default</AnalysisMode>
+		<GenerateDocumentationFile>false</GenerateDocumentationFile>
+		<!-- post_claude_review.cs is a single file that carries its own copies of Gh.cs's classes. BASELINE_TESTS
+		     leaves out its top-level statement so it compiles beside the other scripts, and FileBasedProgram lets
+		     the compiler accept its #:property line instead of refusing it (CS9298). -->
+		<DefineConstants>$(DefineConstants);BASELINE_TESTS</DefineConstants>
+		<Features>$(Features);FileBasedProgram</Features>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+		<PackageReference Include="xunit.v3.mtp-v2" />
+		<!-- CiScriptStepsTests and CheckCentralPinsTests read the workflows as YAML. -->
+		<PackageReference Include="YamlDotNet" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Using Include="Xunit" />
+	</ItemGroup>
+
+	<!-- Every script file an entry file pulls in with #:include. The eight entry files are left out: each holds
+	     top-level statements, which a project with its own entry point can't compile. post_claude_review.cs is
+	     the exception, since BASELINE_TESTS removes its top-level statement (see above).
+	     These files are compiled into the test assembly, and Microsoft.Testing.Extensions.CodeCoverage leaves the
+	     test assembly out of its report, so the scripts stay out of the repo's coverage figure (D6). -->
+	<ItemGroup>
+		<Compile Include="../../.github/scripts/*.cs"
+			Exclude="../../.github/scripts/backfill_blog_posts.cs;../../.github/scripts/check_central_pins.cs;../../.github/scripts/detect_changes.cs;../../.github/scripts/discover_tests.cs;../../.github/scripts/draft_release.cs;../../.github/scripts/load_test_env.cs;../../.github/scripts/release_post.cs;../../.github/scripts/release_queue.cs"
+			Link="scripts/%(Filename)%(Extension)" />
+		<!-- The repository root, so a test finds the files it reads (the workflows, the scripts) beside the copy
+		     of the project it was built from. -->
+		<AssemblyMetadata Include="RepoRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))" />
+	</ItemGroup>
+
+</Project>
