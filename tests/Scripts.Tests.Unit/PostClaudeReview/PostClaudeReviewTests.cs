@@ -6,12 +6,11 @@ using System.Text.RegularExpressions;
 
 namespace Baseline.PostReview.Tests;
 
-// This repo's .github/scripts/post_claude_review.cs: the script's tests in its pytest file, one method each
-// (renamed to Method_Scenario_Expected here), with the same cases and assertions. In the script's own namespace, so Arguments, Py and Script are its copies of
-// Gh.cs's. The tests of claude-review.yml's heredocs and post step aren't here, and nor are the two that build a body from the
-// workflow's batch join (the longest joined summary, and one past GitHub's limit): parity case 33 posts a body past that limit.
-// FileLength_GhFails_ReturnsUnknown adds two cases to the pytest's two (a gh that can't be started, an IOException), and
-// PostClaudeReviewTests.Port.cs holds the port's own tests beside these, of what Python did for the .py.
+// Tests of this repo's .github/scripts/post_claude_review.cs, one method each (named Method_Scenario_Expected). In the script's own
+// namespace, so Arguments, Py and Script are its copies of Gh.cs's. Not tested here: claude-review.yml's heredocs and post step, and a
+// body built from the workflow's batch join (the longest joined summary, and one past GitHub's limit): parity case 33 posts a body past
+// that limit. FileLength_GhFails_ReturnsUnknown covers a gh that fails, no gh at all, a gh that can't be started and an IOException, and
+// PostClaudeReviewTests.Port.cs holds the tests that only the C# port needs, of what Python did for the .py.
 public sealed partial class PostClaudeReviewTests
 {
 	const string Head = "abc123";
@@ -410,7 +409,7 @@ public sealed partial class PostClaudeReviewTests
 		{ "one\rstill one\n"u8.ToArray(), 1 },
 	};
 
-	// The pytest stubs subprocess.run; here gh is a script that answers the file's bytes and records its arguments, so LineCount
+	// Here gh is a script that answers the file's bytes and records its arguments, so LineCount
 	// itself runs: the raw contents URL with the path quoted, and the count of bytes, not text.
 	[Theory]
 	[MemberData(nameof(FileTexts))]
@@ -425,8 +424,8 @@ public sealed partial class PostClaudeReviewTests
 		Assert.Equal(lines, GitHub.CountLines(text));
 	}
 
-	// The pytest's two errors from subprocess.run, a gh that fails and no gh at all, and the two other ways starting or reading gh fails
-	// here: a gh that can't be started (Win32Exception) and an IOException, each from the gh GitHub is given.
+	// The ways starting or reading gh fails: a gh that fails, no gh at all, a gh that can't be started (Win32Exception) and an
+	// IOException, each from the gh GitHub is given.
 	public static TheoryData<string> GhFailures => ["fails", "not on PATH", "can't start", "an IOException"];
 
 	[Theory]

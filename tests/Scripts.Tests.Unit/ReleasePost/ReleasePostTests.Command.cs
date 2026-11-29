@@ -1,6 +1,6 @@
 namespace Baseline.Tests;
 
-// ReleasePost.Command, release_post.py's main() in C#: the port's own tests, since the pytest had none of main(). The parity suite runs the entry file through the same cases.
+// ReleasePost.Command, release_post.py's main() in C#: tests of the command line. The parity suite runs the entry file through the same cases.
 public sealed partial class ReleasePostTests
 {
 	// main(argv) in tmp, with gh and the environment stood in for: its exit code, stdout and stderr, and the repository gh was made for.

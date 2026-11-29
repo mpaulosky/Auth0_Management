@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Baseline.PostReview.Tests;
 
 // The redaction tests. These hold the port to claude-review.yml's answer check, by running the workflow's credential definitions (from its
-// heredoc, as the pytest's answer_check_script() found them) under python3 on the same text. Last, the script's copies of Gh.cs's
+// heredoc) under python3 on the same text. Last, the script's copies of Gh.cs's
 // classes, held to Gh.cs.
 public sealed partial class PostClaudeReviewTests
 {
@@ -205,7 +205,7 @@ public sealed partial class PostClaudeReviewTests
 		Assert.Equal((text, 0), PostClaudeReview.RedactCredentials(text));
 	}
 
-	// The pytest's seed-299 texts, here from .NET's own Random with that seed: the port gives what the workflow gives.
+	// Random texts from .NET's own Random with seed 299: the port gives what the workflow gives.
 	[Fact]
 	public void RedactCredentials_RandomTexts_MatchesTheWorkflow()
 	{

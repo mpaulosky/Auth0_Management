@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 
 namespace Baseline.Tests;
 
-// The port's own tests, after the pytest's: where .NET reads text apart from Python, ReleasePost.cs reads it as release_post.py does. Each
+// Tests that only the C# port needs: where .NET reads text apart from Python, ReleasePost.cs reads it as release_post.py does. Each
 // expected value is what the Python gives.
 public sealed partial class ReleasePostTests
 {

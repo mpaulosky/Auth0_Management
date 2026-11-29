@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Baseline.PostReview.Tests;
 
-// What the port does that the pytest file had no need to test, since Python did it: how gh's failures and output are read, and how values
+// What the port must do itself that Python did for the .py: how gh's failures and output are read, and how values
 // json.loads made behave where the script reads them. Each outcome is the .py's on the same input (diff_lines() under python3), or, for gh,
 // what its capture_output did.
 public sealed partial class PostClaudeReviewTests
