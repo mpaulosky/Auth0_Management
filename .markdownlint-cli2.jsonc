@@ -36,6 +36,6 @@
     ".claude/worktrees/**",
     // The script parity cases' fixtures: a case's files are compared byte for
     // byte with what a script writes, so a fix here would break its case.
-    "tests/Scripts.Tests.Integration/Cases/**"
+    ".github/scripts/parity/**"
   ]
 }

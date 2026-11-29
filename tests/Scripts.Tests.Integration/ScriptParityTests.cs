@@ -2,7 +2,7 @@ using Scripts.Tests.Integration.Parity;
 
 namespace Scripts.Tests.Integration;
 
-// Each script's recorded command-line cases (Cases/<script>/), ported from the Application Factory's parity suites: one test row per
+// Each script's recorded command-line cases (.github/scripts/parity/<script>/), ported from the Application Factory's parity suites: one test row per
 // case, run as a process of the built script against the fake gh. A failure lists every way the run differs from the recording.
 public abstract class ScriptParityTests(string script)
 {

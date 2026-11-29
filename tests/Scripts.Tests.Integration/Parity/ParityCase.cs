@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Scripts.Tests.Integration.Parity;
 
-// One recorded case of a script's command line, a folder under Cases/<script>/:
+// One recorded case of a script's command line, a folder under .github/scripts/parity/<script>/ (see Repo.Cases):
 //
 //   args             the arguments, one per line, taken verbatim (a blank line is an empty argument; an empty or missing file: none)
 //   gh/              the fixtures FakeGh/gh answers the script's gh calls from (an empty .gitkeep when there are none)
@@ -22,7 +22,7 @@ namespace Scripts.Tests.Integration.Parity;
 //   expected.tree/   the folder afterwards, every file byte for byte and every symlink by its target (a .git anywhere is left out);
 //                    missing: the run must leave nothing in it but a .git
 //
-// A case's files are compared byte for byte, so Cases/.gitattributes and Cases/.editorconfig keep git and editors from converting them.
+// A case's files are compared byte for byte, so parity/.gitattributes and parity/.editorconfig keep git and editors from converting them.
 sealed partial class ParityCase
 {
 	public string Script { get; }
@@ -33,7 +33,7 @@ sealed partial class ParityCase
 	{
 		Script = script;
 		Name = name;
-		Dir = Repo.Project("Cases", script, name);
+		Dir = Repo.Cases(script, name);
 	}
 
 	public string Path(string file) => System.IO.Path.Combine(Dir, file);
@@ -42,7 +42,7 @@ sealed partial class ParityCase
 
 	// Every case of a script, in order.
 	public static IEnumerable<string> Names(string script) =>
-		Directory.EnumerateDirectories(Repo.Project("Cases", script)).Select(System.IO.Path.GetFileName).Order(StringComparer.Ordinal)!;
+		Directory.EnumerateDirectories(Repo.Cases(script)).Select(System.IO.Path.GetFileName).Order(StringComparer.Ordinal)!;
 
 	// A case, its files checked first: a missing or malformed one is a broken case, not a difference in the script.
 	public static ParityCase Load(string script, string name)
