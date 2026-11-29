@@ -1,0 +1,90 @@
+---
+name: Security audit
+
+# A scheduled, read-only audit of the repository's security settings on
+# GitHub (issue #9), so a regression there is caught even when nobody runs
+# River's audit by hand: an open alert, secret scanning switched off, a
+# loosened ruleset. .github/scripts/security_audit.cs compares what it reads
+# with .github/security-audit.json and keeps one tracking issue, labelled
+# squad:river, open while there are findings and closed once a run is clean.
+#
+# Two tokens, each in the one step that needs it:
+#
+# - The Audit step reads with SECURITY_AUDIT_TOKEN, a secret of the
+#   security-audit environment (deployment branches: main only). It is a
+#   fine-grained personal access token for this repository alone, with these
+#   repository permissions, all read-only: Administration, Code scanning
+#   alerts, Dependabot alerts, Environments, Metadata, Secrets, Dependabot
+#   secrets, Webhooks and Actions. GITHUB_TOKEN can't read most of these
+#   settings. Without the secret, the run's one finding says so.
+# - The tracking issue step writes with the job's GITHUB_TOKEN, whose only
+#   write permission is issues.
+#
+# The audit never reads a field that can hold a secret (a webhook's URL and
+# secret, a deploy key's key) and lists secrets by name only. Its step log
+# holds counts and section titles; the report is in the run's summary and
+# the issue.
+
+"on":
+  schedule:
+    # Mondays at 06:17 UTC.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: security-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Security audit
+    runs-on: ubuntu-latest
+    # The environment holds SECURITY_AUDIT_TOKEN, so only a run its branch
+    # policy allows (main) gets the token.
+    environment: security-audit
+    timeout-minutes: 15
+    permissions:
+      contents: read # to check out the script and the baseline
+      issues: write # to open, update or close the tracking issue
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # security_audit.cs is a C# file-based app: built in a step of its own
+      # and then run with --no-build, so the steps' logs hold only what it
+      # prints.
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Build the security audit script
+        run: dotnet build .github/scripts/security_audit.cs
+
+      - name: Audit
+        env:
+          GH_TOKEN: ${{ secrets.SECURITY_AUDIT_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          dotnet run --no-build --file .github/scripts/security_audit.cs -- \
+            --audit \
+            --repo "$REPOSITORY" \
+            --baseline .github/security-audit.json \
+            --results "$RUNNER_TEMP/security-audit.json" \
+            --report "$GITHUB_STEP_SUMMARY"
+
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          dotnet run --no-build --file .github/scripts/security_audit.cs -- \
+            --track \
+            --repo "$REPOSITORY" \
+            --results "$RUNNER_TEMP/security-audit.json" \
+            --run-url "$RUN_URL"

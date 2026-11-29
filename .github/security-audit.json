@@ -1,0 +1,60 @@
+{
+  "$comment": "The least the scheduled security audit (.github/workflows/security-audit.yml, .github/scripts/security_audit.cs) accepts on origin. It matches River's audit of 2026-11-29. Anything weaker is a finding, anything stronger isn't. Tighten a value here in the PR that hardens the setting (#10's sha_pinning_required and approval_policy, for example), and add a secret, deploy key, webhook or bypass actor here only after River has reviewed it.",
+  "branch": "main",
+  "securityAndAnalysis": {
+    "enabled": [
+      "secret_scanning",
+      "secret_scanning_push_protection",
+      "dependabot_security_updates"
+    ]
+  },
+  "rules": {
+    "types": [
+      "deletion",
+      "non_fast_forward",
+      "required_linear_history",
+      "pull_request",
+      "required_status_checks",
+      "code_scanning"
+    ],
+    "requiredStatusChecks": [
+      "Build Solution",
+      "Test Suite",
+      "Branch name",
+      "PR title",
+      "actionlint",
+      "zizmor",
+      "shellcheck",
+      "markdownlint",
+      "yamllint"
+    ],
+    "strictRequiredStatusChecks": true,
+    "dismissStaleReviewsOnPush": true,
+    "requiredApprovingReviewCount": 0,
+    "codeScanningTools": ["CodeQL"],
+    "rulesets": ["main-rules"],
+    "bypassActors": []
+  },
+  "actions": {
+    "allowedActions": "all",
+    "shaPinningRequired": false,
+    "defaultWorkflowPermissions": "read",
+    "canApprovePullRequestReviews": false,
+    "forkPrApprovalPolicy": "first_time_contributors"
+  },
+  "deployKeys": [],
+  "webhooks": [],
+  "secrets": {
+    "actions": [
+      "ANTHROPIC_API_KEY",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+      "COPILOT_ASSIGN_TOKEN",
+      "RELEASE_PR_PAT",
+      "TEST_ENV"
+    ],
+    "dependabot": [],
+    "environments": {
+      "security-audit": ["SECURITY_AUDIT_TOKEN"]
+    }
+  }
+}
