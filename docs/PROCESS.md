@@ -1,8 +1,7 @@
 # How changes reach `main`
 
-This is the process every one of these repos follows, and the hooks, CI and GitHub settings enforce it.
-It comes from the shared Baseline, so it's the same in every repo and is overwritten when the Baseline is applied:
-change it there, not here. `CONTRIBUTING.md` and `CLAUDE.md` link here rather than repeat it.
+This is the process this repo follows, and the hooks, CI and GitHub settings enforce it.
+`CONTRIBUTING.md` and `CLAUDE.md` link here rather than repeat it.
 
 ## One-time setup
 
@@ -74,48 +73,33 @@ post, word for word. Keep it current: after every follow-up commit, update it so
 
 ## Checks, review and merging
 
-- **Review before you push** (in a repo with Sandcastle, where `.sandcastle/lib/review-ledger.mts` exists: the review and its gate
-  step are added only there). `/pre-push-review` (`.claude/skills/pre-push-review/`) reviews the branch's whole diff
-  against `origin/main` (or, for a fix made after a review that left nothing open or accepted, only that fix) with parallel read-only reviewers,
-  fixes each Critical and Warning finding behind a regression test and each Advisory one in the review, reviews the fixes again until a round fixes nothing,
-  and records the result under `.git/review/`. GitHub's reviewers are then a backstop that finds little. A Critical or Warning finding left open blocks the push until it is
-  fixed or the person accepts it with `scripts/review.sh accept R3 "<reason>"`, never on their behalf (`scripts/review.sh accept-open` lists
-  the open ones and decides several at once, accepting or asking for a fix). Advisory findings
-  (docs, comments, conventions) never block: one that needs a person goes to one follow-up issue per branch. For a large or
-  risky branch that one review and a round of fixes won't settle, `/hardening-review` (`.claude/skills/hardening-review/`) repeats full
-  passes until one fixes nothing, then records once: the gate asks for that one record all the same.
-- **Before a push**, the pre-push hook refuses a branch that is behind `origin/main` (it fetches main first), because
-  the PR couldn't merge until it's up to date: bring main in with `git merge origin/main`. Then it runs
-  `scripts/gate.sh`: the lints, the local review's check (a clean record for the diff; a clean merge of `main` keeps it, and so does a
-  rebase onto `origin/main` with no conflict when it gives the tree that merge would; a new commit or a resolved conflict needs a new one), the build and the tests CI runs.
-  The gate only checks that record: it never reviews again. A rebase keeps only the local review: a pushed branch then needs
-  `git push --force-with-lease`, its rebased commits are new to Copilot, Claude Review and PR Auto-Merge (each counts as a new round to review, where a merge of
-  `main` never does), and a force-push stops Sandcastle's follow-up of a handed-off PR until the label is added again. So merge `main` into a pushed branch, and
-  into a branch Sandcastle built, rather than rebase it. `GATE_SKIP_REVIEW=1` skips the review check for
-  gate runs while iterating, never for a push. Sandcastle's sandboxes set it: the host runs the review's rounds on a built branch itself (`lib/host-review.mts`).
-  The gate needs shfmt v3.14 or a later v3 on `PATH`: its check that each `gh` command is told its repository parses every script with shfmt, its Shell format
-  step checks the changed shell files with `shfmt -d`, and it fails, naming shfmt, when shfmt is missing or another release (`pacman -S shfmt`, `brew install shfmt`, or the release binaries at <https://github.com/mvdan/sh/releases>).
-  A push that changes a Python file needs ruff 0.17 (`uv tool install ruff@0.17.6`) or uv, which runs that release: the gate's Python lint step checks the changed `*.py` files.
+- **Before a push**, the pre-push hook refuses a push to `main` and a branch name off the standard, and a branch that is behind
+  `origin/main` (it fetches main first), because the PR couldn't merge until it's up to date: bring main in with `git merge origin/main`.
+  Then it runs the steps in `.github/hooks/pre-push.d/` in order, and the first that fails stops the push: the repo's own script tests,
+  `.github/ci/prepare.sh`, `dotnet format`, the Release build with warnings as errors, the test projects CI runs, the coverage check
+  against `.github/ci/coverage-threshold`, markdownlint and yamllint. [Its README](../.github/hooks/pre-push.d/README.md) lists each
+  step and the tools it needs; a missing tool fails the step with an install hint.
+- **The hook's switches** are git config keys or environment variables (the variable wins). `prepush.e2e` (`PREPUSH_E2E`, on by
+  default) runs the E2E test projects; off skips them, and the coverage check then only warns. `prepush.actionlint` and
+  `prepush.zizmor` (`PREPUSH_ACTIONLINT`, `PREPUSH_ZIZMOR`, off by default) add actionlint and zizmor, which CI runs anyway.
+  `PREPUSH_ONLY=10,30` (some steps only) and `PREPUSH_FAST=1` (no tests or coverage) are for a run by hand,
+  `.github/hooks/pre-push < /dev/null`; a real push with either set is refused.
+- **Merge `main` rather than rebase** a pushed branch: a rebase needs `git push --force-with-lease`, and its rebased commits are new
+  to Copilot, Claude Review and PR Auto-Merge (each counts as a new round to review, where a merge of `main` never does).
 - **Required checks:** Build Solution, Test Suite, Branch name, PR title, actionlint, zizmor, shellcheck, markdownlint
   and yamllint. A docs-only PR skips the build and tests, and so does a Dependabot GitHub Actions bump; a skipped check
   counts as passing.
-- **Copilot reviews every push**, drafts included. Fix a thread you agree with in the branch's worktree and review the fix before you push it: `/pre-push-review`
-  reviews only what changed since the branch's last recorded review (`scripts/review.sh prepare <run> recorded`) when that review left no finding
-  open or accepted. Otherwise it reviews the whole diff again and raises those findings again; so it does when there's no recorded review, the branch
-  was amended or rebased since, or `main` was merged in since. So review the fix before you merge `main` into the branch, and merge it after, before
-  the push: a clean merge keeps the record. Push the fix, then reply naming the fixing
-  commit by its short SHA (7 characters) and saying what changed (`Fixed in 1a2b3c4: <what changed>.`), so the PR documents
-  its fixes. Resolve it if Copilot or Claude Review opened it; leave a person's thread for them. A Copilot or Claude Review
-  thread resolved without a reply is flagged, in PR Auto-Merge's log and in `status.sh` and `land.sh`, but it doesn't hold the merge. Don't resolve a thread
+- **Copilot reviews every push**, drafts included. Fix a thread you agree with in the branch's worktree, push the fix, then reply
+  naming the fixing commit by its short SHA (7 characters) and saying what changed (`Fixed in 1a2b3c4: <what changed>.`), so the PR
+  documents its fixes. Resolve it if Copilot or Claude Review opened it; leave a person's thread for them. A Copilot or Claude Review
+  thread resolved without a reply is flagged in PR Auto-Merge's log, but it doesn't hold the merge. Don't resolve a thread
   before the push: PR Auto-Merge merges once the last thread is resolved, fix or not. On every other thread, whoever
   opened it (one you decline, one raising a finding someone accepted, one waiting on a person's decision), reply only
   "Left for the owner." and leave it unresolved, so the hold keeps it for the owner. The same reply on all of them
-  doesn't say which thread an accepted security finding is on. (This is for people and Claude Code sessions; Sandcastle's follow-up
-  pass keeps replying with its reason.) A Claude Code session ends every reply and comment it
+  doesn't say which thread an accepted security finding is on. A Claude Code session ends every reply and comment it
   posts with `<!-- claude-session -->`: it posts with the owner's token, so nothing else tells its comments from the
-  owner's. When a reviewer on GitHub finds a problem the local review missed, fix it with a lesson, so the next branch
-  catches it locally: a test, a check in `.github/ci/gate-checks.sh`, or a sharper lens in the repo's `code-review` skill. The review's own
-  `lenses.md` and `review-bar.md` are Owned, so a lesson for them goes to the Template first.
+  owner's. When a reviewer on GitHub finds a problem the pre-push hook missed, fix it with a lesson, so the next branch
+  catches it locally: a test, a check in `.github/ci/tests/`, or a sharper lens in the repo's `code-review` skill.
 - **PR Auto-Merge squash-merges** a same-repo PR once its checks pass, Copilot has reviewed its latest commit and every
   thread is resolved. It asks Copilot for a review of the PR once; where Copilot can't review a head (a quota note, or a request that didn't
   register, which it reads back, or 30 seconds after the ask with no review or request showing), it adds `review:claude` itself and accepts Claude's review instead.
@@ -126,7 +110,7 @@ post, word for word. Keep it current: after every follow-up commit, update it so
   comment on the PR (once it is ready) saying whether its head was reviewed and listing every thread and finding still
   open, and merges the PR once its required checks pass and it has no conflict. The threads Copilot and Claude Review
   opened don't hold it, so answer them on the merged PR in a follow-up; a thread opened by a person still does, and the
-  comment says which. Re-Apply PRs are bounded the same way. To start a new loop on a PR that is still open and where
+  comment says which. To start a new loop on a PR that is still open and where
   Copilot can't review the head, add `review:claude` again, as a login with write access to the repository
   (mpaulosky/dotfiles#375, mpaulosky/dotfiles#378); PR Auto-Merge never adds it while that comment is the newest word.
   `review:claude` is ignored while Copilot can review: it calls Claude in only where Copilot can't (its quota note
@@ -138,8 +122,7 @@ post, word for word. Keep it current: after every follow-up commit, update it so
   change of its own) it waits for a new review: Copilot's, or `review:claude` where Copilot can't review it. If the label
   is already on, Claude reviews the push itself, unless a bot or app pushed it; then remove and re-add the label.
 - **A draft is never merged.** Open a PR as a draft to hold it back, and mark it ready when it is.
-- **Merging is squash only.** Nobody merges by hand except a fork's PR, which the maintainer merges, and a Baseline
-  Standardize PR.
+- **Merging is squash only.** Nobody merges by hand except a fork's PR, which the maintainer merges.
 
 ## Releases
 
