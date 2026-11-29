@@ -107,7 +107,7 @@ public sealed class CheckCentralPinsTests : IDisposable
 	[Fact]
 	public void Run_PinNoProjectReferences_ReportsIt()
 	{
-		// IssueManager's: Radzen.Blazor needed a newer Components.Web than the pin, which nothing referenced.
+		// A transitive pin: Radzen.Blazor needed a newer Components.Web than the pin, which no project references.
 		Central(tmp, "<PackageVersion Include=\"Radzen.Blazor\" Version=\"13.1.0\" />\n<PackageVersion Include=\"Microsoft.AspNetCore.Components.Web\" Version=\"10.0.14\" />");
 		Project(tmp, "src/Web/Web.csproj", "<PackageReference Include=\"Radzen.Blazor\" />");
 

@@ -76,7 +76,7 @@ public sealed class DiscoverTestsTests : IDisposable
 	[Fact]
 	public void IsTestProject_SetInTestsDirectoryBuildProps_ReturnsTrue()
 	{
-		// atelier-store sets it once for every test project.
+		// A repo can set it once, in tests/Directory.Build.props, for every test project.
 		Props(Path.Join(tmp, "tests"), True);
 		Project(tmp, "Web.Tests.Unit");
 		Project(tmp, "Web.Tests.Bunit");
