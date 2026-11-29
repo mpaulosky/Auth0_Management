@@ -18,7 +18,7 @@ push, and CI runs the same checks again. The gate was first planned as the Basel
 ## Consequences
 
 - Every push takes at least as long as the E2E suite. A clone without browsers can opt out of E2E (`git config --local prepush.e2e false`),
-  and its coverage figure then only warns; CI always runs E2E.
+  and its coverage figure then only warns. CI runs E2E on every PR that changes code, and has no opt-out.
 - When CI changes, the gate changes with it, so they don't drift apart.
 - Nobody passes `--no-verify`. An agent that can't get the gate green stops and reports.
 - New behaviour is written test-first, so the gate also proves each new test fails without its change.

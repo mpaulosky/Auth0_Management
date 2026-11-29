@@ -52,5 +52,7 @@ These outside dependencies are accepted, because they are packages and tools, no
 
 - A fix to a hook, a CI script or a workflow is made and tested in this repo, and nothing outside it can overwrite it.
 - Improvements made to the Template later don't arrive here on their own. Taking one is an ordinary change, copied in and tested.
-- The hook's steps and `check-coverage.sh` have their own tests, which the hook's first step and CI's hook-tests job run.
-- A push without browsers needs the E2E opt-out, and the coverage it reports is then only a warning; CI always runs E2E.
+- The hook's steps and `check-coverage.sh` have their own tests. The hook's first step runs the `.github/ci/tests/` scripts, which include
+  `check-coverage.sh`'s tests; the tests of the hook and its steps run only in CI's hook-tests job.
+- A push without browsers needs the E2E opt-out, and the coverage it reports is then only a warning. CI runs E2E on every PR
+  that changes code, and has no opt-out.
