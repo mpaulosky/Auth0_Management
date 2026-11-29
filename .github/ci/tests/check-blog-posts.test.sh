@@ -14,6 +14,9 @@
 #   - Links: every relative Markdown link target in a post (no scheme, not just an #anchor) must name a file that
 #     exists when read from the post's own folder, after dropping its #anchor. A repo-root path (docs/adr/...) or an
 #     absolute one (/docs/...) fails; ../adr/... passes when the record exists.
+#   - ADR paths: every docs/adr/NNNN-*.md a post names, linked or not, must be a record in <root>/docs/adr, as
+#     AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file (#30's post named an elided
+#     docs/adr/0004-...md).
 #   - Exit 0 when every post passes. Exit 1 when one fails, naming the post and the term's pin or the link, or when
 #     <root>/docs/blogs doesn't exist.
 #
@@ -133,6 +136,15 @@ expect_fail "a post with an absolute /docs/ link fails" \
 expect_fail "a post with a ../adr/ link to a missing record fails" \
   "$(site missing 'See [ADR 0099](../adr/0099-missing.md#context).')" ../adr/0099-missing.md
 expect_fail "a post with a broken image link fails" "$(site image '![a chart](images/chart.png)')" images/chart.png
+
+# The ADR path fixtures: #30's elided path, and a full one.
+expect_pass "a post naming a docs/adr/ record that exists passes" \
+  "$(site adr-path 'Changed: docs/adr/0004-a-record.md (+1 / -1).')"
+expect_fail "a post naming an elided docs/adr/ path fails, naming the post and the path" \
+  "$(site adr-elided 'Changed: docs/adr/0004-...md, its Status line.')" \
+  docs/blogs/2026-01-01-pr-1-post.md docs/adr/0004-...md
+expect_fail "a post naming a missing docs/adr/ record fails" \
+  "$(site adr-missing 'See docs/adr/0099-missing.md.')" docs/adr/0099-missing.md
 
 expect_fail "a root without docs/blogs fails" "$TMP/nowhere" docs/blogs
 
