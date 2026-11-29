@@ -73,9 +73,16 @@ result "yamllint leaves 78-pytest's .venv-tests/ alone" $?
 [[ ! -e "$ROOT/.github/workflows/sandcastle.yml" ]]
 result "D4: there is no Sandcastle workflow" $?
 # The two suites that check a Sandcastle label or marker now means nothing are the only ones left to name it.
+# The ADRs and the integration plan record superseded or settled decisions by name, so this pin and the
+# check_owned_files, re-Apply and .sandcastle/ ones below exempt the ones that name their word, file by file: a new
+# ADR or plan that names it still fails. The other-repo and hand-back pins exempt none of them.
 SANDCASTLE_EXEMPT=(
   .github/ci/tests/config-pins.test.sh
   scripts/tests/watch-pr.test.sh
+  docs/adr/0002-unattended-sandcastle-on-a-hosted-runner.md  # its title
+  docs/adr/0013-no-sandcastle-for-now.md                     # its title
+  docs/adr/README.md                                         # the index of those two titles
+  docs/plans/2026-11-28-auth0-management-integration-plan.md # D4's row in its decisions table
 )
 pin_sandcastle() { unnamed Sandcastle "${SANDCASTLE_EXEMPT[@]}"; }
 pin_sandcastle
@@ -94,6 +101,7 @@ gone .github/workflows/owned-files.yml .github/scripts/check_owned_files.py .git
 result "no Owned-files check: the repo owns every file it has" $?
 CHECK_OWNED_FILES_EXEMPT=(
   .github/ci/tests/config-pins.test.sh
+  docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md # records check_owned_files.py's removal
 )
 pin_check_owned_files() { unnamed check_owned_files "${CHECK_OWNED_FILES_EXEMPT[@]}"; }
 pin_check_owned_files
@@ -123,6 +131,8 @@ unnamed "identical cop" .github/ci/tests/config-pins.test.sh
 result "Claude Review leaves out no identical copies of a Template file" $?
 RE_APPLY_EXEMPT=(
   .github/ci/tests/config-pins.test.sh
+  docs/adr/0012-squad-is-kept-alongside-the-baseline.md          # records that there is no re-Apply
+  docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md # records that there is no re-Apply
 )
 pin_re_apply() { unnamed re-Apply "${RE_APPLY_EXEMPT[@]}"; }
 pin_re_apply
@@ -131,9 +141,15 @@ unnamed reapply.sh .github/ci/tests/config-pins.test.sh
 result "nothing tracked names reapply.sh" $?
 unnamed references/tokens.md .github/ci/tests/config-pins.test.sh
 result "nothing tracked points at the skill's references/tokens.md" $?
+# The hostile-markdown parity cases are recordings: their gh input lists a .sandcastle/ file, and their post lists it under "other".
 SANDCASTLE_DIR_EXEMPT=(
   .github/ci/tests/config-pins.test.sh
   .github/scripts/tests/test_check_gh_repo.py
+  .github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus
+  .github/scripts/parity/release_post/08-the-hostile-markdown-corpus
+  docs/adr/0002-unattended-sandcastle-on-a-hosted-runner.md
+  docs/adr/0013-no-sandcastle-for-now.md
+  docs/plans/2026-11-28-auth0-management-integration-plan.md # D4's row in its decisions table
 )
 pin_sandcastle_dir() { unnamed .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"; }
 pin_sandcastle_dir
