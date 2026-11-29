@@ -63,6 +63,13 @@ has .yamllint.yml '  .squad/' '  .github/workflows/squad-heartbeat.yml' '  .gith
 result "D11: yamllint ignores .squad/ and the Squad workflows" $?
 grep -q '^\[{\.squad/\*\*,' "$ROOT/.editorconfig"
 result "D11: .editorconfig leaves the files Squad writes alone" $?
+# 78-pytest's venv holds third-party Markdown and YAML, and the hook's clean-tree guard needs it ignored.
+has .gitignore .venv-tests/
+result ".gitignore ignores 78-pytest's .venv-tests/" $?
+has .markdownlint-cli2.jsonc '    ".venv-tests/**",'
+result "markdownlint leaves 78-pytest's .venv-tests/ alone" $?
+has .yamllint.yml '  .venv-tests/'
+result "yamllint leaves 78-pytest's .venv-tests/ alone" $?
 [[ ! -e "$ROOT/.github/workflows/sandcastle.yml" ]]
 result "D4: there is no Sandcastle workflow" $?
 # The two suites that check a Sandcastle label or marker now means nothing are the only ones left to name it.

@@ -8,6 +8,8 @@ ignore: |
   **/node_modules/
   team-docs/
   pnpm-lock.yaml
+  # The pre-push hook's 78-pytest venv, which holds third-party packages.
+  .venv-tests/
   # Squad writes .squad/ and the squad-* workflows below: `squad upgrade` would
   # revert any fix made there, so they are not linted (D11). The last five are gitignored;
   # they are listed so a local copy is skipped too.
