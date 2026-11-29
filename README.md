@@ -83,6 +83,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.6](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.6) | 2026-11-29 | docs: Add the Auth0_Management integration plan | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-15-docs-add-the-auth0-management-integration-plan.md) |
 | [v0.0.5](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.5) | 2026-11-29 | ci: Run CodeQL on every pull request | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-26-ci-run-codeql-on-every-pull-request.md) |
 | [v0.0.4](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.4) | 2026-11-29 | build(deps): Upgrade Aspire to 17.0.0 | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-24-build-deps-upgrade-aspire-to-17-0-0.md) |
 | [v0.0.3](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.3) | 2026-11-29 | ci: Hold Dependabot major updates for review | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-23-ci-hold-dependabot-major-updates-for-review.md) |
