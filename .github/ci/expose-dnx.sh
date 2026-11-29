@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Makes sure the AppHost's build can find the Aspire CLI bundle (the dashboard and DCP), run by prepare.sh.
 #
-# Aspire 17's C# AppHost builds only with the bundle: its build targets use the `aspire` CLI on PATH, or set up the
-# CLI that matches Aspire.Hosting.AppHost with `dnx aspire.cli@<version>` (from nuget.org, like every other package)
-# when `dnx` is on PATH, and otherwise fail with ASPIRE009. `dnx` lives in the .NET SDK's folder, which isn't always on
-# PATH (a runner or image may link only `dotnet` into a bin folder), so this puts that folder on PATH for the steps after
-# prepare.sh, through "$GITHUB_PATH", and fails here with a clear message when there's no SDK folder with `dnx` in it.
+# Aspire 17's C# AppHost builds only with the bundle. AppHost.csproj sets AspireCliInvocationMode=DnxPinned (ADR 0015),
+# so its build targets set up the CLI that matches Aspire.Hosting.AppHost with `dnx aspire.cli@<version>` (from
+# nuget.org, like every other package), whether or not an `aspire` CLI is on PATH, and fail without `dnx`. `dnx` lives
+# in the .NET SDK's folder, which isn't always on PATH (a runner or image may link only `dotnet` into a bin folder), so
+# this puts that folder on PATH for the steps after prepare.sh, through "$GITHUB_PATH", and fails here with a clear
+# message when there's no SDK folder with `dnx` in it.
 set -euo pipefail
 
-if command -v aspire > /dev/null || command -v dnx > /dev/null; then
+if command -v dnx > /dev/null; then
   exit 0
 fi
 
@@ -46,8 +47,8 @@ for candidate in ${candidates[@]+"${candidates[@]}"}; do
 done
 
 if [[ -z "$root" ]]; then
-  echo "expose-dnx.sh: no aspire CLI or dnx found, and no .NET SDK folder with dnx in it (DOTNET_ROOT='${DOTNET_ROOT:-}')." >&2
-  echo "The AppHost's build needs one: install the Aspire CLI (https://get.aspire.dev) or a .NET 10+ SDK with dnx." >&2
+  echo "expose-dnx.sh: no dnx on PATH, and no .NET SDK folder with dnx in it (DOTNET_ROOT='${DOTNET_ROOT:-}')." >&2
+  echo "The AppHost's build sets up the Aspire CLI with dnx: install a .NET 10+ SDK with dnx." >&2
   exit 1
 fi
 

@@ -36,6 +36,8 @@ public sealed class WebAppFixture : IAsyncLifetime
 	// accident.
 	private const string PlaceholderAuth0Domain = "auth0.placeholder.invalid";
 
+	private const string HotReloadSettingsRoute = "**/_framework/dotnet-browser-tools/hot-reload-settings.json";
+
 	private static readonly Regex s_unsafeTraceNameCharacters = new("[^A-Za-z0-9._-]", RegexOptions.Compiled);
 
 	// ci.yml uploads bin/<Configuration>/**/TestResults/playwright-artifacts/ from E2E jobs.
@@ -94,6 +96,18 @@ public sealed class WebAppFixture : IAsyncLifetime
 		{
 			await context.Tracing.StartAsync(new() { Screenshots = true, Snapshots = true });
 		}
+
+		// In Debug builds the SDK adds its Hot Reload JS initializer to the page, and its afterWebStarted fetches this
+		// settings file, which only `dotnet watch` serves. Without it the app answers 404, which logs a console
+		// error, and the initializer never reads the 404 body, so the request stays in flight and NetworkIdle never
+		// arrives (issue #1). Answering with Hot Reload off lets the fetch complete. Release builds never request
+		// it, so there the route never matches.
+		await context.RouteAsync(HotReloadSettingsRoute, route => route.FulfillAsync(new()
+		{
+			Status = 200,
+			ContentType = "application/json",
+			Body = "{\"hotReload\":false}"
+		}));
 
 		cancellationToken.ThrowIfCancellationRequested();
 

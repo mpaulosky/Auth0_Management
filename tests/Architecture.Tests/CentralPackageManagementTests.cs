@@ -8,6 +8,7 @@
 // =============================================
 
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 using Architecture.Tests.Rules;
 
@@ -74,6 +75,24 @@ public partial class CentralPackageManagementTests
 		sdkMatch.Success.Should().BeTrue("AppHost.csproj names its SDK in the Project element");
 		sdkMatch.Groups[1].Value.Should().Be("Microsoft.NET.Sdk",
 			"Aspire 13.x's Aspire.AppHost.Sdk is obsolete from Aspire 17; the AppHost is a plain SDK project that references Aspire.Hosting.AppHost and Aspire.Hosting.Dotnet");
+	}
+
+	[Fact]
+	public void AppHostCsproj_AspireCliInvocationMode_IsDnxPinned()
+	{
+		// Arrange
+		string repositoryRoot = ProjectReferenceRule.FindRepositoryRoot();
+		string appHostCsprojPath = Path.Combine(repositoryRoot, "src", "AppHost", "AppHost.csproj");
+
+		// Act
+		List<XElement> modes = XDocument.Load(appHostCsprojPath).Descendants("AspireCliInvocationMode").ToList();
+
+		// Assert
+		modes.Should().ContainSingle("AppHost.csproj sets AspireCliInvocationMode once");
+		modes[0].AncestorsAndSelf().Should().NotContain(e => e.Attribute("Condition") != null,
+			"a Condition on AspireCliInvocationMode or its PropertyGroup could turn DnxPinned off for some builds");
+		modes[0].Value.Trim().Should().Be("DnxPinned",
+			"the build gets the Aspire CLI bundle through `dnx aspire.cli@<Aspire.Hosting.AppHost version>`, the same locally and in CI; Aspire 17's default (Path) uses any aspire CLI on PATH, of any version, so the local build and CI could use different bundles");
 	}
 
 	[Fact]

@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# Tests for .github/ci/check-blog-posts.sh, the check that a release blog post stays within the repo's config pins
+# and links only to files it can reach. The release workflow writes the posts from a PR's title, description and
+# commits, and its blog PR is docs-only, so CI skips the build and tests on it. Lint Markdown's required markdownlint
+# job runs this check instead, so a bad post fails its own blog PR rather than reaching main.
+#
+# The contract these cases pin down:
+#
+#   .github/ci/check-blog-posts.sh [<root>]
+#
+#   - Checks every <root>/docs/blogs/*.md (default <root>: the repo the script is in).
+#   - Forbidden terms: the posts are run through config-pins.test.sh --terms-only, so a post fails on any term
+#     config-pins forbids, and the two can't drift apart. No post is exempt.
+#   - Links: every relative Markdown link target in a post (no scheme, not just an #anchor) must name a file that
+#     exists when read from the post's own folder, after dropping its #anchor. A repo-root path (docs/adr/...) or an
+#     absolute one (/docs/...) fails; ../adr/... passes when the record exists.
+#   - ADR paths: every docs/adr/NNNN-*.md a post names, linked or not, must be a record in <root>/docs/adr, as
+#     AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file (#30's post named an elided
+#     docs/adr/0004-...md).
+#   - Exit 0 when every post passes. Exit 1 when one fails, naming the post and the term's pin or the link, or when
+#     <root>/docs/blogs doesn't exist.
+#
+# Each case writes fixture posts in a temp folder, so nothing in the repo is read or changed, except the last cases,
+# which check the repo's own posts and Lint Markdown's workflow.
+# Usage: bash .github/ci/tests/check-blog-posts.test.sh
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+SCRIPT="$ROOT/.github/ci/check-blog-posts.sh"
+WORKFLOW="$ROOT/.github/workflows/lint-markdown.yml"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+PASSED=0
+FAILED=0
+OUTPUT=""
+STATUS=0
+pass() {
+  PASSED=$((PASSED + 1))
+  echo "ok   - $1"
+}
+fail() {
+  FAILED=$((FAILED + 1))
+  echo "FAIL - $1: $2"
+  while IFS= read -r line; do echo "       | $line"; done <<< "$OUTPUT"
+}
+
+if [[ ! -f "$SCRIPT" ]]; then
+  echo "note: $SCRIPT doesn't exist yet, so every case below fails"
+fi
+
+# site <name> <post body>...: a fixture root holding docs/adr/0004-a-record.md and one post per body, as
+# docs/blogs/2026-01-0<n>-pr-<n>-post.md. Prints the root.
+site() {
+  local root="$TMP/$1" n=0 body
+  shift
+  mkdir -p "$root/docs/adr" "$root/docs/blogs"
+  echo "# A record" > "$root/docs/adr/0004-a-record.md"
+  for body in "$@"; do
+    n=$((n + 1))
+    printf -- '---\npost_title: "A post"\n---\n# A post\n\n%s\n' "$body" > "$root/docs/blogs/2026-01-0$n-pr-$n-post.md"
+  done
+  echo "$root"
+}
+
+# run <root>: the script from another folder, its output in OUTPUT and its exit in STATUS.
+run() {
+  OUTPUT="$(cd "$TMP" && bash "$SCRIPT" "$1" 2>&1)"
+  STATUS=$?
+}
+
+# expect_pass <name> <root>
+expect_pass() {
+  run "$2"
+  if [[ $STATUS -eq 0 ]]; then pass "$1"; else fail "$1" "exit $STATUS, want 0"; fi
+}
+
+# expect_fail <name> <root> <text the output must name>...
+expect_fail() {
+  local name="$1" root="$2" text
+  shift 2
+  run "$root"
+  if [[ $STATUS -ne 1 ]]; then
+    fail "$name" "exit $STATUS, want 1"
+    return
+  fi
+  for text in "$@"; do
+    if ! grep -qF -- "$text" <<< "$OUTPUT"; then
+      fail "$name" "the output doesn't name $text"
+      return
+    fi
+  done
+  pass "$name"
+}
+
+expect_pass "a post with an https link and a ../adr/ link that resolves passes" \
+  "$(site clean 'See [ADR 0004](../adr/0004-a-record.md) and [the PR](https://github.com/o/r/pull/1).')"
+expect_pass "a link with an #anchor resolves without it, and an #anchor-only link is skipped" \
+  "$(site anchors 'See [ADR 0004](../adr/0004-a-record.md#context) and [below](#commits).')"
+expect_pass "a sibling post link resolves from docs/blogs/" \
+  "$(site sibling 'Before: [the first post](2026-01-01-pr-1-post.md).')"
+
+# The forbidden-term fixtures: one per kind of config-pins pin. A fixed-text one, a case-insensitive regex, and the
+# other-repo regexes, the kinds #22's posts hit. Each term is split in two, so config-pins doesn't find it in this file.
+SANDCASTLE="Sand""castle"
+GATE_SH="gate"".sh"
+DOTFILES="mpaulosky/""dotfiles"
+HB_WORD="hand""-back"
+TICKETS="Ticket""Manager"
+OTHER_REPO_URL="https://github.com/""mpaulosky/Articles"
+expect_fail "a post naming the D4 workflow fails, and the output names the post and the pin" \
+  "$(site sandcastle "We removed the $SANDCASTLE workflow.")" \
+  docs/blogs/2026-01-01-pr-1-post.md "names $SANDCASTLE"
+expect_fail "a post naming the old gate script fails" "$(site gate "Drop scripts/$GATE_SH.")" docs/blogs/2026-01-01-pr-1-post.md
+expect_fail "a post naming the owner's dotfiles repo fails" "$(site dotfiles "See $DOTFILES.")" "$DOTFILES"
+expect_fail "a post with the uppercase hand-off word fails (the pin is case-insensitive)" \
+  "$(site hand-off "The ${HB_WORD^^} is gone.")" "$HB_WORD"
+expect_fail "a post naming another of the owner's repos fails" "$(site other-repo "Done as in $TICKETS.")" "$TICKETS"
+expect_fail "a post linking another mpaulosky repo fails" \
+  "$(site other-link "See [it]($OTHER_REPO_URL).")" "links another mpaulosky repo"
+expect_fail "only the bad post of several is named" \
+  "$(site one-bad 'A clean post.' "Done as in $TICKETS.")" docs/blogs/2026-01-02-pr-2-post.md
+run "$(site one-bad-again 'A clean post.' "Done as in $TICKETS.")"
+if grep -qF docs/blogs/2026-01-01-pr-1-post.md <<< "$OUTPUT"; then
+  fail "the clean post of several isn't named" "the output names docs/blogs/2026-01-01-pr-1-post.md"
+else
+  pass "the clean post of several isn't named"
+fi
+
+# The link fixtures: #22's root-relative ADR link, and the other ways a link misses from docs/blogs/.
+expect_fail "a post with a repo-root docs/adr/ link fails, naming the post and the target" \
+  "$(site root-relative 'See [ADR 0004](docs/adr/0004-a-record.md).')" \
+  docs/blogs/2026-01-01-pr-1-post.md docs/adr/0004-a-record.md
+expect_fail "a post with an absolute /docs/ link fails" \
+  "$(site absolute 'See [ADR 0004](/docs/adr/0004-a-record.md).')" /docs/adr/0004-a-record.md
+expect_fail "a post with a ../adr/ link to a missing record fails" \
+  "$(site missing 'See [ADR 0099](../adr/0099-missing.md#context).')" ../adr/0099-missing.md
+expect_fail "a post with a broken image link fails" "$(site image '![a chart](images/chart.png)')" images/chart.png
+
+# The ADR path fixtures: #30's elided path, and a full one.
+expect_pass "a post naming a docs/adr/ record that exists passes" \
+  "$(site adr-path 'Changed: docs/adr/0004-a-record.md (+1 / -1).')"
+expect_fail "a post naming an elided docs/adr/ path fails, naming the post and the path" \
+  "$(site adr-elided 'Changed: docs/adr/0004-...md, its Status line.')" \
+  docs/blogs/2026-01-01-pr-1-post.md docs/adr/0004-...md
+expect_fail "a post naming a missing docs/adr/ record fails" \
+  "$(site adr-missing 'See docs/adr/0099-missing.md.')" docs/adr/0099-missing.md
+
+expect_fail "a root without docs/blogs fails" "$TMP/nowhere" docs/blogs
+
+# The repo itself: its own posts pass, and the required markdownlint job runs the check.
+run "$ROOT"
+if [[ $STATUS -eq 0 ]]; then
+  pass "the repo's own posts pass"
+else
+  fail "the repo's own posts pass" "exit $STATUS, want 0"
+fi
+OUTPUT="$(cd "$TMP" && bash "$SCRIPT" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 0 ]]; then
+  pass "with no <root>, the script checks the repo it's in"
+else
+  fail "with no <root>, the script checks the repo it's in" "exit $STATUS, want 0"
+fi
+OUTPUT=""
+if awk '/^  markdownlint:/ { job = 1; next } /^  [a-z]/ { job = 0 } job && /run: bash \.github\/ci\/check-blog-posts\.sh$/ { found = 1 }
+  END { exit !found }' "$WORKFLOW"; then
+  pass "Lint Markdown's markdownlint job runs .github/ci/check-blog-posts.sh"
+else
+  fail "Lint Markdown's markdownlint job runs .github/ci/check-blog-posts.sh" "no such step in $WORKFLOW"
+fi
+if grep -qF -e "$SANDCASTLE" -e "$TICKETS" "$SCRIPT" 2> /dev/null; then
+  OUTPUT="$(grep -nF -e "$SANDCASTLE" -e "$TICKETS" "$SCRIPT")"
+  fail "check-blog-posts.sh holds no copy of config-pins' terms" "it names one"
+else
+  pass "check-blog-posts.sh holds no copy of config-pins' terms"
+fi
+
+echo
+echo "check blog posts: $PASSED passed, $FAILED failed"
+[[ $FAILED -eq 0 ]]

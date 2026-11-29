@@ -4,11 +4,15 @@
 		<OutputType>Exe</OutputType>
 		<!-- The same ID as UI's, so the AppHost's Auth0 parameters read the Auth0:* user secrets UI already uses. -->
 		<UserSecretsId>94491f6e-auth0-values-3ff40da38702</UserSecretsId>
+		<!-- ADR 0015: the build gets the Aspire CLI bundle (the dashboard and DCP) through `dnx aspire.cli@<the
+		     Aspire.Hosting.AppHost version>`, the same locally and in CI. Aspire 17's default (Path) uses any `aspire` CLI on
+		     PATH, of any version, and falls back to dnx only when there is none. -->
+		<AspireCliInvocationMode>DnxPinned</AspireCliInvocationMode>
 	</PropertyGroup>
 
 	<ItemGroup>
-		<!-- The build needs the Aspire CLI bundle (the dashboard and DCP): it uses the `aspire` CLI on PATH, or sets the
-		     matching one up with `dnx aspire.cli` when `dnx` is on PATH. -->
+		<!-- The build needs the Aspire CLI bundle, which it sets up with `dnx aspire.cli` (AspireCliInvocationMode above),
+		     so `dnx` must be on PATH. -->
 		<PackageReference Include="Aspire.Hosting.AppHost" />
 		<PackageReference Include="Aspire.Hosting.Dotnet" />
 	</ItemGroup>
