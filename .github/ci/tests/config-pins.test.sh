@@ -43,6 +43,8 @@ has .gitignore .squad/orchestration-log/ .squad/log/ .squad/decisions/inbox/ .sq
 result "D11: .gitignore keeps the Squad runtime block" $?
 has .markdownlint-cli2.jsonc '    ".squad/**",' '    ".github/skills/**",' '    ".github/agents/**",' '    ".claude/agents/**",'
 result "D11: markdownlint ignores the files Squad writes" $?
+has .markdownlint-cli2.jsonc '    "CLAUDE.md",'
+result "D11: markdownlint ignores the root CLAUDE.md, whose block Squad writes" $?
 has .yamllint.yml '  .squad/' '  .github/workflows/squad-heartbeat.yml' '  .github/workflows/squad-issue-assign.yml' \
   '  .github/workflows/squad-triage.yml' '  .github/workflows/sync-squad-labels.yml'
 result "D11: yamllint ignores .squad/ and the Squad workflows" $?
