@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <title>Auth0 Management</title>
-    <meta name="description" content="Auth0 Management, a Blazor Web App for Auth0 users and their roles: recent Releases and their release blog posts.">
+    <meta name="description" content="Blazor Server + .NET Aspire app for managing Auth0 users and role assignments: recent Releases and their release blog posts.">
     <style>
       :root {
         --bg: #ffffff;
@@ -118,7 +118,7 @@
         border-bottom: 0;
       }
 
-      /* Blog cards, written between the BLOGS_HTML markers by .github/scripts/ReleasePost.cs. */
+      /* Blog cards, written between the BLOGS_HTML markers by release_post.cs. */
       .post-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
@@ -203,9 +203,10 @@
     </style>
   </head>
   <body>
+    <main>
       <header>
         <h1>Auth0 Management</h1>
-        <p>A server-rendered Blazor Web App for viewing an Auth0 tenant's users and roles, and for assigning roles to users and removing them.</p>
+        <p>A Blazor Server and .NET Aspire app for managing Auth0 users and role assignments.</p>
         <nav>
           <a href="https://github.com/mpaulosky/Auth0_Management">Repository</a>
           <a href="https://github.com/mpaulosky/Auth0_Management/releases">Releases</a>
