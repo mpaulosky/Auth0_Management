@@ -11,9 +11,12 @@ the helpers the steps source; it isn't a step.
   when it ends.
 - `PREPUSH_FAST=1` asks for a fast variant. Each step decides what that means.
   It is honoured only on a run by hand.
-- Steps run only repo-owned tools and download nothing at push time, but for
-  the locked, hashed packages 20-prepare's `pnpm install` and 78-pytest's venv
-  install. A missing tool fails the step with an install hint.
+- Steps run the tools they need from `PATH` (dotnet, pnpm, python3,
+  shellcheck, shfmt, ruff, yamllint and so on) and install none of them. A
+  missing tool fails the step with an install hint.
+- Nothing is downloaded at push time except locked dependencies:
+  20-prepare's `pnpm install --frozen-lockfile` and 78-pytest's
+  `pip install --require-hashes` into `.venv-tests/`.
 
 ## The steps
 
