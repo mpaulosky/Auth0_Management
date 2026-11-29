@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- The command-line contract of the C# scripts in .github/scripts/: the recorded parity cases
+	     (.github/scripts/parity/<script>/<case>/), each run as a real process of its script against a fake gh (FakeGh/gh). Every
+	     entry file is built once with dotnet build and then run with dotnet run without a rebuild, so this project
+	     compiles none of the scripts' code and adds nothing to the repo's coverage figure (D6): its own assembly
+	     is the test assembly, which coverage leaves out. Linux and macOS only: the fake gh and the tree
+	     comparison need bash, jq, diff, cp and find, and a case's setup.sh needs git. -->
+	<PropertyGroup>
+		<!-- The scripts run on the SDK global.json names, so this project targets it too. -->
+		<TargetFramework>net11.0</TargetFramework>
+		<!-- Matches Scripts.Tests.Unit until the scripts' AnalysisMode=All follow-up: the harness is test code and
+		     has no public API to document. -->
+		<AnalysisMode>Default</AnalysisMode>
+		<GenerateDocumentationFile>false</GenerateDocumentationFile>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+		<!-- The report-trx option, the platform's TRX report, for running these suites by hand, for example to name a
+		     flaky test. The hook and CI write xunit's own TRX with the report-xunit-trx option. (XML comments cannot
+		     hold a double dash, so the options are named without theirs.) -->
+		<PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
+		<PackageReference Include="xunit.v3.mtp-v2" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Using Include="Xunit" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- The repository root, so the tests find the scripts, their parity cases and the fake gh beside the
+		     copy of the project they were built from. -->
+		<AssemblyMetadata Include="RepoRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))" />
+	</ItemGroup>
+
+</Project>

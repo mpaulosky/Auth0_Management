@@ -1,0 +1,6 @@
+#!/bin/sh
+# The gh PostClaudeReviewTests' FailingGh runs: each test links its own folder's gh to this file and writes the body to gh.sh
+# beside the link, which this sources with gh's arguments. The test host never opens this file for writing, so a process it forks
+# for a parallel test can't hold a write handle on it, and running it can't fail with ETXTBSY ("Text file busy").
+# shellcheck source=/dev/null
+. "$0.sh"
