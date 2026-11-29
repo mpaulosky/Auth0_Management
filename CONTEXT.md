@@ -66,7 +66,9 @@ _Avoid_: Superuser, owner
 
 **Role claim namespace**:
 The claim type that Auth0's Post-Login Action adds a user's roles under, so the app can read them as ASP.NET Core roles.
-It is a namespaced URL set in the `Auth0:RoleClaimType` setting, in the UI project's user-secrets, never a hard-coded value.
+It is a namespaced URL set in the `Auth0:RoleClaimType` setting, in the UI project's user-secrets. The code still falls back to the
+template's hard-coded URL when the setting is missing; removing that fallback is planned for the phase 7 rebrand (D10,
+[ADR 0010](docs/adr/0010-auth0-settings-live-in-the-ui-user-secrets.md)).
 _Avoid_: Roles claim, role URL
 
 ## App terms
