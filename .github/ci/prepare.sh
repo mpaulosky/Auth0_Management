@@ -17,6 +17,12 @@
 # workspace that lost src/UI fails here, by name, not in the middle of the
 # build (finding F1). Every test job builds the UI too, so `test` does the same.
 #
+# Both jobs then run expose-dnx.sh: the build job and every test job whose
+# project references the AppHost build it, and Aspire 17's AppHost build sets
+# up the Aspire CLI bundle with dnx, which isn't always on PATH. It changes
+# nothing where dnx or the aspire CLI already is, so a new test project that
+# builds the AppHost needs no change here.
+#
 # Without pnpm on PATH it runs `corepack enable pnpm` (the version comes from
 # packageManager in package.json) into "$RUNNER_TEMP/corepack-bin", and adds
 # that folder to "$GITHUB_PATH" for the later steps when it is set.
@@ -64,3 +70,5 @@ if [[ ! -f "$tailwind_cli" ]]; then
   echo "prepare.sh: pnpm install left no $tailwind_cli, so the UI build can't run Tailwind: pnpm-workspace.yaml must list src/UI under packages." >&2
   exit 1
 fi
+
+bash .github/ci/expose-dnx.sh

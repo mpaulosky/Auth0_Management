@@ -56,6 +56,12 @@ cat "$STUB_DIR/pnpm" > "$3/pnpm"
 chmod +x "$3/pnpm"
 STUB
   chmod +x "$REPO/stubs/pnpm" "$REPO/stubs/corepack"
+  # expose-dnx.sh beside the script: logs its run, and fails when FAIL_EXPOSE=1.
+  cat > "$REPO/.github/ci/expose-dnx.sh" << 'STUB'
+#!/usr/bin/env bash
+echo "expose-dnx @ $PWD" >> "$LOG"
+[[ "${FAIL_EXPOSE:-}" != 1 ]]
+STUB
   cp "$REPO/stubs/corepack" "$REPO/no-pnpm/corepack"
 }
 
@@ -66,7 +72,7 @@ run() {
   shift
   OUTPUT="$(cd "$REPO/src" && env -i HOME="$TMP" PATH="$path" LOG="$LOG" STUB_DIR="$REPO/stubs" \
     RUNNER_TEMP="${RUNNER_TEMP_CASE:-$REPO/runner-temp}" ${GITHUB_PATH_CASE:+GITHUB_PATH="$GITHUB_PATH_CASE"} \
-    ${FAIL_INSTALL:+FAIL_INSTALL=1} ${NO_TAILWIND:+NO_TAILWIND=1} \
+    ${FAIL_INSTALL:+FAIL_INSTALL=1} ${NO_TAILWIND:+NO_TAILWIND=1} ${FAIL_EXPOSE:+FAIL_EXPOSE=1} \
     bash "$REPO/.github/ci/prepare.sh" "$@" 2>&1)"
   STATUS=$?
 }
@@ -92,6 +98,22 @@ new_repo
 run "$REPO/stubs:$SYSBIN" test UI.Tests.E2E
 expect_status "test <name> succeeds" 0
 expect_log "test <name> runs a frozen pnpm install at the repo root" "pnpm install --frozen-lockfile @ $REPO"
+
+# Both jobs build the AppHost, whose build needs dnx or the aspire CLI on PATH, so both run expose-dnx.sh after the install.
+new_repo
+run "$REPO/stubs:$SYSBIN" build
+expect_log "build runs expose-dnx.sh at the repo root" "expose-dnx @ $REPO"
+new_repo
+run "$REPO/stubs:$SYSBIN" test UI.Tests.E2E
+expect_log "test <name> runs expose-dnx.sh at the repo root" "expose-dnx @ $REPO"
+new_repo
+FAIL_EXPOSE=1 run "$REPO/stubs:$SYSBIN" build
+FAIL_EXPOSE=""
+expect_status "a failed expose-dnx.sh fails the build job" 1
+new_repo
+FAIL_EXPOSE=1 run "$REPO/stubs:$SYSBIN" test UI.Tests.E2E
+FAIL_EXPOSE=""
+expect_status "a failed expose-dnx.sh fails a test job" 1
 
 # verifyDepsBeforeRun: error makes pnpm exec fail on stale node_modules, so the
 # install runs even when a Tailwind CLI is already installed (it may be stale).
