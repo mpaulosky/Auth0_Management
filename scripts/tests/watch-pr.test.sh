@@ -436,7 +436,6 @@ check "several reasons: exit 0" status_is 0
 # ---------------------------------------------------------------------------
 
 for body in $'<!-- sandcastle:pr -->\nCloses #1' "<!-- sandcastle:approved-head $SHA -->"; do
-  label="${body%%$'\n'*}"
   new_repo
   thread false "$OWNER" "$body"
   run --once 7

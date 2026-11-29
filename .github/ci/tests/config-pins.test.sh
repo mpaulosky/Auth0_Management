@@ -34,7 +34,10 @@ unnamed() {
   local text="$1" hits
   shift
   hits="$(git -C "$ROOT" grep -lF -- "$text" -- . ':!.squad' ':!.claude' "${@/#/:!}" || true)"
-  [[ -z "$hits" ]] || { echo "     named in: ${hits//$'\n'/ }"; return 1; }
+  [[ -z "$hits" ]] || {
+    echo "     named in: ${hits//$'\n'/ }"
+    return 1
+  }
 }
 
 [[ "$(tr -d '[:space:]' < "$ROOT/.github/ci/coverage-threshold")" == 95 ]]
