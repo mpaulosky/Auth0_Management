@@ -25,6 +25,13 @@ internal static class WindowsPathRule
 
 	internal const int MaxTrackedPathLength = MaxPathLength - CloneRootBudget;
 
+	// Git for Windows makes each folder with CreateDirectoryW, whose limit is shorter: compat/mingw.c's mingw_mkdir
+	// passes a max_path of 248 ("CreateDirectoryW path limit is 248 (MAX_PATH - 8.3 file name)"). A folder holding a
+	// short file can pass the file limit and still be too long to create.
+	internal const int MaxDirectoryPathLength = 248;
+
+	internal const int MaxTrackedDirectoryLength = MaxDirectoryPathLength - CloneRootBudget;
+
 	// CON, PRN, AUX, NUL, COM1-9 and LPT1-9 with the superscript ¹ ² ³ forms Windows reserves too, and the console's
 	// CONIN$ and CONOUT$ (Git for Windows refuses those as well). A name is reserved whatever its case and extension:
 	// con.txt and Nul.json are devices, not files.
@@ -53,9 +60,36 @@ internal static class WindowsPathRule
 			}
 		}
 
+		violations.AddRange(DirectoryLengthViolations(all));
 		violations.AddRange(CaseCollisions(all));
 
 		return violations;
+	}
+
+	// Each folder above a tracked path, once however many files it holds, that is too long for CreateDirectoryW once
+	// the clone's root is in front of it.
+	private static IEnumerable<string> DirectoryLengthViolations(IEnumerable<string> paths)
+	{
+		HashSet<string> seen = new(StringComparer.Ordinal);
+
+		foreach (string path in paths)
+		{
+			for (int index = MaxTrackedDirectoryLength + 1; index < path.Length; index++)
+			{
+				if (path[index] != '/')
+				{
+					continue;
+				}
+
+				string directory = path[..index];
+
+				if (seen.Add(directory))
+				{
+					yield return
+						$"{directory}: is a folder of {directory.Length} characters, over {MaxTrackedDirectoryLength} (CreateDirectoryW's {MaxDirectoryPathLength} less {CloneRootBudget} for the clone's root)";
+				}
+			}
+		}
 	}
 
 	private static IEnumerable<string> NameViolations(string path)
