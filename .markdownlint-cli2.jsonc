@@ -33,6 +33,9 @@
     // this repo's Markdown rules (D11).
     "CLAUDE.md",
     // Claude Code's own worktrees, which the primary checkout may hold.
-    ".claude/worktrees/**"
+    ".claude/worktrees/**",
+    // The script parity cases' fixtures: a case's files are compared byte for
+    // byte with what a script writes, so a fix here would break its case.
+    "tests/Scripts.Tests.Integration/Cases/**"
   ]
 }
