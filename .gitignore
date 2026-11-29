@@ -455,3 +455,5 @@ docs/coverage/
 .squad/.cache/
 # Squad: SubSquad activation file (local to this machine)
 .squad-workstream
+# Squad: `squad upgrade` writes a backup beside each customized file it replaces
+*.local-backup

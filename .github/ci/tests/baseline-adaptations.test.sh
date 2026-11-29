@@ -27,7 +27,7 @@ has() {
 
 [[ "$(tr -d '[:space:]' < "$ROOT/.github/ci/coverage-threshold")" == 95 ]]
 result "D6: .github/ci/coverage-threshold is 95" $?
-has .gitignore .squad/orchestration-log/ .squad/log/ .squad/decisions/inbox/ .squad/sessions/ .squad-workstream
+has .gitignore .squad/orchestration-log/ .squad/log/ .squad/decisions/inbox/ .squad/sessions/ .squad-workstream "*.local-backup"
 result "D11: .gitignore keeps the Squad runtime block" $?
 has .markdownlint-cli2.jsonc '    ".squad/**",' '    ".github/skills/**",' '    ".github/agents/**",' '    ".claude/agents/**",'
 result "D11: markdownlint ignores the Squad-owned files" $?
