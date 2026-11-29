@@ -362,7 +362,8 @@ jobs:
         run: python -m pytest .github/scripts/tests
 
   # Tests for .github/hooks/pre-commit and .github/hooks/pre-push (its guards
-  # and step runner), with stubbed tools and fake steps, for
+  # and step runner) with fake steps, for the steps in .github/hooks/pre-push.d/
+  # with stubbed tools (the suite needs jq, which ubuntu-latest has), for
   # .github/ci/check-coverage.sh, and for scripts/check-branch-name.sh, check-pr-title.sh,
   # sync-copilot-review.sh, watch-pr.sh, cleanup.sh, work-issue.sh,
   # lint-edited-file.sh and check-git-hooks.sh. Also not a required status check.
@@ -391,6 +392,10 @@ jobs:
 
       - name: Run pre-push hook tests
         run: bash .github/hooks/tests/pre-push.test.sh
+
+      # Each pre-push.d step run in a throwaway repo with stub dotnet, pnpm and linters, so no SDK or linter is needed here.
+      - name: Run pre-push step tests
+        run: bash .github/hooks/tests/pre-push.d.test.sh
 
       - name: Run pre-commit hook tests
         run: bash .github/hooks/tests/pre-commit.test.sh
