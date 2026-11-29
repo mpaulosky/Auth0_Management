@@ -1435,7 +1435,8 @@ test("says so when review:claude is on but Claude Review won't review the head",
   const dependabot = await check("Dependabot's PR", [run("dependabot[bot]", "skipped")], false, {
     pr: readyPr({ copilotReviews: DECLINED, labels: labelled(CLAUDE_LABEL), author: { login: "dependabot[bot]" } })
   });
-  assert.deepEqual(dependabot.runRequests, []);
+  // Only Dependabot Auto-Merge's runs are read, for the hold.
+  assert.deepEqual(dependabot.runRequests.filter((request) => request.workflow_id === "claude-review.yml"), []);
   assert.ok(dependabot.logs.some((line) => line.startsWith("notice: PR #7") && line.includes("by hand")), dependabot.logs.join("\n"));
 });
 
