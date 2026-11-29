@@ -2,7 +2,8 @@
 
 dependabot/fetch-metadata reads the PR's update-type, the highest semver change across every dependency in it, so one major
 update in a grouped PR holds the whole PR. Arming is allowed by name (patch, minor), so an empty or unknown update-type holds the
-PR too. Aspire's major updates are also ignored in .github/dependabot.yml until ADR 0004's retarget moves Aspire 17 by hand.
+PR too. Aspire's major updates are no longer ignored in .github/dependabot.yml: Aspire 17 is in (ADR 0015), so a future
+Aspire major reaches a PR and waits for a person like any other.
 """
 
 import json
@@ -91,7 +92,12 @@ def test_a_major_update_is_never_armed():
     assert "semver-major" not in arming_step()["if"]
 
 
-def test_aspire_major_updates_are_ignored_until_the_adr_0004_retarget():
+def test_aspire_major_updates_are_not_ignored_now_that_aspire_17_is_in():
+    # ADR 0015 (docs/adr/0015-aspire-17-moves-before-the-net-11-retarget.md) moved Aspire to 17 ahead of the net11 retarget,
+    # so the ignore that held its majors back is gone. An ignore with no update-types holds every version, majors included.
     nuget = [block for block in load(DEPENDABOT)["updates"] if block["package-ecosystem"] == "nuget"]
     assert len(nuget) == 1, nuget
-    assert {"dependency-name": "Aspire.*", "update-types": ["version-update:semver-major"]} in nuget[0].get("ignore", [])
+    holding = [entry for entry in nuget[0].get("ignore") or []
+               if str(entry.get("dependency-name", "")).lower().startswith("aspire")
+               and ("update-types" not in entry or "version-update:semver-major" in entry["update-types"])]
+    assert holding == [], f"Aspire major updates are still ignored: {holding}"
