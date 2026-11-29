@@ -1,4 +1,4 @@
-# 0004. The local gate mirrors CI and runs on every push
+# 0009. The local gate mirrors CI and runs on every push
 
 - **Status:** Accepted
 - **Date:** 2026-11-28

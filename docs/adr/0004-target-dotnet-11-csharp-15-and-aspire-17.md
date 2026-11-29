@@ -1,4 +1,4 @@
-# 0002. Target .NET 11 and C# 15, with Aspire 17
+# 0004. Target .NET 11 and C# 15, with Aspire 17
 
 - **Status:** Accepted (the retarget is planned, not yet done)
 - **Date:** 2026-11-28
