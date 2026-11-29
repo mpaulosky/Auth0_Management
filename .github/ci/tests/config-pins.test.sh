@@ -52,6 +52,9 @@ grep -q '^\[{\.squad/\*\*,' "$ROOT/.editorconfig"
 result "D11: .editorconfig leaves the files Squad writes alone" $?
 [[ ! -e "$ROOT/.github/workflows/sandcastle.yml" ]]
 result "D4: there is no Sandcastle workflow" $?
+# The two suites that check a Sandcastle label or marker now means nothing are the only ones left to name it.
+unnamed Sandcastle .github/ci/tests/config-pins.test.sh scripts/tests/watch-pr.test.sh
+result "D4: nothing else tracked names Sandcastle" $?
 gone scripts/gate.sh .github/ci/gate-checks.sh .github/ci/tests/gate-checks.test.sh
 result "no scripts/gate.sh or gate-checks.sh: .github/hooks/pre-push runs the local checks" $?
 unnamed gate.sh .github/ci/tests/config-pins.test.sh
