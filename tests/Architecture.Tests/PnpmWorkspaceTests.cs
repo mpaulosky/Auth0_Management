@@ -55,6 +55,20 @@ public class PnpmWorkspaceTests
 	}
 
 	[Fact]
+	public void PnpmWorkspaceYaml_VerifyDepsBeforeRun_IsError()
+	{
+		// Arrange
+		PnpmYaml workspace = ReadYaml("pnpm-workspace.yaml");
+
+		// Act
+		string? verifyDepsBeforeRun = workspace.FindScalar("verifyDepsBeforeRun");
+
+		// Assert
+		verifyDepsBeforeRun.Should().Be("error",
+			"UI.csproj runs 'pnpm exec tailwindcss' before these tests read pnpm-lock.yaml; unless pnpm fails on stale dependencies, it silently reinstalls and rewrites a stale lockfile, so the lockfile tests below can never fail in a normal 'dotnet test'");
+	}
+
+	[Fact]
 	public void PnpmLockYaml_UiImporterTailwindCli_SpecifierMatchesPackageJson()
 	{
 		// Arrange
