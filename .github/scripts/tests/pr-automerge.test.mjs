@@ -329,6 +329,10 @@ async function evaluate(pr, events = [], options = {}) {
     claudeRuns = [],
     claudeRunsTotal,
     claudeRunsError,
+    // Dependabot Auto-Merge's runs for the asked head ({ status, conclusion }), and an error reading them. Unset,
+    // one completed run: the arming run for the head has finished.
+    dependabotRuns,
+    dependabotRunsError,
     // Every workflow run for the head, whatever its workflow, as
     // actions.listWorkflowRunsForRepo reads them ({ status, ... }), filtered by
     // the request's head_sha and status.
@@ -739,6 +743,14 @@ async function evaluate(pr, events = [], options = {}) {
   rest.actions = {
     listWorkflowRuns: viaToken("actions.listWorkflowRuns", async (params) => {
       runRequests.push(params);
+      if (params.workflow_id === "dependabot-auto-merge.yml") {
+        if (dependabotRunsError) {
+          throw dependabotRunsError;
+        }
+        const runs = (dependabotRuns ?? [{ status: "completed", conclusion: "success" }])
+          .map((run, i) => ({ id: 500 + i, head_sha: params.head_sha, path: ".github/workflows/dependabot-auto-merge.yml", ...run }));
+        return { data: { total_count: runs.length, workflow_runs: runs } };
+      }
       if (claudeRunsError) {
         throw claudeRunsError;
       }
@@ -4143,6 +4155,113 @@ test("doesn't hold Dependabot's PR that auto-merge is armed on", async () => {
       assert.deepEqual(merges, [], `${login}, ${mergeStateStatus}`);
     }
   }
+});
+
+// ── The hold waits for Dependabot Auto-Merge, and is taken down once armed ──
+// dependabot-auto-merge.yml arms a patch or minor PR from its own run, which
+// takes some seconds after the PR opens or gets a new head (a Dependabot
+// rebase can drop the armed request). A run that read the PR before the
+// arming landed would post a permanent hold comment on a PR that then merges
+// itself. So the hold comment waits until that workflow's runs for the head
+// have finished, and reads the PR again before posting. A hold comment on a
+// PR seen armed later is deleted, so a later disarm holds it again.
+const DEPENDABOT_REQUEST = (request) => request.workflow_id === "dependabot-auto-merge.yml";
+
+function assertWaited(result, label) {
+  const why = `${label}\n${result.logs.join("\n")}`;
+  assert.deepEqual(result.holdPosts, [], why);
+  assert.deepEqual(result.merges, [], why);
+  assert.deepEqual(result.updates, [], why);
+  assert.deepEqual(result.posted, [], why);
+  assert.deepEqual(result.requests, [], why);
+  assert.deepEqual(result.asked, [], why);
+  assert.deepEqual(result.exhaustionPosts, [], why);
+  assert.ok(!result.logs.some((line) => line.startsWith("failed: ")), why);
+}
+
+test("posts no hold comment while Dependabot Auto-Merge hasn't finished with the head", async () => {
+  for (const dependabotRuns of [[], [{ status: "queued" }], [{ status: "in_progress" }],
+    [{ status: "completed", conclusion: "success" }, { status: "waiting" }]]) {
+    for (const push of [false, true]) {
+      const result = await evaluate(unarmedDependabotPr("dependabot[bot]"), [], { prCommits: DEPENDABOT_COMMITS, dependabotRuns, push });
+      const label = `${JSON.stringify(dependabotRuns)}, push ${push}`;
+      assertWaited(result, label);
+      assert.deepEqual(result.runRequests.filter(DEPENDABOT_REQUEST).map((request) => request.head_sha), [HEAD], label);
+      assert.ok(result.logs.some((line) => line.includes("PR #7") && line.includes("Dependabot Auto-Merge")), `${label}\n${result.logs.join("\n")}`);
+    }
+  }
+});
+
+test("posts no hold comment when auto-merge is armed while the hold is decided", async () => {
+  // autoMergeRequest is null on the reads before the run check and set on the one after it.
+  const armed = unarmedDependabotPr("dependabot", { autoMergeRequest: { enabledAt: "now" } });
+  for (const snapshots of [[unarmedDependabotPr("dependabot"), unarmedDependabotPr("dependabot"), armed]]) {
+    const result = await evaluate(snapshots, [], { prCommits: DEPENDABOT_COMMITS });
+    assertWaited(result, `${snapshots.length} reads`);
+    assert.deepEqual(result.deletedComments, []);
+  }
+});
+
+test("posts no hold comment when the PR's head moved while the hold is decided", async () => {
+  const moved = unarmedDependabotPr("dependabot", { headRefOid: "def456" });
+  const result = await evaluate([unarmedDependabotPr("dependabot"), unarmedDependabotPr("dependabot"), moved], [], { prCommits: DEPENDABOT_COMMITS });
+  assertWaited(result, "moved head");
+});
+
+test("posts no hold comment when Dependabot Auto-Merge's runs can't be read, and still doesn't merge", async () => {
+  const result = await evaluate(unarmedDependabotPr("dependabot"), [], {
+    prCommits: DEPENDABOT_COMMITS,
+    dependabotRunsError: Object.assign(new Error("Server Error"), { status: 500 })
+  });
+  assertWaited(result, "unreadable runs");
+  assert.ok(result.logs.some((line) => line.startsWith("warning: Couldn't read Dependabot Auto-Merge's runs")), result.logs.join("\n"));
+});
+
+test("holds once Dependabot Auto-Merge has finished with the head and left it unarmed, whatever its conclusion", async () => {
+  for (const conclusion of ["success", "skipped", "failure", "cancelled"]) {
+    const result = await evaluate(unarmedDependabotPr("dependabot"), [], { prCommits: DEPENDABOT_COMMITS, dependabotRuns: [{ status: "completed", conclusion }] });
+    assertHeld(result, conclusion);
+  }
+});
+
+test("takes the hold comment down once auto-merge is armed, and holds again when it's disarmed", async () => {
+  const record = { ...holdNodeBy(ACTIONS), databaseId: 4242 };
+  for (const mergeStateStatus of ["CLEAN", "BEHIND"]) {
+    const armed = dependabotPr({ mergeStateStatus, comments: commentsOf(askedBy("stranger", 90, "hi"), record) });
+    const result = await evaluate(armed, [], { prCommits: DEPENDABOT_COMMITS });
+    const why = `${mergeStateStatus}\n${result.logs.join("\n")}`;
+    assert.deepEqual(result.deletedComments, [{ owner: OWNER, repo: "demo", comment_id: 4242 }], why);
+    assert.deepEqual(result.holdPosts, [], why);
+    assert.deepEqual(result.merges, [], why);
+  }
+  // Disarmed, with the record gone: held again.
+  assertHeld(await evaluate(unarmedDependabotPr("dependabot"), [], { prCommits: DEPENDABOT_COMMITS }), "disarmed");
+});
+
+test("takes down only github-actions' hold comment, and reads nothing more for an armed PR without one", async () => {
+  for (const other of ["stranger", POSTER, null]) {
+    const armed = dependabotPr({ mergeStateStatus: "CLEAN", comments: commentsOf({ ...holdNodeBy(other), databaseId: 4243 }) });
+    const result = await evaluate(armed, [], { prCommits: DEPENDABOT_COMMITS });
+    assert.deepEqual(result.deletedComments, [], `${other}\n${result.logs.join("\n")}`);
+    assert.deepEqual(result.commentRequests, [], `${other}`);
+  }
+});
+
+test("finds a hold comment to take down past the last 100 comments, and a failed delete only warns", async () => {
+  const filler = Array.from({ length: 149 }, (_, i) => ({ id: i + 1, user: { login: "stranger" }, body: `comment ${i}` }));
+  const armed = dependabotPr({ mergeStateStatus: "CLEAN", comments: { totalCount: 150, nodes: [] } });
+  const held = { id: 4244, ...holdCommentBy("github-actions[bot]") };
+  const result = await evaluate(armed, [], { prCommits: DEPENDABOT_COMMITS, comments: [held, ...filler] });
+  assert.deepEqual(result.deletedComments, [{ owner: OWNER, repo: "demo", comment_id: 4244 }], result.logs.join("\n"));
+
+  const failed = await evaluate(armed, [], {
+    prCommits: DEPENDABOT_COMMITS,
+    comments: [held, ...filler],
+    deleteCommentError: Object.assign(new Error("Server Error"), { status: 500 })
+  });
+  assert.deepEqual(failed.merges, []);
+  assert.ok(failed.logs.some((line) => line.startsWith("warning: Couldn't take down PR #7's hold comment")), failed.logs.join("\n"));
+  assert.ok(!failed.logs.some((line) => line.startsWith("failed: ")), failed.logs.join("\n"));
 });
 
 test("asks again while GitHub still computes the merge state", async () => {
