@@ -412,6 +412,9 @@ test-output.txt
 .pytest_cache/
 .directory
 
+# The pre-push hook's 78-pytest step builds the Python tests' venv here, one per worktree
+.venv-tests/
+
 # Aspire CLI local settings; the shared settings live in aspire.config.json
 .aspire/
 
