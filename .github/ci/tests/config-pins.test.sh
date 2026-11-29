@@ -67,6 +67,14 @@ gone .github/scripts/release_queue.py .github/scripts/draft_release.py .github/s
 result "no Python copies of the C# scripts" $?
 gone GitVersion.yml
 result "no GitVersion.yml: release.yml computes the version from the semver: labels" $?
+[[ -f "$ROOT/docs/.nojekyll" && -f "$ROOT/docs/blogs/README.md" ]]
+result "docs/: .nojekyll and the blog index the release workflow writes to" $?
+has docs/index.html '        <!-- RELEASES_HTML_START -->' '        <!-- RELEASES_HTML_END -->' \
+  '        <!-- BLOGS_HTML_START -->' '        <!-- BLOGS_HTML_END -->'
+result "docs/index.html has the RELEASES_HTML and BLOGS_HTML markers ReleasePost.cs fills" $?
+awk '/^\[/ { in_section = ($0 == "[docs/index.html]") } in_section && $0 == "indent_style = space" { found = 1 } END { exit !found }' \
+  "$ROOT/.editorconfig"
+result ".editorconfig indents docs/index.html with spaces, as ReleasePost.cs writes it" $?
 
 echo
 echo "config pins: $PASSED passed, $FAILED failed"
