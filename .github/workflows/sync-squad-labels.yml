@@ -1,3 +1,4 @@
+---
 name: Sync Squad Labels
 
 on:
@@ -11,18 +12,24 @@ concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: true
 
-permissions:
-  issues: write
-  contents: read
+# No workflow-wide token permissions; the job declares only what it needs.
+permissions: {}
 
 jobs:
   sync-labels:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read # check out .squad/team.md
+      issues: write # create and update repository labels
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Read-only use of the checkout: nothing pushes, so do not leave
+          # the token in .git/config.
+          persist-credentials: false
 
       - name: Parse roster and sync labels
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 #v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const fs = require('fs');
