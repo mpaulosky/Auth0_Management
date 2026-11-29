@@ -17,12 +17,13 @@ repos each moved to Aspire 17 by itself, migrating straight off the deprecated A
 
 Split the move into two chores, in this order:
 
-1. **Aspire 17 (#24, `chore/aspire-17`), on `net10.0`.** `Aspire.Hosting.AppHost` and `Aspire.Hosting.Testing` move to 17.0.0. The AppHost
-   becomes a `Microsoft.NET.Sdk` project that registers the UI with `AddDotnetProject` from `Aspire.Hosting.Dotnet`. The build gets the
-   Aspire CLI bundle through `dnx`, which `.github/ci/expose-dnx.sh` puts on `PATH` in CI. Nothing is suppressed: the migration off
-   `Aspire.AppHost.Sdk` and `AddProject` is part of this chore, not a later one. Dependabot's ignore of `Aspire.*` major updates, which
-   only waited for this move, is removed after it.
-2. **.NET 11 and C# 15 (`chore/upgrade-net11`), afterwards.** Every project moves to `net11.0` and C# 15, dropping the explicit
+1. **Aspire 17, on `net10.0` (done: #24, merged as `9588144`).** `Aspire.Hosting.AppHost` and `Aspire.Hosting.Testing` moved to 17.0.0.
+   The AppHost became a `Microsoft.NET.Sdk` project that registers the UI with `AddDotnetProject` from `Aspire.Hosting.Dotnet`. The build
+   gets the Aspire CLI bundle through `dnx`, which `.github/ci/expose-dnx.sh` puts on `PATH` in CI. Nothing is suppressed: the migration
+   off `Aspire.AppHost.Sdk` and `AddProject` was part of this chore, not a later one.
+   Dependabot's ignore of `Aspire.*` major updates only waited for this move. It is still in `.github/dependabot.yml`, and a separate
+   chore (`chore/remove-aspire-ignore`) removes it.
+2. **.NET 11 and C# 15 (`chore/upgrade-net11`), next.** Every project moves to `net11.0` and C# 15, dropping the explicit
    `LangVersion`, with the `Microsoft.AspNetCore.*` 11.0.0 packages and a test that pins the target framework.
 
 Both still come before any Auth0 feature work. The rest of ADR 0004 stands.
@@ -30,6 +31,7 @@ Both still come before any Auth0 feature work. The rest of ADR 0004 stands.
 ## Consequences
 
 - No deprecation suppression is added or tracked; ADR 0004's consequence about scoped suppressions no longer applies.
-- Aspire's major updates reach Dependabot again once its ignore is removed. They are never auto-merged, so each one is reviewed by hand.
+- Aspire's major updates reach Dependabot again once `chore/remove-aspire-ignore` merges. `dependabot-auto-merge.yml` never arms auto-merge for them,
+  and `pr-automerge.yml` holds them for a person once #35 merges, so each one is reviewed by hand; the ignore comes off only after #35.
 - The framework pin test comes with the .NET 11 chore, not with #24.
 - Until the .NET 11 chore lands, the projects stay on `net10.0` while `global.json` pins the 11.0.100 SDK.
