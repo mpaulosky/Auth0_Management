@@ -56,6 +56,12 @@ updates:
     # one is usually caught upstream before it reaches a PR here.
     cooldown:
       default-days: 7
+    # ADR 0004 moves Aspire to 17 by hand with the net11.0 retarget (phase 6a),
+    # which removes this ignore. Until then it also holds back any Aspire
+    # security update that needs a major version.
+    ignore:
+      - dependency-name: "Aspire.*"
+        update-types: ["version-update:semver-major"]
     labels:
       - "nuget"
       - "dependencies"
