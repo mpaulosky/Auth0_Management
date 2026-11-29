@@ -79,6 +79,29 @@ unnamed "overwritten on every Apply" .github/ci/tests/config-pins.test.sh
 result "nothing tracked says an Apply overwrites it" $?
 unnamed "Seed file" .github/ci/tests/config-pins.test.sh
 result "nothing tracked calls itself a Seed file" $?
+gone .security
+result "no .security/: the repo has no review script to keep a record of findings" $?
+! grep -qF .security "$ROOT/.gitignore"
+result ".gitignore has no .security/ rule" $?
+unnamed .security/ .github/ci/tests/config-pins.test.sh
+result "nothing tracked names .security/" $?
+unnamed TEMPLATE_COPY .github/ci/tests/config-pins.test.sh
+result "nothing tracked names TEMPLATE_COPY" $?
+unnamed template/owned .github/ci/tests/config-pins.test.sh
+result "nothing tracked names a template/owned/ path" $?
+unnamed "identical cop" .github/ci/tests/config-pins.test.sh
+result "Claude Review leaves out no identical copies of a Template file" $?
+unnamed re-Apply .github/ci/tests/config-pins.test.sh
+result "nothing tracked names a re-Apply" $?
+unnamed reapply.sh .github/ci/tests/config-pins.test.sh
+result "nothing tracked names reapply.sh" $?
+unnamed references/tokens.md .github/ci/tests/config-pins.test.sh
+result "nothing tracked points at the skill's references/tokens.md" $?
+unnamed .sandcastle/ .github/ci/tests/config-pins.test.sh .github/scripts/tests/test_check_gh_repo.py
+result "nothing tracked names .sandcastle/ but a test_check_gh_repo.py fixture" $?
+! grep -q Template "$ROOT/.github/workflows/claude-review.yml" "$ROOT/.github/workflows/pr-automerge.yml" \
+  "$ROOT/scripts/tests/lint-edited-file.test.sh"
+result "claude-review.yml, pr-automerge.yml and lint-edited-file.test.sh name no Template" $?
 gone GitVersion.yml
 result "no GitVersion.yml: release.yml computes the version from the semver: labels" $?
 [[ -f "$ROOT/docs/.nojekyll" && -f "$ROOT/docs/blogs/README.md" ]]
