@@ -2,8 +2,8 @@ using System.Diagnostics;
 
 namespace Baseline.Tests;
 
-// test_release_post.py's two tests that time the scanning: test_scanning_stays_linear_in_nesting_depth_and_length and the code-finding
-// one. They measure wall-clock time, so they run alone, after the parallel tests: beside them, the suite's other tests (and their
+// ReleasePost's two tests that time the scanning: one by nesting depth and length, and one of the code finding.
+// They measure wall-clock time, so they run alone, after the parallel tests: beside them, the suite's other tests (and their
 // garbage collections, which pause every thread) stretch one run of a pair and not the other, and a linear scan read as quadratic.
 [CollectionDefinition(nameof(ReleasePostTimingTests), DisableParallelization = true)]
 public sealed class ReleasePostTimingCollection;

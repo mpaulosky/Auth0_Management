@@ -1,10 +1,10 @@
 namespace Baseline.Tests;
 
-// This repo's .github/scripts/LoadTestEnv.cs: test_load_test_env.py's tests, one method each (renamed to Method_Scenario_Expected here), with
-// the same cases and assertions. In the scripts' namespace, Baseline, beside their Script and Arguments.
+// Tests of this repo's .github/scripts/LoadTestEnv.cs, one method each (named Method_Scenario_Expected).
+// In the scripts' namespace, Baseline, beside their Script and Arguments.
 public sealed class LoadTestEnvTests : IDisposable
 {
-	// pytest's tmp_path: a folder of the test's own, removed when it ends.
+	// A folder of the test's own, removed when it ends.
 	readonly string tmp = Directory.CreateTempSubdirectory("load-test-env.").FullName;
 
 	public void Dispose() => Directory.Delete(tmp, true);

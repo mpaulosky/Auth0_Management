@@ -2,15 +2,15 @@ using System.Text.Json;
 
 namespace Baseline.Tests;
 
-// This repo's .github/scripts/DiscoverTests.cs: test_discover_tests.py's tests, one method each (renamed to Method_Scenario_Expected here), with
-// the same cases and assertions, on throwaway folders. In the scripts' namespace, Baseline, beside their Script and Arguments.
+// Tests of this repo's .github/scripts/DiscoverTests.cs, one method each (named Method_Scenario_Expected), on throwaway folders.
+// In the scripts' namespace, Baseline, beside their Script and Arguments.
 public sealed class DiscoverTestsTests : IDisposable
 {
 	const string True = "<IsTestProject>true</IsTestProject>";
 
 	const string ImportParent = "<Import Project=\"$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))\" />";
 
-	// pytest's tmp_path: a folder of the test's own, removed when it ends.
+	// A folder of the test's own, removed when it ends.
 	readonly string tmp = Directory.CreateTempSubdirectory("discover-tests.").FullName;
 
 	public void Dispose() => Directory.Delete(tmp, true);
@@ -139,7 +139,7 @@ public sealed class DiscoverTestsTests : IDisposable
 	[Fact]
 	public void IsTestProject_ConditionalSetting_AppliesOnlyWhereTheConditionHolds()
 	{
-		// Blazor-Server's root Directory.Build.props.
+		// A root Directory.Build.props that sets IsTestProject only for projects whose names contain .Tests.
 		PropsFile(tmp, "", When("$(MSBuildProjectName.Contains('.Tests'))", True));
 		Project(tmp, "Domain.Tests.Unit");
 		Project(tmp, "TestingSupport.Library");

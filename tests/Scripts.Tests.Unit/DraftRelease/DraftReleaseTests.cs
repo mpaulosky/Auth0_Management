@@ -2,14 +2,14 @@ using System.Numerics;
 
 namespace Baseline.Tests;
 
-// This repo's .github/scripts/DraftRelease.cs: test_draft_release.py's tests, one method each (renamed to Method_Scenario_Expected here), with
-// the same cases and assertions, and the port's own after them. In the scripts' namespace, Baseline, beside their Script and Arguments. The
+// Tests of this repo's .github/scripts/DraftRelease.cs, one method each (named Method_Scenario_Expected): the script's behaviour first,
+// then tests that only the C# port needs. In the scripts' namespace, Baseline, beside their Script and Arguments. The
 // tests that hold the markers to the planner's source_pr_of() ask ReleasePost.cs, which release_queue.cs reads them with.
 public sealed class DraftReleaseTests : IDisposable
 {
 	const string Notes = "Source PR: #15\nSource PR URL: https://example.test/pull/15";
 
-	// pytest's tmp_path: a folder of the test's own, removed when it ends.
+	// A folder of the test's own, removed when it ends.
 	readonly string tmp = Directory.CreateTempSubdirectory("draft-release.").FullName;
 
 	public void Dispose() => Directory.Delete(tmp, true);

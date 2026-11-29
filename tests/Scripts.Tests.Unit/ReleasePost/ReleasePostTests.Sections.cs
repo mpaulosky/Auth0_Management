@@ -3,9 +3,9 @@ using System.Text.RegularExpressions;
 
 namespace Baseline.Tests;
 
-// test_release_post.py's tests from the deterministic sections through the README's releases section: render_post, nest_headings and
+// ReleasePost from the deterministic sections through the README's releases section: render_post, nest_headings and
 // the section readers, the commits and files sections, the diff, the marker rewriting, the docs/README.md links and the blog post cards.
-// test_scanning_stays_linear_in_nesting_depth_and_length is in ReleasePostTimingTests.cs, which runs alone; its shapes are here.
+// The nesting-depth timing test is in ReleasePostTimingTests.cs, which runs alone; its shapes are here.
 public sealed partial class ReleasePostTests
 {
 	// Deterministic sections
@@ -218,7 +218,7 @@ public sealed partial class ReleasePostTests
 		Assert.EndsWith("- ### Context", ReleasePost.NestHeadings(string.Concat(Enumerable.Repeat("- ", 1100)) + "# Context"));
 	}
 
-	// The pytest's shape lambdas, by their index: ReleasePostTimingTests times them.
+	// The nesting shapes, by their index: ReleasePostTimingTests times them.
 	internal static readonly Func<int, string>[] Shapes =
 	[
 		n => Times("- ", n) + "# Context",
@@ -456,7 +456,7 @@ public sealed partial class ReleasePostTests
 		Assert.Contains($"<p class=\"post-source\"><a href=\"https://github.com/{Repo}/pull/42\">PR #42</a></p>", index);
 	}
 
-	// docs/README.md links (from TicketManager #104)
+	// docs/README.md links
 
 	[Theory]
 	// A docs/ prefix is dropped; the docs folder itself becomes ./

@@ -2,8 +2,8 @@ using System.Diagnostics;
 
 namespace Baseline.Tests;
 
-// This repo's .github/scripts/DetectChanges.cs: test_detect_changes.py's tests, one method each (renamed to Method_Scenario_Expected here), with
-// the same cases and assertions, on throwaway git repos. In the scripts' namespace, Baseline, beside their Script and Arguments.
+// Tests of this repo's .github/scripts/DetectChanges.cs, one method each (named Method_Scenario_Expected), on throwaway git repos.
+// In the scripts' namespace, Baseline, beside their Script and Arguments.
 public class DetectChangesTests
 {
 	const string ActionsBranch = "dependabot/github_actions/all-actions-1a2b3c";

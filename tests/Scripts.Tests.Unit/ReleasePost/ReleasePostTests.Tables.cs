@@ -6,8 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace Baseline.Tests;
 
-// test_release_post.py from test_readme_legacy_dev_blog_block_is_removed to test_an_oversized_character_reference_is_sanitized_not_fatal:
-// the README and blog tables, the blog cards and excerpts, the post's content and the AI summary, and the untrusted Markdown.
+// ReleasePost's README and blog tables, the blog cards and excerpts, the post's content and the AI summary, and the untrusted Markdown.
 public sealed partial class ReleasePostTests
 {
 	[Fact]
@@ -257,7 +256,7 @@ public sealed partial class ReleasePostTests
 		Assert.DoesNotContain("+lock", prompt);
 	}
 
-	// The errors urlopen raised in the pytest, as the .NET exceptions that stand for them.
+	// The errors urlopen can raise, as the .NET exceptions that stand for them.
 	static Exception ApiError(string error) => error switch
 	{
 		// urllib.error.HTTPError("https://api.anthropic.com/v1/messages", 529, "Overloaded", {}, None)

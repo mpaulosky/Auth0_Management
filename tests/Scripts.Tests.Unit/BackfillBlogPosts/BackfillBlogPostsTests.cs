@@ -4,14 +4,14 @@ using System.Text.Json.Nodes;
 
 namespace Baseline.Tests;
 
-// This repo's .github/scripts/BackfillBlogPosts.cs: test_backfill_blog_posts.py's tests, one method each (renamed to Method_Scenario_Expected
-// here), with the same cases and assertions, on throwaway folders, then tests of the port's own. A pytest that patched urlopen hands Run a stand-in UrlOpen, one that patched run or sleep hands
-// Command or Run a stand-in, and capsys is the log writer Run takes.
+// Tests of this repo's .github/scripts/BackfillBlogPosts.cs, one method each (named Method_Scenario_Expected), on throwaway folders: the
+// script's behaviour first, then tests that only the C# port needs. A test that replaces urlopen hands Run a stand-in UrlOpen, one
+// that replaces run or sleep hands Command or Run a stand-in, and the log writer Run takes holds what the script prints.
 public sealed class BackfillBlogPostsTests : IDisposable
 {
 	const string Repo = "octo/demo";
 
-	// pytest's tmp_path.
+	// A folder of the test's own, removed when it ends.
 	readonly string tmp = Directory.CreateTempSubdirectory("backfill-blog-posts.").FullName;
 
 	public void Dispose() => Directory.Delete(tmp, true);
@@ -271,7 +271,7 @@ public sealed class BackfillBlogPostsTests : IDisposable
 		Assert.Equal(first, ReadAll(tmp));
 	}
 
-	// main(argv) with run patched, in an environment of the given variables alone, as the pytest's monkeypatch set them.
+	// main(argv) with run replaced, in an environment of the given variables alone.
 	static BackfillBlogPosts.Inputs CallMain(string[] argv, Dictionary<string, string>? environment = null)
 	{
 		BackfillBlogPosts.Inputs? seen = null;

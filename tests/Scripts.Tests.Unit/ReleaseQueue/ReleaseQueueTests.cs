@@ -4,9 +4,9 @@ using System.Text.Json.Nodes;
 
 namespace Baseline.Tests;
 
-// This repo's .github/scripts/ReleaseQueue.cs: test_release_queue.py's tests, one method each (renamed to Method_Scenario_Expected here), with the
-// same cases and assertions, then tests of the port's own.
-// main() is ReleaseQueue.Run, whose gh, contains and mainOrder stand in as the pytest's did; capsys is the writers it takes.
+// Tests of this repo's .github/scripts/ReleaseQueue.cs, one method each (named Method_Scenario_Expected): the script's behaviour first,
+// then tests that only the C# port needs.
+// main() is ReleaseQueue.Run, whose gh, contains and mainOrder take stand-ins; the writers it takes hold what it prints.
 public sealed class ReleaseQueueTests
 {
 	static JsonObject Pull(long number, string? mergedAt, string? title = null, string? sha = null, string? updatedAt = null, string? author = "mpaulosky") => new()

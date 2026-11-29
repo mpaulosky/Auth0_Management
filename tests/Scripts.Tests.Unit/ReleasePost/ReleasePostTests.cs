@@ -3,16 +3,15 @@ using System.Text.Json.Nodes;
 
 namespace Baseline.Tests;
 
-// This repo's .github/scripts/ReleasePost.cs: test_release_post.py's tests, one method each (renamed to Method_Scenario_Expected here), with the
-// same cases and assertions, on throwaway folders.
-// This file holds the module's helpers; the tests are in the partial class's other files, in the pytest's order, except the two that
-// time the scanning, which are in ReleasePostTimingTests.cs so they run alone (their shapes stay here). A pytest that patched urlopen
-// hands RequestSummary a stand-in UrlOpen, and capsys is the log writer the methods take.
+// Tests of this repo's .github/scripts/ReleasePost.cs, one method each (named Method_Scenario_Expected), on throwaway folders.
+// This file holds the module's helpers; the tests are in the partial class's other files, grouped by the part of the post they cover,
+// except the two that time the scanning, which are in ReleasePostTimingTests.cs so they run alone (their shapes stay here). A test that
+// replaces urlopen hands RequestSummary a stand-in UrlOpen, and the log writer the methods take holds what they print.
 public sealed partial class ReleasePostTests : IDisposable
 {
 	const string Repo = "octo/demo";
 
-	// pytest's tmp_path.
+	// A folder of the test's own, removed when it ends.
 	readonly string tmp = Directory.CreateTempSubdirectory("release-post.").FullName;
 
 	public void Dispose() => Directory.Delete(tmp, true);

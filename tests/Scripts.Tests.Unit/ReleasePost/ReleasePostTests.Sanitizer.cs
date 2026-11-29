@@ -3,8 +3,8 @@ using System.Text.RegularExpressions;
 
 namespace Baseline.Tests;
 
-// test_release_post.py's tests from test_code_spans_may_cross_line_breaks to the last, in the pytest's order: code spans and paragraphs,
-// code found before every prose change, links and reference definitions in a post and in the docs README, and the Unicode line separators.
+// ReleasePost's Markdown sanitizing: code spans and paragraphs, code found before every prose change, links and reference definitions in
+// a post and in the docs README, and the Unicode line separators.
 // The code-finding timing test is in ReleasePostTimingTests.cs, which runs alone; its shapes are here.
 public sealed partial class ReleasePostTests
 {
@@ -33,7 +33,7 @@ public sealed partial class ReleasePostTests
 	[InlineData("Use `a <T>\n\nb` c", "Use `a &lt;T>\n\nb` c")]
 	public void SanitizeMarkdown_CodeSpanAcrossLineBreaks_KeepsItACodeSpan(string body, string expected) => Assert.Equal(expected, ReleasePost.SanitizeMarkdown(body));
 
-	// Each line that starts another block ends the paragraph, so a code span can't cross it. Each case: its pytest id, and its shape.
+	// Each line that starts another block ends the paragraph, so a code span can't cross it. Each case: its id, and its shape.
 	public static readonly TheoryData<string, string> ParagraphBoundaries = new()
 	{
 		{ "atx-heading", "{a}\n# {b}" },
@@ -63,7 +63,7 @@ public sealed partial class ReleasePostTests
 	public void RebaseReadmeLinks_CodeSpanAtAParagraphEnd_EndsIt(string id, string shape)
 	{
 		_ = id;
-		// Copilot's example, from mpaulosky/TicketManager#118: both links are prose, so both are rebased.
+		// Both links are prose, so both are rebased.
 		var text = SanitizerFormat(shape, "`[a](docs/a.md)", "`[b](docs/b.md)") + "\n";
 		Assert.Equal(text.Replace("docs/", ""), ReleasePost.RebaseReadmeLinks(text));
 	}
@@ -200,7 +200,7 @@ public sealed partial class ReleasePostTests
 		Assert.EndsWith("](p.md) | release,automation |", row, StringComparison.Ordinal);
 	}
 
-	// The pytest's shapes, by their index in its list: ReleasePostTimingTests times them.
+	// The code-finding shapes, by their index: ReleasePostTimingTests times them.
 	internal static readonly Func<int, string>[] CodeFindingShapes =
 	[
 		n => Times("[a](", n),

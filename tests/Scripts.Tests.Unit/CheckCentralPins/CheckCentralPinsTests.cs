@@ -7,17 +7,16 @@ using YamlDotNet.RepresentationModel;
 
 namespace Baseline.Tests;
 
-// This repo's .github/scripts/CheckCentralPins.cs: test_check_central_pins.py's tests, one method each (renamed to Method_Scenario_Expected here),
-// with the same cases and assertions, on throwaway folders. A pytest that set a module constant gives the check its own Caps; one that
-// patched os.lstat, os.open, os.fstat or os.scandir gives it a Files that stands in for that call. Where the pytest named Python (an
-// encoding Python can't decode), the name says .NET. test_an_older_python_is_refused_with_a_message has no counterpart: its check went
-// with the Python, and the SDK the C# runs on is the one global.json names. The tests after the pytest's are the port's own.
+// Tests of this repo's .github/scripts/CheckCentralPins.cs, one method each (named Method_Scenario_Expected), on throwaway folders. A test
+// that needs a smaller limit gives the check its own Caps; one that needs os.lstat, os.open, os.fstat or os.scandir to fail gives it a
+// Files that stands in for that call. Where a case turns on the runtime (an encoding it can't decode), the name says .NET. No test checks
+// the Python version: the SDK the C# runs on is the one global.json names. The last tests cover what only the C# port needs.
 public sealed class CheckCentralPinsTests : IDisposable
 {
 	const string Transitive = "<PropertyGroup><CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled></PropertyGroup>";
 	const string Command = "dotnet run --no-build --file .github/scripts/check_central_pins.cs --";
 
-	// pytest's tmp_path, resolved as the script resolves --root (a temp folder may be under a symlink, /tmp on macOS).
+	// A folder of the test's own, resolved as the script resolves --root (a temp folder may be under a symlink, /tmp on macOS).
 	readonly string tmp = PyPath.Resolve(Directory.CreateTempSubdirectory("check-central-pins.").FullName);
 
 	public void Dispose() => Directory.Delete(tmp, true);
@@ -48,7 +47,7 @@ public sealed class CheckCentralPinsTests : IDisposable
 	static string Setting(string value, params (string Name, string Text)[] others) =>
 			$"<PropertyGroup><CentralPackageTransitivePinningEnabled>{value}</CentralPackageTransitivePinningEnabled>{string.Concat(others.Select(o => $"<{o.Name}>{o.Text}</{o.Name}>"))}</PropertyGroup>";
 
-	// The check, with GITHUB_ACTIONS set to actions (unset by default, as the pytest's fixture left it, whatever the test's own environment).
+	// The check, with GITHUB_ACTIONS set to actions (unset by default, whatever the test's own environment).
 	static CentralPins Pins(Caps? caps = null, Files? files = null, string? actions = null) =>
 			new(caps, files, name => name == "GITHUB_ACTIONS" ? actions : null);
 
@@ -134,7 +133,7 @@ public sealed class CheckCentralPinsTests : IDisposable
 	[Fact]
 	public void Run_UnreferencedPinWithoutTransitivePinning_Passes()
 	{
-		// It pins nothing then: TicketManager's and Articles' leftovers.
+		// It pins nothing then: a pin left behind after the last reference to it was removed.
 		Central(tmp, "<PackageVersion Include=\"Polly\" Version=\"8.0.0\" />", properties: "");
 
 		var (status, output, _) = Run(tmp);
@@ -1716,7 +1715,7 @@ public sealed class CheckCentralPinsTests : IDisposable
 	[InlineData("1, ", 23000)]
 	public void Check_GlobalJsonAtItsCap_ReadsItInBoundedTimeAndMemory(string piece, int count)
 	{
-		// The pytest's bodies: a string of x or of \n escapes left open (the first two), and the rest as they are.
+		// The bodies: a string of x or of \n escapes left open (the first two), and the rest as they are.
 		var body = (piece is "x" or "\\n" ? "\"" : "") + string.Concat(Enumerable.Repeat(piece, count));
 		var text = ("{\"msbuild-sdks\": {\"S\": \"1\"}, \"x\": [" + body)[..Defaults.MaxGlobalJsonBytes];
 		Write(Path.Join(tmp, "global.json"), text);
