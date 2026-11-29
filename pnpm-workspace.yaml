@@ -1,4 +1,16 @@
 ---
+# src/UI holds the Tailwind CLI that UI.csproj runs on every build, so the
+# workspace must list it: otherwise pnpm install leaves src/UI/node_modules
+# empty and a fresh checkout fails to build.
+packages:
+  - src/UI
+
+# @parcel/watcher (pulled in by the Tailwind CLI) ships prebuilt binaries for
+# each platform and needs no install script; pnpm 12 fails the install with
+# ERR_PNPM_IGNORED_BUILDS unless the build has an explicit decision.
+allowBuilds:
+  '@parcel/watcher': false
+
 # pnpm 12 otherwise writes a two-document lockfile (the pnpm version first),
 # and GitHub's dependency graph reads only that first document, hiding the
 # real dependencies from Dependabot alerts (dependabot/dependabot-core#15904).
