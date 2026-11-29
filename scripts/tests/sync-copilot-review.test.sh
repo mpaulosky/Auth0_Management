@@ -62,7 +62,7 @@ target_is() { [[ "$(< "$(target)")" == "$1" ]]; }
 first_line_is() { [[ "$(head -1 "$(target)")" == "$1" ]]; }
 not() { ! "$@"; }
 
-expected_header=$'<!-- Generated from .claude/skills/code-review/SKILL.md by scripts/sync-copilot-review.sh.\n     Edit the skill and rerun the script; scripts/gate.sh and CI fail when this file drifts. -->'
+expected_header=$'<!-- Generated from .claude/skills/code-review/SKILL.md by scripts/sync-copilot-review.sh.\n     Edit the skill and rerun the script; CI fails when this file drifts. -->'
 skill=$'---\nname: code-review\ndescription: Review rules\n---\n\n# Rules\n\n- Check the thing.\n'
 
 # No skill: nothing to sync, whatever the mode, and a hand-written file stays.

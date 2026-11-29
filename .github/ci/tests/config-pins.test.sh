@@ -24,6 +24,18 @@ has() {
   shift
   for line in "$@"; do grep -qxF -- "$line" "$file" || return 1; done
 }
+# gone <path>...: true when none of the paths exists.
+gone() {
+  local path
+  for path in "$@"; do [[ ! -e "$ROOT/$path" ]] || return 1; done
+}
+# unnamed <text> <file>...: true when no tracked file but the ones given names the text.
+unnamed() {
+  local text="$1" hits
+  shift
+  hits="$(git -C "$ROOT" grep -lF -- "$text" -- . ':!.squad' ':!.claude' "${@/#/:!}" || true)"
+  [[ -z "$hits" ]] || { echo "     named in: ${hits//$'\n'/ }"; return 1; }
+}
 
 [[ "$(tr -d '[:space:]' < "$ROOT/.github/ci/coverage-threshold")" == 95 ]]
 result "D6: .github/ci/coverage-threshold is 95" $?
@@ -38,6 +50,12 @@ grep -q '^\[{\.squad/\*\*,' "$ROOT/.editorconfig"
 result "D11: .editorconfig leaves the files Squad writes alone" $?
 [[ ! -e "$ROOT/.github/workflows/sandcastle.yml" ]]
 result "D4: there is no Sandcastle workflow" $?
+gone scripts/gate.sh .github/ci/gate-checks.sh .github/ci/tests/gate-checks.test.sh
+result "no scripts/gate.sh or gate-checks.sh: .github/hooks/pre-push runs the local checks" $?
+unnamed gate.sh .github/ci/tests/config-pins.test.sh
+result "nothing tracked names gate.sh" $?
+unnamed gate-checks .github/ci/tests/config-pins.test.sh
+result "nothing tracked names gate-checks" $?
 
 echo
 echo "config pins: $PASSED passed, $FAILED failed"
