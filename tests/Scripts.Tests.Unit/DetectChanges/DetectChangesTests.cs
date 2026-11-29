@@ -83,7 +83,7 @@ public class DetectChangesTests
 	[InlineData("src/App/README.md", true)]
 	[InlineData("src/App.cs", false)]
 	[InlineData(".github/workflows/ci.yml", false)]
-	[InlineData("scripts/gate.sh", false)]
+	[InlineData("scripts/build.sh", false)]
 	[InlineData("docsite/page.md", true)]
 	[InlineData("docsite/page.html", false)]
 	[InlineData("README.MD", false)]

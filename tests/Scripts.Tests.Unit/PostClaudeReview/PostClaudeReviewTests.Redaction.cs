@@ -4,9 +4,10 @@ using System.Text.Json.Nodes;
 
 namespace Baseline.PostReview.Tests;
 
-// The redaction tests of test_post_claude_review.py, held to the C# script alone. The Factory's copy also ran claude-review.yml's
-// credential definitions and post_claude_review.py's under python3 on the same text; the .py is gone here, so only the port's side is
-// kept. Last, the script's copies of Gh.cs's classes, held to Gh.cs.
+// The redaction tests of the Factory's pytest file. These hold the port to claude-review.yml's answer check, by running the workflow's
+// credential definitions (from its heredoc, as the pytest's answer_check_script() finds them) under python3 on the same text. The Factory
+// also held the port to the Python script; that script is gone here, so only that side is dropped. Last, the script's copies of Gh.cs's
+// classes, held to Gh.cs.
 public sealed partial class PostClaudeReviewTests
 {
 	static readonly string Scripts = Repo.Path(".github", "scripts");
@@ -100,6 +101,52 @@ public sealed partial class PostClaudeReviewTests
 		Assert.Equal(text, BodyOf(Run(FindingsJson(("src/app.py", 2, text))).Gh.Comments()[0]));
 	}
 
+	// The workflow's definitions under python3, each text read from stdin as a JSON list (a long one would pass the kernel's limit on one
+	// argument): what the workflow's fn gives for each, as [text, count], or the constants when fn is "constants".
+	const string RedactInPython = """
+		import json, re, sys, textwrap
+		sys.dont_write_bytecode = True
+		workflow, fn = sys.argv[1:3]
+		lines = open(workflow, encoding="utf-8").read().splitlines()
+		step = next(i for i, line in enumerate(lines) if line.strip() == "id: answer")
+		start = next(i for i in range(step, len(lines)) if lines[i].strip() == "python3 -I - <<'PY'") + 1
+		end = next(i for i in range(start, len(lines)) if lines[i].strip() == "PY")
+		script = textwrap.dedent("\n".join(lines[start:end])) + "\n"
+		begin = script.index("CREDENTIAL = re.compile(")
+		namespace = {"re": re}
+		exec(script[begin:script.index("\n\n\ndef answer_in", begin)], namespace)
+		if fn == "constants":
+		    print(json.dumps([namespace["CREDENTIAL"].pattern, namespace["CREDENTIAL_START"].pattern, namespace["TOKEN_CHAIN"].pattern,
+		                      namespace["MAX_TOKEN_RUN"]]))
+		else:
+		    print(json.dumps([list(namespace[fn](text)) for text in json.load(sys.stdin)]))
+		""";
+
+	static JsonElement Python(string fn, IEnumerable<string>? texts = null)
+	{
+		var start = new ProcessStartInfo("python3")
+		{
+			RedirectStandardInput = true,
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+			UseShellExecute = false,
+		};
+		foreach (var arg in new[] { "-I", "-c", RedactInPython, Repo.Path(".github", "workflows", "claude-review.yml"), fn })
+			start.ArgumentList.Add(arg);
+		using var run = Process.Start(start)!;
+		var err = run.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+		var output = run.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+		run.StandardInput.Write(JsonSerializer.Serialize(texts ?? []));
+		run.StandardInput.Close();
+		run.WaitForExit();
+		Assert.True(run.ExitCode == 0, $"python3 exited {run.ExitCode}: {err.Result}");
+		return Json(output.Result);
+	}
+
+	// What the workflow's fn gives for each text, as the port's tuple.
+	static List<(string Text, int Count)> InPython(string fn, params string[] texts) =>
+			Python(fn, texts).EnumerateArray().Select(pair => (pair[0].GetString()!, pair[1].GetInt32())).ToList();
+
 	static string AJwt(int first = 12, int second = 12, int third = 12, string prefix = "eyJ") =>
 			$"{prefix}{new string('a', first)}.eyJ{new string('b', second)}.{new string('c', third)}";
 
@@ -121,14 +168,15 @@ public sealed partial class PostClaudeReviewTests
 	public void RedactCredentials_CredentialShapedText_LeavesNoneOfIt(string text)
 	{
 		var input = $"see {text} end";
-		var (redacted, count) = PostClaudeReview.RedactCredentials(input);
-
-		Assert.True(count >= 1);
-		Assert.StartsWith("see ", redacted);
-		Assert.EndsWith(" end", redacted);
-		Assert.DoesNotMatch(PostClaudeReview.Credential, redacted);
-		Assert.DoesNotContain("bbbbbbbb", redacted);
-		Assert.DoesNotContain("cccccccc", redacted);
+		foreach (var (redacted, count) in new[] { PostClaudeReview.RedactCredentials(input), InPython("redact_credentials", input)[0] })
+		{
+			Assert.True(count >= 1);
+			Assert.StartsWith("see ", redacted);
+			Assert.EndsWith(" end", redacted);
+			Assert.DoesNotMatch(PostClaudeReview.Credential, redacted);
+			Assert.DoesNotContain("bbbbbbbb", redacted);
+			Assert.DoesNotContain("cccccccc", redacted);
+		}
 	}
 
 	[Theory]
@@ -156,6 +204,19 @@ public sealed partial class PostClaudeReviewTests
 		var text = "Fix snake_case_names, dotted.names.here and a 64-char hash " + new string('0', 64) + " in src/app.py:12.";
 
 		Assert.Equal((text, 0), PostClaudeReview.RedactCredentials(text));
+	}
+
+	// The pytest's seed-299 texts, here from .NET's own Random with that seed: the port gives what the workflow gives.
+	[Fact]
+	public void RedactCredentials_RandomTexts_MatchesTheWorkflow()
+	{
+		var random = new Random(299);
+		string[] pieces = [AJwt(), AJwt(second: 200), Glued, "ghs_9_" + AJwt(), "sk-ant-" + new string('q', 25), "x-", "eyJ", ".", " ", "/", new string('a', 130), "ok", LongName];
+		var texts = Enumerable.Range(0, 300).Select(_ => string.Concat(Enumerable.Range(0, random.Next(1, 7)).Select(_ => pieces[random.Next(pieces.Length)]))).ToArray();
+
+		var port = texts.Select(PostClaudeReview.RedactCredentials).ToList();
+
+		Assert.Equal(InPython("redact_credentials", texts), port);
 	}
 
 	[Fact]
@@ -213,6 +274,7 @@ public sealed partial class PostClaudeReviewTests
 		var sentence = $"The finding is in {text}, which is not a secret.";
 
 		Assert.Equal((sentence, 0), PostClaudeReview.RedactCredentials(sentence));
+		Assert.Equal((sentence, 0), InPython("redact_credentials", sentence)[0]);
 	}
 
 	[Fact]
@@ -244,6 +306,7 @@ public sealed partial class PostClaudeReviewTests
 		var input = $"see {text} end";
 
 		Assert.Equal(("see [redacted] end", 1), PostClaudeReview.RedactCredentials(input));
+		Assert.Equal(("see [redacted] end", 1), InPython("redact_credentials", input)[0]);
 	}
 
 	[Fact]
@@ -252,6 +315,25 @@ public sealed partial class PostClaudeReviewTests
 		var text = "see " + new string('x', 200) + ".Service and Company." + new string('y', 200) + " end";
 
 		Assert.Equal((text, 0), PostClaudeReview.RedactCredentials(text));
+		Assert.Equal((text, 0), InPython("redact_credentials", text)[0]);
+	}
+
+	// The port's patterns are the workflow's, character for character: .NET reads each as Python's re does (every construct in them means
+	// the same in both), and the parity suite and the tests above check that it acts the same.
+	[Theory]
+	[InlineData("workflow")]
+	public void CredentialPatterns_Workflow_MatchThePort(string source)
+	{
+		Assert.Equal("workflow", source);
+		var constants = Python("constants");
+
+		Assert.Equal(PostClaudeReview.CredentialPattern, constants[0].GetString());
+		Assert.Equal(PostClaudeReview.CredentialStartPattern, constants[1].GetString());
+		Assert.Equal(PostClaudeReview.TokenChainPattern, constants[2].GetString());
+		Assert.Equal(PostClaudeReview.MaxTokenRun, constants[3].GetInt32());
+		Assert.Equal(PostClaudeReview.CredentialPattern, PostClaudeReview.Credential.ToString());
+		Assert.Equal(PostClaudeReview.CredentialStartPattern, PostClaudeReview.CredentialStart.ToString());
+		Assert.Equal(PostClaudeReview.TokenChainPattern, PostClaudeReview.TokenChain.ToString());
 	}
 
 	public static TheoryData<string> TextCredentials => new(new[] { "sk-ant-" + new string('a', 20) }
@@ -307,6 +389,15 @@ public sealed partial class PostClaudeReviewTests
 
 		Assert.Equal("x/[redacted]", findings[0].Path);
 		Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"took {clock.Elapsed}");
+	}
+
+	[Fact]
+	public void RedactPath_Paths_MatchesTheWorkflow()
+	{
+		string[] paths = [LongName, "src/" + AJwt(), "x/" + Repeat("eyJ", 1000)];
+
+		Assert.Equal(paths.Select(PostClaudeReview.RedactPath), InPython("redact_path", paths));
+		Assert.Equal((LongName, 0), PostClaudeReview.RedactPath(LongName));
 	}
 
 	// The script is one file (the checker layout), so it carries its own copies of Gh.cs's Arguments, CalledProcessError, Ran, Script,

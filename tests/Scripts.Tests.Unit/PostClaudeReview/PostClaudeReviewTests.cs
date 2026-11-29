@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace Baseline.PostReview.Tests;
 
-// This repo's .github/scripts/post_claude_review.cs: the script's tests in test_post_claude_review.py, one method each
+// This repo's .github/scripts/post_claude_review.cs: the script's tests in the Factory's pytest file, one method each
 // (renamed to Method_Scenario_Expected here), with the same cases and assertions. In the script's own namespace, so Arguments, Py and Script are its copies of
 // Gh.cs's. The tests of claude-review.yml's heredocs and post step stay in the pytest file, and so do the two that build a body from the
 // workflow's batch join (the longest joined summary, and one past GitHub's limit): parity case 33 posts a body past that limit.
