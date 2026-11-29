@@ -14,7 +14,8 @@
 #   - Links: every relative Markdown link target in a post (no scheme, not just an #anchor) must name a file that
 #     exists when read from the post's own folder, after dropping its #anchor. A repo-root path (docs/adr/...) or an
 #     absolute one (/docs/...) fails; ../adr/... passes when the record exists. Links inside code spans and fenced
-#     blocks (``` with no other ` after it on the line, or ~~~) aren't read; links inside <code> elements are.
+#     blocks (``` with no other ` after it on the line, or ~~~) aren't read; links inside <code> elements are. A
+#     backslash-escaped backtick (\`) doesn't open a code span.
 #   - ADR paths: every docs/adr/NNNN-*.md a post names, linked or not, must be a record in <root>/docs/adr, as
 #     AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file (#30's post named an elided
 #     docs/adr/0004-...md).
@@ -176,6 +177,15 @@ expect_fail "a link in a later paragraph after an inline triple-backtick span st
   "the link (missing.md)"
 expect_fail "a link inside a <code> element still fails" \
   "$(site code-element '<code>[x](missing.md)</code>')" "the link (missing.md)"
+# A backslash-escaped backtick is a literal backtick, not a span's opener, so a link after it is read. Inside a span a
+# backslash is literal, so a backslash before the span's closing backtick doesn't escape it, and an escaped backslash
+# before a backtick leaves that backtick free to open a span (#38's review).
+expect_fail "a link after an escaped backtick still fails" \
+  "$(site escaped-tick "\\${TICK}[y](missing.md)${TICK} and more.")" "the link (missing.md)"
+expect_fail "a link after a span that ends in a backslash still fails" \
+  "$(site span-backslash "${TICK}a\\${TICK}[y](missing.md)${TICK}")" "the link (missing.md)"
+expect_pass "a link-shaped text in a span after an escaped backslash isn't a link" \
+  "$(site escaped-backslash "\\\\${TICK}[y](missing.md)${TICK}")"
 
 # Substrings aren't the term: a post lists every file its PR changed, so a path that only holds an old script's name
 # inside a longer word passes (#31's review). The old names themselves still fail.
