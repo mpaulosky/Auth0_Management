@@ -443,3 +443,15 @@ docs/coverage/
 # committed or published. Its README, which a re-Apply writes once, can be committed.
 .security/*
 !.security/README.md
+
+# Squad: ignore runtime state (logs, inbox, sessions). Not part of the Template:
+# re-added after each Apply until the Template knows about Squad (D11).
+# Note: .squad/casting/* is identity and MUST be committed to main, not ignored
+.squad/orchestration-log/
+.squad/log/
+.squad/decisions/inbox/
+.squad/sessions/
+.squad/.scratch/
+.squad/.cache/
+# Squad: SubSquad activation file (local to this machine)
+.squad-workstream

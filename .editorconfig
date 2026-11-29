@@ -405,3 +405,19 @@ dotnet_naming_style.s_camelcase.required_prefix = s_
 dotnet_naming_style.s_camelcase.required_suffix =
 dotnet_naming_style.s_camelcase.word_separator =
 dotnet_naming_style.s_camelcase.capitalization = camel_case
+
+########################################
+# Factory: files that Squad owns
+########################################
+# Squad writes these and `squad upgrade` rewrites them, so editors must not reformat them on save. The two settings
+# files are written by Squad and Claude Code. Everything above this block is the Baseline, unchanged; this block is
+# Factory's only addition and must stay last so that it wins. The Squad block inside CLAUDE.md can't be matched by a
+# glob; leave its formatting alone by hand.
+[{.squad/**,.claude/settings.json,.vscode/settings.json,.github/skills/**,.github/agents/**,.github/copilot-instructions.md,.claude/agents/**,.claude/.squad-*.json,.copilot/**,.mcp.json,.github/workflows/squad-heartbeat.yml,.github/workflows/squad-issue-assign.yml,.github/workflows/squad-label-enforce.yml,.github/workflows/squad-triage.yml,.github/workflows/sync-squad-labels.yml}]
+charset = unset
+end_of_line = unset
+trim_trailing_whitespace = unset
+insert_final_newline = unset
+indent_style = unset
+indent_size = unset
+tab_width = unset
