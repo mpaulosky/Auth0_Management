@@ -360,7 +360,7 @@ jobs:
   # Tests for .github/hooks/pre-commit and .github/hooks/pre-push (its guards
   # and step runner) with fake steps, for the steps in .github/hooks/pre-push.d/
   # with stubbed tools (the suite needs jq, which ubuntu-latest has), for
-  # .github/ci/check-coverage.sh, and for scripts/check-branch-name.sh, check-pr-title.sh,
+  # every .github/ci script with a .github/ci/tests suite, and for scripts/check-branch-name.sh, check-pr-title.sh,
   # sync-copilot-review.sh, watch-pr.sh, cleanup.sh, work-issue.sh,
   # lint-edited-file.sh and check-git-hooks.sh. Also not a required status check.
   hook-tests:
@@ -396,8 +396,12 @@ jobs:
       - name: Run pre-commit hook tests
         run: bash .github/hooks/tests/pre-commit.test.sh
 
-      - name: Run coverage check script tests
-        run: bash .github/ci/tests/check-coverage.test.sh
+      # Every .github/ci/tests/*.test.sh (prepare, expose-dnx, config-pins, check-blog-posts, check-coverage and the rest), through
+      # the pre-push hook's own 10-repo-tests step. CI and the hook read one glob, so a new suite runs here with no edit to this
+      # file, and a PR pushed without the hook or merged by hand still runs them all (#28). They need only bash, git, perl, jq and
+      # shellcheck, which ubuntu-latest has; dotnet, pnpm and aspire are stubbed.
+      - name: Run the .github/ci script tests
+        run: bash .github/hooks/pre-push.d/10-repo-tests.sh
 
       - name: Run branch-name script tests
         run: bash scripts/tests/check-branch-name.test.sh
