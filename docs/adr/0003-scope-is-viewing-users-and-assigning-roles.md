@@ -1,4 +1,4 @@
-# 0001. The scope is viewing users and roles, and assigning roles
+# 0003. The scope is viewing users and roles, and assigning roles
 
 - **Status:** Accepted
 - **Date:** 2026-11-28

@@ -1,4 +1,4 @@
-# 0006. Auth0 settings live in the UI project's user-secrets
+# 0010. Auth0 settings live in the UI project's user-secrets
 
 - **Status:** Accepted
 - **Date:** 2026-11-28

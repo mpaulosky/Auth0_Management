@@ -1,4 +1,4 @@
-# 0008. Squad is kept alongside the Baseline
+# 0012. Squad is kept alongside the Baseline
 
 - **Status:** Accepted
 - **Date:** 2026-11-28
@@ -18,5 +18,5 @@ and file an issue in the Template repo so `apply.sh` tolerates an installed Squa
 ## Consequences
 
 - After each Apply, the Squad block and lint ignores are added back to the Owned configs, until the Template learns about Squad.
-- The Squad workflows must never bring back a `dev` branch or `squad/` branches ([ADR 0003](0003-no-dev-branch-and-worktrees-off-main.md)).
+- The Squad workflows must never bring back a `dev` branch or `squad/` branches ([ADR 0008](0008-no-dev-branch-and-worktrees-off-main.md)).
 - Squad files under `.squad/` and its generated agent and skill files are excluded from the lints, because `squad upgrade` rewrites them.

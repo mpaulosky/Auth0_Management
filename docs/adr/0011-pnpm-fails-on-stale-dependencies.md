@@ -1,4 +1,4 @@
-# 0007. pnpm fails on stale dependencies instead of reinstalling
+# 0011. pnpm fails on stale dependencies instead of reinstalling
 
 - **Status:** Accepted
 - **Date:** 2026-11-28

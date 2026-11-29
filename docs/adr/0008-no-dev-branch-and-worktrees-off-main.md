@@ -1,4 +1,4 @@
-# 0003. No dev branch; every change in a worktree off main
+# 0008. No dev branch; every change in a worktree off main
 
 - **Status:** Accepted
 - **Date:** 2026-11-28
