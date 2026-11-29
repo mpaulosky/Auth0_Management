@@ -34,6 +34,15 @@
 #   - PREPUSH_ONLY=NN,NN (only those steps) and PREPUSH_FAST=1 (passed to the
 #     steps, which decide what fast means) are honoured on a run by hand, and a
 #     real push with either one set is refused, naming it, before any step.
+#   - A PREPUSH_ONLY that isn't two-digit numbers ("1,a") or that names a step
+#     that doesn't exist is refused before any step.
+#   - It fails closed: a pre-push.d with no NN-*.sh step, or no pre-push.d at
+#     all, refuses the push (the steps are the checks; none means nothing was
+#     checked).
+#   - A step killed by a signal fails the push.
+#   - A PREPUSH_OUT the caller set is replaced, not reused, and not deleted.
+#   - PREPUSH_E2E is not a run-by-hand setting: a real push with PREPUSH_E2E=0
+#     is allowed, and the steps get it.
 #
 # The case run by hand from a terminal needs python3 (its pty module), and is
 # skipped, saying so, without it.
@@ -62,10 +71,11 @@ mkdir -p "$REPO/scripts" "$REPO/.github/hooks/pre-push.d"
 cp "$SCRIPTS/check-branch-name.sh" "$REPO/scripts/"
 
 # The fake step. It logs
-#   ran <name> pwd=<cwd> out=<PREPUSH_OUT> shared=<yes|no> fast=<PREPUSH_FAST> leak=<LEAK> gitdir=<GIT_DIR> index=<GIT_INDEX_FILE>
+#   ran <name> pwd=<cwd> out=<PREPUSH_OUT> shared=<yes|no> fast=<PREPUSH_FAST> e2e=<PREPUSH_E2E> leak=<LEAK> gitdir=<GIT_DIR> index=<GIT_INDEX_FILE>
 # where shared says whether an earlier step's file is in PREPUSH_OUT, then
 # writes its own file there, cds away, exports LEAK, and exits with the code
-# STEP_EXIT gives it ("20-second=1,30-third=78"), else 0. Its output never
+# STEP_EXIT gives it ("20-second=1,30-third=78"), else 0; KILL or TERM there kills
+# the step with that signal instead. Its output never
 # contains its own name, so a line naming it is the hook's.
 # shellcheck disable=SC2016 # the step's code, expanded when it runs
 STEP='#!/usr/bin/env bash
@@ -76,13 +86,17 @@ if [[ -n "${PREPUSH_OUT:-}" && -d "$PREPUSH_OUT" ]]; then
   [[ -z "$(ls -A "$PREPUSH_OUT")" ]] || shared=yes
   echo shared > "$PREPUSH_OUT/from-$name"
 fi
-echo "ran $name pwd=$PWD out=${PREPUSH_OUT:-} shared=$shared fast=${PREPUSH_FAST:-} leak=${LEAK:-} gitdir=${GIT_DIR:-} index=${GIT_INDEX_FILE:-}" >> "$STEP_LOG"
+echo "ran $name pwd=$PWD out=${PREPUSH_OUT:-} shared=$shared fast=${PREPUSH_FAST:-} e2e=${PREPUSH_E2E:-} leak=${LEAK:-} gitdir=${GIT_DIR:-} index=${GIT_INDEX_FILE:-}" >> "$STEP_LOG"
 code=0
 IFS=, read -ra rules <<< "${STEP_EXIT:-}"
 for rule in "${rules[@]}"; do
   [[ "${rule%%=*}" != "$name" ]] || code="${rule#*=}"
 done
 case "$code" in
+  KILL | TERM)
+    echo "step output: killed"
+    kill -s "$code" $$
+    ;;
   0) echo "step output: all good" ;;
   78) echo "step output: nothing to check here" ;;
   *) echo "step output: broken" ;;
@@ -479,6 +493,86 @@ expect "a real push with PREPUSH_ONLY set is refused before any step" refused st
 OUTPUT="$(cd "$REPO" && PREPUSH_FAST=1 bash "$HOOK" <<< "$stdin" 2>&1)"
 STATUS=$?
 expect "a real push with PREPUSH_FAST set is refused before any step" refused steps-skipped "PREPUSH_FAST"
+
+# ── Runner: PREPUSH_ONLY that runs nothing ─────────────────────────────────
+for only in 1,a 10,a 1 10,,20; do
+  : > "$STEP_LOG"
+  OUTPUT="$(cd "$REPO" && PREPUSH_ONLY="$only" bash "$HOOK" < /dev/null 2>&1)"
+  STATUS=$?
+  expect "a malformed PREPUSH_ONLY=$only is refused before any step" refused steps-skipped "PREPUSH_ONLY"
+done
+
+: > "$STEP_LOG"
+OUTPUT="$(cd "$REPO" && PREPUSH_ONLY=40 bash "$HOOK" < /dev/null 2>&1)"
+STATUS=$?
+expect "PREPUSH_ONLY=40, naming no step, is refused" refused steps-skipped "40"
+
+: > "$STEP_LOG"
+OUTPUT="$(cd "$REPO" && PREPUSH_ONLY=10,40 bash "$HOOK" < /dev/null 2>&1)"
+STATUS=$?
+expect "PREPUSH_ONLY=10,40, one of them naming no step, is refused before any step" refused steps-skipped "40"
+
+# 5-short.sh and 100-long.sh aren't steps, so 05 doesn't name one.
+: > "$STEP_LOG"
+OUTPUT="$(cd "$REPO" && PREPUSH_ONLY=05 bash "$HOOK" < /dev/null 2>&1)"
+STATUS=$?
+expect "PREPUSH_ONLY=05 doesn't pick up 5-short.sh, and is refused" refused steps-skipped
+
+# ── Runner: a step killed by a signal ──────────────────────────────────────
+for sig in KILL TERM; do
+  STEP_EXIT="20-second=$sig" run_hook feature/1-x "$(push_stdin feature/1-x)"
+  expect "a step killed by SIG$sig fails the push" refused any "step output: killed"
+  check "the run stops at the step killed by SIG$sig" test "$(ran_steps)" = "10-first 20-second"
+  check "the hook names the step killed by SIG$sig" test "$(grep -v '▶' <<< "$OUTPUT" | grep -c '20-second')" -ge 1
+done
+
+# ── Runner: a caller's PREPUSH_OUT ─────────────────────────────────────────
+CALLER_OUT="$WORK/caller-out"
+mkdir -p "$CALLER_OUT"
+echo keep > "$CALLER_OUT/caller-file"
+switch_to feature/1-x
+: > "$STEP_LOG"
+OUTPUT="$(cd "$REPO" && PREPUSH_OUT="$CALLER_OUT" bash "$HOOK" < /dev/null 2>&1)"
+STATUS=$?
+expect "with PREPUSH_OUT set by the caller, the steps still run" allowed steps-ran
+check "the steps get a PREPUSH_OUT of their own, not the caller's" \
+  test "$(out_dirs | grep -c .)" -eq 1 -a "$(out_dirs)" != "$CALLER_OUT"
+check "the steps' PREPUSH_OUT starts empty, though the caller's had a file" grep -q '^ran 10-first .* shared=no ' "$STEP_LOG"
+check "the caller's PREPUSH_OUT isn't deleted" test -f "$CALLER_OUT/caller-file"
+check "nothing is written to the caller's PREPUSH_OUT" test "$(ls -A "$CALLER_OUT")" = caller-file
+
+stdin="$(push_stdin feature/1-x)"
+stdin="${stdin//@HEAD@/$(git -C "$REPO" rev-parse HEAD)}"
+: > "$STEP_LOG"
+OUTPUT="$(cd "$REPO" && PREPUSH_OUT="$CALLER_OUT" bash "$HOOK" <<< "$stdin" 2>&1)"
+STATUS=$?
+expect "a real push with PREPUSH_OUT set runs the steps" allowed steps-ran
+check "on a real push too, the steps don't get the caller's PREPUSH_OUT" test "$(out_dirs)" != "$CALLER_OUT"
+check "on a real push too, the caller's PREPUSH_OUT isn't deleted" test "$(ls -A "$CALLER_OUT")" = caller-file
+
+# ── Runner: PREPUSH_E2E is allowed on a real push ──────────────────────────
+: > "$STEP_LOG"
+OUTPUT="$(cd "$REPO" && PREPUSH_E2E=0 bash "$HOOK" <<< "$stdin" 2>&1)"
+STATUS=$?
+expect "a real push with PREPUSH_E2E=0 is allowed" allowed steps-ran
+check "PREPUSH_E2E=0 reaches the steps" test "$(grep -c ' e2e=0 ' "$STEP_LOG")" -eq 3
+
+# ── Runner: fail closed without steps ──────────────────────────────────────
+# A branch whose pre-push.d holds only files that aren't steps, then one with no pre-push.d at all.
+switch_to feature/20-no-steps
+git -C "$REPO" rm -q .github/hooks/pre-push.d/10-first.sh .github/hooks/pre-push.d/20-second.sh .github/hooks/pre-push.d/30-third.sh
+git -C "$REPO" commit -q -m "no steps"
+run_hook feature/20-no-steps "$(push_stdin feature/20-no-steps)"
+expect "a pre-push.d with no NN-*.sh step refuses the push" refused steps-skipped
+run_hook_without_stdin feature/20-no-steps
+expect "a pre-push.d with no NN-*.sh step is refused when run by hand too" refused steps-skipped
+
+switch_to feature/21-no-dir
+git -C "$REPO" rm -rq .github/hooks/pre-push.d
+git -C "$REPO" commit -q -m "no pre-push.d"
+run_hook feature/21-no-dir "$(push_stdin feature/21-no-dir)"
+expect "no pre-push.d at all refuses the push" refused steps-skipped
+git -C "$REPO" switch -q feature/1-x
 
 echo
 echo "$PASSED passed, $FAILED failed"
