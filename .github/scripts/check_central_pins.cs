@@ -1,3 +1,4 @@
+#!/usr/bin/env dotnet
 #:include Gh.cs
 #:include CheckCentralPins.cs
 #:property PublishAot=false

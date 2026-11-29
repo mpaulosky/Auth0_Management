@@ -1,3 +1,4 @@
+#!/usr/bin/env dotnet
 #:include Gh.cs
 #:include LoadTestEnv.cs
 #:property PublishAot=false

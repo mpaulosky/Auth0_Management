@@ -1,3 +1,4 @@
+#!/usr/bin/env dotnet
 #:include Gh.cs
 #:include DraftRelease.cs
 #:property PublishAot=false

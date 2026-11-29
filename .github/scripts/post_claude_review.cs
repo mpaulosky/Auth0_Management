@@ -1,3 +1,4 @@
+#!/usr/bin/env dotnet
 #:property PublishAot=false
 // Post Claude Review's findings as one PR review on the head commit. The C# port of post_claude_review.py (ADR 0017 in the Application
 // Factory), which ships beside it for the post job to run while a base has no .cs yet.

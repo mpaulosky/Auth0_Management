@@ -1,3 +1,4 @@
+#!/usr/bin/env dotnet
 #:include Gh.cs
 #:include HtmlEntities.cs
 #:include ReleasePost.cs

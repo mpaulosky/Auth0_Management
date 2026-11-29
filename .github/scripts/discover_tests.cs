@@ -1,3 +1,4 @@
+#!/usr/bin/env dotnet
 #:include Gh.cs
 #:include DiscoverTests.cs
 #:property PublishAot=false
