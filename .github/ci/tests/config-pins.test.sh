@@ -87,9 +87,9 @@ SANDCASTLE_DIR_EXEMPT=(
   .github/ci/tests/config-pins.test.sh
   .github/scripts/tests/test_check_gh_repo.py
   .github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus/expected.tree/docs/blogs/2026-03-01-pr-2-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
-  ".github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus/gh/rest.repos_o_app_pulls_2_files?per_page=100.json"
+  ".github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus/gh/rest.repos_o_app_pulls_2_files%3Fper_page=100.json"
   .github/scripts/parity/release_post/08-the-hostile-markdown-corpus/expected.tree/docs/blogs/2026-03-01-pr-7-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
-  ".github/scripts/parity/release_post/08-the-hostile-markdown-corpus/gh/rest.repos_o_app_pulls_7_files?per_page=100.json"
+  ".github/scripts/parity/release_post/08-the-hostile-markdown-corpus/gh/rest.repos_o_app_pulls_7_files%3Fper_page=100.json"
   docs/adr/0002-unattended-sandcastle-on-a-hosted-runner.md
   docs/adr/0013-no-sandcastle-for-now.md
   docs/plans/2026-11-28-auth0-management-integration-plan.md # D4's row in its decisions table
@@ -282,9 +282,9 @@ EXEMPTION_CASES=(
   "pin_sandcastle_dir .sandcastle/ $ADR/0002-unattended-sandcastle-on-a-hosted-runner.md
     $ADR/0013-no-sandcastle-for-now.md $PLAN_FILE
     $BACKFILL_11/expected.tree/docs/blogs/2026-03-01-pr-2-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
-    $BACKFILL_11/gh/rest.repos_o_app_pulls_2_files?per_page=100.json
+    $BACKFILL_11/gh/rest.repos_o_app_pulls_2_files%3Fper_page=100.json
     $RELEASE_08/expected.tree/docs/blogs/2026-03-01-pr-7-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
-    $RELEASE_08/gh/rest.repos_o_app_pulls_7_files?per_page=100.json"
+    $RELEASE_08/gh/rest.repos_o_app_pulls_7_files%3Fper_page=100.json"
   "pin_check_owned_files check_owned_files $ADR/0014-auth0-management-owns-its-ci-hooks-and-checks.md"
   "pin_re_apply re-Apply $ADR/0012-squad-is-kept-alongside-the-baseline.md
     $ADR/0014-auth0-management-owns-its-ci-hooks-and-checks.md"
@@ -303,12 +303,14 @@ exemptions() {
     for path in "${all[@]}"; do
       [[ " ${exempt//$'\n'/ } " == *" $path "* || " ${others[*]} " == *" $path "* ]] || others+=("$path")
     done
-    # A new file in either hostile-markdown parity case isn't exempt either, nor is one a character off an exempt
-    # name's ?: the exemptions are literal paths, not globs.
+    # A new file in either hostile-markdown parity case isn't exempt either, nor is one with _ for an exempt name's
+    # %3F, nor the ? name it had before #21: the exemptions are literal paths, not globs.
     for path in docs/notes.md "$ADR/0099-a-new-decision.md" "$ADR/README-draft.md" \
       docs/plans/2026-12-01-another-plan.md "$BACKFILL_11/expected.tree/docs/blogs/new.md" "$RELEASE_08/gh/new.json" \
       "$BACKFILL_11/gh/rest.repos_o_app_pulls_2_files_per_page=100.json" \
-      "$RELEASE_08/gh/rest.repos_o_app_pulls_7_files_per_page=100.json" "${others[@]}"; do
+      "$RELEASE_08/gh/rest.repos_o_app_pulls_7_files_per_page=100.json" \
+      "$BACKFILL_11/gh/rest.repos_o_app_pulls_2_files?per_page=100.json" \
+      "$RELEASE_08/gh/rest.repos_o_app_pulls_7_files?per_page=100.json" "${others[@]}"; do
       planted "$scratch" "$pin" "$path" "We dropped $word."
       result "$pin still fails on $path naming $word" "$((! $?))"
     done
