@@ -113,7 +113,7 @@ It is kept in the `palette` cookie and set through the `Features/Palettes/` slic
 _Avoid_: Theme (that is light or dark), colour scheme
 
 **Release**:
-A published, versioned snapshot of the Generated App (`vX.Y.Z`), cut each time a change merges to `main`.
+A published, versioned snapshot of the Generated App (`vX.Y.Z`), cut for every PR merged to `main` except the automated blog PRs.
 The footer shows the Release the running build is, or the nearest Release before it.
 _Avoid_: Version, build, deploy
 
