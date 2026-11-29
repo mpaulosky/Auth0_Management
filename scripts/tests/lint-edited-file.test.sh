@@ -7,9 +7,8 @@
 # with which config. The shfmt stub answers --version with $SHFMT_STUB_VERSION (v3.14.1 when unset), and a stub named in
 # $STUB_PASS passes whatever the file holds; $SHFMT_STUB_VERSION_EXIT is the exit status of shfmt --version (0 when unset). The ruff
 # stub answers --version the same way, from $STUB_RUFF_VERSION (ruff 0.17.6) and $STUB_RUFF_VERSION_EXIT. Last blocks run the real markdownlint-cli2 when it is installed, and the real shellcheck
-# and shfmt together, when shellcheck, shfmt v3.14 or a later v3 and the Template's .editorconfig are all there, and the real ruff when
-# it is a 0.17 release; an Application's
-# hook-tests job may have none, so there those blocks are skipped. A self-test runs the suite once more with a TMPDIR that does not exist (LINT_TEST_NESTED=1 keeps
+# and shfmt together, when shellcheck, shfmt v3.14 or a later v3 and the repo's .editorconfig are all there, and the real ruff when
+# it is a 0.17 release; a machine or CI job may have none, so there those blocks are skipped. A self-test runs the suite once more with a TMPDIR that does not exist (LINT_TEST_NESTED=1 keeps
 # that run from starting another).
 # Usage: scripts/tests/lint-edited-file.test.sh
 set -uo pipefail
@@ -543,8 +542,8 @@ log_line "actionlint $repo -- ./.github/workflows/other.yaml" || p+=("actionlint
 log_line "zizmor $repo --offline --min-severity medium -- ./.github/workflows/other.yaml" || p+=("zizmor did not get the .yaml workflow")
 check "a workflow named .yaml goes through actionlint and zizmor" ${p[@]+"${p[@]}"}
 
-# The Factory edits the Template's originals, which sit under a folder: the same linters apply there.
-tw=".claude/skills/s/template/owned/.github"
+# A .github/ folder nested under another folder gets the same linters.
+tw="tools/nested/.github"
 mkdir -p "$repo/$tw/workflows"
 printf 'name: ci\n' > "$repo/$tw/workflows/ci.yml"
 printf 'version: 2\n' > "$repo/$tw/dependabot.yml"
@@ -553,7 +552,7 @@ p=()
 [[ $STATUS -eq 0 ]] || p+=("exit $STATUS, want 0")
 log_line "actionlint $repo -- ./$tw/workflows/ci.yml" || p+=("actionlint did not run on a nested workflow: $(cat "$LOG")")
 log_line "zizmor $repo --offline --min-severity medium -- ./$tw/workflows/ci.yml" || p+=("zizmor did not run on a nested workflow: $(cat "$LOG")")
-check "a workflow under a folder such as the Template's goes through actionlint and zizmor" ${p[@]+"${p[@]}"}
+check "a workflow under a nested .github/ folder goes through actionlint and zizmor" ${p[@]+"${p[@]}"}
 run_hook "$(edit_json "$repo/$tw/dependabot.yml")"
 p=()
 log_line "zizmor $repo --offline --min-severity medium -- ./$tw/dependabot.yml" || p+=("zizmor did not run on a nested dependabot.yml: $(cat "$LOG")")
@@ -2365,7 +2364,7 @@ check "a ruff inside the repo is refused" ${p[@]+"${p[@]}"}
 rm -r "${repo:?}/bin"
 
 # --- The real shellcheck and shfmt, when installed ---------------------------
-# The repo's own .editorconfig gives the style, as in every repo the Template is Applied to.
+# The repo's own .editorconfig gives the style.
 # shellcheck disable=SC2016 # the scripts' own text, and shfmt's diff of it, written as they are
 if PATH="$REAL_PATH" shellcheck --version > /dev/null 2>&1 \
   && [[ "$(PATH="$REAL_PATH" shfmt --version 2> /dev/null)" =~ ^v3\.(1[4-9]|[2-9][0-9]|[1-9][0-9]{2,})\.[0-9]+$ ]] && [[ -f "$ROOT/.editorconfig" ]]; then
