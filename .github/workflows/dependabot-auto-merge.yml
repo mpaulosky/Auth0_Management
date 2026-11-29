@@ -3,16 +3,15 @@
 name: Dependabot Auto-Merge
 
 # pull_request_target (flagged by zizmor) is safe here: the job never checks
-# out PR code, it only calls the API to enable auto-merge on Dependabot's PRs.
+# out PR code, it only reads the PR's Dependabot metadata and calls the API to
+# enable auto-merge on Dependabot's patch and minor updates.
 "on":  # zizmor: ignore[dangerous-triggers]
   pull_request_target:
     types: [opened, reopened, synchronize, ready_for_review]
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   enable-auto-merge:
@@ -22,8 +21,34 @@ jobs:
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    # Enabling auto-merge needs both; fetch-metadata reads the PR's commits with the same token.
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
-      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      # update-type is the highest semver change across every dependency in the PR, so one
+      # major update in a grouped PR holds the whole PR.
+      - id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      # Majors wait for a person to read the release notes and merge. Patch and minor are
+      # allowed by name, so an empty or unknown update-type holds the PR as well.
+      - name: Say why auto-merge is held
+        if: >-
+          steps.metadata.outputs.update-type != 'version-update:semver-patch' &&
+          steps.metadata.outputs.update-type != 'version-update:semver-minor'
+        env:
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+        # Line breaks are dropped so the value can't start another workflow command.
+        run: |
+          update_type="${UPDATE_TYPE//[$'\r\n']/ }"
+          echo "::notice::Auto-merge not enabled for a '${update_type:-unknown}' update. Review and merge it by hand."
+
+      - name: Enable auto-merge
+        if: >-
+          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-minor'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const pullRequestId = context.payload.pull_request.node_id;
