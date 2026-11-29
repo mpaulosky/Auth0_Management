@@ -67,6 +67,12 @@ result "nothing tracked names the baseline:apply label" $?
 gone .github/scripts/release_queue.py .github/scripts/draft_release.py .github/scripts/release_post.py \
   .github/scripts/backfill_blog_posts.py .github/scripts/post_claude_review.py .github/scripts/tests/test_post_claude_review.py
 result "no Python copies of the C# scripts" $?
+unnamed "Owned by the repo-ci-baseline" .github/ci/tests/config-pins.test.sh
+result "nothing tracked says it is Owned by the repo-ci-baseline Template" $?
+unnamed "overwritten on every Apply" .github/ci/tests/config-pins.test.sh
+result "nothing tracked says an Apply overwrites it" $?
+unnamed "Seed file" .github/ci/tests/config-pins.test.sh
+result "nothing tracked calls itself a Seed file" $?
 gone GitVersion.yml
 result "no GitVersion.yml: release.yml computes the version from the semver: labels" $?
 [[ -f "$ROOT/docs/.nojekyll" && -f "$ROOT/docs/blogs/README.md" ]]
