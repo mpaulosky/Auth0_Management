@@ -7,11 +7,12 @@
 - **Updated:** 2026-11-28, for the later decisions that make the repo self-contained: the Baseline is copied once and owned here, a slim
   repo-owned pre-push hook replaces the Template's gate script, E2E runs by default, `check-coverage.sh` fails without a threshold,
   `release.yml` is kept (option A), and the script tests are ported here ([ADR 0014](../adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md)).
-- **Updated:** 2026-11-29, for progress since then. Phases 1, 2, 3 and 5 are merged into `main` in #11 (`60da47c`), and the
-  script-test port (#13), this plan (#15) and phase 4 (#16) are open PRs; `main` and every phase branch except `chore/fix-pnpm-workspace` were pushed on 2026-11-29. Phase 1's commits are in
-  phase 2 and reached `main` in #11 (section 12.1).
+- **Updated:** 2026-11-29, for progress since then. As of `main` at `f88a352`: phases 1, 2, 3 and 5 are merged in #11
+  (`60da47c`), the script-test port in #13 (`b071067`), and the markdownlint-cli2 0.24.2 bump in #17 (`f88a352`); this plan (#15)
+  and phase 4 (#16) are open PRs. `main` and every phase branch except `chore/fix-pnpm-workspace` were pushed on 2026-11-29.
+  Phase 1's commits are in phase 2 and reached `main` in #11 (section 12.1).
   The pre-push hook gained more default-on steps, including an interim pytest step (section 6.2). The pytest suites
-  move to xUnit v3 under issues #2 to #8, once phases 1 to 6 and the port have merged.
+  move to xUnit v3 under issues #2 to #8, once phases 1 to 6 have merged; the port, the other precondition, merged in #13.
 - **Scope:** Planning only. This document is the only file the review created.
 
 The Fact Checker has checked the .NET 11, C# 15, Aspire 17, Auth0 SDK and scope, zizmor and FluentAssertions claims (2026-11-28),
@@ -62,7 +63,8 @@ The build and tooling files are `Auth0_Management.slnx`, `global.json` (SDK `11.
 `Directory.Build.props` (`net10.0`, `LangVersion 14.0`, `AnalysisMode All`, warnings as errors, XML docs) and `Directory.Packages.props`
 (CPM with transitive pinning).
 The rest are `NuGet.config` (nuget.org only, with source mapping), `aspire.config.json`, `GitVersion.yml` (Mainline), `codecov.yml`,
-root `package.json` (markdownlint-cli2 0.24.0, pnpm 12.6.0), `src/UI/package.json` (`@tailwindcss/cli ^4.3.5`) and the lint configs.
+root `package.json` (markdownlint-cli2 0.24.2 as of `main` at `f88a352`, after #17; 0.24.0 at review time; pnpm 12.6.0),
+`src/UI/package.json` (`@tailwindcss/cli ^4.3.5`) and the lint configs.
 
 Auth0 today is **sign-in only**: OIDC authorization-code flow through `Auth0.AspNetCore.Authentication`, a cookie session with tokens not saved,
 `RoleClaimsTransformation` mapping a custom role claim to `ClaimTypes.Role`, and an `AdminOnly` policy (role `Admin`) guarding `AdminPage`.
@@ -74,7 +76,7 @@ Auth0 today is **sign-in only**: OIDC authorization-code flow through `Auth0.Asp
 | --- | --- | --- |
 | .NET SDK | 10.0.404, 11.0.100 | Runtimes 10.0.15 and 11.0.0 (Microsoft.NETCore.App and AspNetCore.App) |
 | node / pnpm | v24.22.3 / 12.6.0 | `corepack` not on `PATH` |
-| markdownlint-cli2 | 0.23.3 global, 0.24.0 via `pnpm exec` | The gate must use the pinned one |
+| markdownlint-cli2 | 0.23.3 global, 0.24.0 via `pnpm exec` (0.24.2 as of `main` at `f88a352`, after #17) | The gate must use the pinned one |
 | yamllint | 1.38.0 | |
 | actionlint | 1.7.12 | Same as CI's pin |
 | zizmor | 1.33.1 | CI pins 1.30.1 |
@@ -221,7 +223,7 @@ The priorities: P0 blocks the gate, P1 is the next increment, P2 is good hygiene
 | UI.Tests.E2E | Signed-in flows (Admin page, Profile, role-gated nav) are not covered end to end, because E2E runs with a placeholder tenant. Add a test-only auth scheme or a fake OIDC server for E2E **(design to agree)** | P1 |
 | Domain.Tests.Unit | Complete for the current kernel. New domain types for users and roles (ids, paging, role assignment results) come with S1 to S5 | with slices |
 | (new) Management API adapter | No tests, since there is no code yet. Contract tests against a fake `IUsersClient`/`IRolesClient`, plus opt-in tests against a real dev tenant, come with S0 | with slices |
-| CI and release scripts | The hook and shell-script tests come with phase 2. The C# scripts' tests (`detect_changes`, `discover_tests`, `load_test_env`, `check_central_pins` and the release and blog scripts) are ported from the Factory: 1427 xUnit tests into `tests/Scripts.Tests.Unit`, and 384 parity cases, one folder each under `.github/scripts/parity/` across the nine scripts, which `tests/Scripts.Tests.Integration` runs as CLI tests (process-based, with a fake `gh`), renamed to `Method_Scenario_Expected`. Tests that read the Template's gate script or assume the Owned model are dropped or rewritten. The scripts stay out of the coverage figure (D6). **Done** on `chore/port-script-tests`, approved through `91a723a`: all 1427 `Scripts.Tests.Unit` tests and all 396 `Scripts.Tests.Integration` tests pass, the 396 being one test per parity case (384) plus 12 tests of the parity harness (section 12.1) | phase 2 |
+| CI and release scripts | The hook and shell-script tests come with phase 2. The C# scripts' tests (`detect_changes`, `discover_tests`, `load_test_env`, `check_central_pins` and the release and blog scripts) are ported from the Factory: 1427 xUnit tests into `tests/Scripts.Tests.Unit`, and 384 parity cases, one folder each under `.github/scripts/parity/` across the nine scripts, which `tests/Scripts.Tests.Integration` runs as CLI tests (process-based, with a fake `gh`), renamed to `Method_Scenario_Expected`. Tests that read the Template's gate script or assume the Owned model are dropped or rewritten. The scripts stay out of the coverage figure (D6). **Done:** merged in #13 (`b071067`), approved through `91a723a`, reviewed head `42ea885`. As of `main` at `f88a352`, all 1427 `Scripts.Tests.Unit` tests and all 396 `Scripts.Tests.Integration` tests pass, the 396 being one test per parity case (384) plus 12 tests of the parity harness (section 12.1) | phase 2 |
 
 Coverage policy: keep line coverage at 95% or more (D6). Each slice also checks its own new files reach 100% line coverage on the code it adds,
 the same way this review merged the Cobertura files (an agent check, not a CI rule).
@@ -254,7 +256,7 @@ Tool versions the hook should use, matching CI:
 | --- | --- | --- |
 | .NET SDK | `global.json` (11.0.100, roll forward to the latest patch) | dotnetup |
 | Aspire CLI | The bundle matching Aspire 17.0.0, which C# AppHosts require from Aspire 17 on (phase 6a); CI and `prepare.sh` must install it too | Aspire install script |
-| markdownlint-cli2 | 0.24.0 via `pnpm exec` (CI: `markdownlint-cli2-action` v25.0.0) | root `package.json` |
+| markdownlint-cli2 | 0.24.2 via `pnpm exec`, as of `main` at `f88a352` (#17) (CI: `markdownlint-cli2-action` v25.0.0) | root `package.json` |
 | yamllint | 1.38.0 here; CI runs `ibiqlik/action-yamllint` v3.1.1, whose yamllint version is unknown **(to verify)** | pip or pipx |
 | actionlint | 1.7.12 | CI docker pin |
 | zizmor | 1.30.1 in CI, 1.33.1 here: align them. An optional step, off by default | |
@@ -479,7 +481,7 @@ The order follows the decisions: .NET 11 comes before any feature work, and Auth
 | 0 | Baseline commit on `main` | Coordinator | done (`b11a06f`) |
 | 0a | Create the public repo `github.com/mpaulosky/Auth0_Management` and add `origin` (Q1). The push of `main` waited until after phase 2, so the gate existed first | User | done (pushed 2026-11-29) |
 | 1 | `chore/fix-pnpm-workspace`: F1 fix plus the lockfile test (TDD: the test first). Built in a Claude Code worktree under `.claude/worktrees/`, the only phase outside the D9 location; approved (section 12.1) | Zoe, Simon | 0 |
-| 2 | `chore/standardize-baseline`: first the files `ci.yml` calls (section 6.3): the C# `discover_tests.cs`, `detect_changes.cs`, `load_test_env.cs`, `check_central_pins.cs`, `prepare.sh` (pnpm and Tailwind), `scripts/check-branch-name.sh` (no `dev`, `squad/` or `insiders`) and its tests. Then the slim pre-push hook and its `pre-push.d/` steps with their tests (section 6), `check-coverage.sh` with its test (replacing `ci.yml`'s inline check), the rest of F6, the Template `.gitignore` plus the Squad block, dependabot, PR and issue templates; `core.hooksPath` set. **Removals:** the Template's gate script and its checks file, `owned-files.yml`, the Owned-files check script and the Owned logic in `check_gh_repo.py`, the Python script copies and `post_claude_review.py` with its tests, `GitVersion.yml`, `sandcastle.yml` (D4), the pre-push review steps in `docs/PROCESS.md`. **Docs files:** `docs/index.html`, `docs/blogs/README.md`, `docs/.nojekyll` and the `[docs/index.html]` `.editorconfig` section. **Script-test port** (`chore/port-script-tests`): 1427 xUnit tests into `tests/Scripts.Tests.Unit` (AnalysisMode Default for now), and 384 parity cases under `.github/scripts/parity/`, which `tests/Scripts.Tests.Integration` runs as 396 tests (one per case, plus 12 harness tests). The Squad workflows stay. Merged into `main` in #11 (`60da47c`), with phases 1, 3 and 5; the port is #13 | Zoe, Simon | 1 |
+| 2 | `chore/standardize-baseline`: first the files `ci.yml` calls (section 6.3): the C# `discover_tests.cs`, `detect_changes.cs`, `load_test_env.cs`, `check_central_pins.cs`, `prepare.sh` (pnpm and Tailwind), `scripts/check-branch-name.sh` (no `dev`, `squad/` or `insiders`) and its tests. Then the slim pre-push hook and its `pre-push.d/` steps with their tests (section 6), `check-coverage.sh` with its test (replacing `ci.yml`'s inline check), the rest of F6, the Template `.gitignore` plus the Squad block, dependabot, PR and issue templates; `core.hooksPath` set. **Removals:** the Template's gate script and its checks file, `owned-files.yml`, the Owned-files check script and the Owned logic in `check_gh_repo.py`, the Python script copies and `post_claude_review.py` with its tests, `GitVersion.yml`, `sandcastle.yml` (D4), the pre-push review steps in `docs/PROCESS.md`. **Docs files:** `docs/index.html`, `docs/blogs/README.md`, `docs/.nojekyll` and the `[docs/index.html]` `.editorconfig` section. **Script-test port** (`chore/port-script-tests`): 1427 xUnit tests into `tests/Scripts.Tests.Unit` (AnalysisMode Default for now), and 384 parity cases under `.github/scripts/parity/`, which `tests/Scripts.Tests.Integration` runs as 396 tests (one per case, plus 12 harness tests). The Squad workflows stay. Merged into `main` in #11 (`60da47c`), with phases 1, 3 and 5; the port merged in #13 (`b071067`) | Zoe, Simon | 1 |
 | 3 | `chore/write-context-docs`: a new `CONTEXT.md` (with the Release term, the Pre-push hook and its steps, and the Blog post) and new ADRs and README for Auth0_Management (Q7), including the FluentAssertions licence note, the README Releases markers and ADR 0014; architecture test green | Mal, Scribe | 2 |
 | 4 | `fix/<n>-e2e-networkidle-timeout`: diagnose and fix F5, so E2E can run in the gate on every push | Simon | 2 |
 | 5 | `chore/harden-squad-workflows`: fix the zizmor findings in the Squad workflows (F8, D2) and the `CLAUDE.md` lint (F9), and add `squad-label-enforce.yml`, hardened the same way (no checkout step, pinned `actions/github-script`, top-level `permissions: {}`, `issues: write` per job) | Zoe | 2 |
@@ -494,9 +496,14 @@ This plan is PR #15, on `chore/integration-plan` (a worktree off `main`). A docs
 **Merge order** (user decision Q14 A, 2026-11-29; it replaces the earlier merge-order notes). The PRs merge into `main` in this order:
 
 1. #11, `chore/standardize-baseline`: phases 1, 2, 5 and 3. **Merged** as `60da47c`
-2. #13, the script-test port, `chore/port-script-tests`
+2. #13, the script-test port, `chore/port-script-tests`. **Merged** as `b071067`
 3. #15, this plan, `chore/integration-plan`
 4. #16, phase 4, `fix/1-e2e-networkidle-timeout` (#1)
+
+Outside this order, as of `main` at `f88a352`: Dependabot's #17 (markdownlint-cli2 0.24.2) merged as `f88a352`, and #20
+(Aspire 17) was closed, since Aspire 17 moves with .NET 11 in phase 6a ([ADR 0004](../adr/0004-target-dotnet-11-csharp-15-and-aspire-17.md)).
+Open beside the four above: #23 (draft), the Dependabot major-update gate; #22, the release blogs, blocked while Zoe investigates;
+and Dependabot's #18 and #19. Auto-merge is held off until #23 merges.
 
 Phases 5 and 3 were folded into #11 because phase 2 couldn't pass the required checks alone: zizmor raised `dangerous-triggers` on
 `squad-heartbeat.yml`'s `pull_request_target`, which phase 5 fixes, and the Test Suite needed phase 3's `CONTEXT.md`. Both were
@@ -507,17 +514,20 @@ rebases onto `main` after the one before it merges.
 
 ### 12.1 Status (2026-11-29)
 
-`main` and every phase branch except `chore/fix-pnpm-workspace` were pushed on 2026-11-29; phase 1's commits are in phase 2 and
-reached `main` in #11. `sandcastle.yml` is gone from `main`. Phases 1, 2, 3 and 5 are merged in #11
-(`60da47c`). The port is open as #13, this plan as #15 and phase 4 as #16. The shas below are the approved tips, from the review verdicts
-in the team's decisions, kept as the review trail; #11's squash commit replaces those of phases 1, 2, 3 and 5 on `main`.
+As of `main` at `f88a352`. `main` and every phase branch except `chore/fix-pnpm-workspace` were pushed on 2026-11-29; phase 1's
+commits are in phase 2 and reached `main` in #11. `sandcastle.yml` is gone from `main`. Phases 1, 2, 3 and 5 are merged in #11
+(`60da47c`) and the port in #13 (`b071067`); releases v0.0.1 and v0.0.2 were cut on those two merges. Their branches
+`chore/standardize-baseline`, `chore/write-context-docs`, `chore/harden-squad-workflows` and `chore/port-script-tests` are deleted on
+GitHub. This plan is open as #15 and phase 4 as #16, both drafts. Issue #21 is open, for the fake-`gh` fixtures whose paths contain
+`?`, which Windows can't check out. The shas below are the approved tips, from the review verdicts in the team's decisions, kept as
+the review trail; #11's and #13's squash commits replace those of phases 1, 2, 3 and 5 and of the port on `main`.
 
 | Phase | Branch | Approved at | Notes |
 | --- | --- | --- | --- |
 | 1 | `chore/fix-pnpm-workspace` | `9704668` | `pnpm-workspace.yaml` sets `verifyDepsBeforeRun: error`, so a build fails on stale dependencies instead of rewriting the lockfile. After a lockfile or `package.json` change, run `pnpm install` before `dotnet build` |
 | 2 | `chore/standardize-baseline` | `d308918` | Approved at `8f55b24`. The `78-pytest` step was then approved at `eb29894`, and its follow-ups at `751495c`: the venv is rebuilt when `python3` changes, and the step's header says it is interim. Then config-pins exempts the ADRs, this plan and two parity cases file by file, as literal paths (`eb48812`, `d308918`), and the Code of Conduct, CONTRIBUTING.md and SECURITY.md take reports through GitHub only (`a2c7eb5`). The branch's history was rewritten to drop a personal email address; the shas here are the rewritten ones |
-| 2 (port) | `chore/port-script-tests` | `91a723a` | Rebased onto `d308918`. Includes the timing-test and ETXTBSY fixes below |
-| 3 | `chore/write-context-docs` | `feb6773` | First approved at `ddf4d98`, then the docs update at `63b23d9`. `feb6773` then applies the README release-sentence wording the user chose, and Simon approved it. ADR 0014 describes phase 2's and the port's results in the present tense. Folded into #11, phase 3 reached `main` before the port, so until #13 merges ADR 0014 also describes the port's tests ahead of them |
+| 2 (port) | `chore/port-script-tests` | `91a723a` | Rebased onto `d308918`. Includes the timing-test and ETXTBSY fixes below. Claude Review's fixes then took the reviewed head to `42ea885`, merged in #13 as `b071067` |
+| 3 | `chore/write-context-docs` | `feb6773` | First approved at `ddf4d98`, then the docs update at `63b23d9`. `feb6773` then applies the README release-sentence wording the user chose, and Simon approved it. ADR 0014 describes phase 2's and the port's results in the present tense. Folded into #11, phase 3 reached `main` before the port, so ADR 0014 described the port's tests ahead of them until #13 merged |
 | 4 | `fix/1-e2e-networkidle-timeout` | `87196c0` | Issue #1 (F5): the E2E tests keep `networkidle`, and the fixture stubs the Hot Reload settings fetch that never settled in Debug |
 | 5 | `chore/harden-squad-workflows` | `63bce82` | `0ec3b24` and `8248b40` (F8, F9), then the hardened `squad-label-enforce.yml` |
 
@@ -537,7 +547,7 @@ onto `60da47c`.
   can fail with ETXTBSY while a concurrent fork still holds its write handle. The hook tests' fakes for `78-pytest` are checked in for the
   same reason.
 - **pytest to xUnit v3.** Filed as #2 (the parent), with sub-issues #3 to #6 and follow-ups #7 and #8. It starts only after phases 1 to 6
-  and the port have merged. #6 removes pytest, ruff, `requirements-tests.txt` and the python-tests job.
+  have merged; the port, the other precondition, merged in #13. #6 removes pytest, ruff, `requirements-tests.txt` and the python-tests job.
 - **`78-pytest` is interim**, as is `76-ruff`: both stay until #6 removes them (section 6.2).
 - **Links.** This plan links [ADR 0014](../adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md), which phase 3 added. It is on
   `main` since #11, so the links resolve on this branch.
