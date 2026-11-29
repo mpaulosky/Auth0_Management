@@ -33,7 +33,7 @@ gone() {
 unnamed() {
   local text="$1" hits
   shift
-  hits="$(git -C "$ROOT" grep -lF -- "$text" -- . ':!.squad' ':!.claude' "${@/#/:!}" || true)"
+  hits="$(git -C "$ROOT" grep -lF -- "$text" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}" || true)"
   [[ -z "$hits" ]] || {
     echo "     named in: ${hits//$'\n'/ }"
     return 1
@@ -43,7 +43,7 @@ unnamed() {
 unmatched() {
   local regex="$1" hits
   shift
-  hits="$(git -C "$ROOT" grep -lIP -- "$regex" -- . ':!.squad' ':!.claude' "${@/#/:!}" || true)"
+  hits="$(git -C "$ROOT" grep -lIP -- "$regex" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}" || true)"
   [[ -z "$hits" ]] || {
     echo "     matched in: ${hits//$'\n'/ }"
     return 1
@@ -221,8 +221,8 @@ still_named() {
   local text="$1" path stale=()
   shift
   for path in "$@"; do
-    [[ -n "$(git -C "$ROOT" ls-files -- "$path")" ]] || continue
-    git -C "$ROOT" grep -qF -- "$text" -- "$path" || stale+=("$path")
+    [[ -n "$(git -C "$ROOT" ls-files -- ":(literal)$path")" ]] || continue
+    git -C "$ROOT" grep -qF -- "$text" -- ":(literal)$path" || stale+=("$path")
   done
   [[ ${#stale[@]} -eq 0 ]] || {
     echo "     no longer names $text: ${stale[*]}"
