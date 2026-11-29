@@ -4098,6 +4098,35 @@ test("holds Dependabot's unarmed grouped and security PRs the same way", async (
   }
 });
 
+test("finds a hold comment that scrolled off the last 100 comments, and posts no second one", async () => {
+  const filler = Array.from({ length: 149 }, (_, i) => ({ user: { login: "stranger" }, body: `comment ${i}` }));
+  const pr = unarmedDependabotPr("dependabot[bot]", { comments: { totalCount: 150, nodes: [] } });
+  const held = await evaluate(pr, [], { prCommits: DEPENDABOT_COMMITS, comments: [holdCommentBy("github-actions[bot]"), ...filler] });
+  assert.deepEqual(held.holdPosts, [], held.logs.join("\n"));
+  assert.deepEqual(held.merges, []);
+  assert.equal(held.commentRequests.length, 1);
+  // And with none among all 150, it posts the one.
+  const none = await evaluate(pr, [], { prCommits: DEPENDABOT_COMMITS, comments: [...filler, { user: { login: "stranger" }, body: "hi" }] });
+  assertHeld(none, "none among 150");
+});
+
+test("posts no hold comment when the comments can't be read in full, and still doesn't merge", async () => {
+  const pr = unarmedDependabotPr("dependabot", { comments: { totalCount: 150, nodes: [] } });
+  for (const [why, options] of [
+    ["a failed read", { allCommentsError: Object.assign(new Error("Server Error"), { status: 500 }) }],
+    ["a short read", { comments: [holdCommentBy("stranger")] }]
+  ]) {
+    const result = await evaluate(pr, [], { prCommits: DEPENDABOT_COMMITS, ...options });
+    const logs = result.logs.join("\n");
+    assert.deepEqual(result.holdPosts, [], `${why}\n${logs}`);
+    assert.deepEqual(result.merges, [], why);
+    assert.deepEqual(result.updates, [], why);
+    assert.deepEqual(result.posted, [], why);
+    assert.ok(result.logs.some((line) => line.startsWith("warning: Couldn't read PR #7's comments")), `${why}\n${logs}`);
+    assert.ok(!result.logs.some((line) => line.startsWith("failed: ")), `${why}\n${logs}`);
+  }
+});
+
 test("doesn't hold a PR whose author only looks like Dependabot", async () => {
   for (const login of ["dependabot-preview-fan", "notdependabot[bot]", "dependabot[bot]-fan", "xdependabot"]) {
     const { merges, holdPosts, logs } = await evaluate(readyPr({ author: { login } }));
