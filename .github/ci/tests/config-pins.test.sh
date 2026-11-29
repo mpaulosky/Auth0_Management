@@ -104,9 +104,11 @@ term_pins() {
   # sandcastle:needs-human label no longer holds a PR says so in its name.
   unmatched '(?i)\bhand(ed)?[- ]?back' .github/ci/tests/config-pins.test.sh .github/scripts/tests/pr-automerge.test.mjs
   result "D4: nothing else tracked describes a Sandcastle hand-back" $?
-  unnamed gate.sh .github/ci/tests/config-pins.test.sh
+  # Whole names, not substrings: the release blog posts list every changed file, and navigate.sh or
+  # aggregate-checks.yml is no mention of the old gate scripts.
+  unmatched '(?<![\w-])gate\.sh(?!\w)' .github/ci/tests/config-pins.test.sh
   result "nothing tracked names gate.sh" $?
-  unnamed gate-checks .github/ci/tests/config-pins.test.sh
+  unmatched '(?<![\w-])gate-checks(?!\w)' .github/ci/tests/config-pins.test.sh
   result "nothing tracked names gate-checks" $?
   pin_check_owned_files
   result "nothing tracked but the files CHECK_OWNED_FILES_EXEMPT lists names check_owned_files" $?

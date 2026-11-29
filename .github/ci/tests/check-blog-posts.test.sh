@@ -13,7 +13,8 @@
 #     config-pins forbids, and the two can't drift apart. No post is exempt.
 #   - Links: every relative Markdown link target in a post (no scheme, not just an #anchor) must name a file that
 #     exists when read from the post's own folder, after dropping its #anchor. A repo-root path (docs/adr/...) or an
-#     absolute one (/docs/...) fails; ../adr/... passes when the record exists.
+#     absolute one (/docs/...) fails; ../adr/... passes when the record exists. Links inside code spans and fenced
+#     blocks (``` with no other ` after it on the line, or ~~~) aren't read; links inside <code> elements are.
 #   - ADR paths: every docs/adr/NNNN-*.md a post names, linked or not, must be a record in <root>/docs/adr, as
 #     AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file (#30's post named an elided
 #     docs/adr/0004-...md).
@@ -104,6 +105,7 @@ expect_pass "a sibling post link resolves from docs/blogs/" \
 # other-repo regexes, the kinds #22's posts hit. Each term is split in two, so config-pins doesn't find it in this file.
 SANDCASTLE="Sand""castle"
 GATE_SH="gate"".sh"
+GATE_CHECKS="gate""-checks"
 DOTFILES="mpaulosky/""dotfiles"
 HB_WORD="hand""-back"
 TICKETS="Ticket""Manager"
@@ -145,6 +147,43 @@ expect_fail "a post naming an elided docs/adr/ path fails, naming the post and t
   docs/blogs/2026-01-01-pr-1-post.md docs/adr/0004-...md
 expect_fail "a post naming a missing docs/adr/ record fails" \
   "$(site adr-missing 'See docs/adr/0099-missing.md.')" docs/adr/0099-missing.md
+
+# Code isn't a link: the release workflow copies a PR's description into its post as written, and a code span or a
+# fenced block can hold text shaped like a link. Only the links outside them are checked (#31's review).
+FENCE='```'
+TICK='`'
+expect_pass "a link-shaped call inside a code span isn't a link" \
+  "$(site span "Calls ${TICK}handlers[i](args)${TICK} and ${TICK}${TICK}a[0](b) c${TICK}${TICK} in turn.")"
+expect_pass "a link-shaped call inside a fenced block isn't a link" \
+  "$(site fence "$(printf 'Before.\n\n%sjs\nhandlers[i](args);\n%s\n\nAfter.' "$FENCE" "$FENCE")")"
+expect_pass "a link-shaped call inside a ~~~ fence isn't a link" \
+  "$(site tilde-fence "$(printf 'Before.\n\n~~~\nmap[k](v)\n~~~\n\nAfter.')")"
+expect_fail "a bad link after a code span and a fenced block still fails" \
+  "$(site code-then-link "$(printf '%shandlers[i](args)%s\n\n%s\nx[0](y)\n%s\n\nSee [ADR](docs/adr/0004-a-record.md).' \
+    "$TICK" "$TICK" "$FENCE" "$FENCE")")" "the link (docs/adr/0004-a-record.md)"
+run "$(site code-only-names-link "$(printf '%shandlers[i](args)%s and [ADR](notes.md).' "$TICK" "$TICK")")"
+if grep -qF '(args)' <<< "$OUTPUT" || ! grep -qF '(notes.md)' <<< "$OUTPUT"; then
+  fail "only the link outside the span is reported" "want notes.md reported and args not"
+else
+  pass "only the link outside the span is reported"
+fi
+# A run of 3 backticks with another backtick after it on the line is a code span, not a fence, so it hides nothing
+# after it. A <code> element isn't code to the check: ReleasePost writes the symbols inside it as entities.
+expect_fail "a link after an inline triple-backtick span on the same line still fails" \
+  "$(site inline-triple "${FENCE}x${FENCE} then [y](missing.md).")" "the link (missing.md)"
+expect_fail "a link in a later paragraph after an inline triple-backtick span still fails" \
+  "$(site inline-triple-later "$(printf '%sx%s then more.\n\nLater, [y](missing.md).' "$FENCE" "$FENCE")")" \
+  "the link (missing.md)"
+expect_fail "a link inside a <code> element still fails" \
+  "$(site code-element '<code>[x](missing.md)</code>')" "the link (missing.md)"
+
+# Substrings aren't the term: a post lists every file its PR changed, so a path that only holds an old script's name
+# inside a longer word passes (#31's review). The old names themselves still fail.
+expect_pass "file paths that hold the old gate script's name inside a longer word pass" \
+  "$(site decoys "Changed: ${TICK}scripts/navigate.sh${TICK}, ${TICK}src/aggregate.sh${TICK}, lib/propagate.sh, ci/aggregate-checks.yml.")"
+expect_fail "the old gate script's own path still fails" "$(site gate-path "Changed: ${TICK}.github/ci/$GATE_SH${TICK}.")" "$GATE_SH"
+expect_fail "the old gate checks' name still fails" \
+  "$(site old-checks-name "Removed $GATE_CHECKS.sh.")" "$GATE_CHECKS"
 
 expect_fail "a root without docs/blogs fails" "$TMP/nowhere" docs/blogs
 
