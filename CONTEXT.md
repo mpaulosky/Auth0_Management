@@ -117,12 +117,20 @@ A published, versioned snapshot of the Generated App (`vX.Y.Z`), cut each time a
 The footer shows the Release the running build is, or the nearest Release before it.
 _Avoid_: Version, build, deploy
 
+**Blog post**:
+The release-notes post `release.yml`'s docs job writes for each Release, as `docs/blogs/<date>-pr-<n>-<slug>.md`, from the merged PR's
+title, description and commits (with an AI summary when `ANTHROPIC_API_KEY` is set). One blog PR holds every post not yet on `main`, and
+the posts are listed in `docs/blogs/README.md`, `docs/index.html` and the root README's Releases table.
+_Avoid_: Changelog, release notes (those are the GitHub Release's text), article
+
 ## Process terms
 
 **Baseline**:
-The shared CI, release and git-hook standard for the owner's .NET repos, kept as a Template and copied into this repo. It owns the
-workflows, the hooks, `scripts/gate.sh` and [docs/PROCESS.md](docs/PROCESS.md), which describes how a change reaches `main`.
-_Avoid_: CI template, boilerplate
+The CI, release and git-hook setup that came from the owner's Template for .NET repos: copied once, owned here. It was copied into this repo
+in phase 2 and is changed and tested here like any other code; nothing re-applies it from the Template. It includes the workflows, the hooks
+and [docs/PROCESS.md](docs/PROCESS.md), which describes how a change reaches `main`.
+See [ADR 0014](docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md).
+_Avoid_: CI template, boilerplate, Owned file (there is no Owned-file list here)
 
 **Primary checkout**:
 The clone at `Auth0_Management/`, which stays on `main`. It is used for pulls, dry runs and Squad team state; nobody commits there.
@@ -134,9 +142,32 @@ in its own worktree, and there is no `dev` branch. See [ADR 0008](docs/adr/0008-
 _Avoid_: Clone, checkout, sandbox
 
 **Local gate**:
-The checks that run before anything is pushed, mirroring `ci.yml`: the build with warnings as errors, every test including the Playwright
-E2E suite, and the Markdown and YAML lints. The pre-push hook runs it on every push. See [ADR 0009](docs/adr/0009-the-local-gate-mirrors-ci-on-every-push.md).
-_Avoid_: Pre-commit check, CI (that is the remote copy), smoke test
+The checks that must pass before anything is pushed, mirroring `ci.yml`: the build with warnings as errors, every test including the
+Playwright E2E suite, the coverage threshold, and the Markdown and YAML lints. The Pre-push hook runs it on every push.
+See [ADR 0009](docs/adr/0009-the-local-gate-mirrors-ci-on-every-push.md).
+_Avoid_: Pre-commit check, CI (that is the remote copy), smoke test, gate script (the Template's, which isn't used here)
+
+**Pre-push hook**:
+`.github/hooks/pre-push`, which git runs on every push once a clone sets `core.hooksPath` to `.github/hooks`. It refuses a push to a
+protected branch, a bad branch name, an unclean tree or a branch behind `origin/main`, then runs the Pre-push steps in order and stops at the
+first that fails. See [ADR 0014](docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md).
+_Avoid_: Gate script, pre-push review (there is none)
+
+**Pre-push step**:
+One check the Pre-push hook runs: a `.github/hooks/pre-push.d/NN-name.sh` file, run in number order, which passes, fails or skips (exit 78,
+saying why). The steps are the repo's script tests, `prepare.sh`, `dotnet format`, the build, the tests, coverage, markdownlint and yamllint;
+actionlint and zizmor are optional steps, off by default. A new check is a new step file.
+_Avoid_: Stage, job (that is a CI job)
+
+**E2E opt-out**:
+The per-clone switch that leaves the E2E tests out of the Pre-push hook: `git config --local prepush.e2e false`, or `PREPUSH_E2E=0` for one
+push. E2E runs by default; with it off, coverage below the threshold only warns. CI always runs E2E.
+_Avoid_: Skip flag, `GATE_SKIP_E2E` (the planned gate's switch, never built)
+
+**Coverage threshold**:
+The minimum merged line coverage, 95, in `.github/ci/coverage-threshold`. `.github/ci/check-coverage.sh` enforces it in CI and in the
+Pre-push hook, and fails when the file is missing or its value isn't a number from 0 to 100.
+_Avoid_: Coverage target, coverage goal
 
 **Squad**:
 The team of AI agents that works on this repo alongside the Baseline. Its shared state lives in `.squad/` in the Primary checkout.
