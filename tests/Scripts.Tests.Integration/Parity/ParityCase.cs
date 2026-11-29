@@ -21,6 +21,11 @@ namespace Scripts.Tests.Integration.Parity;
 //   setup.sh         a bash script run in that folder first, to build what a file can't hold (a git repo with a local origin)
 //   expected.tree/   the folder afterwards, every file byte for byte and every symlink by its target (a .git anywhere is left out);
 //                    missing: the run must leave nothing in it but a .git
+//   expected.setup.sh  a bash script run in a copy of expected.tree/ (or an empty folder) before the comparison, to build what a
+//                    file there can't hold, as setup.sh does for tree/
+//
+// A path some checkouts can't hold (a ':', '?', '"', '\' or tab in a name, two names that differ only in case, or one over 260
+// characters) is checked in under a plain name and renamed by setup.sh and expected.setup.sh, so the repo checks out everywhere.
 //
 // A case's files are compared byte for byte, so parity/.gitattributes and parity/.editorconfig keep git and editors from converting them.
 sealed partial class ParityCase

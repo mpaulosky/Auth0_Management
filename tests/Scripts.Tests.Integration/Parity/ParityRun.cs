@@ -12,6 +12,8 @@ namespace Scripts.Tests.Integration.Parity;
 //   calls         the fake gh's log
 //   run/cwd/      the folder the script runs in: the case's tree/ and setup.sh, else empty
 //   run/scratch/  PARITY_SCRATCH, for what setup.sh must keep outside the run's folder (a bare origin)
+//   run/expected/ with an expected.setup.sh, the folder the run is compared with: expected.tree/, then that script run in it
+//   run/expected-scratch/  PARITY_SCRATCH for expected.setup.sh
 //
 // The script's environment is the caller's without anything that names a repository, a token, a git config or a CI run
 // (GH_*, GITHUB_*, GIT_*, ANTHROPIC_*, ACTIONS_*, RUNNER_*, and FINDINGS, REDACTED and the colour and terminal-size variables),
@@ -102,13 +104,19 @@ static class ParityRun
 
 		var git = GitEnvironment(runRoot);
 		if (File.Exists(@case.Path("setup.sh")))
+			await SetupAsync(@case, "setup.sh", cwd, scratch, bin, git, cancellation);
+
+		// The folder the run is compared with: expected.tree/ itself, or a copy that expected.setup.sh finishes.
+		string? expected = Directory.Exists(@case.Path("expected.tree")) ? @case.Path("expected.tree") : null;
+		if (File.Exists(@case.Path("expected.setup.sh")))
 		{
-			var setup = Isolated();
-			foreach (var (name, value) in git.Concat(GitIdentity))
-				setup[name] = value;
-			setup["PATH"] = SearchPath(bin);
-			setup["PARITY_SCRATCH"] = scratch;
-			await Must(Tool.RunAsync("bash", [@case.Path("setup.sh")], cwd, setup, timeout: Timeout, cancellation: cancellation), $"{@case.Name}/setup.sh");
+			string built = Path.Join(runRoot, "expected"), builtScratch = Path.Join(runRoot, "expected-scratch");
+			Directory.CreateDirectory(built);
+			Directory.CreateDirectory(builtScratch);
+			if (expected is not null)
+				await Must(Tool.RunAsync("cp", ["-R", "--", expected + "/.", built + "/"], tmp, cancellation: cancellation), $"copying {@case.Name}/expected.tree");
+			await SetupAsync(@case, "expected.setup.sh", built, builtScratch, bin, git, cancellation);
+			expected = built;
 		}
 
 		var environment = Isolated();
@@ -154,17 +162,29 @@ static class ParityRun
 		if (!logged.SequenceEqual(expectedCalls))
 			problems.Add($"gh calls differ:\n{await DiffAsync(@case.Path("expected.calls"), logged, tmp, cancellation)}");
 		problems.AddRange(StderrPatterns.Problems(@case.ExpectedStderr, ran.StderrText));
-		problems.AddRange(await TreeProblemsAsync(@case, cwd, tmp, cancellation));
+		problems.AddRange(await TreeProblemsAsync(expected, cwd, tmp, cancellation));
 		return problems;
 	}
 
-	// How the run's folder differs from expected.tree/ (a .git anywhere left out, a symlink compared by its target and not followed),
-	// or, with no expected.tree/, the files it left.
-	static async Task<List<string>> TreeProblemsAsync(ParityCase @case, string cwd, string tmp, CancellationToken cancellation)
+	// Runs one of the case's setup scripts in folder, with the setup's git identity and scratch as its PARITY_SCRATCH.
+	static async Task SetupAsync(ParityCase @case, string script, string folder, string scratch, string bin, Dictionary<string, string> git,
+			CancellationToken cancellation)
 	{
-		if (Directory.Exists(@case.Path("expected.tree")))
+		var setup = Isolated();
+		foreach (var (name, value) in git.Concat(GitIdentity))
+			setup[name] = value;
+		setup["PATH"] = SearchPath(bin);
+		setup["PARITY_SCRATCH"] = scratch;
+		await Must(Tool.RunAsync("bash", [@case.Path(script)], folder, setup, timeout: Timeout, cancellation: cancellation), $"{@case.Name}/{script}");
+	}
+
+	// How the run's folder differs from the expected one (a .git anywhere left out, a symlink compared by its target and not followed),
+	// or, with none, the files it left.
+	static async Task<List<string>> TreeProblemsAsync(string? expected, string cwd, string tmp, CancellationToken cancellation)
+	{
+		if (expected is not null)
 		{
-			var diff = await Tool.RunAsync("diff", ["-r", "--no-dereference", "-x", ".git", "--", @case.Path("expected.tree"), cwd], tmp, cancellation: cancellation);
+			var diff = await Tool.RunAsync("diff", ["-r", "--no-dereference", "-x", ".git", "--", expected, cwd], tmp, cancellation: cancellation);
 			return diff.Code == 0 ? [] : [$"the files differ:\n{diff.StdoutText}{diff.StderrText}"];
 		}
 		var left = new DirectoryInfo(cwd).EnumerateFileSystemInfos().Where(entry => entry.Name != ".git").Select(entry => entry.Name).Order(StringComparer.Ordinal).ToList();
