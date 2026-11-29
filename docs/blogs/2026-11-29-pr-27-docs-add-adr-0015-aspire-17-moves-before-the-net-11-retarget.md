@@ -29,7 +29,7 @@ So the move is split: Aspire 17 first, migrating straight off the deprecated API
 ### What changed
 
 - `docs/adr/0015-aspire-17-moves-before-the-net-11-retarget.md` (new): the decision. It **amends ADR 0004**.
-- `docs/adr/0004-...md`: only its Status line, which now says it is amended by ADR 0015.
+- `docs/adr/0004-target-dotnet-11-csharp-15-and-aspire-17.md`: only its Status line, which now says it is amended by ADR 0015.
 - `docs/adr/README.md`: the 0004 row's status, and a 0015 row.
 
 ### Order
