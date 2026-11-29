@@ -235,26 +235,7 @@ public sealed partial class PostClaudeReviewTests
 		Assert.True(matched > 1500, $"only {matched} texts held a credential");
 	}
 
-	static string Repeat(string text, int count) => string.Concat(Enumerable.Repeat(text, count));
-
-	public static TheoryData<string> LongRedactionInput => new(
-			Repeat("eyJ", 70_000),
-			Repeat("ghp_1_eyJ", 25_000),
-			Repeat("eyJ", 40_000) + "." + Repeat("eyJ", 40_000),
-			Repeat("x-", 100_000) + "eyJ",
-			Repeat(Repeat("eyJ", 42) + "a" + ".", 1_500), // many runs just under MaxTokenRun, each full of eyJ
-			Repeat(Repeat("ghp_1_eyJ", 14) + ".", 1_500),
-			Repeat("a.", 100_000));
-
-	[Theory]
-	[MemberData(nameof(LongRedactionInput))]
-	public void RedactCredentials_LongInput_TakesLinearTime(string text)
-	{
-		var clock = Stopwatch.StartNew();
-		PostClaudeReview.RedactCredentials(text);
-
-		Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"took {clock.Elapsed}");
-	}
+	internal static string Repeat(string text, int count) => string.Concat(Enumerable.Repeat(text, count));
 
 	static readonly string LongName = "tests/Get_Articles_When_" + new string('A', 130) + "_Returns_401.cs";
 
@@ -378,16 +359,6 @@ public sealed partial class PostClaudeReviewTests
 
 		Assert.DoesNotContain("bbbbbbbb", findings[0].Path);
 		Assert.True(count >= 1);
-	}
-
-	[Fact]
-	public void Redact_PathPastTheLimit_GetsTheFullRule()
-	{
-		var clock = Stopwatch.StartNew();
-		var (_, findings, _) = PostClaudeReview.Redact(new Report(Summary: "s"), [new Finding("x/" + Repeat("eyJ", 70_000), 3, "b", null)]);
-
-		Assert.Equal("x/[redacted]", findings[0].Path);
-		Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"took {clock.Elapsed}");
 	}
 
 	[Fact]

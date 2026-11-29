@@ -5,6 +5,7 @@ namespace Baseline.Tests;
 // ReleasePost's two tests that time the scanning: one by nesting depth and length, and one of the code finding.
 // They measure wall-clock time, so they run alone, after the parallel tests: beside them, the suite's other tests (and their
 // garbage collections, which pause every thread) stretch one run of a pair and not the other, and a linear scan read as quadratic.
+// The collection is the suite's one for wall-clock tests: CheckCentralPinsTimingTests and PostClaudeReviewTimingTests join it too.
 [CollectionDefinition(nameof(ReleasePostTimingTests), DisableParallelization = true)]
 public sealed class ReleasePostTimingCollection;
 

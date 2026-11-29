@@ -10,7 +10,8 @@ namespace Baseline.PostReview.Tests;
 // namespace, so Arguments, Py and Script are its copies of Gh.cs's. Not tested here: claude-review.yml's heredocs and post step, and a
 // body built from the workflow's batch join (the longest joined summary, and one past GitHub's limit): parity case 33 posts a body past
 // that limit. FileLength_GhFails_ReturnsUnknown covers a gh that fails, no gh at all, a gh that can't be started and an IOException, and
-// PostClaudeReviewTests.Port.cs holds the tests that only the C# port needs, of what Python did for the .py.
+// PostClaudeReviewTests.Port.cs holds the tests that only the C# port needs, of what Python did for the .py. The three that hold the script
+// to a wall-clock limit are in PostClaudeReviewTimingTests.cs, which runs them alone.
 public sealed partial class PostClaudeReviewTests
 {
 	const string Head = "abc123";
@@ -830,24 +831,5 @@ public sealed partial class PostClaudeReviewTests
 		Assert.Equal(2, result.Code);
 		Assert.Contains("--repo, --pr and --head are required to post", result.Err);
 		Assert.Empty(result.Gh.Posted);
-	}
-
-	public static TheoryData<string> LongSuggestionBodies => new(
-			"```suggestion\n" + new string('a', 200_000),
-			new string('`', 200_000),
-			new string('~', 200_000),
-			new string('`', 100_000) + new string(' ', 100_000),
-			new string('~', 100_000) + new string('\t', 100_000),
-			"```" + new string(' ', 200_000));
-
-	[Theory]
-	[MemberData(nameof(LongSuggestionBodies))]
-	public void VetAndDefuseSuggestions_LongInput_TakesLinearTime(string body)
-	{
-		var clock = System.Diagnostics.Stopwatch.StartNew();
-		PostClaudeReview.VetSuggestions(body);
-		PostClaudeReview.DefuseSuggestions(body);
-
-		Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2), $"took {clock.Elapsed}");
 	}
 }

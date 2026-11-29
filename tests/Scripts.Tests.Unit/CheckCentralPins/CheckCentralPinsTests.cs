@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 
 using Microsoft.Win32.SafeHandles;
@@ -11,7 +10,7 @@ namespace Baseline.Tests;
 // that needs a smaller limit gives the check its own Caps; one that needs os.lstat, os.open, os.fstat or os.scandir to fail, or to report
 // what a race would leave, gives it a Files that stands in for that call. Where a case turns on the runtime (an encoding it can't decode),
 // the name says .NET. No test checks the Python version: the SDK the C# runs on is the one global.json names. The last tests cover what
-// only the C# port needs.
+// only the C# port needs. The two that hold the check to a wall-clock limit are in CheckCentralPinsTimingTests.cs, which runs them alone.
 public sealed class CheckCentralPinsTests : IDisposable
 {
 	const string Transitive = "<PropertyGroup><CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled></PropertyGroup>";
@@ -22,9 +21,9 @@ public sealed class CheckCentralPinsTests : IDisposable
 
 	public void Dispose() => Directory.Delete(tmp, true);
 
-	static readonly Caps Defaults = new();
+	internal static readonly Caps Defaults = new();
 
-	static string Write(string path, string text)
+	internal static string Write(string path, string text)
 	{
 		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 		File.WriteAllText(path, text);
@@ -38,7 +37,7 @@ public sealed class CheckCentralPinsTests : IDisposable
 		return path;
 	}
 
-	static string Central(string root, string items, string properties = Transitive, string folder = "", string name = "Directory.Packages.props") =>
+	internal static string Central(string root, string items, string properties = Transitive, string folder = "", string name = "Directory.Packages.props") =>
 			Write(Path.Join(root, folder, name), $"<Project>\n  {properties}\n  <ItemGroup>\n{items}\n  </ItemGroup>\n</Project>\n");
 
 	static string Project(string root, string relative, string body, string sdk = "Microsoft.NET.Sdk") =>
@@ -52,7 +51,7 @@ public sealed class CheckCentralPinsTests : IDisposable
 	static CentralPins Pins(Caps? caps = null, Files? files = null, string? actions = null) =>
 			new(caps, files, name => name == "GITHUB_ACTIONS" ? actions : null);
 
-	static Findings Check(string root, Caps? caps = null, Files? files = null) => Pins(caps, files).Check(root);
+	internal static Findings Check(string root, Caps? caps = null, Files? files = null) => Pins(caps, files).Check(root);
 
 	static List<string> Unreferenced(string root) => [.. Check(root).Unreferenced.Select(pin => pin.Name)];
 
@@ -1023,21 +1022,6 @@ public sealed class CheckCentralPinsTests : IDisposable
 		Assert.Contains("ℹ️  Odd.props was skipped: it isn't well-formed MSBuild XML (", output);
 	}
 
-	[Fact]
-	public void Check_LargeText_ReadsItInLinearTime()
-	{
-		// Adding each chunk of text to a string took minutes on a file this size, in the Python.
-		Central(tmp, "<PackageVersion Include=\"A\" Version=\"1.0.0\" />");
-		Write(Path.Join(tmp, "Text.props"), "<Project><PropertyGroup><P>" + string.Concat(Enumerable.Repeat("a\n&amp;", (Defaults.MaxBytes - 100) / 7)) + "</P></PropertyGroup></Project>");
-
-		Assert.True(new FileInfo(Path.Join(tmp, "Text.props")).Length < Defaults.MaxBytes);
-		var started = Stopwatch.StartNew();
-		var problems = Check(tmp).Problems;
-
-		Assert.True(started.Elapsed < TimeSpan.FromSeconds(10), $"took {started.Elapsed}");
-		Assert.Empty(problems);
-	}
-
 	// global.json.
 
 	[Theory]
@@ -1706,30 +1690,6 @@ public sealed class CheckCentralPinsTests : IDisposable
 	{
 		// An unclosed string or comment runs to the end; a trailing comma goes, the space after it stays; an escape may take a line break.
 		Assert.Equal(expected, CentralPins.WithoutComments(text));
-	}
-
-	[Theory]
-	[InlineData("x", 70000)]
-	[InlineData("\\n", 35000)]
-	[InlineData("\"a\",", 17000)]
-	[InlineData("/**/", 17000)]
-	[InlineData("1, ", 23000)]
-	public void Check_GlobalJsonAtItsCap_ReadsItInBoundedTimeAndMemory(string piece, int count)
-	{
-		// The bodies: a string of x or of \n escapes left open (the first two), and the rest as they are.
-		var body = (piece is "x" or "\\n" ? "\"" : "") + string.Concat(Enumerable.Repeat(piece, count));
-		var text = ("{\"msbuild-sdks\": {\"S\": \"1\"}, \"x\": [" + body)[..Defaults.MaxGlobalJsonBytes];
-		Write(Path.Join(tmp, "global.json"), text);
-		Check(tmp);
-		var allocated = GC.GetAllocatedBytesForCurrentThread();
-		var started = Stopwatch.StartNew();
-
-		Check(tmp);
-
-		Assert.Equal(Defaults.MaxGlobalJsonBytes, text.Length);
-		Assert.True(started.Elapsed < TimeSpan.FromSeconds(2), $"took {started.Elapsed}");
-		// Each pass copies the text once, so the run allocates a small multiple of it, never one copy per character.
-		Assert.True(GC.GetAllocatedBytesForCurrentThread() - allocated < 4 * 1024 * 1024, $"allocated {GC.GetAllocatedBytesForCurrentThread() - allocated} bytes");
 	}
 
 	[Fact]
