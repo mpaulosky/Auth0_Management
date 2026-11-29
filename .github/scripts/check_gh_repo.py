@@ -1,4 +1,4 @@
-"""Checks that every gh command in the Template's Owned scripts and a repo's own scripts and skills is told its repository; the rules are in references/gotchas.md."""
+"""Checks that every gh command in the repo's scripts and skills is told its repository."""
 
 import json
 import os
@@ -871,65 +871,10 @@ def untold(path):
     return found
 
 
-# Repo-relative paths --repo skips (the Owned Baseline files); a trailing / is a folder. check_owned_files.py reads the
-# same list, so an entry outside SCOPE (global.json, the SDK pin the Factory moves: mpaulosky/Application_Factory#103,
-# the three empty shields beside the C# scripts, which keep the repo's own Directory.* files from reaching their
-# build: mpaulosky/Application_Factory#125, and the C# of discover_tests and load_test_env, the second of which runs with
-# the TEST_ENV secret, with the Gh.cs both include: mpaulosky/Application_Factory#162, the C# of draft_release, which the
-# release job runs with its tokens: mpaulosky/Application_Factory#163, and the C# of release_post, release_queue and
-# backfill_blog_posts, which release.yml's plan and docs jobs and backfill-blog-posts.yml run with theirs:
-# mpaulosky/Application_Factory#128, and the C# of post_claude_review, which claude-review.yml's post job runs with its
-# token: mpaulosky/Application_Factory#129) is there only for the Owned-files check.
-OWNED = (
-    "global.json",
-    ".github/scripts/Directory.Build.props",
-    ".github/scripts/Directory.Build.targets",
-    ".github/scripts/Directory.Packages.props",
-    ".github/scripts/Gh.cs",
-    ".github/scripts/discover_tests.cs",
-    ".github/scripts/DiscoverTests.cs",
-    ".github/scripts/load_test_env.cs",
-    ".github/scripts/LoadTestEnv.cs",
-    ".github/scripts/draft_release.cs",
-    ".github/scripts/DraftRelease.cs",
-    ".github/scripts/release_post.cs",
-    ".github/scripts/ReleasePost.cs",
-    ".github/scripts/HtmlEntities.cs",
-    ".github/scripts/release_queue.cs",
-    ".github/scripts/ReleaseQueue.cs",
-    ".github/scripts/backfill_blog_posts.cs",
-    ".github/scripts/BackfillBlogPosts.cs",
-    ".github/scripts/post_claude_review.cs",
-    "scripts/gate.sh",
-    "scripts/check-branch-name.sh",
-    "scripts/check-pr-title.sh",
-    "scripts/check-git-hooks.sh",
-    "scripts/lint-edited-file.sh",
-    "scripts/review.sh",
-    "scripts/sync-copilot-review.sh",
-    "scripts/watch-pr.sh",
-    "scripts/cleanup.sh",
-    "scripts/work-issue.sh",
-    "scripts/tests/check-branch-name.test.sh",
-    "scripts/tests/check-pr-title.test.sh",
-    "scripts/tests/check-git-hooks.test.sh",
-    "scripts/tests/lint-edited-file.test.sh",
-    "scripts/tests/sync-copilot-review.test.sh",
-    "scripts/tests/watch-pr.test.sh",
-    "scripts/tests/cleanup.test.sh",
-    "scripts/tests/work-issue.test.sh",
-    ".claude/skills/README.md",
-    ".claude/skills/pre-push-review/",
-    ".claude/skills/hardening-review/",
-)
 # The folders --repo walks.
 SCOPE = ("scripts", ".github/ci", ".claude/skills")
 SKIPPED_PARTS = ("node_modules", ".git")
 
-
-def is_owned(relative):
-    """Whether the repo-relative path is an Owned Baseline file --repo skips, as itself or under a folder entry."""
-    return any(relative == entry or (entry.endswith("/") and relative.startswith(entry)) for entry in OWNED)
 
 # A Markdown fence: three or more backticks or tildes (a backtick fence's info
 # string has no backtick, or it's an inline span), then the rest of the line.
@@ -1128,10 +1073,8 @@ def check_repo(root):
                 found.append(f"{for_log(path.relative_to(root).as_posix())}: {refusal}")
                 continue
             # A file is judged by where it really is: a symlink reaching it first (or a folder walked once, through
-            # a link) doesn't hide it, and a link's own path doesn't make it Owned.
+            # a link) doesn't hide it.
             real = path.resolve().relative_to(base).as_posix()
-            if is_owned(path.relative_to(root).as_posix()) and is_owned(real):
-                continue
             checked = kind(path, folder != ".claude/skills")
             if checked is None or (real, checked) in done:
                 continue

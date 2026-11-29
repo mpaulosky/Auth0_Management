@@ -180,11 +180,10 @@ jobs:
   # no secrets and a read-only token. A PR that changes the checker is judged by
   # the old one. It reads the base at github.event.pull_request.base.sha, the
   # commit the merge ref was built from, not the base branch's moving tip: a
-  # re-run, or a job queued while an Apply PR lands, would otherwise fail on
-  # files the PR never touched. The first Apply's base has no checker: the check
-  # passes and says so; only a readable base counts as that, and a base commit,
-  # tree or checker git can't read fails it. owned-files.yml checks that a PR
-  # leaves the Owned files alone. Not a required status check.
+  # re-run, or a job queued while another PR lands, would otherwise fail on
+  # files the PR never touched. A base from before the checker has none: the
+  # check passes and says so; only a readable base counts as that, and a base
+  # commit, tree or checker git can't read fails it. Not a required status check.
   gh-repo:
     name: GitHub commands told their repository
     if: github.event_name == 'pull_request'
@@ -220,7 +219,7 @@ jobs:
         run: |
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
-          # Only a readable base whose tree has no checker is the first Apply; a base git can't read fails.
+          # Only a readable base whose tree has no checker has nothing to check against; a base git can't read fails.
           if ! git cat-file -e "${BASE_SHA}^{commit}" 2> /dev/null; then
             echo "::error::can't read the base commit ${BASE_SHA} of ${BASE_REF}, so its rules can't be checked."
             exit 1
@@ -230,7 +229,7 @@ jobs:
             exit 1
           fi
           if [[ -z "$listed" ]]; then
-            echo "${BASE_REF} has no .github/scripts/check_gh_repo.py: nothing to check against (the first Apply)."
+            echo "${BASE_REF} has no .github/scripts/check_gh_repo.py: nothing to check against."
             exit 0
           fi
           if ! git show "${BASE_SHA}:.github/scripts/check_gh_repo.py" > "$tmp/check_gh_repo.py"; then
@@ -310,12 +309,11 @@ jobs:
           dotnet build "$SOLUTION_FILE" --configuration Release
           --no-restore -warnaserror
 
-  # Unit tests for the scripts in .github/scripts (the release blog generator,
-  # Claude Review's script and the rest), among them the gh check
-  # (check_gh_repo.py), the Owned files check (check_owned_files.py) and the
-  # gh-repo job that runs them, and ruff over the Template's Python (the C#
-  # scripts' tests are the Application Factory's, ADR 0017). Deliberately
-  # not a required status check on main's ruleset.
+  # Unit tests for the Python in .github/scripts and for the workflows they
+  # read, among them the gh check (check_gh_repo.py) and the gh-repo job that
+  # runs it, and ruff over the repo's Python. The C# scripts' tests are
+  # separate .NET test projects. Deliberately not a required status check on
+  # main's ruleset.
   python-tests:
     name: Python tests
     runs-on: ubuntu-latest
