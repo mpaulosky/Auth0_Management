@@ -11,7 +11,7 @@
 #   changes-requested a person's review requested changes (reported once)
 #   review            a person's review with a body (reported once)
 #   comment           a person's PR comment (reported once)
-#   thread            an unresolved review thread whose last comment is not the session's or Sandcastle's (after the one-shot events,
+#   thread            an unresolved review thread whose last comment is not the session's (after the one-shot events,
 #                     so no number of threads keeps them out of the 50 lines)
 #   more              how many reasons past the first 50 a poll didn't print (last): no comment flood floods the session. Only the
 #                     printed one-shot events are recorded as seen, so the next run prints the rest; a thread past the first 50 shows
@@ -19,11 +19,10 @@
 # A one-shot event is recorded in watch-pr-<n>.seen in the git common directory, so the next run stays quiet about it. A seen file that
 # can't be written doesn't end the poll: stderr says so, it exits 0, and the event comes back next run.
 #
-# A comment is the session's when its body contains WATCH_PR_MARKER (default `<!-- claude-session -->`), and Sandcastle's when it
-# starts with `<!-- sandcastle:<name> -->`, with or without data after the name, and in either case only when its author is the
-# repository's owner (authorAssociation OWNER; a MEMBER or COLLABORATOR is not trusted). Neither wakes the watcher: both post under the
-# owner's token, so the marker tells them from the owner, and the association keeps anyone else from forging one. It assumes a repository a
-# user owns, as every Fleet repository is: in an organization's repository GitHub may report the owner's comments as MEMBER, so the session's
+# A comment is the session's when its body contains WATCH_PR_MARKER (default `<!-- claude-session -->`) and its author is the
+# repository's owner (authorAssociation OWNER; a MEMBER or COLLABORATOR is not trusted). It doesn't wake the watcher: the session posts
+# under the owner's token, so the marker tells it from the owner, and the association keeps anyone else from forging one. It assumes a
+# repository a user owns, as this one is: in an organization's repository GitHub may report the owner's comments as MEMBER, so the session's
 # own replies wouldn't count as its own there. No other person's text
 # reaches the session: a comment or review from anyone but the owner wakes it with their login and a fixed phrase instead, and a thread
 # whose last reply is theirs is reported the same way, never quieted by it. A bot's text (Copilot's threads) is shown, because the session
@@ -96,15 +95,13 @@ if ! command -v jq > /dev/null 2>&1; then
   exit 2
 fi
 
-# The classifier, written once for the poll and for --would-skip. A body is ours when it carries the session's marker anywhere,
-# or starts (\A, not ^, which also matches after a newline) with a Sandcastle marker: a name of lower-case letters and hyphens,
-# then optionally data (approved-head and overlap carry some), then `-->`. The poll counts it only on a node whose author is the
-# repository's owner (is_owner): anyone can comment on a public repository's PR, and so anyone can write the marker. --would-skip reads a body alone.
+# The classifier, written once for the poll and for --would-skip. A body is ours when it carries the session's marker anywhere.
+# The poll counts it only on a node whose author is the repository's owner (is_owner): anyone can comment on a public repository's PR, and so anyone can write the marker. --would-skip reads a body alone.
 # shellcheck disable=SC2016 # jq's $variables are not the shell's
 OURS_JQ='
   def ours($body):
     ($body // "") as $s
-    | ($s | contains($session)) or ($s | test("\\A<!-- sandcastle:[a-z-]+( [^>\n]*)?-->"));
+    | $s | contains($session);
   def is_owner: .authorAssociation == "OWNER";
   def ours_node: is_owner and ours(.body);
 '
