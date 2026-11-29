@@ -102,6 +102,12 @@ result "nothing tracked names .sandcastle/ but a test_check_gh_repo.py fixture" 
 ! grep -q Template "$ROOT/.github/workflows/claude-review.yml" "$ROOT/.github/workflows/pr-automerge.yml" \
   "$ROOT/scripts/tests/lint-edited-file.test.sh"
 result "claude-review.yml, pr-automerge.yml and lint-edited-file.test.sh name no Template" $?
+unnamed "Application Factory" .github/ci/tests/config-pins.test.sh
+result "nothing tracked names the Application Factory" $?
+unnamed Application_Factory .github/ci/tests/config-pins.test.sh
+result "nothing tracked links an mpaulosky/Application_Factory issue" $?
+unnamed mpaulosky/dotfiles .github/ci/tests/config-pins.test.sh
+result "nothing tracked names mpaulosky/dotfiles" $?
 gone GitVersion.yml
 result "no GitVersion.yml: release.yml computes the version from the semver: labels" $?
 [[ -f "$ROOT/docs/.nojekyll" && -f "$ROOT/docs/blogs/README.md" ]]
