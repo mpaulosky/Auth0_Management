@@ -501,7 +501,7 @@ This plan is PR #15, on `chore/integration-plan` (a worktree off `main`). A docs
 4. #16, phase 4, `fix/1-e2e-networkidle-timeout` (#1)
 
 Outside this order, as of `main` at `f88a352`: Dependabot's #17 (markdownlint-cli2 0.24.2) merged as `f88a352`, and #20
-(Aspire 17) was closed, since Aspire 17 moves with .NET 11 in phase 6a ([ADR 0004](../adr/0004-target-dotnet-11-csharp-15-and-aspire-17.md)).
+(Aspire 17) was closed, since Aspire 17 moves with .NET 11 in phase 6 ([ADR 0004](../adr/0004-target-dotnet-11-csharp-15-and-aspire-17.md)).
 Open beside the four above: #23 (draft), the Dependabot major-update gate; #22, the release blogs, blocked while Zoe investigates;
 and Dependabot's #18 and #19. Auto-merge is held off until #23 merges.
 
