@@ -22,11 +22,11 @@
 #   50-test        the projects discover_tests.cs --list prints, each run with CI's dotnet test switches, every project
 #                  before failing; E2E on by default, off for *E2E* projects with prepush.e2e=false or PREPUSH_E2E=0
 #   60-coverage    dotnet tool run reportgenerator with CI's arguments over $PREPUSH_OUT/**/*.cobertura.xml, then
-#                  bash .github/ci/check-coverage.sh "$PREPUSH_OUT/coverage/Summary.json"; when E2E was skipped, coverage
-#                  below the threshold only warns (the figure isn't comparable to CI's) and exits 0; anything else fails
+#                  bash .github/ci/check-coverage.sh "$PREPUSH_OUT/coverage/Summary.json"; when E2E was skipped, its exit 2
+#                  (below the threshold) only warns (the figure isn't comparable to CI's) and exits 0; anything else fails
 #   70-markdownlint  pnpm exec markdownlint-cli2 "**/*.md" (the glob passed literally, as CI does)
 #   80-yamllint    yamllint -c .yamllint.yml .
-#   85-actionlint, 86-zizmor (zizmor --offline)  off by default (exit 78 with a reason), on with prepush.actionlint /
+#   85-actionlint, 86-zizmor (zizmor --offline --min-severity medium)  off by default (exit 78 with a reason), on with prepush.actionlint /
 #                  prepush.zizmor = true or PREPUSH_ACTIONLINT=1 / PREPUSH_ZIZMOR=1; on but missing fails with a hint
 # And for every step: a missing tool exits 1 with an install hint (never 127), nothing is downloaded or installed (no
 # dlx, npx, uvx, docker, dotnet tool install/restore), the tools run from the repo root, nothing outside $PREPUSH_OUT
@@ -711,7 +711,11 @@ optional_step 86 zizmor prepush.zizmor PREPUSH_ZIZMOR
 
 CASE_ENV=(PREPUSH_ZIZMOR=1)
 run_steps 86
-expect_status "86-zizmor on runs" 0 && check "86-zizmor runs zizmor --offline" test "$(count_calls zizmor $'(^|\t)--offline(\t|$)')" -ge 1
+if expect_status "86-zizmor on runs" 0; then
+  check "86-zizmor runs zizmor --offline" test "$(count_calls zizmor $'(^|\t)--offline(\t|$)')" -ge 1
+  check "86-zizmor runs zizmor --min-severity medium, as CI does" \
+    test "$(count_calls zizmor $'(^|\t)(--min-severity\tmedium|--min-severity=medium)(\t|$)')" -ge 1
+fi
 
 echo
 echo "$PASSED passed, $FAILED failed, $SKIPPED skipped"
