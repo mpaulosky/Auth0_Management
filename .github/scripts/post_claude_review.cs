@@ -1,6 +1,8 @@
-#!/usr/bin/env dotnet
 #:property PublishAot=false
 // Post Claude Review's findings as one PR review on the head commit.
+//
+// No #! line, unlike the other entry scripts: this is the one a test project compiles, and dotnet format misreads a #! line there.
+// Nothing runs it as an executable: claude-review.yml builds it with dotnet build and runs the dll.
 //
 // Called by .github/workflows/claude-review.yml's post job, once Claude has reviewed the PR. The job holds a token that can post a review
 // under the marker, so it runs the base's copy of this file, never the PR's: the file alone, taken from the base with git show into a

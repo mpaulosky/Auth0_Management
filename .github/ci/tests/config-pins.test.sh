@@ -138,6 +138,26 @@ unmatched 'github\.com[/:]mpaulosky/(?!Auth0_Management\b)' .github/ci/tests/con
 result "nothing tracked but the D10 HomePage link and the label fixtures links another mpaulosky repo" $?
 ! grep -qF 'code-review` skill' "$ROOT/docs/PROCESS.md"
 result "docs/PROCESS.md points at no code-review skill: the repo has none" $?
+# post_claude_review.cs is the one entry script a test project compiles, where dotnet format reads its #! line wrong;
+# the other entry scripts keep theirs.
+! head -n 1 "$ROOT/.github/scripts/post_claude_review.cs" | grep -q '^#!'
+result "post_claude_review.cs has no #! line" $?
+# shebanged: the number of entry scripts but post_claude_review.cs, or 1 when one doesn't open with the #! line.
+shebanged() {
+  local script count=0
+  for script in "$ROOT"/.github/scripts/[a-z]*.cs; do
+    if [[ "$script" != */post_claude_review.cs ]]; then
+      if [[ "$(head -n 1 "$script")" != '#!/usr/bin/env dotnet' ]]; then
+        echo "     no #! line: ${script#"$ROOT"/}"
+        return 1
+      fi
+      count=$((count + 1))
+    fi
+  done
+  [[ $count == 8 ]]
+}
+shebanged
+result "the other 8 entry scripts open with #!/usr/bin/env dotnet" $?
 gone GitVersion.yml
 result "no GitVersion.yml: release.yml computes the version from the semver: labels" $?
 [[ -f "$ROOT/docs/.nojekyll" && -f "$ROOT/docs/blogs/README.md" ]]
