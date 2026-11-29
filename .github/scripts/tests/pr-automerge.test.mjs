@@ -849,11 +849,17 @@ test("merges a ready PR at the head it checked", async () => {
   assert.deepEqual(merges, [{ owner: OWNER, repo: "demo", pull_number: 7, sha: HEAD, merge_method: "squash" }]);
 });
 
-test("skips a ready PR labelled sandcastle:needs-human and says why", async () => {
-  const { merges, logs } = await evaluate(readyPr({ labels: labelled("enhancement", NEEDS_HUMAN) }));
+test("merges a ready PR labelled sandcastle:needs-human: the repo has no hand-back label", async () => {
+  const { merges } = await evaluate(readyPr({ labels: labelled("enhancement", "sandcastle:needs-human") }));
 
-  assert.deepEqual(merges, []);
-  assert.ok(logs.some((line) => line.includes("PR #7") && line.includes(NEEDS_HUMAN)), logs.join("\n"));
+  assert.equal(merges.length, 1);
+});
+
+test("reads no label events to merge a ready PR", async () => {
+  const { merges, eventRequests } = await evaluate(readyPr());
+
+  assert.equal(merges.length, 1);
+  assert.deepEqual(eventRequests, []);
 });
 
 test("skips a PR with more labels than one page", async () => {
@@ -862,87 +868,6 @@ test("skips a PR with more labels than one page", async () => {
 
   assert.deepEqual(merges, []);
   assert.ok(logs.some((line) => line.includes("PR #7") && line.includes("more labels than one page")), logs.join("\n"));
-});
-
-test("merges once the owner removes sandcastle:needs-human", async () => {
-  const events = [labeledEvent(NEEDS_HUMAN, OWNER), unlabeledEvent(NEEDS_HUMAN, OWNER)];
-  const { merges, eventRequests } = await evaluate(readyPr(), events);
-
-  assert.equal(merges.length, 1);
-  assert.deepEqual(eventRequests, [
-    { owner: OWNER, repo: "demo", issue_number: 7, per_page: 100 },
-    { owner: OWNER, repo: "demo", issue_number: 7, per_page: 100 }
-  ]);
-});
-
-test("skips a PR whose sandcastle:needs-human someone else removed and says who", async () => {
-  const events = [labeledEvent(NEEDS_HUMAN, OWNER), unlabeledEvent(NEEDS_HUMAN, "triager")];
-  const { merges, logs } = await evaluate(readyPr(), events);
-
-  assert.deepEqual(merges, []);
-  assert.ok(
-    logs.some((line) => line.includes("PR #7") && line.includes(NEEDS_HUMAN) && line.includes("triager")),
-    logs.join("\n")
-  );
-});
-
-test("judges only the most recent sandcastle:needs-human removal", async () => {
-  // Oldest first, as the issue events API returns them.
-  const ownerLast = [
-    labeledEvent(NEEDS_HUMAN, OWNER),
-    unlabeledEvent(NEEDS_HUMAN, "triager"),
-    labeledEvent(NEEDS_HUMAN, OWNER),
-    unlabeledEvent(NEEDS_HUMAN, OWNER)
-  ];
-  const triagerLast = [
-    labeledEvent(NEEDS_HUMAN, OWNER),
-    unlabeledEvent(NEEDS_HUMAN, OWNER),
-    labeledEvent(NEEDS_HUMAN, OWNER),
-    unlabeledEvent(NEEDS_HUMAN, "triager")
-  ];
-
-  assert.equal((await evaluate(readyPr(), ownerLast)).merges.length, 1);
-  assert.equal((await evaluate(readyPr(), triagerLast)).merges.length, 0);
-});
-
-test("ignores other labels' removals", async () => {
-  const events = [
-    labeledEvent(NEEDS_HUMAN, OWNER),
-    unlabeledEvent(NEEDS_HUMAN, OWNER),
-    labeledEvent("enhancement", "triager"),
-    unlabeledEvent("enhancement", "triager")
-  ];
-  const { merges } = await evaluate(readyPr(), events);
-
-  assert.equal(merges.length, 1);
-});
-
-test("skips a PR whose latest sandcastle:needs-human change added it, even if the snapshot predates it", async () => {
-  const events = [labeledEvent(NEEDS_HUMAN, OWNER), unlabeledEvent(NEEDS_HUMAN, OWNER), labeledEvent(NEEDS_HUMAN, "sandcastle")];
-  const { merges, logs } = await evaluate(readyPr(), events);
-
-  assert.deepEqual(merges, []);
-  assert.ok(logs.some((line) => line.includes("PR #7") && line.includes("was just added")), logs.join("\n"));
-});
-
-test("re-checks sandcastle:needs-human immediately before merging", async () => {
-  const latestPr = readyPr({ labels: labelled("enhancement", NEEDS_HUMAN) });
-  const { merges, logs } = await evaluate([readyPr(), latestPr]);
-
-  assert.deepEqual(merges, []);
-  assert.ok(logs.some((line) => line.includes("PR #7") && line.includes(NEEDS_HUMAN)), logs.join("\n"));
-});
-
-test("re-checks the latest sandcastle:needs-human removal before merging", async () => {
-  const initialEvents = [unlabeledEvent(NEEDS_HUMAN, OWNER)];
-  const latestEvents = [unlabeledEvent(NEEDS_HUMAN, "triager")];
-  const { merges, logs } = await evaluate([readyPr(), readyPr()], [initialEvents, latestEvents]);
-
-  assert.deepEqual(merges, []);
-  assert.ok(
-    logs.some((line) => line.includes("PR #7") && line.includes(NEEDS_HUMAN) && line.includes("triager")),
-    logs.join("\n")
-  );
 });
 
 test("reads label events with GITHUB_TOKEN, and makes one PAT client a run", async () => {
@@ -4842,15 +4767,13 @@ function jobRuns({ eventName = "pull_request_target", ref = "refs/heads/main", a
 
 test("starts on a labeled event, and the job runs for it only when the label is review:claude (mpaulosky/dotfiles#378)", () => {
   assert.ok(triggerTypes().includes("labeled"), triggerTypes().join(","));
-  assert.ok(triggerTypes().includes("unlabeled"), "the owner removing sandcastle:needs-human still starts it");
+  assert.ok(!triggerTypes().includes("unlabeled"), "removing a label makes no PR ready, so it starts nothing");
   assert.equal(jobRuns({ action: "labeled", label: CLAUDE_LABEL }), true);
   assert.equal(jobRuns({ action: "labeled", label: "enhancement" }), false);
-  assert.equal(jobRuns({ action: "labeled", label: NEEDS_HUMAN }), false);
 });
 
 test("the job still runs for every other event, and a manual sweep only from main (mpaulosky/dotfiles#378)", () => {
   assert.equal(jobRuns({ action: "synchronize" }), true);
-  assert.equal(jobRuns({ action: "unlabeled", label: NEEDS_HUMAN }), true);
   assert.equal(jobRuns({ eventName: "push", action: undefined }), true);
   assert.equal(jobRuns({ eventName: "workflow_dispatch", ref: "refs/heads/main" }), true);
   assert.equal(jobRuns({ eventName: "workflow_dispatch", ref: "refs/heads/feature" }), false);
