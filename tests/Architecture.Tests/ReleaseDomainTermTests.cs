@@ -22,7 +22,8 @@ public class ReleaseDomainTermTests
 
 		string expectedEntry = string.Join('\n',
 			"**Release**:",
-			"A published, versioned snapshot of the Generated App (`vX.Y.Z`), cut for every PR merged to `main` except the automated blog PRs.",
+			"A published, versioned snapshot of the Generated App (`vX.Y.Z`), cut for every PR merged to `main` except `[skip-release]` PRs and Dependabot PRs.",
+			"The automated blog PRs carry the `[skip-release]` title marker, and a Dependabot bump goes out in the next Release.",
 			"The footer shows the Release the running build is, or the nearest Release before it.",
 			"_Avoid_: Version, build, deploy");
 

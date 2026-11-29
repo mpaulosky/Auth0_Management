@@ -73,8 +73,9 @@ than reinstall when the dependencies are stale, so until you do, `dotnet build` 
 
 ## Releases
 
-Every PR merged to `main` except the automated blog PRs is cut as a Release, and `release.yml` adds a row here with a link to its Blog
-post (see [CONTEXT.md](CONTEXT.md)).
+Every PR merged to `main` is cut as a Release except PRs titled with `[skip-release]` (the automated blog PRs are) and Dependabot PRs (a
+Dependabot bump goes out in the next Release). `release.yml` adds a row here for each Release, with a link to its Blog post (see
+[CONTEXT.md](CONTEXT.md)).
 
 <!-- RELEASES_START -->
 
