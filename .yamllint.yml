@@ -16,7 +16,6 @@ ignore: |
   .squad/
   .github/workflows/squad-heartbeat.yml
   .github/workflows/squad-issue-assign.yml
-  .github/workflows/squad-label-enforce.yml
   .github/workflows/squad-triage.yml
   .github/workflows/sync-squad-labels.yml
   .github/workflows/squad-docs.yml
