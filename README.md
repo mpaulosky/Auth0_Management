@@ -73,7 +73,8 @@ than reinstall when the dependencies are stale, so until you do, `dotnet build` 
 
 ## Releases
 
-Every change merged to `main` is cut as a Release, and `release.yml` adds a row here with a link to its Blog post (see [CONTEXT.md](CONTEXT.md)).
+Every PR merged to `main` except the automated blog PRs is cut as a Release, and `release.yml` adds a row here with a link to its Blog
+post (see [CONTEXT.md](CONTEXT.md)).
 
 <!-- RELEASES_START -->
 
@@ -90,9 +91,9 @@ Every change merged to `main` is cut as a Release, and `release.yml` adds a row 
   ([ADR 0008](docs/adr/0008-no-dev-branch-and-worktrees-off-main.md)).
 - Nothing is pushed until the local gate passes ([ADR 0009](docs/adr/0009-the-local-gate-mirrors-ci-on-every-push.md)). The repo's
   pre-push hook, `.github/hooks/pre-push`, runs it on every push once you set `git config core.hooksPath .github/hooks` in your clone.
-  It refuses pushes to `main`, bad branch names, an unclean tree and a branch behind `origin/main`, then runs its steps in
-  `.github/hooks/pre-push.d/`: the script tests, `prepare.sh`, `dotnet format`, the Release build with warnings as errors, every test
-  including E2E, the 95% coverage check, markdownlint and yamllint
+  It refuses pushes to a protected branch (`main`, `preview`, `dev`), bad branch names, an unclean tree and a branch behind
+  `origin/main`, then runs its steps in `.github/hooks/pre-push.d/`: the script tests, `prepare.sh`, `dotnet format`, the Release
+  build with warnings as errors, every test including E2E, the 95% coverage check, markdownlint and yamllint
   ([ADR 0014](docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md)). Never skip it with `--no-verify`.
 - The hook's opt-outs and opt-ins, all per clone:
   - `git config --local prepush.e2e false` leaves out the E2E tests (or `PREPUSH_E2E=0` for one push). Coverage below the threshold then
