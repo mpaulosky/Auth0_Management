@@ -19,7 +19,9 @@ after the rest of the integration plan is done.
 
 ## Consequences
 
-- The M2M application gets only the Management scopes these calls need. Auth0 requires `update:users` to assign and remove a user's roles,
-  and that scope would also allow profile edits, so the ports, not the scope, are what hold the app to assignment.
+- The M2M application gets only the Management scopes these calls need. Assigning and removing a user's roles needs `update:users`
+  and/or the `*:role_members` scopes (`create:role_members`, `delete:role_members`), to be settled on the dev tenant before S0 sign-off.
+- Management scopes are coarser than the four operations, so whatever set is granted, the ports, not the scope, are what hold the app to
+  viewing and assignment.
 - An architecture test should pin the ports to read calls and role assignment, so a write operation can't be added by accident.
 - Any wider feature needs a new ADR that replaces this one.

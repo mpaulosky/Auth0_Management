@@ -23,7 +23,9 @@ and the decisions behind the design are in [docs/adr](docs/adr/README.md).
 - **pnpm**: the version in the `packageManager` field of [package.json](package.json) (enable it with Corepack, or install that version).
   pnpm installs the Tailwind CSS CLI the UI build uses.
 - **Aspire**: the AppHost runs with `dotnet run`; the Aspire CLI (`aspire run`) also works, and [aspire.config.json](aspire.config.json)
-  points it at the AppHost. The planned move to Aspire 17 makes the Aspire CLI a requirement ([ADR 0004](docs/adr/0004-target-dotnet-11-csharp-15-and-aspire-17.md)).
+  points it at the AppHost. From Aspire 17, C# AppHosts require the Aspire CLI bundle
+  ([Aspire 17.0.0 release notes](https://github.com/microsoft/aspire/releases/tag/v17.0.0)), so the planned move to Aspire 17 makes it a
+  requirement ([ADR 0004](docs/adr/0004-target-dotnet-11-csharp-15-and-aspire-17.md)).
 - **Playwright browsers**, for the E2E tests only. The Playwright install script ships with the E2E project's build output and needs PowerShell (`pwsh`).
 - **An Auth0 tenant** with a Sign-in application, and a Post-Login Action that adds the user's roles under your role claim namespace.
 

@@ -7,8 +7,10 @@
 
 `global.json` pins the .NET SDK 11.0.100, but the projects still target `net10.0` with `LangVersion` 14, as generated.
 .NET 11 is generally available (SDK 11.0.100, released 2026-11-10) and is a Standard Term Support release. C# 15 is the default language
-for `net11.0`. Aspire 13.6.5 has no `net11.0` target; Aspire 17.0.0 (released 2026-11-18) adds one, and deprecates `Aspire.AppHost.Sdk`,
-`AddProject` and `AddCSharpApp`.
+for `net11.0`. Aspire 13.6.5 has no `net11.0` target; Aspire 17.0.0 (released 2026-11-18) adds one. Its
+[release notes](https://github.com/microsoft/aspire/releases/tag/v17.0.0) say `AddProject`, `AddCSharpApp` and `Aspire.AppHost.Sdk`
+remain available but are deprecated, in favour of path-based .NET project registration and standard `Microsoft.NET.Sdk` AppHosts,
+and that C# AppHosts also require the Aspire CLI bundle.
 
 ## Decision
 
