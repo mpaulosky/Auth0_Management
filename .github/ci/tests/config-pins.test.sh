@@ -282,10 +282,12 @@ exemptions() {
     for path in "${all[@]}"; do
       [[ " ${exempt//$'\n'/ } " == *" $path "* || " ${others[*]} " == *" $path "* ]] || others+=("$path")
     done
-    # A new file in either hostile-markdown parity case isn't exempt either.
+    # A new file in either hostile-markdown parity case isn't exempt either, nor is one a character off an exempt
+    # name's ?: the exemptions are literal paths, not globs.
     for path in docs/notes.md "$ADR/0099-a-new-decision.md" "$ADR/README-draft.md" \
       docs/plans/2026-12-01-another-plan.md "$BACKFILL_11/expected.tree/docs/blogs/new.md" "$RELEASE_08/gh/new.json" \
-      "${others[@]}"; do
+      "$BACKFILL_11/gh/rest.repos_o_app_pulls_2_files_per_page=100.json" \
+      "$RELEASE_08/gh/rest.repos_o_app_pulls_7_files_per_page=100.json" "${others[@]}"; do
       planted "$scratch" "$pin" "$path" "We dropped $word."
       result "$pin still fails on $path naming $word" "$((! $?))"
     done
