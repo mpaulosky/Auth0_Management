@@ -459,6 +459,14 @@ jobs:
           echo "docs_changed=true" >> "$GITHUB_OUTPUT"
           echo "prs=${PRS}" >> "$GITHUB_OUTPUT"
 
+      # check-blog-posts.sh, one of the checks Lint Markdown's required markdownlint job runs on the blog PR, runs here before
+      # the push. A post that failed it would hold the blog PR, and every later post with it, since each run rebuilds the
+      # branch and wipes a hand-fix. A failing post fails this run instead, and nothing is pushed. That job's markdownlint-cli2
+      # check doesn't run here; issue #43 covers it.
+      - name: Check the blog posts
+        if: steps.docs.outputs.docs_changed == 'true'
+        run: bash .github/ci/check-blog-posts.sh
+
       # main is rules-protected and requires a pull request, so the posts go
       # out on their own branch and PR. The [skip-release] title marker keeps
       # that PR's merge from starting another release.
