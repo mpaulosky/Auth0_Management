@@ -402,6 +402,9 @@ jobs:
       - name: Run pre-commit hook tests
         run: bash .github/hooks/tests/pre-commit.test.sh
 
+      - name: Run coverage check script tests
+        run: bash .github/ci/tests/check-coverage.test.sh
+
       - name: Run branch-name script tests
         run: bash scripts/tests/check-branch-name.test.sh
 
@@ -685,45 +688,11 @@ jobs:
             -verbosity:verbose || echo "::warning::No coverage files found"
 
       # This job only runs when test projects exist, so a missing or empty
-      # report is a failure too, not a reason to skip the gate.
+      # report is a failure too, not a reason to skip the gate. The check is
+      # the repo-owned script the pre-push hook runs, against the threshold in
+      # .github/ci/coverage-threshold (no default).
       - name: Check coverage threshold
-        run: |
-          summary_json="./coverage-output/Summary.json"
-          if [ ! -f "$summary_json" ]; then
-            echo "::error::Coverage report not available: $summary_json"
-            exit 1
-          fi
-          echo "=== Summary.json raw ==="
-          jq . "$summary_json" || true
-          coverable_expr='.summary.coverablelines // '
-          coverable_expr+='.summary.coverableLines // '
-          coverable_expr+='.coverablelines // .coverableLines // 0'
-          coverable_lines=$(jq -r "$coverable_expr" \
-            "$summary_json" 2>/dev/null || echo "0")
-          coverage_expr='.summary.linecoverage // .lineCoverage // 0'
-          coverage=$(jq -r "$coverage_expr" \
-            "$summary_json" 2>/dev/null || echo "0")
-          echo "Line Coverage: $coverage%"
-          if [ "$coverable_lines" = "0" ]; then
-            echo "::error::No coverable lines found in Summary.json"
-            exit 1
-          fi
-          # The threshold is the Owned .github/ci/coverage-threshold, a whole
-          # percentage the Template sets for every repo; 80 when the file is
-          # missing.
-          threshold=80
-          if [ -f .github/ci/coverage-threshold ]; then
-            threshold=$(tr -d '[:space:]' < .github/ci/coverage-threshold)
-          fi
-          if ! [[ "$threshold" =~ ^[0-9]+$ ]] || (( threshold > 100 )); then
-            echo "::error::.github/ci/coverage-threshold must hold a whole percentage, not '$threshold'"
-            exit 1
-          fi
-          if (( $(echo "$coverage < $threshold" | bc -l) )); then
-            echo "::error::Code coverage $coverage% is below the $threshold% threshold"
-            exit 1
-          fi
-          echo "::notice::Coverage gate passed: $coverage% >= $threshold%"
+        run: bash .github/ci/check-coverage.sh ./coverage-output/Summary.json
 
       - name: Upload coverage reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
