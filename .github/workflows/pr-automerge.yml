@@ -127,6 +127,12 @@ name: PR Auto-Merge
 # ready. Dependabot's own PRs get `@dependabot rebase`, once per head, so
 # Dependabot keeps managing them; one someone else pushed to is updated like
 # any other. Without the PAT the run logs a notice and the PR waits, as before.
+# A Dependabot PR without auto-merge armed (dependabot-auto-merge.yml leaves
+# a major update unarmed) is never merged, updated or reviewed here: it gets
+# one comment, marked <!-- pr-automerge:dependabot-hold -->, saying a person
+# merges it, and nothing else. The comment waits until Dependabot Auto-Merge's
+# runs for the head have finished, so a PR it is about to arm gets none, and
+# it is deleted once the PR is seen armed, so a later disarm holds it again.
 #
 # zizmor flags pull_request_target and workflow_run as dangerous because they
 # run with write access on PR events. That is safe here: neither path checks
@@ -347,6 +353,11 @@ jobs:
             const DEPENDABOT_PR_AUTHORS = ["dependabot", "dependabot[bot]"];
             // Ends the `@dependabot rebase` comment, so it is posted once per head.
             const rebaseMarker = (head) => `<!-- pr-automerge:dependabot-rebase ${head} -->`;
+            // Ends the comment that holds a Dependabot PR without auto-merge
+            // armed for a person, so it is posted once per PR.
+            const DEPENDABOT_HOLD_MARKER = "<!-- pr-automerge:dependabot-hold -->";
+            // The workflow that arms auto-merge on Dependabot's patch and minor PRs.
+            const DEPENDABOT_AUTO_MERGE_WORKFLOW = "dependabot-auto-merge.yml";
             // Right after a push to main GitHub reports mergeStateStatus as
             // UNKNOWN while it recomputes; a push is the only event that
             // finds most PRs BEHIND, so ask again a few times before waiting.
@@ -943,6 +954,119 @@ jobs:
               });
               core.info(`Asked Dependabot to rebase PR #${pullNumber} onto main.`);
               return true;
+            }
+
+            // Whether a comment is this workflow's hold record: only
+            // github-actions writes one, and anyone can comment the marker.
+            function isHoldRecord(comment) {
+              const login = comment?.author?.login?.replace(/\[bot\]$/, "");
+              return login === "github-actions" && (comment.body ?? "").includes(DEPENDABOT_HOLD_MARKER);
+            }
+
+            // dependabot-auto-merge.yml arms auto-merge on the updates it lets
+            // through and leaves the rest (a major update) for a person, so
+            // PR Auto-Merge never merges, updates or reviews a Dependabot PR
+            // without it: merging one would bypass that gate. It says so once
+            // per PR, with GITHUB_TOKEN, and leaves the PR alone. The last 100
+            // comments are read first, and all of them when more exist; a
+            // read that fails posts nothing, so the comment can't be doubled.
+            // dependabot-auto-merge.yml arms a patch or minor PR from its own
+            // run, seconds after the PR opens or gets a new head, so the
+            // comment waits until that workflow's runs for the head have all
+            // finished, and the PR is read again after that: a run that read
+            // the PR first would say a PR that arms itself needs a person. A
+            // runs read that fails posts nothing either. Every return below
+            // leaves the PR unmerged.
+            async function holdDependabot(pullNumber, pr) {
+              // A notice, as callInClaude gives a Dependabot PR it can't review: no review or merge is coming from here.
+              const why = `PR #${pullNumber} is Dependabot's and auto-merge isn't armed on it, so review and merge it by hand.`;
+              let runs;
+              try {
+                const { data } = await github.rest.actions.listWorkflowRuns({
+                  owner,
+                  repo,
+                  workflow_id: DEPENDABOT_AUTO_MERGE_WORKFLOW,
+                  head_sha: pr.headRefOid,
+                  per_page: 100
+                });
+                runs = data.workflow_runs ?? [];
+              } catch (error) {
+                if (sweeping && endsRun(error)) {
+                  throw error;
+                }
+                core.warning(`Couldn't read Dependabot Auto-Merge's runs for PR #${pullNumber}, so its hold comment waits: ${error.message}`);
+                core.notice(why);
+                return;
+              }
+              if (runs.length === 0 || runs.some((run) => run.status !== "completed")) {
+                core.info(`Waiting on PR #${pullNumber}: Dependabot Auto-Merge hasn't finished with ${pr.headRefOid}, so it may arm auto-merge yet.`);
+                return;
+              }
+              // The snapshot is older than the run's end: an arming, a new head
+              // or a close since then counts, and the next run judges the PR.
+              const fresh = await getPullRequestStatus(pullNumber);
+              if (fresh?.state !== "OPEN" || fresh.headRefOid !== pr.headRefOid || fresh.autoMergeRequest) {
+                core.info(`Skipping PR #${pullNumber}: it was armed, closed or pushed to while its hold was decided.`);
+                return;
+              }
+              pr = fresh;
+              let comments = Array.isArray(pr.comments?.nodes) ? pr.comments.nodes : null;
+              if (!comments?.some(isHoldRecord) && (!comments || pr.comments.totalCount > comments.length)) {
+                try {
+                  comments = await readAllComments(pullNumber, pr.comments?.totalCount ?? 0);
+                } catch (error) {
+                  if (sweeping && endsRun(error)) {
+                    throw error;
+                  }
+                  core.warning(`Couldn't read PR #${pullNumber}'s comments, so its hold comment waits: ${error.message}`);
+                  core.notice(why);
+                  return;
+                }
+              }
+              if (comments.some(isHoldRecord)) {
+                core.notice(`${why} Its hold comment says so.`);
+                return;
+              }
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: pullNumber,
+                body: "PR Auto-Merge doesn't merge this PR: it's Dependabot's, and auto-merge isn't armed on it. " +
+                  "`dependabot-auto-merge.yml` arms it on the updates it lets through and leaves the rest, such as a " +
+                  "major update, for a person to review and merge by hand.\n\n" + DEPENDABOT_HOLD_MARKER
+              });
+              core.notice(`${why} Said so in a hold comment.`);
+            }
+
+            // A Dependabot PR seen armed has no use for a hold comment, which
+            // says it isn't: delete github-actions' (anyone's marker is
+            // left), so a later disarm holds the PR again. It only deletes
+            // a comment: a read or delete that fails warns, and the PR goes on
+            // as an armed one.
+            async function takeDownHold(pullNumber, pr) {
+              let comments = Array.isArray(pr.comments?.nodes) ? pr.comments.nodes : [];
+              if (!comments.some(isHoldRecord) && (pr.comments?.totalCount ?? 0) > comments.length) {
+                try {
+                  comments = await readAllComments(pullNumber, pr.comments.totalCount);
+                } catch (error) {
+                  if (sweeping && endsRun(error)) {
+                    throw error;
+                  }
+                  core.warning(`Couldn't read PR #${pullNumber}'s comments, so a hold comment on it stays up: ${error.message}`);
+                  return;
+                }
+              }
+              for (const record of comments.filter(isHoldRecord)) {
+                try {
+                  await github.rest.issues.deleteComment({ owner, repo, comment_id: record.databaseId });
+                  core.info(`Took down PR #${pullNumber}'s hold comment: auto-merge is armed on it.`);
+                } catch (error) {
+                  if (sweeping && endsRun(error)) {
+                    throw error;
+                  }
+                  core.warning(`Couldn't take down PR #${pullNumber}'s hold comment: ${error.message}`);
+                }
+              }
             }
 
             const commitCache = new Map();
@@ -2173,11 +2297,18 @@ jobs:
               // GitHub never brings one up to date, so do that once its checks
               // pass: it needs no review.
               if (pr.autoMergeRequest) {
+                if (DEPENDABOT_PR_AUTHORS.includes(pr.author?.login)) {
+                  await takeDownHold(pullNumber, pr);
+                }
                 if (pr.mergeStateStatus === "BEHIND") {
                   await bringUpToDate(pullNumber, pr, { holdOnFailure: false });
                   return;
                 }
                 core.info(`Skipping PR #${pullNumber}: auto-merge is already enabled.`);
+                return;
+              }
+              if (DEPENDABOT_PR_AUTHORS.includes(pr.author?.login)) {
+                await holdDependabot(pullNumber, pr);
                 return;
               }
 
