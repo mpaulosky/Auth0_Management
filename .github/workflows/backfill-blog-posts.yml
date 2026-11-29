@@ -89,6 +89,13 @@ jobs:
 
           echo "docs_changed=true" >> "$GITHUB_OUTPUT"
 
+      # The checks Lint Markdown's required markdownlint job runs on the backfill PR, run here before the push. A post that
+      # failed them would hold the PR, since each run rebuilds the branch and wipes a hand-fix. A failing post fails this run
+      # instead, and nothing is pushed.
+      - name: Check the blog posts
+        if: steps.docs.outputs.docs_changed == 'true'
+        run: bash .github/ci/check-blog-posts.sh
+
       - name: Open or update the backfill PR
         if: steps.docs.outputs.docs_changed == 'true'
         env:
