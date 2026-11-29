@@ -1,6 +1,25 @@
 ---
+# src/UI holds the Tailwind CLI that UI.csproj runs on every build, so the
+# workspace must list it: otherwise pnpm install leaves src/UI/node_modules
+# empty and a fresh checkout fails to build.
+packages:
+  - src/UI
+
+# @parcel/watcher (pulled in by the Tailwind CLI) ships prebuilt binaries for
+# each platform and needs no install script; pnpm 12 fails the install with
+# ERR_PNPM_IGNORED_BUILDS unless the build has an explicit decision.
+allowBuilds:
+  '@parcel/watcher': false
+
 # pnpm 12 otherwise writes a two-document lockfile (the pnpm version first),
 # and GitHub's dependency graph reads only that first document, hiding the
 # real dependencies from Dependabot alerts (dependabot/dependabot-core#15904).
 # The pnpm version stays pinned by packageManager in package.json.
 pmOnFail: ignore
+
+# UI.csproj runs 'pnpm exec tailwindcss' on every build. pnpm 12 otherwise
+# reinstalls first when the lockfile or a package.json changed since the last
+# install, silently rewriting a stale lockfile; error makes the build fail
+# instead, so run 'pnpm install' yourself after changing dependencies. A fresh
+# clone is unaffected: UI.csproj runs 'pnpm install --frozen-lockfile' first.
+verifyDepsBeforeRun: error

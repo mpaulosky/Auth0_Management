@@ -53,12 +53,22 @@ jobs:
       prs: ${{ steps.queue.outputs.prs }}
     steps:
       - name: Checkout main
-        # zizmor: ignore[artipacked] release_queue.py fetches main again with this read-only credential.
+        # zizmor: ignore[artipacked] release_queue.cs fetches main again with this read-only credential.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           # Tags and history, to tell which merges the newest release holds.
           fetch-depth: 0
+
+      # release_queue.cs is a C# file-based app: built in a step of its own and then run with
+      # --no-build, so the PRS it prints is the JSON alone even on a cold build.
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Build the release queue script
+        run: dotnet build .github/scripts/release_queue.cs
 
       - name: List the PRs to release
         id: queue
@@ -78,7 +88,7 @@ jobs:
             echo "::error::pr_number must be a PR number, got '${PR_NUMBER}'."
             exit 1
           fi
-          PRS=$(python3 .github/scripts/release_queue.py --repo "$REPOSITORY" --pr "$PR_NUMBER")
+          PRS=$(dotnet run --no-build --file .github/scripts/release_queue.cs -- --repo "$REPOSITORY" --pr "$PR_NUMBER")
           echo "Releasing, in order: ${PRS}"
           echo "prs=${PRS}" >> "$GITHUB_OUTPUT"
 
@@ -309,6 +319,18 @@ jobs:
             echo "tag=$NEXT_TAG"
           } >> "$GITHUB_OUTPUT"
 
+      # draft_release.cs is a C# file-based app: built in a step of its own and then run with
+      # --no-build, so the BODY it prints is the body alone even on a cold build. Only for a PR this job releases, as Create release runs.
+      - name: Setup .NET
+        if: steps.files.outputs.eligible == 'true' && steps.idempotency.outputs.already_released != 'true'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Build the draft release script
+        if: steps.files.outputs.eligible == 'true' && steps.idempotency.outputs.already_released != 'true'
+        run: dotnet build .github/scripts/draft_release.cs
+
       - name: Create release
         if: steps.files.outputs.eligible == 'true' && steps.idempotency.outputs.already_released != 'true'
         env:
@@ -332,12 +354,12 @@ jobs:
           IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq '.isDraft' 2>/dev/null || echo "none")
           if [ "$IS_DRAFT" = "true" ]; then
             # A draft doesn't count as released anywhere in this workflow, so
-            # publish it rather than leave the PR owed forever. draft_release.py
+            # publish it rather than leave the PR owed forever. draft_release.cs
             # appends these notes unless the draft already names the PR, and
             # fails on a draft that names another one.
             printf '%s\n' "$EXTRA_NOTES" > "$RUNNER_TEMP/release-notes.txt"
             gh release view "$TAG" --json body --jq '.body' > "$RUNNER_TEMP/draft-body.txt"
-            BODY=$(python3 .github/scripts/draft_release.py --pr "$PR_NUMBER" --tag "$TAG" \
+            BODY=$(dotnet run --no-build --file .github/scripts/draft_release.cs -- --pr "$PR_NUMBER" --tag "$TAG" \
               --notes-file "$RUNNER_TEMP/release-notes.txt" < "$RUNNER_TEMP/draft-body.txt")
             gh release edit "$TAG" --draft=false --notes "$BODY"
             echo "Published the draft Release ${TAG}."
@@ -398,6 +420,16 @@ jobs:
           # those checks wait for a manual "Approve and run".
           token: ${{ secrets.RELEASE_PR_PAT || secrets.GITHUB_TOKEN }}
 
+      # backfill_blog_posts.cs is a C# file-based app, built here and run with --no-build, as the plan job runs release_queue.cs. Its
+      # build output is outside the checkout, so the git status below sees only the docs.
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Build the blog post script
+        run: dotnet build .github/scripts/backfill_blog_posts.cs
+
       - name: Write missing blog posts and release tables
         id: docs
         env:
@@ -411,7 +443,7 @@ jobs:
           # The release list can lag a Release published seconds ago, so name
           # the PRs this run released: the script lists again until each has
           # one, for up to half a minute.
-          python3 .github/scripts/backfill_blog_posts.py --wait-for-prs "$(jq -r 'join(",")' <<< "${QUEUE:-[]}")"
+          dotnet run --no-build --file .github/scripts/backfill_blog_posts.cs -- --wait-for-prs "$(jq -r 'join(",")' <<< "${QUEUE:-[]}")"
 
           # git status (not git diff) so brand-new, still-untracked files count.
           if [ -z "$(git status --porcelain -- docs/blogs README.md docs/README.md docs/index.html)" ]; then
@@ -438,7 +470,7 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_PR_PAT || secrets.GITHUB_TOKEN }}
           # The PR lookups and the docs-only label need no PAT, so they use
           # GITHUB_TOKEN, whose rate limit is this repo's own rather than the
-          # PAT owner's shared one (mpaulosky/dotfiles#231).
+          # PAT owner's shared one.
           JOB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HAS_RELEASE_PR_PAT: ${{ secrets.RELEASE_PR_PAT != '' }}
           PRS: ${{ steps.docs.outputs.prs }}

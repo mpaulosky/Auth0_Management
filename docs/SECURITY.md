@@ -1,0 +1,36 @@
+# Security Policy
+
+## Supported Versions
+
+Auth0_Management releases from `main`, and only the latest release receives security fixes.
+A fix ships as a new release; earlier releases are not patched.
+
+## Reporting a Vulnerability
+
+**Please do not open a public issue for a security vulnerability.**
+
+Report it privately through
+[GitHub's private vulnerability reporting](https://github.com/mpaulosky/Auth0_Management/security/advisories/new).
+Only you and the maintainers can see a report sent this way: GitHub adds the reporter to it as a collaborator.
+
+Please include:
+
+1. A description of the vulnerability and its impact
+2. Steps to reproduce it
+3. The affected release or commit
+4. A suggested fix, if you have one
+
+## What to Expect
+
+- An acknowledgement within 7 days.
+- An assessment, and a plan for a fix if one is needed, once the report is confirmed.
+- Credit in the published advisory, unless you prefer to stay anonymous.
+
+Please keep the details private until a fix has been released.
+Fixed vulnerabilities are published in the repository's
+[security advisories](https://github.com/mpaulosky/Auth0_Management/security/advisories) and in the release notes.
+
+## Contributors
+
+- Never commit secrets, API keys or passwords; keep them in untracked local configuration and in repository or environment secrets for CI.
+- Keep dependencies current, act on Dependabot security alerts, and check for known vulnerabilities with the ecosystem's audit tool before a release.

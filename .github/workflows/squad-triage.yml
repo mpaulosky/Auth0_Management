@@ -1,23 +1,30 @@
+---
 name: Squad Triage
 
 on:
   issues:
     types: [labeled]
 
-permissions:
-  issues: write
-  contents: read
-  actions: write
+# No workflow-wide token permissions; the job declares only what it needs.
+permissions: {}
 
 jobs:
   triage:
     if: github.event.label.name == 'squad'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read # check out .squad/team.md and routing.md
+      issues: write # add squad:* labels and the triage comment
+      actions: write # dispatch squad-issue-assign.yml for squad:copilot
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 #v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Read-only use of the checkout: nothing pushes, so do not leave
+          # the token in .git/config.
+          persist-credentials: false
 
       - name: Triage issue via deterministic keyword routing
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b #v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           script: |
             const fs = require('fs');

@@ -79,6 +79,19 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # detect_changes.cs is a C# file-based app, so every PR, a docs-only one too, sets up the SDK
+      # global.json names and pays a first build of it (about 12 s on a fresh runner). It is built in a step of its own and then run with
+      # --no-build, so the run's log holds only what the script prints.
+      - name: Setup .NET
+        if: github.event_name == 'pull_request'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Build the change detection
+        if: github.event_name == 'pull_request'
+        run: dotnet build .github/scripts/detect_changes.cs
+
       - name: Classify changed files
         id: diff
         env:
@@ -92,10 +105,10 @@ jobs:
             exit 0
           fi
 
-          # detect_changes.py (tested in .github/scripts/tests) lists the
+          # detect_changes.cs (tested by tests/Scripts.Tests.Unit and tests/Scripts.Tests.Integration) lists the
           # changed files against the base and appends code=true|false.
           # A Dependabot GitHub Actions bump skips them too (see the script).
-          python3 .github/scripts/detect_changes.py --base "$BASE_SHA" --output "$GITHUB_OUTPUT" \
+          dotnet run --no-build --file .github/scripts/detect_changes.cs -- --base "$BASE_SHA" --output "$GITHUB_OUTPUT" \
             --author "$AUTHOR" --head-ref "$HEAD_REF"
 
   # Mirrors Detect Changes' result as the docs-only label, so docs PRs are
@@ -157,7 +170,72 @@ jobs:
       - name: Check the branch name
         env:
           HEAD_REF: ${{ github.head_ref }}
-        run: bash scripts/check-branch-name.sh --pr "$HEAD_REF"
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: bash scripts/check-branch-name.sh --pr --author "$PR_AUTHOR" "$HEAD_REF"
+
+  # The "gh commands are told their repository" check, judged by the base
+  # branch's copy of the checker (.github/scripts/check_gh_repo.py), so a PR
+  # can't weaken its own check: an edited checker would pass itself. The base's checker is written
+  # outside the checkout and run isolated (python3 -I) over the PR's tree, with
+  # no secrets and a read-only token. A PR that changes the checker is judged by
+  # the old one. It reads the base at github.event.pull_request.base.sha, the
+  # commit the merge ref was built from, not the base branch's moving tip: a
+  # re-run, or a job queued while another PR lands, would otherwise fail on
+  # files the PR never touched. A base from before the checker has none: the
+  # check passes and says so; only a readable base counts as that, and a base
+  # commit, tree or checker git can't read fails it. Not a required status check.
+  gh-repo:
+    name: GitHub commands told their repository
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # The gh check reads each script's syntax tree from shfmt, so it needs shfmt v3.14 or a later v3: the release binary, checked against the SHA-256 GitHub publishes for it,
+      # into a folder already on PATH. The python-tests and hook-tests jobs install the same one.
+      - name: Install shfmt
+        env:
+          SHFMT_VERSION: "3.14.1"
+          SHFMT_SHA256: "76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf"
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --retry-all-errors -o shfmt "https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}/shfmt_v${SHFMT_VERSION}_linux_amd64"
+          echo "${SHFMT_SHA256}  shfmt" | sha256sum -c -
+          sudo install -m 0755 shfmt /usr/local/bin/shfmt
+          shfmt --version
+
+      - name: Check the base branch's rules against this tree
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          # Only a readable base whose tree has no checker has nothing to check against; a base git can't read fails.
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2> /dev/null; then
+            echo "::error::can't read the base commit ${BASE_SHA} of ${BASE_REF}, so its rules can't be checked."
+            exit 1
+          fi
+          if ! listed=$(git ls-tree --name-only "$BASE_SHA" -- .github/scripts/check_gh_repo.py); then
+            echo "::error::can't read the tree of ${BASE_REF}'s commit ${BASE_SHA}, so its rules can't be checked."
+            exit 1
+          fi
+          if [[ -z "$listed" ]]; then
+            echo "${BASE_REF} has no .github/scripts/check_gh_repo.py: nothing to check against."
+            exit 0
+          fi
+          if ! git show "${BASE_SHA}:.github/scripts/check_gh_repo.py" > "$tmp/check_gh_repo.py"; then
+            echo "::error::can't read ${BASE_REF}'s .github/scripts/check_gh_repo.py at ${BASE_SHA}."
+            exit 1
+          fi
+          python3 -I "$tmp/check_gh_repo.py" --repo "$GITHUB_WORKSPACE"
 
   build:
     name: Build Solution
@@ -177,6 +255,17 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+
+      # A central pin no project references holds its package back under transitive pinning, and Dependabot's bumps
+      # don't raise it, so restore would fail with NU1109 (.github/scripts/check_central_pins.cs says why and what to do).
+      # A C# file-based app, so it runs once the SDK is set up, before the restore: the
+      # PR's own copy, which runs nothing this job doesn't build and run anyway. Built in a step of its own, then run with
+      # --no-build, so the check's log holds only what it prints.
+      - name: Build the central package pins check
+        run: dotnet build .github/scripts/check_central_pins.cs
+
+      - name: Check central package pins
+        run: dotnet run --no-build --file .github/scripts/check_central_pins.cs -- --root .
 
       - name: Cache NuGet packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -206,7 +295,7 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore
 
-      # Repo-specific setup (a Seed file the repo owns), such as tools the
+      # Repo-specific setup (.github/ci/prepare.sh), such as tools the
       # build runs. Optional: a repo without the script skips this.
       - name: Prepare build
         run: |
@@ -219,8 +308,11 @@ jobs:
           dotnet build "$SOLUTION_FILE" --configuration Release
           --no-restore -warnaserror
 
-  # Unit tests for .github/scripts (the release blog generator).
-  # Deliberately not a required status check on main's ruleset.
+  # Unit tests for the Python in .github/scripts and for the workflows they
+  # read, among them the gh check (check_gh_repo.py) and the gh-repo job that
+  # runs it, and ruff over the repo's Python. The C# scripts' tests are
+  # separate .NET test projects. Deliberately not a required status check on
+  # main's ruleset.
   python-tests:
     name: Python tests
     runs-on: ubuntu-latest
@@ -237,15 +329,40 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install pytest
-        run: python -m pip install pytest
+      # The gh check's tests run the checker, which reads each script's syntax tree from shfmt and so needs shfmt v3.14
+      # or a later v3: the gh-repo job's pinned and checked release.
+      - name: Install shfmt
+        env:
+          SHFMT_VERSION: "3.14.1"
+          SHFMT_SHA256: "76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf"
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --retry-all-errors -o shfmt "https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}/shfmt_v${SHFMT_VERSION}_linux_amd64"
+          echo "${SHFMT_SHA256}  shfmt" | sha256sum -c -
+          sudo install -m 0755 shfmt /usr/local/bin/shfmt
+          shfmt --version
+
+      # pytest and PyYAML (which lets the gh-repo job's tests read this workflow), with their dependencies, pinned with their
+      # hashes in requirements-tests.txt, as wheels only: a source archive's build would fetch its build backend unhashed. Dependabot's
+      # pip entry bumps them.
+      - name: Install the Python tests' packages
+        run: |
+          python -m pip install --require-hashes --no-deps --only-binary=:all: -r .github/scripts/requirements-tests.txt
+
+      # ruff's bug-finding rules (F and B) over the repo's Python, with the flags the edit-time lint pass (scripts/lint-edited-file.sh)
+      # uses: keep the two equal. --isolated, so no config is read.
+      - name: Run ruff
+        run: python -m ruff check --isolated --no-cache --select F,B --target-version py312 -- .github/scripts
 
       - name: Run pytest
         run: python -m pytest .github/scripts/tests
 
-  # Tests for .github/hooks/pre-commit, .github/hooks/pre-push and scripts/gate.sh,
-  # with stubbed tools.
-  # Also not a required status check.
+  # Tests for .github/hooks/pre-commit and .github/hooks/pre-push (its guards
+  # and step runner) with fake steps, for the steps in .github/hooks/pre-push.d/
+  # with stubbed tools (the suite needs jq, which ubuntu-latest has), for
+  # .github/ci/check-coverage.sh, and for scripts/check-branch-name.sh, check-pr-title.sh,
+  # sync-copilot-review.sh, watch-pr.sh, cleanup.sh, work-issue.sh,
+  # lint-edited-file.sh and check-git-hooks.sh. Also not a required status check.
   hook-tests:
     name: Hook tests
     runs-on: ubuntu-latest
@@ -257,17 +374,57 @@ jobs:
         with:
           persist-credentials: false
 
+      # lint-edited-file.test.sh's real-linter block needs shfmt v3.14 or a later v3: the gh-repo job's pinned and checked release.
+      - name: Install shfmt
+        env:
+          SHFMT_VERSION: "3.14.1"
+          SHFMT_SHA256: "76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf"
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --retry-all-errors -o shfmt "https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}/shfmt_v${SHFMT_VERSION}_linux_amd64"
+          echo "${SHFMT_SHA256}  shfmt" | sha256sum -c -
+          sudo install -m 0755 shfmt /usr/local/bin/shfmt
+          shfmt --version
+
       - name: Run pre-push hook tests
         run: bash .github/hooks/tests/pre-push.test.sh
 
+      # Each pre-push.d step run in a throwaway repo with stub dotnet, pnpm and linters, so no SDK or linter is needed here.
+      - name: Run pre-push step tests
+        run: bash .github/hooks/tests/pre-push.d.test.sh
+
       - name: Run pre-commit hook tests
         run: bash .github/hooks/tests/pre-commit.test.sh
+
+      - name: Run coverage check script tests
+        run: bash .github/ci/tests/check-coverage.test.sh
 
       - name: Run branch-name script tests
         run: bash scripts/tests/check-branch-name.test.sh
 
       - name: Run PR-title script tests
         run: bash scripts/tests/check-pr-title.test.sh
+
+      - name: Run Copilot review sync script tests
+        run: bash scripts/tests/sync-copilot-review.test.sh
+
+      - name: Run PR watcher script tests
+        run: bash scripts/tests/watch-pr.test.sh
+
+      - name: Run cleanup script tests
+        run: bash scripts/tests/cleanup.test.sh
+
+      - name: Run work-issue script tests
+        run: bash scripts/tests/work-issue.test.sh
+
+      - name: Run git-hooks check script tests
+        run: bash scripts/tests/check-git-hooks.test.sh
+
+      # The hook's own cases use stub linters. Its real-shellcheck block runs when the job has shellcheck (ubuntu-latest does), shfmt v3.14
+      # or a later v3 and a root .editorconfig, and skips with a note when it doesn't; every flag the hook passes is also checked against
+      # the stubs.
+      - name: Run edit-time lint hook tests
+        run: bash scripts/tests/lint-edited-file.test.sh
 
   # Tests for the inline script in .github/workflows/pr-automerge.yml, run
   # against a fake GitHub client. Also not a required status check.
@@ -308,19 +465,29 @@ jobs:
         with:
           persist-credentials: false
 
+      # discover_tests.cs is a C# file-based app: built in a step of its own and then run with
+      # --no-build, so the run's log holds only what the script prints.
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Build the test discovery
+        run: dotnet build .github/scripts/discover_tests.cs
+
       - name: Discover test projects
         id: discover
-        # discover_tests.py (tested in .github/scripts/tests) resolves
-        # IsTestProject for each project under tests/ and appends the matrix
-        # and has_tests. It fails when projects exist but none is a test
-        # project, since a skipped matrix would pass "Test Suite".
-        run: python3 .github/scripts/discover_tests.py --output "$GITHUB_OUTPUT"
+        # discover_tests.cs (tested by tests/Scripts.Tests.Unit and
+        # tests/Scripts.Tests.Integration) resolves IsTestProject for each project under tests/ and
+        # appends the matrix and has_tests. It fails when projects exist but
+        # none is a test project, since a skipped matrix would pass "Test Suite".
+        run: dotnet run --no-build --file .github/scripts/discover_tests.cs -- --output "$GITHUB_OUTPUT"
 
-  # Each matrix job restores and builds its own test project. Measured on
-  # IssueTracker#144: sharing the build job's output (with --no-build) saved nothing,
-  # because packing and downloading it costs as much as the build, and one
-  # job running every project used 60% fewer runner-minutes but took about
-  # 1.5 minutes longer. So the matrix stays, with no build cache.
+  # Each matrix job restores and builds its own test project. Sharing the
+  # build job's output (with --no-build) saves nothing, because packing and
+  # downloading it costs as much as the build, and one job running every
+  # project uses fewer runner-minutes but takes longer. So the matrix stays,
+  # with no build cache.
   test:
     if: ${{ needs.discover-tests.outputs.has_tests == 'true' }}
     name: "Tests: ${{ matrix.test_name }}"
@@ -366,19 +533,23 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore
 
+      # load_test_env.cs is a C# file-based app, built here in a step without the secret, so the
+      # build never runs with TEST_ENV in its environment, and then run with --no-build.
+      - name: Build the test secrets loader
+        run: dotnet build .github/scripts/load_test_env.cs
+
       # The repo's optional TEST_ENV secret holds NAME=value lines, such as
-      # MongoDB__ConnectionString=...; load_test_env.py (tested in
-      # .github/scripts/tests) masks each value and exports it to the later
-      # steps. One fixed secret keeps repo values out of this Owned file.
-      # Unset, as on every Dependabot run, it exports nothing, and the
-      # fixtures that need a secret fall back to fake settings.
+      # MongoDB__ConnectionString=...; load_test_env.cs (tested by tests/Scripts.Tests.*) masks each value and
+      # exports it to the later steps. One fixed secret keeps repo values out
+      # of this file. Unset, as on every Dependabot run, it exports nothing, and
+      # the fixtures that need a secret fall back to fake settings.
       - name: Load test secrets
         env:
           TEST_ENV: ${{ secrets.TEST_ENV }}
-        run: python3 .github/scripts/load_test_env.py --output "$GITHUB_ENV"
+        run: dotnet run --no-build --file .github/scripts/load_test_env.cs -- --output "$GITHUB_ENV"
 
-      # Repo-specific setup for this test project (a Seed file the repo
-      # owns), such as publishing a project or pulling images it needs.
+      # Repo-specific setup for this test project (.github/ci/prepare.sh),
+      # such as publishing a project or pulling images it needs.
       - name: Prepare tests
         env:
           TEST_NAME: ${{ matrix.test_name }}
@@ -397,8 +568,8 @@ jobs:
 
       - name: Install Playwright browsers
         if: ${{ matrix.requires_playwright }}
-        # A hung install held IssueManager#260 for the job's 45 minutes;
-        # it normally takes a minute or two, so fail fast and rerun instead.
+        # A hung install would hold the job for its full 45 minutes; it
+        # normally takes a minute or two, so fail fast and rerun instead.
         timeout-minutes: 10
         env:
           PROJECT_PATH: ${{ matrix.project_path }}
@@ -497,12 +668,13 @@ jobs:
         with:
           path: coverage-reports
 
+      # The version is pinned in .config/dotnet-tools.json.
       - name: Install ReportGenerator
-        run: dotnet tool install -g dotnet-reportgenerator-globaltool
+        run: dotnet tool restore
 
       - name: Generate coverage report
         run: |
-          reportgenerator \
+          dotnet tool run reportgenerator \
             -reports:"coverage-reports/**/*.cobertura.xml" \
             -targetdir:"./coverage-output" \
             -reporttypes:"Html;Cobertura;JsonSummary" \
@@ -510,44 +682,11 @@ jobs:
             -verbosity:verbose || echo "::warning::No coverage files found"
 
       # This job only runs when test projects exist, so a missing or empty
-      # report is a failure too, not a reason to skip the gate.
+      # report is a failure too, not a reason to skip the gate. The check is
+      # the repo-owned script the pre-push hook runs, against the threshold in
+      # .github/ci/coverage-threshold (no default).
       - name: Check coverage threshold
-        run: |
-          summary_json="./coverage-output/Summary.json"
-          if [ ! -f "$summary_json" ]; then
-            echo "::error::Coverage report not available: $summary_json"
-            exit 1
-          fi
-          echo "=== Summary.json raw ==="
-          jq . "$summary_json" || true
-          coverable_expr='.summary.coverablelines // '
-          coverable_expr+='.summary.coverableLines // '
-          coverable_expr+='.coverablelines // .coverableLines // 0'
-          coverable_lines=$(jq -r "$coverable_expr" \
-            "$summary_json" 2>/dev/null || echo "0")
-          coverage_expr='.summary.linecoverage // .lineCoverage // 0'
-          coverage=$(jq -r "$coverage_expr" \
-            "$summary_json" 2>/dev/null || echo "0")
-          echo "Line Coverage: $coverage%"
-          if [ "$coverable_lines" = "0" ]; then
-            echo "::error::No coverable lines found in Summary.json"
-            exit 1
-          fi
-          # The threshold is per repo: the Seed .github/ci/coverage-threshold
-          # holds a whole percentage, 80 when the file is missing.
-          threshold=80
-          if [ -f .github/ci/coverage-threshold ]; then
-            threshold=$(tr -d '[:space:]' < .github/ci/coverage-threshold)
-          fi
-          if ! [[ "$threshold" =~ ^[0-9]+$ ]] || (( threshold > 100 )); then
-            echo "::error::.github/ci/coverage-threshold must hold a whole percentage, not '$threshold'"
-            exit 1
-          fi
-          if (( $(echo "$coverage < $threshold" | bc -l) )); then
-            echo "::error::Code coverage $coverage% is below the $threshold% threshold"
-            exit 1
-          fi
-          echo "::notice::Coverage gate passed: $coverage% >= $threshold%"
+        run: bash .github/ci/check-coverage.sh ./coverage-output/Summary.json
 
       - name: Upload coverage reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -1,7 +1,8 @@
 ---
 name: Lint Actions
 # Lints the GitHub Actions workflows and the repo's shell scripts and hooks.
-# scripts/gate.sh runs the same tools, at the same versions, before a push.
+# The pre-push hook runs actionlint and zizmor too when they are switched on
+# (.github/hooks/pre-push.d/README.md).
 
 "on":
   push:
@@ -56,8 +57,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Shell scripts, plus extensionless scripts and git hooks. Keep in step
-      # with SHELL_FILES in scripts/gate.sh.
+      # Shell scripts, plus extensionless scripts and git hooks.
       - name: Run shellcheck
         run: |
           mapfile -t files < <(git ls-files | grep -E '\.sh$|^scripts/[^/.]+$|^\.github/hooks/((pre|post)-[a-z-]+|(prepare-)?commit-msg)$')

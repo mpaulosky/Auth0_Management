@@ -1,6 +1,5 @@
-# Analyzer suppressions for the test projects only. The root .editorconfig is
-# Owned by the repo-ci-baseline Template and overwritten on every Apply, so
-# the test suite's own rules live here, beside the code they cover.
+# Analyzer suppressions for the test projects only. The test suite's own rules
+# live here, beside the code they cover, rather than in the root .editorconfig.
 
 #############################
 # Test projects

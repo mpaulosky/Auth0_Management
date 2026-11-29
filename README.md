@@ -1,0 +1,114 @@
+# Auth0 Management
+
+A Blazor Server app, run with Aspire, for the administrators of one Auth0 tenant. It signs in with Auth0 and, through the Auth0
+Management API, will let an Admin view users and roles and assign or unassign roles for a user. It does not create, update or delete
+users or roles ([ADR 0003](docs/adr/0003-scope-is-viewing-users-and-assigning-roles.md)).
+
+The words used here (Auth0 tenant, M2M application, Role assignment, Local gate, and so on) are defined in [CONTEXT.md](CONTEXT.md),
+and the decisions behind the design are in [docs/adr](docs/adr/README.md).
+
+## Projects
+
+| Project | What it is |
+| --- | --- |
+| `src/AppHost` | The Aspire AppHost: starts the UI and passes it the Auth0 settings |
+| `src/UI` | The Blazor Server app, organized in feature slices under `Components/Features/` ([ADR 0005](docs/adr/0005-feature-slices-live-in-the-ui-project.md)) |
+| `src/Domain` | The Shared Kernel: `Result<T>` and the application constants, with no dependencies ([ADR 0001](docs/adr/0001-shared-kernel-in-domain-project.md)) |
+| `src/ServiceDefaults` | Aspire service defaults: health checks and OpenTelemetry ([ADR 0006](docs/adr/0006-servicedefaults-is-cross-cutting-aspire-wiring.md)) |
+| `tests/*` | Architecture, unit, bUnit, integration, AppHost and Playwright E2E tests (xUnit v3) |
+
+## Prerequisites
+
+- **.NET SDK**: the version pinned in [global.json](global.json).
+- **pnpm**: the version in the `packageManager` field of [package.json](package.json) (enable it with Corepack, or install that version).
+  pnpm installs the Tailwind CSS CLI the UI build uses.
+- **Aspire**: the AppHost runs with `dotnet run`; the Aspire CLI (`aspire run`) also works, and [aspire.config.json](aspire.config.json)
+  points it at the AppHost. From Aspire 17, C# AppHosts require the Aspire CLI bundle
+  ([Aspire 17.0.0 release notes](https://github.com/microsoft/aspire/releases/tag/v17.0.0)), so the planned move to Aspire 17 makes it a
+  requirement ([ADR 0004](docs/adr/0004-target-dotnet-11-csharp-15-and-aspire-17.md)).
+- **An Auth0 tenant** with a Sign-in application, and a Post-Login Action that adds the user's roles under your role claim namespace.
+
+## First run
+
+1. Install the Node packages from the lockfile, at the repo root:
+
+   ```bash
+   pnpm install --frozen-lockfile
+   ```
+
+2. Set the Auth0 settings in the UI project's user-secrets (the AppHost shares the same secrets store). Use your own values in place of
+   the placeholders. Never put real values in `appsettings*.json`, source or docs
+   ([ADR 0010](docs/adr/0010-auth0-settings-live-in-the-ui-user-secrets.md)).
+
+   ```bash
+   dotnet user-secrets set "Auth0:Domain" "<your-tenant-host>" --project src/UI
+   dotnet user-secrets set "Auth0:ClientId" "<sign-in-app-client-id>" --project src/UI
+   dotnet user-secrets set "Auth0:ClientSecret" "<sign-in-app-client-secret>" --project src/UI
+   dotnet user-secrets set "Auth0:RoleClaimType" "<your-role-claim-namespace>" --project src/UI
+   ```
+
+   `Auth0:Domain` is the tenant's host only, with no scheme or path. The Management API work will add the M2M application's settings
+   here too, with their own key names.
+
+3. Build, run and test:
+
+   ```bash
+   dotnet build -warnaserror
+   dotnet run --project src/AppHost/AppHost.csproj
+   dotnet test
+   ```
+
+   `dotnet run` starts the Aspire dashboard, which links to the UI. To run one test project, pass it, for example
+   `dotnet test --project tests/Architecture.Tests/Architecture.Tests.csproj`.
+
+   The Playwright E2E tests need no separate browser install. Before they start, their fixture (`WebAppFixture`) installs Chromium
+   through Playwright's own installer, which does nothing when Chromium is already there. So the first E2E run downloads Chromium,
+   and the tests stop with an error saying so if the install takes longer than 10 minutes.
+
+## After every pull
+
+Run `pnpm install` at the repo root whenever a pull or an edit changes `pnpm-lock.yaml` or any `package.json`. pnpm is set to fail rather
+than reinstall when the dependencies are stale, so until you do, `dotnet build` fails: `dotnet test` shows only an `MSB3073` error, and
+`pnpm exec` shows `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` ([ADR 0011](docs/adr/0011-pnpm-fails-on-stale-dependencies.md)).
+
+## Releases
+
+Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goes out in the next Release) and PRs whose title has the
+`[skip-release]` marker, as the automated blog PRs do. `release.yml` adds a row here for each Release, with a link to its Blog post (see
+[CONTEXT.md](CONTEXT.md)).
+
+<!-- RELEASES_START -->
+
+| Version | Date | Title | Blog post |
+| ------- | ---- | ----- | --------- |
+
+<!-- RELEASES_END -->
+
+[All releases →](https://github.com/mpaulosky/Auth0_Management/releases)
+
+## Contributing
+
+- Every change is made on its own branch, in its own worktree off `main`; there is no `dev` branch
+  ([ADR 0008](docs/adr/0008-no-dev-branch-and-worktrees-off-main.md)).
+- Nothing is pushed until the local gate passes ([ADR 0009](docs/adr/0009-the-local-gate-mirrors-ci-on-every-push.md)). The repo's
+  pre-push hook, `.github/hooks/pre-push`, runs it on every push once you set `git config core.hooksPath .github/hooks` in your clone.
+  It refuses pushes to a protected branch (`main`, `preview`, `dev`), bad branch names, an unclean tree and a branch behind
+  `origin/main`, then runs its steps in `.github/hooks/pre-push.d/`: the script tests, `prepare.sh`, `dotnet format`, the Release
+  build with warnings as errors, every test including E2E, the 95% coverage check, markdownlint and yamllint
+  ([ADR 0014](docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md)). Never skip it with `--no-verify`.
+- The hook's opt-outs and opt-ins, all per clone:
+  - `git config --local prepush.e2e false` leaves out the E2E tests (or `PREPUSH_E2E=0` for one push). Coverage below the threshold then
+    only warns. CI runs E2E on every PR that changes code, and has no opt-out.
+  - `git config --local prepush.actionlint true` and `git config --local prepush.zizmor true` turn on the optional workflow lints, which CI
+    always runs.
+- New behaviour is written test-first, red then green.
+- [docs/PROCESS.md](docs/PROCESS.md) has the hook setup, the branch and worktree commands, and the commit, PR and release rules.
+  [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) has the general guidelines.
+
+## Licences
+
+The project is under the [MIT License](LICENSE).
+
+The tests use FluentAssertions 8, which Xceed licenses free for open-source and non-commercial use; commercial use needs a paid licence.
+This project is non-commercial, so it uses FluentAssertions under those terms. Using it commercially would need a licence, or a switch
+to another assertion library.

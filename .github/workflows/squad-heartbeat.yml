@@ -1,3 +1,4 @@
+---
 name: Squad Heartbeat (Ralph)
 # Canonical source: .squad-templates/workflows/squad-heartbeat.yml.
 # Run node scripts/sync-templates.mjs --sync for root, CLI and SDK mirrors;
@@ -7,29 +8,42 @@ on:
   # React to completed work or new squad work
   issues:
     types: [closed, labeled]
-  # pull_request_target (not pull_request): GITHUB_TOKEN is forced read-only
-  # for `pull_request` events triggered by a fork, so write steps below
-  # (addLabels/createComment) 403 on fork PR closes.
-  # Safe here because the checkout step below has no `ref:` override, so it
-  # always checks out the BASE ref — no fork code or fork-controlled input
-  # is ever read or executed by this job.
-  pull_request_target:
+  # pull_request (not pull_request_target, which zizmor flags as a dangerous
+  # trigger). A same-repository PR gets the write token declared below; a fork
+  # PR only gets a read-only token, so the job skips fork PRs (see `if:`)
+  # instead of failing its addLabels/createComment calls with 403. Ralph scans
+  # the whole board, so the next issue event or a manual run picks up anything
+  # a skipped fork PR close would have triggered.
+  pull_request:
     types: [closed]
 
   # Manual trigger
   workflow_dispatch:
 
-permissions:
-  issues: write
-  contents: read
-  pull-requests: read
-  actions: write
+# No workflow-wide token permissions; the job declares only what it needs.
+permissions: {}
 
 jobs:
   heartbeat:
+    # Skip fork PRs: their token is read-only, so triage writes would 403.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    permissions:
+      contents: read # check out .squad/ (team.md, routing, triage script)
+      issues: write # list issues, add squad:* labels, post triage comments
+      actions: write # dispatch squad-issue-assign.yml for squad:copilot
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 #v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a PR close, check out the PR's base branch (what
+          # pull_request_target used), not the PR merge ref, which may be gone
+          # for a PR closed without merging. Other events use the default.
+          ref: ${{ github.event.pull_request.base.ref || '' }}
+          # Read-only use of the checkout: nothing pushes, so do not leave
+          # the token in .git/config.
+          persist-credentials: false
 
       - name: Check triage script
         id: check-script
@@ -52,7 +66,7 @@ jobs:
 
       - name: Ralph — Apply triage decisions
         if: steps.check-script.outputs.has_script == 'true' && hashFiles('triage-results.json') != ''
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b #v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           script: |
             const fs = require('fs');
@@ -61,7 +75,7 @@ jobs:
               core.info('No triage results — board is clear');
               return;
             }
-            
+
             const results = JSON.parse(fs.readFileSync(path, 'utf8'));
             if (results.length === 0) {
               core.info('📋 Board is clear — Ralph found no untriaged issues');
@@ -69,7 +83,7 @@ jobs:
             }
             const autoAssign = /<!--\s*copilot-auto-assign:\s*true\s*-->/i
               .test(fs.readFileSync('.squad/team.md', 'utf8'));
-            
+
             for (const decision of results) {
               try {
                 await github.rest.issues.addLabels({
@@ -78,7 +92,7 @@ jobs:
                   issue_number: decision.issueNumber,
                   labels: [decision.label]
                 });
-                
+
                 await github.rest.issues.createComment({
                   owner: context.repo.owner,
                   repo: context.repo.repo,
@@ -105,7 +119,7 @@ jobs:
                   });
                   core.info(`Dispatched squad-issue-assign.yml for auto-assigned issue #${decision.issueNumber}`);
                 }
-                
+
                 core.info(`Triaged #${decision.issueNumber} → ${decision.assignTo} (${decision.source})`);
               } catch (e) {
                 core.warning(`Failed to triage #${decision.issueNumber}: ${e.message}`);
@@ -114,7 +128,7 @@ jobs:
                 }
               }
             }
-            
+
             core.info(`🔄 Ralph triaged ${results.length} issue(s)`);
 
       # Copilot assignment belongs exclusively to squad-issue-assign.yml.
