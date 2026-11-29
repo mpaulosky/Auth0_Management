@@ -25,6 +25,14 @@ jobs:
           persist-credentials: false
 
       - name: Run markdownlint
-        uses: DavidAnson/markdownlint-cli2-action@696eb3f2509270d7b882d2aa68347bc676e7af34 # v25.0.0
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
         with:
           globs: "**/*.md"
+
+      # The release workflow's blog PR is docs-only, so CI skips its build
+      # and tests, and config-pins and AdrLinkTests run only in the pre-push
+      # hook. This job is a required check on every PR, so a post that names
+      # a term the config pins forbid, or links a file it can't reach, fails
+      # its own blog PR instead of reaching main.
+      - name: Check the release blog posts
+        run: bash .github/ci/check-blog-posts.sh

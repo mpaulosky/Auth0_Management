@@ -45,7 +45,7 @@ mkdir -p "$base"
 for t in dirname readlink cat; do ln -s "$(command -v "$t")" "$base/$t"; done
 
 tool "$WORK/cli" aspire
-check "an aspire CLI on PATH is used as it is" 0 "" "" -- PATH="$WORK/cli:$base"
+check "an aspire CLI on PATH without dnx fails" 1 "" "install a .NET 10+ SDK with dnx" -- PATH="$WORK/cli:$base"
 
 tool "$WORK/sdk-on-path" dotnet
 tool "$WORK/sdk-on-path" dnx
@@ -76,38 +76,38 @@ check "DOTNET_ROOT is used when the folder of the dotnet on PATH has no dnx" 0 "
 
 mkdir -p "$WORK/not-executable"
 printf '#!/bin/sh\nexit 0\n' > "$WORK/not-executable/dnx"
-check "a DOTNET_ROOT whose dnx isn't executable is never put on PATH" 1 "" "install the Aspire CLI" \
+check "a DOTNET_ROOT whose dnx isn't executable is never put on PATH" 1 "" "install a .NET 10+ SDK with dnx" \
   -- PATH="$base" DOTNET_ROOT="$WORK/not-executable"
 
-check "a relative DOTNET_ROOT is never put on PATH" 1 "" "install the Aspire CLI" \
+check "a relative DOTNET_ROOT is never put on PATH" 1 "" "install a .NET 10+ SDK with dnx" \
   -- PATH="$base" DOTNET_ROOT="sdk"
 
 newline_root="$WORK/nl"$'\n'"dir"
 tool "$newline_root" dnx
-check "a DOTNET_ROOT holding a newline is never put on PATH" 1 "" "install the Aspire CLI" \
+check "a DOTNET_ROOT holding a newline is never put on PATH" 1 "" "install a .NET 10+ SDK with dnx" \
   -- PATH="$base" DOTNET_ROOT="$newline_root"
 
 return_root="$WORK/cr"$'\r'"dir"
 tool "$return_root" dnx
-check "a DOTNET_ROOT holding a carriage return is never put on PATH" 1 "" "install the Aspire CLI" \
+check "a DOTNET_ROOT holding a carriage return is never put on PATH" 1 "" "install a .NET 10+ SDK with dnx" \
   -- PATH="$base" DOTNET_ROOT="$return_root"
 
 mkdir -p "$WORK/checkout"
 tool "$WORK/checkout/tools" dnx
-check "a DOTNET_ROOT inside the checkout is never put on PATH" 1 "" "install the Aspire CLI" \
+check "a DOTNET_ROOT inside the checkout is never put on PATH" 1 "" "install a .NET 10+ SDK with dnx" \
   -- PATH="$base" DOTNET_ROOT="$WORK/checkout/tools" GITHUB_WORKSPACE="$WORK/checkout"
 
 colon_root="$WORK/colon:dir"
 tool "$colon_root" dnx
-check "a DOTNET_ROOT holding a colon is never put on PATH" 1 "" "install the Aspire CLI" \
+check "a DOTNET_ROOT holding a colon is never put on PATH" 1 "" "install a .NET 10+ SDK with dnx" \
   -- PATH="$base" DOTNET_ROOT="$colon_root"
 
 ln -s "$WORK/checkout/tools" "$WORK/link-into-checkout"
-check "a DOTNET_ROOT that links into the checkout is never put on PATH" 1 "" "install the Aspire CLI" \
+check "a DOTNET_ROOT that links into the checkout is never put on PATH" 1 "" "install a .NET 10+ SDK with dnx" \
   -- PATH="$base" DOTNET_ROOT="$WORK/link-into-checkout"
 
 tool "$WORK/checkout" dnx
-check "a DOTNET_ROOT that is the checkout itself is never put on PATH" 1 "" "install the Aspire CLI" \
+check "a DOTNET_ROOT that is the checkout itself is never put on PATH" 1 "" "install a .NET 10+ SDK with dnx" \
   -- PATH="$base" DOTNET_ROOT="$WORK/checkout"
 
 tool "$WORK/checkout-other/tools" dnx
@@ -118,7 +118,7 @@ check "a GITHUB_WORKSPACE that doesn't exist still lets a folder outside it on P
   -- PATH="$base" DOTNET_ROOT="$WORK/sdk" GITHUB_WORKSPACE="$WORK/missing"
 
 CHECK_CWD="$WORK/sdk" check "without GITHUB_WORKSPACE, a DOTNET_ROOT inside the current folder is never put on PATH" \
-  1 "" "install the Aspire CLI" -- PATH="$base" DOTNET_ROOT="$WORK/sdk" GITHUB_WORKSPACE=
+  1 "" "install a .NET 10+ SDK with dnx" -- PATH="$base" DOTNET_ROOT="$WORK/sdk" GITHUB_WORKSPACE=
 
 CHECK_CWD="$WORK/checkout" check "without GITHUB_WORKSPACE, a DOTNET_ROOT outside the current folder is put on PATH" \
   0 "$WORK/sdk" "" -- PATH="$base" DOTNET_ROOT="$WORK/sdk" GITHUB_WORKSPACE=
@@ -126,11 +126,15 @@ CHECK_CWD="$WORK/checkout" check "without GITHUB_WORKSPACE, a DOTNET_ROOT outsid
 check "without GITHUB_PATH it says PATH is unchanged" 0 "" "GITHUB_PATH is unset" \
   -- PATH="$base" DOTNET_ROOT="$WORK/sdk" GITHUB_PATH=
 
+ln -s "$WORK/sdk" "$WORK/checkout/sdk-link"
+check "a DOTNET_ROOT linked from inside the checkout goes on PATH as the folder it resolves to" 0 "$WORK/sdk" "" \
+  -- PATH="$base" DOTNET_ROOT="$WORK/checkout/sdk-link"
+
 tool "$WORK/no-dnx" dotnet
-check "no aspire and no dnx fails, naming the Aspire CLI" 1 "" "install the Aspire CLI" \
+check "no dnx fails, naming a .NET 10+ SDK with dnx" 1 "" "install a .NET 10+ SDK with dnx" \
   -- PATH="$WORK/no-dnx:$base"
 
-check "no dotnet at all fails, naming the Aspire CLI" 1 "" "install the Aspire CLI" -- PATH="$base"
+check "no dotnet at all fails, naming a .NET 10+ SDK with dnx" 1 "" "install a .NET 10+ SDK with dnx" -- PATH="$base"
 
 echo
 echo "$PASSED passed, $FAILED failed"

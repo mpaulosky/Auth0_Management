@@ -1,5 +1,22 @@
 # Auth0 Management
 
+[![Build and Test Suite](https://github.com/mpaulosky/Auth0_Management/actions/workflows/ci.yml/badge.svg)](https://github.com/mpaulosky/Auth0_Management/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/mpaulosky/Auth0_Management/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/mpaulosky/Auth0_Management/actions/workflows/codeql-analysis.yml)
+[![.NET code metrics](https://github.com/mpaulosky/Auth0_Management/actions/workflows/code-metrics.yml/badge.svg)](https://github.com/mpaulosky/Auth0_Management/actions/workflows/code-metrics.yml)
+[![Lint Markdown](https://github.com/mpaulosky/Auth0_Management/actions/workflows/lint-markdown.yml/badge.svg)](https://github.com/mpaulosky/Auth0_Management/actions/workflows/lint-markdown.yml)
+[![Lint YAML](https://github.com/mpaulosky/Auth0_Management/actions/workflows/lint-yaml.yml/badge.svg)](https://github.com/mpaulosky/Auth0_Management/actions/workflows/lint-yaml.yml)
+
+[![Codecov](https://img.shields.io/codecov/c/github/mpaulosky/Auth0_Management?logo=codecov)](https://codecov.io/gh/mpaulosky/Auth0_Management)
+[![Latest release](https://img.shields.io/github/v/release/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/releases/latest)
+[![License](https://img.shields.io/github/license/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/blob/main/LICENSE)
+[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet)](https://dotnet.microsoft.com/download/dotnet/10.0)
+
+[![Open issues](https://img.shields.io/github/issues/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/issues)
+[![Closed issues](https://img.shields.io/github/issues-closed/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/issues?q=is%3Aissue+is%3Aclosed)
+[![Open PRs](https://img.shields.io/github/issues-pr/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/pulls)
+[![Closed PRs](https://img.shields.io/github/issues-pr-closed/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/pulls?q=is%3Apr+is%3Aclosed)
+[![Stars](https://img.shields.io/github/stars/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/stargazers)
+
 A Blazor Server app, run with Aspire, for the administrators of one Auth0 tenant. It signs in with Auth0 and, through the Auth0
 Management API, will let an Admin view users and roles and assign or unassign roles for a user. It does not create, update or delete
 users or roles ([ADR 0003](docs/adr/0003-scope-is-viewing-users-and-assigning-roles.md)).
@@ -24,10 +41,10 @@ and the decisions behind the design are in [docs/adr](docs/adr/README.md).
   pnpm installs the Tailwind CSS CLI the UI build uses.
 - **Aspire**: the AppHost runs with `dotnet run`; the Aspire CLI (`aspire run`) also works, and [aspire.config.json](aspire.config.json)
   points it at the AppHost. From Aspire 17, building a C# AppHost needs the Aspire CLI bundle (the dashboard and DCP)
-  ([Aspire 17.0.0 release notes](https://github.com/microsoft/aspire/releases/tag/v17.0.0)): the build uses the
-  [Aspire CLI](https://aspire.dev/get-started/install-cli/) on `PATH`, or sets up the matching one with `dnx aspire.cli` when `dnx`
-  (in the .NET SDK's folder) is on `PATH`, and fails with ASPIRE009 without either. CI puts the SDK folder on `PATH` in
-  `.github/ci/expose-dnx.sh`.
+  ([Aspire 17.0.0 release notes](https://github.com/microsoft/aspire/releases/tag/v17.0.0)): the AppHost sets
+  `AspireCliInvocationMode` to `DnxPinned`, so the build always gets it through `dnx aspire.cli@<the AppHost's Aspire version>`,
+  and needs `dnx` (in the .NET SDK's folder) on `PATH`. An installed [Aspire CLI](https://aspire.dev/get-started/install-cli/)
+  is only for `aspire run`; the build never uses it. CI puts the SDK folder on `PATH` in `.github/ci/expose-dnx.sh`.
 - **An Auth0 tenant** with a Sign-in application, and a Post-Login Action that adds the user's roles under your role claim namespace.
 
 ## First run
@@ -83,6 +100,13 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.7](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.7) | 2026-11-29 | docs: Add ADR 0015, Aspire 17 moves before the .NET 11 retarget | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-27-docs-add-adr-0015-aspire-17-moves-before-the-net-11-retarget.md) |
+| [v0.0.6](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.6) | 2026-11-29 | docs: Add the Auth0_Management integration plan | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-15-docs-add-the-auth0-management-integration-plan.md) |
+| [v0.0.5](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.5) | 2026-11-29 | ci: Run CodeQL on every pull request | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-26-ci-run-codeql-on-every-pull-request.md) |
+| [v0.0.4](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.4) | 2026-11-29 | build(deps): Upgrade Aspire to 17.0.0 | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-24-build-deps-upgrade-aspire-to-17-0-0.md) |
+| [v0.0.3](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.3) | 2026-11-29 | ci: Hold Dependabot major updates for review | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-23-ci-hold-dependabot-major-updates-for-review.md) |
+| [v0.0.2](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.2) | 2026-11-29 | test: Port the Factory script tests to xUnit v3 | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-13-test-port-the-factory-script-tests-to-xunit-v3.md) |
+| [v0.0.1](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.1) | 2026-11-29 | chore: Standardize on the repo-ci-baseline Template (phases 1, 2, 3 and 5) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-11-chore-standardize-on-the-repo-ci-baseline-template-phases-1-2-3-and-5.md) |
 
 <!-- RELEASES_END -->
 
