@@ -137,11 +137,6 @@ name: PR Auto-Merge
 # Dependabot keeps managing them; one someone else pushed to is updated like
 # any other. Without the PAT the run logs a notice and the PR waits, as before.
 #
-# A PR labelled sandcastle:needs-human (Sandcastle's hand-back to a person)
-# never merges while it carries the label, or when someone other than the
-# repository owner last removed it. A repo that never uses the label is
-# unaffected.
-#
 # zizmor flags pull_request_target and workflow_run as dangerous because they
 # run with write access on PR events. That is safe here: neither path checks
 # out or executes PR code, as the comments below explain.
@@ -154,10 +149,9 @@ name: PR Auto-Merge
   # main, so a PR can't edit the script that decides whether it merges or
   # reach the PAT. The job never checks out PR code.
   pull_request_target:
-    # unlabeled: the owner removing sandcastle:needs-human can make a PR ready.
     # labeled: review:claude is ignored while Copilot can review, so a label
     # added then is taken off at once (the job's if: lets no other label in).
-    types: [opened, ready_for_review, reopened, edited, synchronize, unlabeled, labeled]
+    types: [opened, ready_for_review, reopened, edited, synchronize, labeled]
     branches: [main]
   # GitHub sends no check_suite events for suites created by Actions, and
   # every required check comes from one of these workflows, so their
@@ -264,9 +258,6 @@ jobs:
             // references/tokens.md lists every call and why.
             const patClient = getOctokit(process.env.PAT_TOKEN);
 
-            // Sandcastle adds this label when it gives up on a PR and hands it
-            // back to a person, who removes it once the PR may merge again.
-            const NEEDS_HUMAN = "sandcastle:needs-human";
             // The label that has Claude Review review a PR (claude-review.yml).
             const CLAUDE_LABEL = "review:claude";
 
@@ -546,50 +537,16 @@ jobs:
               return status.repository.pullRequest;
             }
 
-            async function isHandBackReadyToMerge(pullNumber, pr) {
+            function canJudge(pullNumber, pr) {
               if (!pr) {
                 core.info(`Skipping PR #${pullNumber}: it no longer exists.`);
                 return false;
               }
 
-              // Past one page of labels the hand-back label could be missed,
-              // so leave the merge to a person.
+              // Past one page of labels review:claude could be missed, so
+              // leave the merge to a person.
               if (pr.labels.totalCount > pr.labels.nodes.length) {
                 core.info(`Skipping PR #${pullNumber}: more labels than one page; merge it by hand.`);
-                return false;
-              }
-
-              if (pr.labels.nodes.some((label) => label.name === NEEDS_HUMAN)) {
-                core.info(`Skipping PR #${pullNumber}: labelled ${NEEDS_HUMAN}, so it waits for a person to remove the label.`);
-                return false;
-              }
-
-              // Someone with only triage access can remove the label too, and
-              // would get a merge in before Sandcastle puts it back. Trust a
-              // removal only from the repository owner. Events come oldest
-              // first, and every page is read, so the last change to this
-              // label is the latest one.
-              const events = await github.paginate(github.rest.issues.listEvents, {
-                owner,
-                repo,
-                issue_number: pullNumber,
-                per_page: 100
-              });
-              const lastChange = events.findLast((event) => {
-                return (event.event === "labeled" || event.event === "unlabeled") && event.label?.name === NEEDS_HUMAN;
-              });
-              // Added after the snapshot was taken: it holds the merge too.
-              if (lastChange?.event === "labeled") {
-                core.info(`Skipping PR #${pullNumber}: ${NEEDS_HUMAN} was just added, so it waits for a person to remove the label.`);
-                return false;
-              }
-              const remover = lastChange?.actor?.login;
-              if (lastChange && remover !== owner) {
-                core.info(
-                  `Skipping PR #${pullNumber}: ${NEEDS_HUMAN} was last removed by ` +
-                  `@${remover ?? "unknown"}, not the repository owner @${owner}; ` +
-                  "the owner has to re-add and remove it."
-                );
                 return false;
               }
 
@@ -634,7 +591,7 @@ jobs:
             // The resolved Copilot and Claude Review threads nobody replied to
             // (mpaulosky/dotfiles#328), by the rule above (isBotThread). A reply
             // is any later comment by another login; its text isn't read, so
-            // Sandcastle's and a session's replies count. A thread with more
+            // a session's replies count. A thread with more
             // comments than were read counts as replied. Names the thread as
             // path:line with the opening comment's url.
             function unrepliedBotThreads(threads) {
@@ -2214,7 +2171,7 @@ jobs:
                   labelRemoved = await removeClaudeLabel(pullNumber, `Review loop exhausted (${MAX_CLAUDE_ROUNDS} dirty rounds in a row)`);
                 }
               }
-              if (!isOpenSameRepoPr(pullNumber, pr) || !(await isHandBackReadyToMerge(pullNumber, pr))) {
+              if (!isOpenSameRepoPr(pullNumber, pr) || !canJudge(pullNumber, pr)) {
                 return;
               }
 
@@ -2228,7 +2185,7 @@ jobs:
                 await new Promise((resolve) => setTimeout(resolve, MERGE_STATE_RETRY_MS));
                 pr = await snapshot();
               }
-              if (!isOpenSameRepoPr(pullNumber, pr) || !(await isHandBackReadyToMerge(pullNumber, pr))) {
+              if (!isOpenSameRepoPr(pullNumber, pr) || !canJudge(pullNumber, pr)) {
                 return;
               }
 

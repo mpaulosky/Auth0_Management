@@ -13,7 +13,6 @@ const WORKFLOW = new URL("../../workflows/pr-automerge.yml", import.meta.url);
 const OWNER = "octo";
 const HEAD = "abc123";
 const PR_NODE_ID = "PR_kwDOdemo7";
-const NEEDS_HUMAN = "sandcastle:needs-human";
 
 // Returns the body of the `script: |` block scalar with its indentation removed.
 function inlineScript() {
@@ -696,7 +695,7 @@ async function evaluate(pr, events = [], options = {}) {
       }
       if (method === rest.issues.listEvents) {
         eventRequests.push(params);
-        // Only one read fails (the first, unless eventsErrorAt says), so a later one (the hand-back check) still works.
+        // Only one read fails (the first, unless eventsErrorAt says), so a later one still works.
         if (eventsError && eventRequests.length === eventsErrorAt) {
           throw eventsError;
         }
@@ -871,7 +870,8 @@ test("skips a PR with more labels than one page", async () => {
 });
 
 test("reads label events with GITHUB_TOKEN, and makes one PAT client a run", async () => {
-  const { merges, eventRequests, patTokens, calls } = await evaluate(readyPr());
+  // An exhausted loop reads review:claude's label events.
+  const { merges, eventRequests, patTokens, calls } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
 
   assert.equal(merges.length, 1);
   assert.ok(eventRequests.length > 0);
@@ -1396,11 +1396,11 @@ test("says so when review:claude is on but Claude Review won't review the head (
   await check("more runs than one page", [run("renovate[bot]", "skipped")], false, { claudeRunsTotal: 101 });
 
   // A failed read is a warning on a PR event, never a failed check.
-  // This one's label-events read is the PR's third: the two before it are other checks', which would fail first.
+  // This one's label-events read is the PR's first.
   const ownWarning = (logs) => logs.some((line) => line.startsWith("warning: Couldn't tell whether Claude Review will review"));
   for (const [why, claudeRuns, options] of [
     ["a failed runs read", [], { claudeRunsError: Object.assign(new Error("Server Error"), { status: 500 }) }],
-    ["a failed events read", [run("renovate[bot]", "skipped")], { eventsError: Object.assign(new Error("Server Error"), { status: 500 }), eventsErrorAt: 3 }]
+    ["a failed events read", [run("renovate[bot]", "skipped")], { eventsError: Object.assign(new Error("Server Error"), { status: 500 }) }]
   ]) {
     const { logs, runRequests } = await check(why, claudeRuns, false, options);
     assert.equal(runRequests.length, 1, why);
@@ -1472,11 +1472,9 @@ test("a failure to add review:claude is a warning on a PR event, never a failed 
   assert.ok(!logs.some((line) => line.startsWith("failed:")), logs.join("\n"));
 });
 
-test("doesn't call in Claude for a draft, a handed-back PR or one whose review loop is exhausted", async () => {
+test("doesn't call in Claude for a draft or a PR whose review loop is exhausted", async () => {
   const draft = await evaluate(readyPr({ copilotReviews: DECLINED, isDraft: true }));
   assert.deepEqual(draft.addedLabels, []);
-  const handedBack = await evaluate(readyPr({ copilotReviews: DECLINED, labels: labelled(NEEDS_HUMAN) }));
-  assert.deepEqual(handedBack.addedLabels, []);
   const exhausted = await evaluate(readyPr({ copilotReviews: copilotReviewsOf(dirty("one"), dirty("two"), dirty("three"), { oid: HEAD, note: true }) }));
   assert.deepEqual(exhausted.addedLabels, []);
 });
@@ -2109,11 +2107,10 @@ test("a second sweep over the same PR asks nothing more, whether the first reque
   }
 });
 
-test("doesn't ask for a draft, a cross-repository PR, a handed-back PR, one with auto-merge armed, one with an exhausted review loop or one a clean merge covers (mpaulosky/dotfiles#360)", async () => {
+test("doesn't ask for a draft, a cross-repository PR, one with auto-merge armed, one with an exhausted review loop or one a clean merge covers (mpaulosky/dotfiles#360)", async () => {
   const cases = {
     draft: readyPr({ ...unreviewed, isDraft: true }),
     "cross-repository": readyPr({ ...unreviewed, isCrossRepository: true }),
-    "handed back": readyPr({ ...unreviewed, labels: labelled(NEEDS_HUMAN) }),
     "auto-merge armed": readyPr({ ...unreviewed, autoMergeRequest: { enabledAt: "2026-01-01T00:00:00Z" } }),
     "an exhausted review loop": readyPr({ copilotReviews: exhaustedCopilot() }),
     "covered by a clean merge": mergedPr("merge1")
@@ -2588,7 +2585,6 @@ test("still merges an exhausted loop when taking review:claude off fails, warnin
 
 for (const [scenario, overrides] of [
   ["a draft", { isDraft: true }],
-  ["handed back with " + NEEDS_HUMAN, { labels: labelled(NEEDS_HUMAN, CLAUDE_LABEL) }],
   ["red on CI", { mergeStateStatus: "UNSTABLE" }]
 ]) {
   test(`takes review:claude off a PR with an exhausted review loop that's ${scenario}`, async () => {
@@ -3077,14 +3073,13 @@ test("merges an exhausted loop whose head a clean merge from main covers, with t
   assert.equal(exhaustionPosts.length, 1);
 });
 
-test("still holds an exhausted loop's merge for a failing or running required check, a conflict, a hand-back and BEHIND (mpaulosky/dotfiles#375)", async () => {
+test("still holds an exhausted loop's merge for a failing or running required check, a conflict and BEHIND (mpaulosky/dotfiles#375)", async () => {
   const threads = { reviewThreads: threadsBy(COPILOT) };
   const cases = {
     "a failed required check": { mergeStateStatus: "BLOCKED", headRef: checksOn(HEAD, requiredCheck("Build Solution", { conclusion: "FAILURE" })) },
     "a running required check": { mergeStateStatus: "BLOCKED", headRef: checksOn(HEAD, requiredCheck("Build Solution", { status: "IN_PROGRESS", conclusion: null })) },
     "a conflict": { mergeable: "CONFLICTING", mergeStateStatus: "DIRTY" },
     "an unknown mergeability": { mergeable: "UNKNOWN", mergeStateStatus: "UNKNOWN" },
-    "the hand-back label": { labels: labelled(NEEDS_HUMAN) },
     "a draft": { isDraft: true },
     "auto-merge armed": { autoMergeRequest: { enabledAt: "2026-01-01T00:00:00Z" } }
   };
@@ -3474,11 +3469,11 @@ test("adds review:claude again once a person has added it after the comment (mpa
 });
 
 test("neither merges nor adds review:claude, and warns, when the label events can't be read for a documented PR (mpaulosky/dotfiles#375)", async () => {
-  // Reads 1 and 2 are the hand-back checks of the two snapshots; the third is the review loop's.
+  // The first read is the review loop's.
   const pr = readyPr({ copilotReviews: exhaustedCopilot(), comments: documented() });
-  const { merges, addedLabels, exhaustionPosts, logs, eventRequests } = await evaluate(pr, [], { eventsError: new Error("Server Error"), eventsErrorAt: 3 });
+  const { merges, addedLabels, exhaustionPosts, logs, eventRequests } = await evaluate(pr, [], { eventsError: new Error("Server Error") });
 
-  assert.ok(eventRequests.length >= 3, String(eventRequests.length));
+  assert.ok(eventRequests.length >= 1, String(eventRequests.length));
   assert.deepEqual(merges, []);
   assert.deepEqual(addedLabels, []);
   assert.deepEqual(exhaustionPosts, []);
@@ -3489,13 +3484,12 @@ test("reads the label events for the loop once its dirty streak has reached MAX_
   const none = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
   const marked = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: documented() }));
   // Copilot's request is pending, so the run waits for it: an unreviewed head with no ask on record would be asked for
-  // (and called in for), and each of those passes reads the hand-back events again.
+  // (and called in for).
   const below = await evaluate(readyPr({ copilotReviews: copilotRounds("d d"), reviewRequests: COPILOT_PENDING, comments: commentsOf(askedBy(ACTIONS, 3600)) }));
 
-  // The two hand-back checks read them anyway.
-  assert.equal(below.eventRequests.length, 2);
-  assert.ok(none.eventRequests.length > 2, String(none.eventRequests.length));
-  assert.ok(marked.eventRequests.length > 2, String(marked.eventRequests.length));
+  assert.equal(below.eventRequests.length, 0);
+  assert.ok(none.eventRequests.length > 0, String(none.eventRequests.length));
+  assert.ok(marked.eventRequests.length > 0, String(marked.eventRequests.length));
 });
 
 test("says in the workflow header that merges of main are no rounds and that an exhausted loop is documented, then merges (mpaulosky/dotfiles#375)", () => {
@@ -3725,12 +3719,6 @@ test("doesn't update a BEHIND PR with an unresolved thread", async () => {
 test("doesn't update a BEHIND PR held by Claude's off-diff findings", async () => {
   const pr = readyPr({ mergeStateStatus: "BEHIND", copilotReviews: copilotReviewsOf(), claudeReviews: claudeReviewsOf({ oid: HEAD, offDiff: true }) });
   const { updates } = await evaluate(pr);
-
-  assert.deepEqual(updates, []);
-});
-
-test("doesn't update a BEHIND PR labelled sandcastle:needs-human", async () => {
-  const { updates } = await evaluate(readyPr({ mergeStateStatus: "BEHIND", labels: labelled(NEEDS_HUMAN) }));
 
   assert.deepEqual(updates, []);
 });
@@ -4088,9 +4076,9 @@ test("a sweep that merges a later PR leaves the earlier BEHIND one for the merge
 
 test("a sweep reads a candidate again before its update, and skips one no longer ready", async () => {
   const behind = readyPr({ mergeStateStatus: "BEHIND" });
-  const handedBack = readyPr({ mergeStateStatus: "BEHIND", labels: labelled(NEEDS_HUMAN) });
-  // PR 7 is read twice while the sweep evaluates it, then picks up the hand-back label.
-  const byNumber = { 7: [behind, behind, handedBack], 8: [behind] };
+  const drafted = readyPr({ mergeStateStatus: "BEHIND", isDraft: true });
+  // PR 7 is read twice while the sweep evaluates it, then is turned back into a draft.
+  const byNumber = { 7: [behind, behind, drafted], 8: [behind] };
   const { updates } = await evaluate(behind, [], { push: true, openPrs: [7, 8], byNumber });
 
   assert.deepEqual(updates.map((update) => update.pull_number), [8]);
@@ -4337,7 +4325,7 @@ test("makes every read with GITHUB_TOKEN and only the PAT's six calls with the P
   const workflowRun = { name: "Claude Review", head_sha: "rev" };
   const associated = [{ number: 7, state: "open", head: { sha: "merge1" } }];
   const scenarios = {
-    "a ready merge": { run: await evaluate(readyPr()), pat: ["pulls.merge"], token: ["graphql", "issues.listEvents"] },
+    "a ready merge": { run: await evaluate(readyPr()), pat: ["pulls.merge"], token: ["graphql"] },
     "an update of a BEHIND PR": {
       run: await evaluate(readyPr({ mergeStateStatus: "BEHIND" })),
       pat: ["pulls.updateBranch"],
@@ -4413,7 +4401,8 @@ test("reads a head's workflow runs with GITHUB_TOKEN when no check is required, 
 });
 
 test("makes no PAT call at all when it writes nothing (mpaulosky/dotfiles#231)", async () => {
-  const result = await evaluate(readyPr({ labels: labelled("enhancement", NEEDS_HUMAN) }));
+  const failing = { mergeStateStatus: "BLOCKED", headRef: checksOn(HEAD, requiredCheck("Build Solution", { conclusion: "FAILURE" })) };
+  const result = await evaluate(readyPr(failing));
 
   assertClients(result, "a run that writes nothing");
   assert.deepEqual(patCallsOf(result), []);
@@ -4676,8 +4665,8 @@ test("takes review:claude off a PR whose record of Copilot's ask can't be read, 
   assert.ok(mentions(logs, "PR #7", "couldn't be read"), logs.join("\n"));
 });
 
-test("takes review:claude off even from a draft, a handed-back or a red PR, since the removal precedes any check that ends the run (mpaulosky/dotfiles#378)", async () => {
-  for (const overrides of [{ isDraft: true }, { labels: labelled(NEEDS_HUMAN, CLAUDE_LABEL) }, { mergeStateStatus: "UNSTABLE" }]) {
+test("takes review:claude off even from a draft or a red PR, since the removal precedes any check that ends the run (mpaulosky/dotfiles#378)", async () => {
+  for (const overrides of [{ isDraft: true }, { mergeStateStatus: "UNSTABLE" }]) {
     const { removedLabels, merges } = await evaluate(labelOn(overrides));
 
     assert.deepEqual(removedLabels.map((params) => params.name), [CLAUDE_LABEL], JSON.stringify(overrides));
