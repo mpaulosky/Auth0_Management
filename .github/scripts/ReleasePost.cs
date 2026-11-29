@@ -908,6 +908,9 @@ static class ReleasePost
 				{
 					var (first, firstPrefix, _) = paragraph[0];
 					var text = string.Join(" ", paragraph.Select(part => part.Text.Trim(' ')));
+					// A setext heading's trailing "#"s are its text, which an ATX heading would read as a closing sequence: each is escaped, so
+					// markdownlint (MD020) doesn't read the last one as a closing sequence either.
+					text = SetextClosingLike.Replace(text, m => m.Groups[1].Value + m.Groups[2].Value.Replace("#", "\\#", StringComparison.Ordinal), 1);
 					headings.Add(new MarkdownHeading(first, firstPrefix, underline.Groups[1].Value[0] == '=' ? 1 : 2, " " + text));
 					foreach (var (later, _, _) in paragraph.Skip(1))
 						lines[later] = null;
@@ -977,7 +980,7 @@ static class ReleasePost
 	static readonly Regex Backticks = R("`+");
 	// Characters that make a code span unsafe to leave between backticks: a parser that pairs the backticks differently would read them as
 	// HTML, an attribute list, Liquid or a link.
-	static readonly Regex CodeSpanRisk = R(@"[<{\]]");
+	static readonly Regex CodeSpanRisk = R(@"[<{\]\t]");
 	// The space a link may hold between its parts: spaces and tabs, and at most one line ending (LF or CRLF, which the README's lines keep),
 	// after which the next line's quote markers and indentation are skipped too.
 	static readonly Regex LinkSpace = At(@"[ \t]*(?:\r?\n[ \t>]*)?");
@@ -1692,14 +1695,66 @@ static class ReleasePost
 		foreach (var (index, prefix, level, rest) in headings)
 		{
 			var newLevel = Math.Min(Math.Min(SectionLevel + 1 + rank[level], previous + 1), 6);
-			lines[index] = prefix + new string('#', newLevel) + rest;
+			lines[index] = prefix + new string('#', newLevel) + HeadingText(rest);
 			previous = newLevel;
 		}
 		return string.Join("\n", lines.Where(line => line is not null));
 	}
 
-	// Filled in by the next commit (issue #48).
-	public static string TidyLines(string markdown) => markdown;
+	// A "#" run at the end of a setext heading's text, after a space or as all of it, which an ATX heading would read as a closing sequence.
+	static readonly Regex SetextClosingLike = R(@"(^|[ \t])(#+[ \t]*)$");
+	// An ATX heading's closing sequence: a "#" run after a space or tab, or the whole of its text.
+	static readonly Regex ClosingSequence = R(@"(?:^|[ \t]+)#+$");
+
+	// An ATX heading's text after its "#"s, as markdownlint wants it (MD019, MD021, MD003): one space, then the text without the closing
+	// sequence, which CommonMark and kramdown don't render; nothing for an empty heading.
+	static string HeadingText(string rest)
+	{
+		var text = ClosingSequence.Replace(rest.Trim(' ', '\t'), "").TrimEnd(' ', '\t');
+		return text.Length > 0 ? " " + text : "";
+	}
+
+	// A "#" run starting a line's text with no space after it (MD018, MD020): text, not a heading, which a backslash keeps it as for markdownlint.
+	static readonly Regex UnspacedHash = At(@"#+[^#\s]");
+
+	// Markdown text made to pass markdownlint's whitespace and "#" rules without changing what it renders. Lines of fenced code are left as
+	// written. On every other line:
+	// - MD010: a tab in the line's indentation or after its container markers becomes spaces to the next 4-column stop, as CommonMark reads
+	//   it, and any other tab becomes &#9;, which renders as the tab it was. Code spans holding a tab are <code> already (CodeSpanRisk).
+	// - MD009: trailing whitespace is dropped, except that two or more spaces after text, a hard break, are kept as exactly two.
+	// - MD018, MD020: a "#" run that starts the line's text without a space after it is escaped.
+	public static string TidyLines(string markdown)
+	{
+		var lines = markdown.Split('\n');
+		var code = CodeLines(lines);
+		for (var i = 0; i < lines.Length; i++)
+		{
+			if (code.Contains(i))
+				continue;
+			var line = lines[i];
+			var indent = SpacesOrTabsEnd(line, AfterContainers(line, 0));
+			line = ExpandTabs(line[..indent]) + line[indent..];
+			indent = SpacesOrTabsEnd(line, AfterContainers(line, 0));
+
+			var content = line.TrimEnd(' ', '\t');
+			var hardBreak = content.Length > indent && line.EndsWith("  ", StringComparison.Ordinal);
+			line = content.Length <= indent ? content.TrimEnd(' ', '\t') : content[..indent] + content[indent..].Replace("\t", "&#9;", StringComparison.Ordinal);
+			if (hardBreak)
+				line += "  ";
+
+			if (Match(UnspacedHash, line, indent) is not null)
+				line = line[..indent] + "\\" + line[indent..];
+			lines[i] = line;
+		}
+		return string.Join("\n", lines);
+	}
+
+	static int SpacesOrTabsEnd(string line, int pos)
+	{
+		while (pos < line.Length && line[pos] is ' ' or '\t')
+			pos++;
+		return pos;
+	}
 
 	public static string RenderPost(JsonNode? pr, string titleLine, string tag, string mergedDate, IReadOnlyList<JsonNode?> commits,
 			IReadOnlyList<JsonNode?> files, string? summary, string model)
@@ -1741,7 +1796,7 @@ static class ReleasePost
 		sections.Add(RenderFiles(files));
 		// Jekyll runs Liquid over the page first, even inside code; raw keeps the text as written. The tags sit in HTML comments, so neither
 		// GitHub's view of the file nor the Pages site shows them.
-		return frontMatter + "<!-- {% raw %} -->\n" + BreakLiquidRaw(string.Join("\n", sections)) + "\n<!-- {% endraw %} -->\n";
+		return frontMatter + "<!-- {% raw %} -->\n" + BreakLiquidRaw(TidyLines(string.Join("\n", sections))) + "\n<!-- {% endraw %} -->\n";
 	}
 
 	static readonly Regex LinkedPost = R(@"\]\(([^)]+\.md)\)");
@@ -1784,7 +1839,7 @@ static class ReleasePost
 
 		WriteText(blogIndex, string.Join("\n",
 		[
-			"## Release review posts",
+			"# Release review posts",
 			"",
 			"This directory contains concise release-review posts for merged PR releases.",
 			"",
