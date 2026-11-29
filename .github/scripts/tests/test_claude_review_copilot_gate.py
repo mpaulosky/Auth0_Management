@@ -407,11 +407,9 @@ def test_the_step_names_the_exact_bot_login_and_no_longer_matches_copilot_loosel
     assert not re.search(r're\.compile\(\s*["\']copilot["\']', script, re.IGNORECASE), "the step still matches any login containing 'copilot'"
 
 
-# ── Acceptance criterion 3 (mpaulosky/dotfiles#384): the ask record on a re-Apply PR ──
+# ── Acceptance criterion 3 (mpaulosky/dotfiles#384): the header names the exact bot ──
 
-def test_the_header_says_reapply_sh_posts_the_ask_record_on_the_first_pr_and_that_copilot_is_the_exact_bot():
+def test_the_header_says_pr_auto_merge_posts_the_ask_record_and_that_copilot_is_the_exact_bot():
     header = WORKFLOW.read_text().split('\n"on":', 1)[0]
-    assert "`reapply.sh` posts the ask record" in header, "the header must say who posts the ask record on a repo's first (re-Apply) PR"
+    assert "The ask record that rule reads is posted by PR\n# Auto-Merge." in header, "the header must say who posts the ask record"
     assert "copilot-pull-request-reviewer[bot]" in header, "the header must name the exact bot Copilot is matched as"
-    assert re.search(r"base[' ]*(branch's|'s)? ?(workflow|PR Auto-Merge)|previous PR Auto-Merge|old PR Auto-Merge", header), \
-        "the header must say why: a PR runs its base's workflows, so the first PR has the previous PR Auto-Merge"

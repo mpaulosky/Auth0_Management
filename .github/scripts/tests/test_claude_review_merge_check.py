@@ -252,7 +252,7 @@ def test_reviews_a_clean_merge_where_main_has_no_pr_auto_merge(repo, tmp_path):
 
 
 def test_reviews_a_clean_merge_where_mains_pr_auto_merge_predates_the_rule(repo, tmp_path):
-    # The re-Apply PR that brings the rule: main's PR Auto-Merge still wants a review of the exact head.
+    # A main whose PR Auto-Merge predates the rule still wants a review of the exact head.
     repo.git("checkout", "-q", "main")
     repo.commit({".github/workflows/pr-automerge.yml": "name: PR Auto-Merge\n"}, "old PR Auto-Merge")
     repo.git("checkout", "-q", "feature")
