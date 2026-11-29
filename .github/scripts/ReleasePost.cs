@@ -1,10 +1,10 @@
-// release_post.py's logic in C# (ADR 0017 in the Application Factory). release_post.cs is its entry file, and its header the contract;
+// release_post.cs's logic. release_post.cs is its entry file, and its header the contract;
 // backfill_blog_posts.cs writes its posts and tables through it, and release_queue.cs reads the Releases with it.
 //
 // It writes the release blog post for a merged PR (docs/blogs/{merged-date}-pr-{n}-{slug}.md), the docs/blogs/README.md index, the
 // RELEASES_START/END table in README.md (copied to docs/README.md with its relative links rebased), and in the GitHub Pages site
-// docs/index.html the RELEASES_HTML releases table and the BLOGS_HTML blog post cards. Each method is the Python function of the same name,
-// with the same cases. Where Python's reading of text differs from .NET's, the Python's is kept: a length, a cut and ord() count code
+// docs/index.html the RELEASES_HTML releases table and the BLOGS_HTML blog post cards. Where Python's reading of text differs from .NET's,
+// the Python's is kept: a length, a cut and ord() count code
 // points (Py.Len, Py.Head); \s is str.isspace()'s (PyS); str.lower() maps U+0130 to two code points (PyLower); re.IGNORECASE matches the
 // non-ASCII letters Python's does (Unicode); html.unescape() knows HTML5's names (HtmlEntities.cs); a file is read as strict UTF-8 with
 // universal newlines and a BOM kept, as Path.read_text() reads it.
@@ -31,7 +31,7 @@ interface IReleaseGitHub
 	List<JsonNode?> Releases();
 }
 
-// The calls, made through the gh CLI, as release_post.py's GitHub class makes them.
+// The calls, made through the gh CLI, one method each.
 sealed class ReleaseGitHub(string repository) : IReleaseGitHub
 {
 	public string Repository { get; } = repository;
@@ -663,7 +663,7 @@ static class ReleasePost
 	static int Width(string raw, int pos) => pos + 1 < raw.Length && char.IsSurrogatePair(raw[pos], raw[pos + 1]) ? 2 : 1;
 
 	// The raw line from a column of its tab-expanded form on, tabs and all. Columns are only used to find where the code starts; the code
-	// itself is the raw text (mpaulosky/dotfiles#58). A tab that straddles the column leaves its remaining columns as spaces, as CommonMark does.
+	// itself is the raw text. A tab that straddles the column leaves its remaining columns as spaces, as CommonMark does.
 	static string FromColumn(string raw, int column)
 	{
 		if (raw.EndsWith('\r'))
@@ -720,7 +720,7 @@ static class ReleasePost
 	// This follows CommonMark's block parsing in one pass: each line first matches the open quotes and list items, may lazily continue an
 	// open paragraph, then opens new containers before its content is read. Columns are measured with tabs expanded to CommonMark's 4-column
 	// stops, and a blank line holds only spaces and tabs (a non-breaking space is text). A code block's Content is taken from the raw lines,
-	// tabs and all (mpaulosky/dotfiles#58).
+	// tabs and all.
 	public static void ScanBlocks(List<string?> lines, List<MarkdownHeading> headings, HashSet<int>? code = null, List<CodeBlock>? blocks = null,
 			HashSet<int>? continued = null, Dictionary<int, int>? prefixes = null)
 	{
@@ -945,8 +945,8 @@ static class ReleasePost
 	// Untrusted Markdown. A PR's title, description and commits, and the AI summary of them, are written into docs/blogs and published by
 	// GitHub Pages (Jekyll, with kramdown), so none of them may carry live HTML, a script link, a kramdown attribute list or Liquid. Code
 	// keeps its text: a code block is re-emitted as a fence both parsers read the same way, and a code span holding anything that's escaped
-	// elsewhere becomes <code> with every symbol as an entity. From mpaulosky/dotfiles#48. Code is found first, on the raw text, and
-	// everything else is changed only outside it (mpaulosky/dotfiles#58).
+	// elsewhere becomes <code> with every symbol as an entity. Code is found first, on the raw text, and
+	// everything else is changed only outside it.
 
 	static readonly HashSet<string> SafeSchemes = ["http", "https", "mailto"];
 	static readonly Regex Scheme = At(@"([a-z][a-z0-9+.\-]*):");
@@ -1155,7 +1155,7 @@ static class ReleasePost
 				if (Match(Autolink, text, pos) is { } autolink)
 				{
 					// An entity isn't decoded in an autolink, so its braces are percent-encoded instead: the link still works and Liquid can't
-					// read it (mpaulosky/dotfiles#69).
+					// read it.
 					var link = autolink.Value;
 					out_.Append(liquid ? link.Replace("{", "%7B", StringComparison.Ordinal).Replace("}", "%7D", StringComparison.Ordinal) : link);
 					pos = autolink.Index + autolink.Length;
@@ -1199,7 +1199,7 @@ static class ReleasePost
 
 	// The offset, in "\n".Join(lines), of each line but the first that doesn't continue the paragraph before it. continues[i] says whether
 	// lines[i] continues a paragraph, as ScanBlocks() reports it in continued. A caller that scanned the whole document passes it, so a run of
-	// its lines is read in its place (mpaulosky/dotfiles#58); without it, the lines are scanned on their own.
+	// its lines is read in its place; without it, the lines are scanned on their own.
 	static List<int> ParagraphBreaks(IReadOnlyList<string> lines, IReadOnlyList<bool>? continues = null)
 	{
 		if (continues is null)
@@ -1383,9 +1383,9 @@ static class ReleasePost
 	// and DefinitionText for the rest of a reference definition. The text is read left to right, as CommonMark reads it, and whatever starts
 	// first wins: a backtick before "<!--" opens a span that may hold the comment's opener, and a comment hides the backticks inside it. A run
 	// opens a span only where a later run of the same length closes it; a backslash escapes a run's first backtick. A span may cross line
-	// breaks, but only within its paragraph (mpaulosky/dotfiles#57); continues is as for ParagraphBreaks(). A comment ends at the first "-->",
+	// breaks, but only within its paragraph; continues is as for ParagraphBreaks(). A comment ends at the first "-->",
 	// wherever it is, as the sanitizer has always dropped it. A complete inline link's destination and title are skipped, so their backticks
-	// open no span (mpaulosky/dotfiles#58). A "](" is a link's only where an unescaped "[" earlier in the paragraph, outside code and comments,
+	// open no span. A "](" is a link's only where an unescaped "[" earlier in the paragraph, outside code and comments,
 	// is still open and active; otherwise it is text and its backticks pair. As in CommonMark, a link deactivates the link (not image) openers
 	// before it, since a link can't hold a link. A reference definition is read before anything else on its line, as ReferenceDefinitions()
 	// finds it; unset definitions for text that can't hold one, such as a title rendered in a heading or table cell. An autolink is skipped
@@ -1549,7 +1549,7 @@ static class ReleasePost
 
 	// Untrusted Markdown text (no code blocks) made safe to publish; HTML comments are dropped.
 	//
-	// Code spans and comments are found first, on the raw text, so code keeps its text (mpaulosky/dotfiles#58). A span holding anything risky
+	// Code spans and comments are found first, on the raw text, so code keeps its text. A span holding anything risky
 	// becomes <code>; one that crossed a line break has it as a space, as CommonMark renders it. The rest is prose: the comments are dropped
 	// from it, so a destination a comment split is read whole, then its links are neutralized and its HTML escaped. continues and
 	// definitions are as for ParagraphBreaks() and InlineCode().
@@ -2199,7 +2199,7 @@ static class ReleasePost
 		return text[..match.Index] + block + text[(match.Index + match.Length)..];
 	}
 
-	// Markdown with each run of empty lines outside code cut to one; code keeps its own (mpaulosky/dotfiles#58).
+	// Markdown with each run of empty lines outside code cut to one; code keeps its own.
 	static string CollapseBlankLines(string markdown)
 	{
 		var lines = markdown.Split('\n');
@@ -2388,7 +2388,7 @@ static class ReleasePost
 	// Lines of Markdown text with their links rebased; code spans, which may cross lines, are left alone.
 	//
 	// Links are found as InlineCode() finds them: a reference definition is read before any code span, so code in its label doesn't hide its
-	// destination, and so is an inline link's destination and title, so code in its title doesn't either (mpaulosky/dotfiles#58). A "](" with
+	// destination, and so is an inline link's destination and title, so code in its title doesn't either. A "](" with
 	// no open label is text, and so is a line that only starts like a definition. An inline HTML tag is read whole, as GitHub reads it, so a
 	// "]" in its attributes closes no label. continues is as for ParagraphBreaks(), and prefixes as for InlineCode(); a caller that scanned the
 	// whole document passes both, otherwise the lines are scanned on their own.
@@ -2534,7 +2534,7 @@ static class ReleasePost
 	// A variable stripped of its blanks, or null when it is unset or only blanks.
 	public static string? Setting(string name, Func<string, string?> getenv) => Py.Strip(getenv(name) ?? "") is { Length: > 0 } value ? value : null;
 
-	// release_post.py's main(): the command line, then Run with the gh CLI, the key and the model from the environment. Its log is stdout.
+	// release_post.cs's entry point: the command line, then Run with the gh CLI, the key and the model from the environment. Its log is stdout.
 	// gh and getenv stand in for the gh CLI and the environment in a test, and root for the current folder.
 	public static int Command(IEnumerable<string> args, TextWriter stdout, TextWriter stderr, Func<string, IReleaseGitHub>? gh = null,
 			Func<string, string?>? getenv = null, string root = ".")

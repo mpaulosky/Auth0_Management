@@ -1,6 +1,5 @@
-// backfill_blog_posts.py's logic in C# (ADR 0017 in the Application Factory): the release blog posts for past releases, and the release
-// tables refreshed once after them. backfill_blog_posts.cs is its entry file, and its header the contract. Each method is the Python
-// function of the same name, with the same cases; the posts and tables are ReleasePost.cs's.
+// backfill_blog_posts.cs's logic: the release blog posts for past releases, and the release tables refreshed once after them.
+// backfill_blog_posts.cs is its entry file, and its header the contract; the posts and tables are ReleasePost.cs's.
 using System.Globalization;
 using System.Numerics;
 using System.Text.Json.Nodes;
@@ -128,7 +127,7 @@ static class BackfillBlogPosts
 	// What Command hands Run: the inputs main() read, for a test to check.
 	public sealed record Inputs(string Repository, bool Regenerate, ISet<BigInteger>? Only, string? ApiKey, string Model, ISet<BigInteger>? WaitFor);
 
-	// backfill_blog_posts.py's main(): the command line, then Run with the gh CLI, the key and the model from the environment. Its log is
+	// backfill_blog_posts.cs's entry point: the command line, then Run with the gh CLI, the key and the model from the environment. Its log is
 	// stdout. run and getenv stand in for Run and the environment in a test.
 	public static int Command(IEnumerable<string> args, TextWriter stdout, TextWriter stderr, Action<Inputs>? run = null, Func<string, string?>? getenv = null)
 	{

@@ -1,10 +1,9 @@
-// Whether a pull request changes code, or only docs: detect_changes.cs's logic, a port of detect_changes.py (ADR 0017 in the Application
-// Factory). The contract is detect_changes.cs's header.
+// Whether a pull request changes code, or only docs: detect_changes.cs's logic. The contract is detect_changes.cs's header.
 namespace Baseline;
 
 static class DetectChanges
 {
-	// The usage line argparse printed for detect_changes.py, the options in its order.
+	// The usage line, in argparse's form, the options in its order.
 	const string Usage = "[-h] --base BASE [--head HEAD] --output OUTPUT [--author AUTHOR] [--head-ref HEAD_REF]";
 
 	// Whether a changed path is documentation the build and tests don't read.
@@ -35,7 +34,7 @@ static class DetectChanges
 			&& paths.Count > 0
 			&& paths.All(path => path.StartsWith(".github/workflows/", StringComparison.Ordinal) || path.StartsWith(".github/actions/", StringComparison.Ordinal));
 
-	// The script: git runs in cwd, else the current folder (a test hands in its repo's, as pytest's monkeypatch.chdir did).
+	// The script: git runs in cwd, else the current folder (a test hands in its repo's).
 	public static int Run(IEnumerable<string> args, TextWriter stdout, TextWriter stderr, string? cwd = null)
 	{
 		var parser = new Arguments("detect_changes.cs", Usage, "Decide whether a pull request changes code, or only docs.")

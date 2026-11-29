@@ -1,5 +1,4 @@
-// The test projects under tests/ as the CI test matrix: discover_tests.cs's logic, a port of discover_tests.py (ADR 0017 in the
-// Application Factory). The contract is discover_tests.cs's header.
+// The test projects under tests/ as the CI test matrix: discover_tests.cs's logic. The contract is discover_tests.cs's header.
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -12,7 +11,7 @@ sealed record MatrixEntry(string ProjectPath, string TestName, string TestId, bo
 
 static class DiscoverTests
 {
-	// The usage line argparse printed for discover_tests.py, the options in its order.
+	// The usage line, in argparse's form, the options in its order.
 	const string Usage = "[-h] [--root ROOT] (--output OUTPUT | --list)";
 
 	// An Import of the next Directory.Build.props up, such as

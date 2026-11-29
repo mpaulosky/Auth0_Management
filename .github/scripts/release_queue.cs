@@ -29,7 +29,7 @@
 //
 // Exit 0 with the JSON list on stdout ([3, 2, 4], or []) and the cutoff and queue explained on stderr; 1 when a gh or git call fails, or a
 // listed PR's merge commit isn't on the fetched main (the exception on stderr; a retry of the run fixes the second); 2 on a usage error
-// (argparse's, as release_queue.py gave: --repo is required, --pr must be an int, an option may be given by a unique prefix of its name).
+// (argparse's: --repo is required, --pr must be an int, an option may be given by a unique prefix of its name).
 // The standard library only; git and the gh CLI do the rest.
 using Baseline;
 

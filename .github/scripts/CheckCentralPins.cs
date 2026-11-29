@@ -1,5 +1,5 @@
-// Fail on a central NuGet pin that no project references, under transitive pinning: check_central_pins.cs's logic, a port of
-// check_central_pins.py (ADR 0017 in the Application Factory). The contract is check_central_pins.cs's header.
+// Fail on a central NuGet pin that no project references, under transitive pinning: check_central_pins.cs's logic. The contract is
+// check_central_pins.cs's header.
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -10,7 +10,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Baseline;
 
-// The caps a run reads within, the ones check_central_pins.cs's header names. A test lowers one, as the pytest set the module's constant.
+// The caps a run reads within, the ones check_central_pins.cs's header names. A test lowers one.
 sealed record Caps
 {
 	public int MaxBytes { get; init; } = 4 * 1024 * 1024;
@@ -187,7 +187,7 @@ sealed record Findings(bool Transitive, List<(string Path, string Name)> Unrefer
 // The check. environment reads a variable (GITHUB_ACTIONS), the process's unless a test gives its own.
 sealed class CentralPins(Caps? caps = null, Files? files = null, Func<string, string?>? environment = null)
 {
-	// The usage line argparse printed for check_central_pins.py.
+	// The usage line, in argparse's form.
 	const string Usage = "[-h] [--root ROOT]";
 	const string Description = "Fail on a central NuGet pin that no project references, under transitive pinning.";
 	const string ReasonMarker = "transitive pin:";

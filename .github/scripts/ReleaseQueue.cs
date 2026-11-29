@@ -1,6 +1,5 @@
-// release_queue.py's logic in C# (ADR 0017 in the Application Factory): the merged PRs the release workflow still has to release, oldest
-// merge first. release_queue.cs is its entry file, and its header the contract. Each method is the Python function of the same name, with
-// the same cases; the Releases are read with ReleasePost.cs's gh calls and its source_pr_of() and version_key().
+// release_queue.cs's logic: the merged PRs the release workflow still has to release, oldest merge first. release_queue.cs is its entry
+// file, and its header the contract; the Releases are read with ReleasePost.cs's gh calls and its SourcePrOf and VersionKey.
 using System.Globalization;
 using System.Numerics;
 using System.Text.Json.Nodes;
@@ -13,8 +12,8 @@ interface IQueueGitHub : IReleaseGitHub
 	List<JsonNode?> MergedPulls(string? since);
 }
 
-// The calls, made through the gh CLI, as release_queue.py's GitHub class makes them. ClosedPullsPage is virtual, so a test pages over
-// canned data as the pytest overrode _closed_pulls_page.
+// The calls, made through the gh CLI, one method each. ClosedPullsPage is virtual, so a test pages over
+// canned data.
 class QueueGitHub(string repository) : IQueueGitHub
 {
 	readonly ReleaseGitHub gh = new(repository);
@@ -185,7 +184,7 @@ static class ReleaseQueue
 	// Python's repr() of a list of ints, which json.dumps() writes the same: [3, 2, 4].
 	public static string ListText(IEnumerable<BigInteger> numbers) => $"[{string.Join(", ", numbers.Select(n => n.ToString(CultureInfo.InvariantCulture)))}]";
 
-	// release_queue.py's main(): the queue as JSON on stdout, and what it read on stderr. gh, contains and mainOrder stand in for the gh
+	// release_queue.cs's entry point: the queue as JSON on stdout, and what it read on stderr. gh, contains and mainOrder stand in for the gh
 	// CLI, git merge-base and main's fetched history in a test.
 	public static int Run(IEnumerable<string> args, TextWriter stdout, TextWriter stderr, Func<string, IQueueGitHub>? gh = null, Func<string, string, bool>? contains = null,
 			IReadOnlyDictionary<string, int>? mainOrder = null)

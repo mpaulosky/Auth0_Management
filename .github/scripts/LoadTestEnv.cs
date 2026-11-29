@@ -1,12 +1,11 @@
-// Export the repo's optional TEST_ENV secret to the test steps: load_test_env.cs's logic, a port of load_test_env.py (ADR 0017 in the
-// Application Factory). The contract is load_test_env.cs's header.
+// Export the repo's optional TEST_ENV secret to the test steps: load_test_env.cs's logic. The contract is load_test_env.cs's header.
 using System.Text.RegularExpressions;
 
 namespace Baseline;
 
 static class LoadTestEnv
 {
-	// The usage line argparse printed for load_test_env.py.
+	// The usage line, in argparse's form.
 	const string Usage = "[-h] --output OUTPUT";
 
 	static readonly Regex Name = new(@"\A[A-Za-z_][A-Za-z0-9_]*\z", RegexOptions.CultureInvariant);

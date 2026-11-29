@@ -1,22 +1,19 @@
 #!/usr/bin/env dotnet
 #:property PublishAot=false
-// Post Claude Review's findings as one PR review on the head commit. The C# port of post_claude_review.py (ADR 0017 in the Application
-// Factory), which ships beside it for the post job to run while a base has no .cs yet.
+// Post Claude Review's findings as one PR review on the head commit.
 //
-// Called by .github/workflows/claude-review.yml's post job, once Claude has reviewed the PR (mpaulosky/Application_Factory#129, with the
-// Updates of ADR 0017 and the skill's ADR 0004 that give the layout below to this file). The job holds a token that can post a review
-// under the marker, so it runs the base's copy of this file, never the PR's, in the layout ADR 0017 gives the two checkers: the file
-// alone, taken from the base with git show into a mktemp -d folder with the base's global.json, built there with that folder as the cwd,
-// so no SDK command reads the PR's tree, and run as a dll, which reads no global.json and runs no MSBuild (the Factory's test.sh builds
-// and runs it so too):
+// Called by .github/workflows/claude-review.yml's post job, once Claude has reviewed the PR. The job holds a token that can post a review
+// under the marker, so it runs the base's copy of this file, never the PR's: the file alone, taken from the base with git show into a
+// mktemp -d folder with the base's global.json, built there with that folder as the cwd, so no SDK command reads the PR's tree, and run
+// as a dll, which reads no global.json and runs no MSBuild:
 //
 //     ( cd "$tmp" && dotnet build post_claude_review.cs -o "$tmp/out" )
 //     FINDINGS='{"summary": ..., "findings": [...]}' dotnet "$tmp/out/post_claude_review.dll" --repo owner/name --pr 42 --head <sha>
 //
 // So it is one file that includes nothing and uses the base class library only, and it carries its own copies of what it needs from
-// Gh.cs (Arguments, CalledProcessError, Ran, Script, SurrogateEscape and Py, each held equal to Gh.cs's by a Factory test), in a namespace
-// of its own so the Factory's test project compiles them beside Gh.cs's. The test project defines BASELINE_TESTS, which leaves out the
-// top-level statement below, as it has an entry point of its own.
+// Gh.cs (Arguments, CalledProcessError, Ran, Script, SurrogateEscape and Py, kept equal to Gh.cs's), in a namespace of its own so a test
+// project can compile them beside Gh.cs's. A test project that defines BASELINE_TESTS leaves out the top-level statement below, as it has
+// an entry point of its own.
 //
 // FINDINGS is the review step's structured output: a summary, plus a path, line and body for each finding. It may instead, or as well,
 // describe the PR in parts, each optional: an overview, changes (strings), files ({path, description}), advisory (strings) and
@@ -50,8 +47,7 @@
 // paragraphs stay with it.
 //
 // Text is read as Python read it: a length or a cut counts code points, \s is str.isspace()'s, \w and int() take any Unicode letter or
-// digit, and re.IGNORECASE matches "s" to U+017F and "i" to U+0130 and U+0131. tests/parity/post_claude_review/ in the Factory runs this
-// file and the .py on the same cases; its README lists what they leave different.
+// digit, and re.IGNORECASE matches "s" to U+017F and "i" to U+0130 and U+0131.
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -105,7 +101,7 @@ namespace Baseline.PostReview
 	// An error Python raised, by its name (KeyError, TypeError, ValueError, AttributeError, JSONDecodeError, UnicodeDecodeError). The linking
 	// step catches one raised there (a page of the review's comments that isn't JSON or UTF-8 among them) and warns with the name; one raised
 	// anywhere else (DiffLines, HunkStart, REDACTED, a page of the PR's files or the posted review's answer that isn't JSON or UTF-8) ends
-	// the step at exit 1 through Script.Run, as the .py's traceback did.
+	// the step at exit 1 through Script.Run.
 	sealed class PyError(string name, string message) : Exception(message)
 	{
 		public string Name { get; } = name;
@@ -118,7 +114,7 @@ namespace Baseline.PostReview
 	static class PyJson
 	{
 		// .NET reads 64 levels by default, far fewer than Python's json; 1,000 is Python's default recursion limit, and how deep json reads
-		// past it depends on Python's version (the parity suite's README leaves it out).
+		// past it depends on Python's version.
 		static readonly JsonDocumentOptions Options = new() { MaxDepth = 1000 };
 
 		public static JsonElement Parse(string text)
@@ -354,8 +350,8 @@ namespace Baseline.PostReview
 			}
 		}
 
-		// Runs gh with argv, input on its stdin, and returns its stdout; a failure is a CalledProcessError without what gh said, as the .py's
-		// capture_output kept it out of the log: GitHub's error text can echo the request, which holds the answer's text, and the runner
+		// Runs gh with argv, input on its stdin, and returns its stdout; a failure is a CalledProcessError without what gh said, which stays
+		// out of the log: GitHub's error text can echo the request, which holds the answer's text, and the runner
 		// would read a line of it that starts with :: as a workflow command.
 		byte[] Gh(IReadOnlyList<string> argv, string input = "")
 		{
@@ -382,7 +378,7 @@ namespace Baseline.PostReview
 				// gh exited without reading its input; its exit code says why.
 			}
 			run.WaitForExit();
-			// GetResult throws a failed read's IOException itself, which the linking step catches as the .py caught OSError; Wait would wrap it.
+			// GetResult throws a failed read's IOException itself, which the linking step catches; Wait would wrap it.
 			reads.GetAwaiter().GetResult();
 			if (run.ExitCode != 0)
 				throw new CalledProcessError(["gh", .. argv], run.ExitCode, "");
@@ -392,7 +388,7 @@ namespace Baseline.PostReview
 
 	static class PostClaudeReview
 	{
-		// Accepted limit (ADR 0004 of the repo-ci-baseline skill, in mpaulosky/Application_Factory): the marker proves the login, not that
+		// Accepted limit: the marker proves the login, not that
 		// Claude wrote the review; see claude-review.yml.
 		public const string Marker = "<!-- claude-review -->";
 		// The second line of a review with findings outside the diff.
@@ -401,8 +397,8 @@ namespace Baseline.PostReview
 		// Text shaped like a credential, in the formats the tokens are issued in, so a long snake_case name such as
 		// ghs_installation_token_value isn't one: Anthropic keys and OAuth tokens, GitHub tokens (classic, fine-grained and today's
 		// ghs_<digits>_<JWT> installation tokens), and JWTs. No boundary on the left, so text run up against a token (token_ghp_...,
-		// x-eyJ...) can't hide it; a match only warns, so redacting a little too much costs little. The pattern's text is the .py's and the
-		// workflow's, character for character (a Factory test holds it to both), and every class in it is ASCII, which .NET and Python read alike.
+		// x-eyJ...) can't hide it; a match only warns, so redacting a little too much costs little. The pattern's text is the
+		// workflow's CREDENTIAL, character for character, and every class in it is ASCII, which .NET and Python read alike.
 		public const string CredentialPattern =
 				@"sk-ant-[A-Za-z0-9_-]{20,}"
 				+ @"|gh[pousr]_[0-9]+_eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"
@@ -432,7 +428,7 @@ namespace Baseline.PostReview
 		// A fence whose info string starts with `suggestion`, anywhere in a body (after a list or quote marker, or a lone CR, too): GitHub
 		// shows its content as a change the reader can apply with one click to the line the comment sits on, and the legacy
 		// `suggestion:-1+1` form changes more. Any whitespace but a line break may sit between the fence and the info string. A match
-		// starts only at the start of a run of fence characters, so a long run costs a linear scan. The .py's pattern is
+		// starts only at the start of a run of fence characters, so a long run costs a linear scan. It reads as Python's
 		// (?i)((?<!`)`{3,}|(?<!~)~{3,})[^\S\r\n]*suggestion\b: here its whitespace is Python's, its case-insensitive letters are the ones
 		// Python's re matches (s to U+017F, i to U+0130 and U+0131), and its \b is Python's \w ending.
 		public static readonly Regex SuggestionFence = new(
@@ -623,7 +619,7 @@ namespace Baseline.PostReview
 			_ => true,
 		};
 
-		// The new-side start of a hunk, "@@ -a,b +c,d @@" (",b" and ",d" optional), as the .py's ^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@ reads
+		// The new-side start of a hunk, "@@ -a,b +c,d @@" (",b" and ",d" optional), as Python's ^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@ reads
 		// it: \d is any Unicode decimal digit, an astral one too, and c is read by its value; null for a row that isn't one.
 		static BigInteger? HunkStart(string row)
 		{
@@ -936,8 +932,8 @@ namespace Baseline.PostReview
 			{
 				if (urls[i] is null)
 					continue;
-				// The .py keyed a dict by (path, body), which a list or a dict in it can't be (a TypeError, so the step warns); a path or body
-				// that is another kind of value never equals a comment's.
+				// A path or body that is a list or a dict can't key the lookup (a TypeError, so the step warns); one that is another kind of
+				// value never equals a comment's.
 				foreach (var key in new[] { "path", "body" })
 				{
 					if (PyJson.TryGet(posted[i], key, out var part) && part.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
@@ -1073,8 +1069,8 @@ namespace Baseline.PostReview
 		}
 	}
 
-	// Gh.cs's copies start here: Arguments, CalledProcessError, Ran, Script, SurrogateEscape and Py, which a Factory test holds equal to
-	// Gh.cs's line for line (indented one tab more).
+	// Gh.cs's copies start here: Arguments, CalledProcessError, Ran, Script, SurrogateEscape and Py, kept equal to Gh.cs's line for line
+	// (indented one tab more).
 	// argparse's part the scripts use: options with one value (--name value or --name=value), required ones among them, flags, a long option
 	// given by any unique prefix of its name (--help's too), -h and --help, and -- ending the options. An argument that matches no option is a
 	// value when it looks like a negative number (argparse's -\.?\d) or holds a space. A script with no positional arguments refuses one as
@@ -1496,7 +1492,7 @@ namespace Baseline.PostReview
 			return lines;
 		}
 
-		// str.lower(): .NET's invariant lowering, one code point at a time, as the Factory's own Py.Lower is.
+		// str.lower(): .NET's invariant lowering, one code point at a time.
 		public static string Lower(string text) => text.ToLowerInvariant();
 
 		// int(text), or null where it raises ValueError: blanks around (str.isspace()'s, but only \t, \n, \v, \f, \r and the space below

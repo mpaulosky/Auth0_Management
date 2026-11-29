@@ -12,8 +12,7 @@
 //
 // Under central package management with CentralPackageTransitivePinningEnabled, a PackageVersion in Directory.Packages.props that no
 // project references still pins the package wherever it comes in through another one. Dependabot doesn't raise such a pin when it bumps
-// the package that needs it, so restore fails with NU1109 until someone raises it by hand (mpaulosky/IssueManager#340 and
-// mpaulosky/IssueManager#351). Deleting the pin lets NuGet resolve the version the parent package asks for.
+// the package that needs it, so restore fails with NU1109 until someone raises it by hand. Deleting the pin lets NuGet resolve the version the parent package asks for.
 //
 // A pin kept on purpose, such as one that forces a package up past a security advisory, or one for a package an SDK references itself
 // (MSTest.Sdk's, say), is allowed when the XML comment right before it starts with "Transitive pin:" (any case) and gives the reason:
@@ -70,7 +69,7 @@
 // Every text a repo controls is printed with its non-printable characters as '?'.
 //
 // Exit 0 on a pass; 1 on an unreferenced pin, a file or folder that can't be checked, or a repo past the run's budget; 2 on a usage
-// error (argparse's, as check_central_pins.py gave: a --root that isn't a folder, an option may be given by a unique prefix of its
+// error (argparse's: a --root that isn't a folder, an option may be given by a unique prefix of its
 // name). The standard library only, and libc's open.
 using Baseline;
 

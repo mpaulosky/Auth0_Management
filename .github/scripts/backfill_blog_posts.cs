@@ -28,7 +28,7 @@
 //
 // The repository is --repo, else REPOSITORY, else GITHUB_REPOSITORY. ANTHROPIC_API_KEY and ANTHROPIC_MODEL are read as release_post.cs
 // reads them. Exit 0 with what it wrote logged on stdout; 1 when a gh call or a file write fails (the exception on stderr); 2 on a usage
-// error (argparse's, as backfill_blog_posts.py gave: --pr-numbers and --wait-for-prs must be comma-separated PR numbers, read as
+// error (argparse's: --pr-numbers and --wait-for-prs must be comma-separated PR numbers, read as
 // str.isdigit() and int() read them, an option may be given by a unique prefix of its name, and --repo is required when neither variable
 // names a repository). The standard library only.
 using Baseline;

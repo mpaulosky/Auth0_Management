@@ -1,8 +1,6 @@
-// What the C# scripts in .github/scripts/ share (ADR 0017 in the Application Factory): the argument parser (Arguments, held to argparse,
-// which the Python scripts parsed with), Script.Run, which turns an uncaught exception into exit 1 with a message rather than .NET's abort
+// What the C# scripts in .github/scripts/ share: the argument parser (Arguments, held to argparse's behaviour), Script.Run, which turns an uncaught exception into exit 1 with a message rather than .NET's abort
 // (exit 134), Script.Which, which finds a program in PATH's absolute folders only, and SurrogateEscape, Python's reading of bytes that aren't
-// UTF-8, Py, Python's str methods the scripts read text with, and PyPath, pathlib's resolve() and sort order. The gh runner joins it with the first script here that calls gh. In a namespace of its own, so the Factory's test project can
-// compile it beside the Factory's own Gh.cs, whose classes have the same names.
+// UTF-8, Py, Python's str methods the scripts read text with, and PyPath, pathlib's resolve() and sort order. The gh runner joins it with the first script here that calls gh. In a namespace of its own, Baseline.
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
@@ -432,7 +430,7 @@ static class Py
 		return lines;
 	}
 
-	// str.lower(): .NET's invariant lowering, one code point at a time, as the Factory's own Py.Lower is.
+	// str.lower(): .NET's invariant lowering, one code point at a time.
 	public static string Lower(string text) => text.ToLowerInvariant();
 
 	// int(text), or null where it raises ValueError: blanks around (str.isspace()'s, but only \t, \n, \v, \f, \r and the space below

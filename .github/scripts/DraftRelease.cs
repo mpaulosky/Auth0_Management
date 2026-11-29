@@ -1,5 +1,5 @@
-// Print the body to publish a draft Release with, or fail if the draft names another PR: draft_release.cs's logic, a port of
-// draft_release.py (ADR 0017 in the Application Factory). The contract is draft_release.cs's header.
+// Print the body to publish a draft Release with, or fail if the draft names another PR: draft_release.cs's logic. The contract is
+// draft_release.cs's header.
 using System.Globalization;
 using System.Numerics;
 using System.Text;
@@ -12,7 +12,7 @@ sealed class OtherPrError(string message) : Exception(message);
 
 static class DraftRelease
 {
-	// The usage line argparse printed for draft_release.py.
+	// The usage line, in argparse's form.
 	const string Usage = "[-h] --pr PR --notes-file NOTES_FILE [--tag TAG]";
 
 	const string Marker = "Source PR: #";

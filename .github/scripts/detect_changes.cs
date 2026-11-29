@@ -22,7 +22,7 @@
 // code change. It prints one line: the first code path (its line breaks written as \r and \n, so a name can't start a workflow command), or a
 // notice of the skip with the number of changed files, or that there were none. A name that isn't UTF-8 is printed as its own bytes.
 //
-// Exit 0 once the output is appended; 2 on a usage error (argparse's, as detect_changes.py gave: --base and --output are required, an option
+// Exit 0 once the output is appended; 2 on a usage error (argparse's: --base and --output are required, an option
 // may be given by a unique prefix of its name); 1 when git fails (an unknown base, say: the error names the command, its exit status and
 // what git said) or the output can't be appended. The standard library only; git, found in PATH's absolute folders only, does the rest.
 using Baseline;

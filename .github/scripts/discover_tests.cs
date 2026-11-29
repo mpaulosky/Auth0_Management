@@ -9,7 +9,7 @@
 //
 //     dotnet run --no-build --file .github/scripts/discover_tests.cs -- --output "$GITHUB_OUTPUT"
 //
-// It appends the matrix ({"include": [...]}, one entry per test project, as json.dumps wrote it for discover_tests.py) and
+// It appends the matrix ({"include": [...]}, one entry per test project, in json.dumps's form) and
 // has_tests=true|false to the output file. The pre-push hook's 50-test step runs it with --list instead, which prints each test project's
 // path, one per line, so the hook tests the same projects CI does. --list prints nothing else on stdout: its messages go to stderr.
 //
@@ -29,7 +29,7 @@
 // discovery miss would otherwise pass every PR with no tests run.
 //
 // Exit 0 once the matrix is appended or the paths printed; 1 when projects exist but none is a test project, or a project file isn't XML
-// or the output can't be appended (the exception on stderr); 2 on a usage error (argparse's, as discover_tests.py gave: exactly one of
+// or the output can't be appended (the exception on stderr); 2 on a usage error (argparse's: exactly one of
 // --output and --list, an option may be given by a unique prefix of its name). The standard library only.
 using Baseline;
 
