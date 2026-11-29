@@ -46,6 +46,16 @@ unnamed() {
     return 1
   }
 }
+# unnamed_i <text> <file>...: unnamed, without regard to case.
+unnamed_i() {
+  local text="$1" hits
+  shift
+  hits="$(git -C "$ROOT" grep -liF -- "$text" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}" || true)"
+  [[ -z "$hits" ]] || {
+    echo "     named in: ${hits//$'\n'/ }"
+    return 1
+  }
+}
 # unmatched <perl-regex> <file>...: true when no tracked file but the ones given matches the regex.
 unmatched() {
   local regex="$1" hits
@@ -61,6 +71,8 @@ unmatched() {
 # The ADRs and the integration plan record superseded or settled decisions by name, so this pin and the
 # check_owned_files, re-Apply and .sandcastle/ ones below exempt the ones that name their word, file by file: a new
 # ADR or plan that names it still fails. The other-repo and hand-back pins exempt none of them.
+# The pin is case-insensitive (River's A3, #10), so a sandcastle: label, a sandcastle.yml path or a slug fails too;
+# the files below that name it only in lower case are records or fixtures of its removal.
 SANDCASTLE_EXEMPT=(
   .github/ci/tests/config-pins.test.sh
   scripts/tests/watch-pr.test.sh
@@ -68,8 +80,19 @@ SANDCASTLE_EXEMPT=(
   docs/adr/0013-no-sandcastle-for-now.md                     # its title
   docs/adr/README.md                                         # the index of those two titles
   docs/plans/2026-11-28-auth0-management-integration-plan.md # D4's row in its decisions table
+  .github/ci/tests/check-blog-posts.test.sh                  # its case that a post naming it fails
+  .github/scripts/tests/pr-automerge.test.mjs                # its test that the sandcastle:needs-human label holds nothing
+  .github/scripts/tests/test_check_gh_repo.py                # a .sandcastle/ path among its fixture files
+  tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Sections.cs # a slug of an old PR title
+  # PR #11's post, which records its removal (sandcastle.yml and the label)
+  docs/blogs/2026-11-29-pr-11-chore-standardize-on-the-repo-ci-baseline-template-phases-1-2-3-and-5.md
+  # The hostile-markdown parity cases' recordings of a .sandcastle/ file (SANDCASTLE_DIR_EXEMPT below).
+  .github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus/expected.tree/docs/blogs/2026-03-01-pr-2-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
+  ".github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus/gh/rest.repos_o_app_pulls_2_files%3Fper_page=100.json"
+  .github/scripts/parity/release_post/08-the-hostile-markdown-corpus/expected.tree/docs/blogs/2026-03-01-pr-7-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
+  ".github/scripts/parity/release_post/08-the-hostile-markdown-corpus/gh/rest.repos_o_app_pulls_7_files%3Fper_page=100.json"
 )
-pin_sandcastle() { unnamed Sandcastle "${SANDCASTLE_EXEMPT[@]}"; }
+pin_sandcastle() { unnamed_i Sandcastle "${SANDCASTLE_EXEMPT[@]}"; }
 CHECK_OWNED_FILES_EXEMPT=(
   .github/ci/tests/config-pins.test.sh
   docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md # records check_owned_files.py's removal
@@ -95,6 +118,11 @@ SANDCASTLE_DIR_EXEMPT=(
   docs/plans/2026-11-28-auth0-management-integration-plan.md # D4's row in its decisions table
 )
 pin_sandcastle_dir() { unnamed .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"; }
+# No tracked file holds an email address outside GitHub's, a bot's or a reserved example domain's, so the maintainer's
+# personal address, removed in phase 2, can't come back (Mal's review, #10). The allowlist names no personal domain, so
+# this file doesn't publish the one it keeps out; any other provider fails the same way.
+EMAIL_OUTSIDE_ALLOWLIST='(?i)[a-z0-9._%+-]@(?!(?:[a-z0-9-]+\.)*(?:github\.com|anthropic\.com|evil\.com|example\.(?:com|org|net)|[a-z0-9-]+\.(?:test|example|invalid|localhost))(?![a-z0-9-]|\.[a-z0-9]))[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b'
+pin_email() { unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.test.sh; }
 
 # The forbidden-term pins: what no tracked file may name, but the files each one exempts.
 term_pins() {
@@ -156,6 +184,8 @@ term_pins() {
     tests/UI.Tests.Unit/Components/Layout/CommitLabelTests.cs tests/UI.Tests.Unit/Components/Layout/FooterTests.cs \
     tests/UI.Tests.Unit/Components/Layout/ReleaseLabelTests.cs
   result "nothing tracked but the D10 HomePage link and the label fixtures links another mpaulosky repo" $?
+  pin_email
+  result "nothing tracked holds an email address outside GitHub, a bot or a reserved example domain" $?
 }
 
 if [[ $TERMS_ONLY == true ]]; then
@@ -186,6 +216,13 @@ has .markdownlint-cli2.jsonc '    ".venv-tests/**",'
 result "markdownlint leaves 78-pytest's .venv-tests/ alone" $?
 has .yamllint.yml '  .venv-tests/'
 result "yamllint leaves 78-pytest's .venv-tests/ alone" $?
+# L2 (#10): key, certificate and local-secret files are ignored wherever they are, so one left in the work tree isn't
+# swept into a commit by git add -A. --no-index asks .gitignore, not the index, so a tracked file can't hide a gap.
+for path in server.pem certs/tls.key id_rsa id_rsa.pub .ssh/id_rsa_work secrets.json src/UI/secrets.json \
+  appsettings.Development.local.json src/UI/appsettings.Production.local.json client.p12 certs/client.p12; do
+  git -C "$ROOT" check-ignore -q --no-index -- "$path"
+  result ".gitignore ignores $path" $?
+done
 [[ ! -e "$ROOT/.github/workflows/sandcastle.yml" ]]
 result "D4: there is no Sandcastle workflow" $?
 gone scripts/gate.sh .github/ci/gate-checks.sh .github/ci/tests/gate-checks.test.sh
@@ -241,11 +278,13 @@ result ".editorconfig indents docs/index.html with spaces, as ReleasePost.cs wri
 # still_named <text> <path>...: true when each path that is tracked still names the text, so no exemption outlives
 # its reason. Paths a later branch adds (the ADRs, the plan, the parity cases) are skipped until they're tracked.
 still_named() {
-  local text="$1" path stale=()
+  local text="$1" path stale=() case=()
   shift
+  # A case-insensitive pin's exemptions may name its word in any case.
+  [[ "$text" != Sandcastle ]] || case=(-i)
   for path in "$@"; do
     [[ -n "$(git -C "$ROOT" ls-files -- ":(literal)$path")" ]] || continue
-    git -C "$ROOT" grep -qF -- "$text" -- ":(literal)$path" || stale+=("$path")
+    git -C "$ROOT" grep -qF "${case[@]}" -- "$text" -- ":(literal)$path" || stale+=("$path")
   done
   [[ ${#stale[@]} -eq 0 ]] || {
     echo "     no longer names $text: ${stale[*]}"
@@ -277,10 +316,18 @@ ADR=docs/adr
 PLAN_FILE=docs/plans/2026-11-28-auth0-management-integration-plan.md
 BACKFILL_11=.github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus
 RELEASE_08=.github/scripts/parity/release_post/08-the-hostile-markdown-corpus
+SANDCASTLE_DOCS="$ADR/0002-unattended-sandcastle-on-a-hosted-runner.md $ADR/0013-no-sandcastle-for-now.md
+  $ADR/README.md $PLAN_FILE
+  docs/blogs/2026-11-29-pr-11-chore-standardize-on-the-repo-ci-baseline-template-phases-1-2-3-and-5.md
+  $BACKFILL_11/expected.tree/docs/blogs/2026-03-01-pr-2-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
+  $BACKFILL_11/gh/rest.repos_o_app_pulls_2_files%3Fper_page=100.json
+  $RELEASE_08/expected.tree/docs/blogs/2026-03-01-pr-7-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
+  $RELEASE_08/gh/rest.repos_o_app_pulls_7_files%3Fper_page=100.json"
 # Each pin, its word, and the docs/ files it exempts.
 EXEMPTION_CASES=(
-  "pin_sandcastle Sandcastle $ADR/0002-unattended-sandcastle-on-a-hosted-runner.md $ADR/0013-no-sandcastle-for-now.md
-    $ADR/README.md $PLAN_FILE"
+  "pin_sandcastle Sandcastle $SANDCASTLE_DOCS"
+  # The pin is case-insensitive: a lower-case sandcastle: label fails, and passes in the same files, as the word does.
+  "pin_sandcastle sandcastle:needs-human $SANDCASTLE_DOCS"
   "pin_sandcastle_dir .sandcastle/ $ADR/0002-unattended-sandcastle-on-a-hosted-runner.md
     $ADR/0013-no-sandcastle-for-now.md $PLAN_FILE
     $BACKFILL_11/expected.tree/docs/blogs/2026-03-01-pr-2-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
@@ -291,19 +338,28 @@ EXEMPTION_CASES=(
   "pin_re_apply re-Apply $ADR/0012-squad-is-kept-alongside-the-baseline.md
     $ADR/0014-auth0-management-owns-its-ci-hooks-and-checks.md"
 )
+# listed <path> <path>...: true when the first path is one of the others, compared as literal strings.
+listed() {
+  local path="$1" other
+  shift
+  for other in "$@"; do [[ "$other" == "$path" ]] && return 0; done
+  return 1
+}
 exemptions() {
-  local scratch case pin word path exempt all=() others
+  local scratch case pin word path fields exempt all=() others
   scratch="$(mktemp -d)" || return 1
+  # read -a splits each case on whitespace without globbing it, so a path holding *, ? or [ is the path, not a pattern.
   for case in "${EXEMPTION_CASES[@]}"; do
-    read -r -d '' pin word exempt <<< "$case"
-    for path in $exempt; do all+=("$path"); done
+    read -r -d '' -a fields <<< "$case"
+    all+=("${fields[@]:2}")
   done
   for case in "${EXEMPTION_CASES[@]}"; do
-    read -r -d '' pin word exempt <<< "$case"
+    read -r -d '' -a fields <<< "$case"
+    pin="${fields[0]}" word="${fields[1]}" exempt=("${fields[@]:2}")
     # Another pin's exemptions aren't this one's.
     others=()
     for path in "${all[@]}"; do
-      [[ " ${exempt//$'\n'/ } " == *" $path "* || " ${others[*]} " == *" $path "* ]] || others+=("$path")
+      listed "$path" "${exempt[@]}" "${others[@]}" || others+=("$path")
     done
     # A new file in either hostile-markdown parity case isn't exempt either, nor is one with _ for an exempt name's
     # %3F, nor the ? name it had before #21: the exemptions are literal paths, not globs.
@@ -316,7 +372,7 @@ exemptions() {
       planted "$scratch" "$pin" "$path" "We dropped $word."
       result "$pin still fails on $path naming $word" "$((! $?))"
     done
-    for path in $exempt; do
+    for path in "${exempt[@]}"; do
       planted "$scratch" "$pin" "$path" "We dropped $word."
       result "$pin passes on $path naming $word" $?
     done
@@ -324,6 +380,31 @@ exemptions() {
   rm -rf "$scratch"
 }
 exemptions
+
+# listed compares paths as strings: a glob character in one is not a pattern (River's A3, #10).
+listed "docs/adr/README.md" "docs/adr/*.md"
+result "listed doesn't match a path against an exemption holding *" "$((! $?))"
+listed "docs/a b.md" "docs/a" "b.md"
+result "listed doesn't match a path holding a space against its halves" "$((! $?))"
+listed "docs/adr/README.md" "docs/x.md" "docs/adr/README.md"
+result "listed matches an exact path" $?
+
+# The email pin: a personal provider's address fails, and GitHub's, a bot's and the reserved domains' pass.
+emails() {
+  local scratch address
+  scratch="$(mktemp -d)" || return 1
+  for address in someone@gmail.com a.b@outlook.com me@proton.me x@mail.example.co.uk; do
+    planted "$scratch/${address//[@.]/-}" pin_email docs/notes.md "Contact $address."
+    result "pin_email fails on $address" "$((! $?))"
+  done
+  for address in 12345+someone@users.noreply.github.com noreply@anthropic.com dev@example.com ops@git.example.com \
+    a@b.example.test; do
+    planted "$scratch/${address//[@.+]/-}" pin_email docs/notes.md "Contact $address."
+    result "pin_email passes on $address" $?
+  done
+  rm -rf "$scratch"
+}
+emails
 
 echo
 echo "config pins: $PASSED passed, $FAILED failed"
