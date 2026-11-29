@@ -161,7 +161,8 @@ _Avoid_: Stage, job (that is a CI job)
 
 **E2E opt-out**:
 The per-clone switch that leaves the E2E tests out of the Pre-push hook: `git config --local prepush.e2e false`, or `PREPUSH_E2E=0` for one
-push. E2E runs by default; with it off, coverage below the threshold only warns. CI always runs E2E.
+push. E2E runs by default; with it off, coverage below the threshold only warns. CI runs E2E on every
+PR that changes code, and has no opt-out.
 _Avoid_: Skip flag, `GATE_SKIP_E2E` (the planned gate's switch, never built)
 
 **Coverage threshold**:

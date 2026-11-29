@@ -96,7 +96,7 @@ Every change merged to `main` is cut as a Release, and `release.yml` adds a row 
   ([ADR 0014](docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md)). Never skip it with `--no-verify`.
 - The hook's opt-outs and opt-ins, all per clone:
   - `git config --local prepush.e2e false` leaves out the E2E tests (or `PREPUSH_E2E=0` for one push). Coverage below the threshold then
-    only warns, and CI still runs E2E.
+    only warns. CI runs E2E on every PR that changes code, and has no opt-out.
   - `git config --local prepush.actionlint true` and `git config --local prepush.zizmor true` turn on the optional workflow lints, which CI
     always runs.
 - New behaviour is written test-first, red then green.
