@@ -8,6 +8,7 @@
 // =============================================
 
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 using Architecture.Tests.Rules;
 
@@ -20,9 +21,6 @@ public partial class CentralPackageManagementTests
 
 	[GeneratedRegex("<Project\\s+Sdk\\s*=\\s*\"([^\"]+)\"")]
 	private static partial Regex ProjectSdkPattern();
-
-	[GeneratedRegex("<AspireCliInvocationMode>\\s*([^<]*?)\\s*</AspireCliInvocationMode>")]
-	private static partial Regex AspireCliInvocationModePattern();
 
 	[GeneratedRegex("<PackageVersion\\s+Include\\s*=\\s*\"Aspire\\.Hosting\\.AppHost\"\\s+Version\\s*=\\s*\"([^\"]+)\"")]
 	private static partial Regex AspireHostingAppHostVersionPattern();
@@ -87,11 +85,13 @@ public partial class CentralPackageManagementTests
 		string appHostCsprojPath = Path.Combine(repositoryRoot, "src", "AppHost", "AppHost.csproj");
 
 		// Act
-		MatchCollection modeMatches = AspireCliInvocationModePattern().Matches(File.ReadAllText(appHostCsprojPath));
+		List<XElement> modes = XDocument.Load(appHostCsprojPath).Descendants("AspireCliInvocationMode").ToList();
 
 		// Assert
-		modeMatches.Should().ContainSingle("AppHost.csproj sets AspireCliInvocationMode once");
-		modeMatches[0].Groups[1].Value.Should().Be("DnxPinned",
+		modes.Should().ContainSingle("AppHost.csproj sets AspireCliInvocationMode once");
+		modes[0].AncestorsAndSelf().Should().NotContain(e => e.Attribute("Condition") != null,
+			"a Condition on AspireCliInvocationMode or its PropertyGroup could turn DnxPinned off for some builds");
+		modes[0].Value.Trim().Should().Be("DnxPinned",
 			"the build gets the Aspire CLI bundle through `dnx aspire.cli@<Aspire.Hosting.AppHost version>`, the same locally and in CI; Aspire 17's default (Path) uses any aspire CLI on PATH, of any version, so the local build and CI could use different bundles");
 	}
 
