@@ -407,6 +407,15 @@ dotnet_naming_style.s_camelcase.word_separator =
 dotnet_naming_style.s_camelcase.capitalization = camel_case
 
 ########################################
+# GitHub Pages site
+########################################
+# .github/scripts/ReleasePost.cs rewrites the tables between docs/index.html's markers with two-space indents, so the
+# page is indented with spaces, not the tabs the web files above use.
+[docs/index.html]
+indent_style = space
+indent_size = 2
+
+########################################
 # Factory: files that Squad owns
 ########################################
 # Squad writes these and `squad upgrade` rewrites them, so editors must not reformat them on save. The two settings
