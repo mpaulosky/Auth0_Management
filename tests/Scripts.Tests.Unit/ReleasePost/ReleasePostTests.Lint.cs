@@ -346,5 +346,50 @@ public sealed partial class ReleasePostTests
 	}
 
 	// The command, from the repo's node_modules, else from PATH. Null when neither has it, or when its script is found but no node is.
-	static NodeCommand? FindLinter(string name, string root, string? path, string? pathExt) => null;
+	// With PATHEXT set, as on Windows, a command on PATH runs only through its package's script: the shims npm writes there, a .cmd and an
+	// extensionless shell script, can't be started without a shell.
+	static NodeCommand? FindLinter(string name, string root, string? path, string? pathExt)
+	{
+		var dirs = (path ?? "").Split(Path.PathSeparator).Where(Path.IsPathFullyQualified).ToList();
+		var script = BinScript(Path.Join(root, "node_modules", name), name);
+		foreach (var dir in dirs)
+		{
+			if (script is not null)
+				break;
+			// npm's global folder on Windows holds the package beside its shims; elsewhere it's in the prefix's lib/node_modules.
+			script = BinScript(Path.Join(dir, "node_modules", name), name) ?? BinScript(Path.Join(dir, "..", "lib", "node_modules", name), name);
+			if (script is null && string.IsNullOrEmpty(pathExt) && File.Exists(Path.Join(dir, name)))
+				return new(Path.Join(dir, name), null);
+		}
+		if (script is null)
+			return null;
+		var node = dirs.SelectMany(dir => Executables(pathExt).Select(extension => Path.Join(dir, "node" + extension))).FirstOrDefault(File.Exists);
+		return node is null ? null : new(node, script);
+	}
+
+	// The names a command can have: as written where PATHEXT isn't set, else with each of its extensions, as written and in lower case.
+	static IEnumerable<string> Executables(string? pathExt) =>
+			string.IsNullOrEmpty(pathExt)
+				? [""]
+				: pathExt.Split(';', StringSplitOptions.RemoveEmptyEntries).SelectMany(extension => new[] { extension, extension.ToLowerInvariant() }).Distinct();
+
+	// The full path of the script the package's package.json "bin" names for the command (a string, or a map from command to script), if
+	// that script is there.
+	static string? BinScript(string package, string name)
+	{
+		var manifest = Path.Join(package, "package.json");
+		if (!File.Exists(manifest))
+			return null;
+		var bin = JsonNode.Parse(File.ReadAllText(manifest))?["bin"];
+		var relative = bin switch
+		{
+			JsonValue value when value.TryGetValue<string>(out var text) => text,
+			JsonObject map when map[name] is JsonValue value && value.TryGetValue<string>(out var text) => text,
+			_ => null,
+		};
+		if (relative is null)
+			return null;
+		var script = Path.GetFullPath(Path.Join(package, relative));
+		return File.Exists(script) ? script : null;
+	}
 }
