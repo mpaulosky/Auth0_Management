@@ -43,13 +43,27 @@ PR B removes the reads and the exceptions.
 
 ## What each environment admits
 
-- **`release`, `main` only.** release.yml runs on a merged PR's `pull_request: closed` event, whose `GITHUB_REF` is `refs/heads/main`.
-  The first release after the change confirms it. If the ref were anything else, the jobs would be refused and the release would fail, not
-  run without the limit.
-  pr-automerge.yml's triggers (push to main, `pull_request_target`, `workflow_run`, the schedule) and squad-issue-assign.yml's `issues` trigger
-  all run with `refs/heads/main` too. A manual run dispatched from another branch is refused.
-- **`review`, PR merge refs only.** Claude Review runs on `pull_request`, whose `GITHUB_REF` is `refs/pull/<number>/merge`. A fork's PR and
-  Dependabot's get no secrets, so the review skips with a notice.
+- **`release`, `main` only.** GitHub checks every `pull_request` run against an environment as `refs/pull/<number>/merge`, a merged
+  PR's `closed` run included. A probe merged throwaway PR #91 into a branch-limited environment's branch and was refused with
+  `Branch "refs/pull/91/merge" is not allowed to deploy`. So release.yml runs on a push to main and on a dispatch from main, both with
+  `GITHUB_REF` `refs/heads/main`, and finds the merged PR from the pushed commit. A test fails if a workflow with a job in `release` runs on
+  `pull_request`, `pull_request_review` or `pull_request_review_comment`.
+  - A squash merge's commit message holds every commit's message, so a skip marker in any of a PR's commits (`[skip ci]`, `[ci skip]`,
+    `[no ci]`, `[skip actions]` or `[actions skip]`) starts no push run for its merge. That PR goes out with the next release run's sweep,
+    or by a dispatch with its number.
+  - pr-automerge.yml runs on a push to main, the schedule and a dispatch from main, all `refs/heads/main`. Its `pull_request_target` runs
+    are checked against the default branch, per GitHub's changelog of 2025-11-07 ("Actions pull_request_target and environment branch
+    protections changes"). Its `workflow_run` runs, and squad-issue-assign.yml's `issues` runs, are documented as the default branch but
+    unproven here. From 2026-12-02, GitHub blocks `pull_request_target` in public repositories unless an Actions event policy allows it
+    (pr-automerge.yml and dependabot-auto-merge.yml use it). GitHub's changelog of 2026-11-02 says a blocked run is created as failed,
+    with an error annotation, and doesn't execute, so it can't confirm admission, and its failed check holds the PR as above.
+  - If a `pull_request_target` run were refused, the PR would be blocked, not just slowed: the failed "Merge same-repo PRs when ready"
+    check makes the PR unstable, and the sweeps merge only a clean PR. The recovery is to take `environment: release` off that job until
+    #83 moves the PAT to a job of its own.
+  - A manual run dispatched from another branch is refused, or skipped by the job's `if:`.
+- **`review`, PR merge refs only.** Claude Review runs on `pull_request`, which the probe above shows is checked as
+  `refs/pull/<number>/merge`, and `review` admitted #81's own review run (one deployment, at e5bc315, while the PR was ready for review).
+  A fork's PR and Dependabot's get no secrets, so the review skips with a notice.
 - **`ci`, `main` and PR merge refs.** A push to main and every PR, a fork's or Dependabot's included, are admitted. A fork's PR gets no
   `TEST_ENV`. ci.yml dispatched from another branch is refused at its `test` job.
 
