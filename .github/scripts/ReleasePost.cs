@@ -558,8 +558,8 @@ static class ReleasePost
 	}
 
 	// The AI summary with its addresses removed, logging only how many. Null, after a warning, when pin_email's pattern can't be read, or when
-	// an address is still there once the summary is sanitized as RenderPost sanitizes it: the post goes out without a summary rather than fail
-	// pin_email. Never throws.
+	// an address is still there in any reading of the summary once RenderPost sanitizes it (SummaryReadings): the post goes out without a
+	// summary rather than fail pin_email. Never throws.
 	public static string? RedactSummary(string? summary, string root, TextWriter log)
 	{
 		if (string.IsNullOrEmpty(summary))
@@ -576,7 +576,7 @@ static class ReleasePost
 			return null;
 		}
 		var redacted = RedactEmails(summary, pattern, out var count);
-		if (pattern.IsMatch(NestHeadings(SanitizeMarkdown(redacted))))
+		if (SummaryReadings(NestHeadings(SanitizeMarkdown(redacted))).Any(pattern.IsMatch))
 		{
 			Log(log, "::warning::The AI summary still holds an email address once sanitized; writing the post without it.");
 			return null;
@@ -584,6 +584,19 @@ static class ReleasePost
 		if (count > 0)
 			Log(log, $"::notice::Replaced {count} email address{(count == 1 ? "" : "es")} in the AI summary.");
 		return redacted;
+	}
+
+	// The ways a generated file reads the summary's ## Summary section: as written, which the post holds; with its entities decoded, as the
+	// rendered post shows it; and as plain text, whole and paragraph by paragraph, as PostExcerpt's FirstParagraph reads it for the card in
+	// docs/index.html. Plain text decodes entities, drops backslash escapes and strips code spans, emphasis and links, so it can put an address
+	// together that the written text doesn't hold; check-blog-posts.sh reads only the post, so nothing else would catch it.
+	static IEnumerable<string> SummaryReadings(string section)
+	{
+		yield return section;
+		yield return SafeUnescape(section);
+		yield return PlainText(section);
+		foreach (var block in BlankLineSplit.Split(BlankCode(section)))
+			yield return PlainText(string.Join(" ", Py.SplitLines(Py.Strip(block)).Select(Py.Strip).Select(line => ListItemStart.Replace(line, "", 1))));
 	}
 
 	// Post file and blog index
