@@ -17,6 +17,12 @@ public sealed partial class ReleasePostTests
 	[InlineData("a  \nb", "a  \nb")]
 	[InlineData("a\n   \nb", "a\n\nb")]
 	[InlineData("> a \n>  \n> b", "> a\n>\n> b")]
+	// A ">" or list marker that continues a paragraph is text, not a container, so the spaces after it are a hard break and stay.
+	[InlineData("e\n    >      \n2) f", "e\n    >  \n2) f")]
+	[InlineData("d f\n  1.  \nx", "d f\n  1.  \nx")]
+	[InlineData("  e e\n    > 1. -  \n  2) f", "  e e\n    > 1. -  \n  2) f")]
+	// An empty list item that opens no paragraph is a blank line's worth of text, so its spaces go.
+	[InlineData("- a\n-  \n- b", "- a\n-\n- b")]
 	public void TidyLines_TrailingWhitespace_KeepsOnlyAHardBreak(string text, string expected) =>
 			Assert.Equal(expected, ReleasePost.TidyLines(text));
 
