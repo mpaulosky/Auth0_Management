@@ -509,6 +509,16 @@ static class ReleasePost
 		return text;
 	}
 
+	public const string EmailPinFile = ".github/ci/tests/config-pins.test.sh";
+
+	public static Regex EmailPattern(string pinSource) => R("(?!)");
+
+	public static string RedactEmails(string text, Regex pattern, out int count)
+	{
+		count = 0;
+		return text;
+	}
+
 	// Post file and blog index
 
 	static readonly Regex AtxHeading = R(@"^( {0,3})(#{1,6})(?=[ \t]|$)");

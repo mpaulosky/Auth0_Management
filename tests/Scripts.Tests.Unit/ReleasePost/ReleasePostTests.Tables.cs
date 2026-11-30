@@ -226,6 +226,7 @@ public sealed partial class ReleasePostTests
 	public void Run_ApiAnswers_IncludesTheSummary()
 	{
 		MakeRepo(tmp);
+		CopyEmailPin(tmp);
 		SummaryRequest? capturedRequest = null;
 		int? capturedTimeout = null;
 
