@@ -73,7 +73,15 @@ public sealed partial class ReleasePostTests
 	// of indentation put out of a marker's reach is span text, which GitHub renders as "&gt;", so it stays.
 	[InlineData("Run `make all\n     > build.log` first.", "Run `make all > build.log` first.")]
 	[InlineData("> Use `foo\n>     >bar` here.", "> Use `foo >bar` here.")]
-	[InlineData("> `a\n    >b`", "> `a >b`")]
+	// A lazy line, one without all of the paragraph's containers, keeps the whitespace after the ones it has, as GitHub renders it.
+	[InlineData("> `a\n    >b`", "> `a     >b`")]
+	[InlineData("> `a\n    b`", "> `a     b`")]
+	[InlineData("- `a\n b`", "- `a  b`")]
+	[InlineData("> > `a\n>    b`", "> > `a    b`")]
+	[InlineData("> x\n`a\n    b`", "> x\n`a     b`")]
+	// A line with all of them strips its indentation.
+	[InlineData("> `a\n>     b`", "> `a b`")]
+	[InlineData("- `a\n    b`", "- `a b`")]
 	// A quote inside a list item: its marker may sit at the item's content column, and is still stripped.
 	[InlineData("- > Use `a\n  > b` here.", "- > Use `a b` here.")]
 	// A span that starts on a lazy line takes its quote markers from the line that opened its paragraph, so a later line's marker is stripped.
