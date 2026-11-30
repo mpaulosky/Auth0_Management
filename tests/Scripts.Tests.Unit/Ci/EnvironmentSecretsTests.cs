@@ -14,13 +14,12 @@ public partial class EnvironmentSecretsTests
 	// environment, or a secret read outside its environment, fails here before a run is refused or reads an empty value.
 	static readonly Dictionary<string, HashSet<string>> Environments = new()
 	{
-		// COPILOT_ASSIGN_TOKEN is optional and not set on origin. ANTHROPIC_API_KEY isn't set anywhere: the blog posts still read it until
-		// #52's PR B moves the summary to CLAUDE_CODE_OAUTH_TOKEN and removes it.
-		["release"] = ["RELEASE_PR_PAT", "CLAUDE_CODE_OAUTH_TOKEN", "COPILOT_ASSIGN_TOKEN", "ANTHROPIC_API_KEY"],
-		["review"] = ["CLAUDE_CODE_OAUTH_TOKEN"],
-		["ci"] = ["TEST_ENV"],
-		// The scheduled security audit's own environment (#9, PR #56).
-		["security-audit"] = ["SECURITY_AUDIT_TOKEN"],
+		// COPILOT_ASSIGN_TOKEN is optional and not set on origin.
+		["release"] = new(["RELEASE_PR_PAT", "CLAUDE_CODE_OAUTH_TOKEN", "COPILOT_ASSIGN_TOKEN"], StringComparer.OrdinalIgnoreCase),
+		["review"] = new(["CLAUDE_CODE_OAUTH_TOKEN"], StringComparer.OrdinalIgnoreCase),
+		["ci"] = new(["TEST_ENV"], StringComparer.OrdinalIgnoreCase),
+		// The scheduled security audit's own environment (#9).
+		["security-audit"] = new(["SECURITY_AUDIT_TOKEN"], StringComparer.OrdinalIgnoreCase),
 	};
 
 	// The reads no environment holds a secret for, each a stated exception (#52). ANTHROPIC_API_KEY isn't set anywhere: the blog posts still
@@ -32,6 +31,9 @@ public partial class EnvironmentSecretsTests
 	];
 
 	public static TheoryData<string, string, string> Excepted => [.. Exceptions];
+
+	static bool IsException(string workflow, string job, string secret) =>
+			Exceptions.Contains((workflow, job, secret.ToUpperInvariant()));
 
 	// An exception is for a secret the job still reads and its environment doesn't hold, so once PR B deletes the read, its row has to go too.
 	[Theory]
@@ -61,20 +63,22 @@ public partial class EnvironmentSecretsTests
 	[GeneratedRegex("`(?<text>[^`]+)`")]
 	private static partial Regex Code();
 
-	[GeneratedRegex(@"secrets\.(?<name>[A-Za-z_][A-Za-z0-9_]*)")]
+	// Case-insensitive, as GitHub reads the secrets context and a secret's name.
+	[GeneratedRegex(@"secrets\.(?<name>[A-Za-z_][A-Za-z0-9_]*)", RegexOptions.IgnoreCase)]
 	private static partial Regex SecretReference();
 
 	[GeneratedRegex(@"\$\{\{(?<body>.*?)\}\}", RegexOptions.Singleline)]
 	private static partial Regex Expression();
 
 	// The secrets context read any way but secrets.NAME: secrets['NAME'], toJSON(secrets) or a bare secrets.
-	[GeneratedRegex(@"\bsecrets\b(?!\.[A-Za-z_])")]
+	[GeneratedRegex(@"\bsecrets\b(?!\.[A-Za-z_])", RegexOptions.IgnoreCase)]
 	private static partial Regex OtherSecretsRead();
 
 	static IEnumerable<string> Workflows => WorkflowsIn(Repo.Path(".github", "workflows"));
 
 	// The workflow files in the folder, by name.
-	static IEnumerable<string> WorkflowsIn(string folder) => Directory.GetFiles(folder, "*.yml").Select(Path.GetFileName).Order()!;
+	static IEnumerable<string> WorkflowsIn(string folder) =>
+			Directory.GetFiles(folder, "*.yml").Concat(Directory.GetFiles(folder, "*.yaml")).Select(Path.GetFileName).Order(StringComparer.Ordinal)!;
 
 	static YamlMappingNode Root(string workflow) => Parse(Repo.Workflow(workflow));
 
@@ -104,9 +108,10 @@ public partial class EnvironmentSecretsTests
 					? jobs.Children.Select(job => (((YamlScalarNode)job.Key).Value!, (YamlMappingNode)job.Value))
 					: [];
 
-	// The secrets a node names, GITHUB_TOKEN aside.
+	// The secrets a node names, GITHUB_TOKEN aside, each once whatever its case.
 	static SortedSet<string> Secrets(YamlNode? node) =>
-			[.. Scalars(node).SelectMany(value => SecretReference().Matches(value)).Select(match => match.Groups["name"].Value).Where(name => name != "GITHUB_TOKEN")];
+			new(Scalars(node).SelectMany(value => SecretReference().Matches(value)).Select(match => match.Groups["name"].Value)
+				.Where(name => !name.Equals("GITHUB_TOKEN", StringComparison.OrdinalIgnoreCase)), StringComparer.OrdinalIgnoreCase);
 
 	// The job's environment as written: `environment: name`, or `environment:` with a `name:` under it. Null when the job names none.
 	static string? EnvironmentOf(YamlMappingNode job) => Child(job, "environment") switch
@@ -139,7 +144,7 @@ public partial class EnvironmentSecretsTests
 				yield return $"{workflow} {id}: reads {string.Join(", ", secrets)} in environment '{environment ?? "(none)"}'";
 				continue;
 			}
-			foreach (var secret in secrets.Where(secret => !held.Contains(secret)))
+			foreach (var secret in secrets.Where(secret => !held.Contains(secret) && !IsException(workflow, id, secret)))
 				yield return $"{workflow} {id}: {environment} doesn't hold {secret}";
 		}
 	}
@@ -242,6 +247,7 @@ public partial class EnvironmentSecretsTests
 		("squad-issue-assign.yml", "assign-work", "release"),
 		("claude-review.yml", "review", "review"),
 		("ci.yml", "test", "ci"),
+		("security-audit.yml", "audit", "security-audit"),
 	];
 
 	public static TheoryData<string, string, string> Placed => [.. Placements];
@@ -260,8 +266,7 @@ public partial class EnvironmentSecretsTests
 	[Fact]
 	public void NoOtherJob_NamesAnEnvironment()
 	{
-		// PR #56 adds security-audit.yml, whose audit job runs in security-audit.
-		var placed = Placements.Select(row => (row.Workflow, row.Job)).Append(("security-audit.yml", "audit")).ToHashSet();
+		var placed = Placements.Select(row => (row.Workflow, row.Job)).ToHashSet();
 		var others = Workflows.SelectMany(workflow => Jobs(workflow).Where(job => EnvironmentOf(job.Body) is not null).Select(job => (workflow, job.Id)));
 
 		Assert.All(others, job => Assert.Contains(job, placed));
