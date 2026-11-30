@@ -12,7 +12,7 @@ made for this app take 0003, 0004 and 0008 onward. `AdrLinkTests` fails if a cit
 | [0001](0001-shared-kernel-in-domain-project.md) | The Shared Kernel is in the Domain project | Accepted (retroactive) |
 | [0002](0002-unattended-sandcastle-on-a-hosted-runner.md) | Unattended Sandcastle on a hosted runner | Superseded by 0013 |
 | [0003](0003-scope-is-viewing-users-and-assigning-roles.md) | The scope is viewing users and roles, and assigning roles | Accepted |
-| [0004](0004-target-dotnet-11-csharp-15-and-aspire-17.md) | Target .NET 11 and C# 15, with Aspire 17 | Accepted (planned, amended by 0015) |
+| [0004](0004-target-dotnet-11-csharp-15-and-aspire-17.md) | Target .NET 11 and C# 15, with Aspire 17 | Accepted (done in #108, amended by 0015) |
 | [0005](0005-feature-slices-live-in-the-ui-project.md) | Feature slices live in the UI project, including the Auth0 adapter | Accepted (retroactive, extended) |
 | [0006](0006-servicedefaults-is-cross-cutting-aspire-wiring.md) | ServiceDefaults is cross-cutting Aspire wiring | Accepted (retroactive) |
 | [0007](0007-ui-security-holds-cross-cutting-code.md) | UI.Security holds cross-cutting security code | Accepted (retroactive) |
