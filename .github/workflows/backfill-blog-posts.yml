@@ -37,25 +37,25 @@ concurrency:
 
 jobs:
   backfill:
+    name: Backfill blog posts
     # It pushes the posts' branch and opens and arms their PR.
     permissions:
-      contents: write
-      pull-requests: write
+      contents: write # to push the posts' branch when RELEASE_PR_PAT isn't set
+      pull-requests: write # to look up, open and label the backfill PR
     # The job force-pushes, opens a PR and enables auto-merge, so it runs
     # only when dispatched from main, never from a branch's copy of this file.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout main
-        # zizmor: ignore[artipacked] this job pushes with the checkout's credential.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-          # A PAT, as in release.yml: a PR opened with GITHUB_TOKEN is
-          # authored by github-actions[bot], and its pull_request workflows
-          # wait for a manual "Approve and run". Falls back to GITHUB_TOKEN
-          # when the RELEASE_PR_PAT secret isn't configured.
-          token: ${{ secrets.RELEASE_PR_PAT || secrets.GITHUB_TOKEN }}
+          # No credential is left in .git/config, so the steps before the
+          # push (setup-dotnet, the repo's scripts, the markdownlint action)
+          # can't read one. Only "Open or update the backfill PR" gets
+          # RELEASE_PR_PAT, for its one git push and its gh calls (#49).
+          persist-credentials: false
 
       # backfill_blog_posts.cs is a C# file-based app: built in a step of its own and then run
       # with --no-build, so the step's log holds only what it prints. Its build output is outside the checkout, so the git status below
@@ -111,7 +111,11 @@ jobs:
       - name: Open or update the backfill PR
         if: steps.docs.outputs.docs_changed == 'true'
         env:
-          # Same PAT-with-fallback as the checkout step.
+          # A PAT, as in release.yml: a PR opened with GITHUB_TOKEN is
+          # authored by github-actions[bot], and its pull_request workflows
+          # wait for a manual "Approve and run". Falls back to GITHUB_TOKEN
+          # when the RELEASE_PR_PAT secret isn't configured. This is the only
+          # step of the job that gets the PAT (#49).
           GH_TOKEN: ${{ secrets.RELEASE_PR_PAT || secrets.GITHUB_TOKEN }}
           # The PR lookups and the docs-only label need no PAT, so they use
           # GITHUB_TOKEN, whose rate limit is this repo's own rather than the
@@ -135,7 +139,14 @@ jobs:
           git commit -m "$TITLE"
           # The branch is rebuilt from main on every run, so an open backfill
           # PR is updated in place rather than stacked with a second one.
-          git push --force origin "$BRANCH"
+          # The checkout kept no credential, so the token reaches this one
+          # git push as an extraheader in GIT_CONFIG_* variables: never in
+          # .git/config, nor on the command line. Its base64 isn't masked on
+          # its own, so it's masked first.
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH" \
+            git push --force origin "$BRANCH"
 
           if [ "$HAS_RELEASE_PR_PAT" != "true" ]; then
             echo "::notice::RELEASE_PR_PAT is not set, so the backfill PR is pushed with GITHUB_TOKEN. Its pull_request workflow runs (lint, CodeQL) need a manual \"Approve and run\" before they start, and auto-merge waits on them. Set RELEASE_PR_PAT to avoid this."
