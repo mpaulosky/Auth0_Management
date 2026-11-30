@@ -137,22 +137,9 @@ public sealed partial class ReleasePostTests
 	[Fact]
 	public async Task WritePost_RepoRelativeLinks_PassesCheckBlogPostsSh()
 	{
-		var root = LinkRepo();
-		File.Delete(Path.Join(root, "docs", "blogs", "2026-01-01-pr-1-older.md"));
-		var gh = new FakeGitHub();
-		gh.Pulls[42]["body"] = BrokenLinksBody;
-		ReleasePost.WritePost(gh, 42, "v1.2.3", root);
+		var (_, exit, output) = await WriteAndCheckPost(BrokenLinksBody);
 
-		var start = new ProcessStartInfo("bash", [global::Repo.Path(".github", "ci", "check-blog-posts.sh"), root])
-		{
-			RedirectStandardOutput = true,
-			RedirectStandardError = true,
-		};
-		using var run = Process.Start(start)!;
-		var output = run.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
-		var errors = run.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-		await run.WaitForExitAsync(TestContext.Current.CancellationToken);
-		Assert.True(run.ExitCode == 0, $"check-blog-posts.sh exited {run.ExitCode}:\n{await output}{await errors}");
+		Assert.True(exit == 0, $"check-blog-posts.sh exited {exit}:\n{output}");
 	}
 
 	// The post WritePost writes for a description, and what the real check-blog-posts.sh says of it: RepoLinks runs on SanitizeMarkdown's

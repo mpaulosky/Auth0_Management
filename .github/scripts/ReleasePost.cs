@@ -1705,10 +1705,16 @@ static class ReleasePost
 		return string.Join("\n", lines.Where(line => line is not null));
 	}
 
-	// check-blog-posts.sh's reading of a post, which RepoLinks mirrors so what it writes passes that check: a relative link target is "](" then
-	// no ")" or space, read outside code. Its prose() drops each code span (a backtick run, closed by one as long within the paragraph) and
-	// keeps each backslash escape of a backtick or backslash.
-	static readonly Regex PostLinkTarget = R(@"\]\(([^)\s]+)");
+	// check-blog-posts.sh's reading of a post, which RepoLinks mirrors so what it writes passes that check, read outside code. Its prose()
+	// drops each code span (a backtick run, closed by one as long within the paragraph) and keeps each backslash escape of a backtick or
+	// backslash.
+	// - A link target is "](" then no ")" or space. The "]" has an even run of backslashes before it, none included: "\]" is an escaped
+	//   bracket, which closes no link, and "\\]" an escaped backslash before a real one.
+	// - A reference definition's destination follows "[label]:" at the start of a line, after any quote or list markers. It is a destination
+	//   only when the rest of the line is empty or a title in quotes or parentheses, as CommonMark reads it. A footnote's ("[^1]:") is text.
+	static readonly Regex PostLinkTarget = R(@"(?<=(?<!\\)(?:\\\\)*)\]\(([^)\s]+)");
+	static readonly Regex PostDefinition = R(@"^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[(?!\^)(?:[^\[\]\\\n]|\\.)+\]:[ \t]*(\S+)"
+			+ @"(?=(?:[ \t]+(?:""[^""\n]*""|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$)", RegexOptions.Multiline);
 	static readonly Regex PostCodeSpanOrEscape = R(@"\\[\\`]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)");
 	static readonly Regex UrlScheme = R("^[A-Za-z][A-Za-z0-9+.-]*:");
 	static readonly Regex PullUrl = R(@"^(https://github\.com/[^/\s]+/[^/\s]+)/pull/[0-9]+$");
@@ -1719,8 +1725,10 @@ static class ReleasePost
 	// A post's text with the links its PR text wrote from the repo root made to resolve from docs/blogs/ (issue #51).
 	//
 	// A relative link target outside code that doesn't resolve from docs/blogs/ is read from the repo root, or from docs/blogs/ when it
-	// starts with "../". A file under docs/ is then linked relative to docs/blogs/, which GitHub and the Pages site both resolve; anything
-	// else is the file on GitHub's main branch (repoUrl), or relative to docs/blogs/ when there's no repoUrl. Code is left as written:
+	// starts with "../". So is a reference definition's destination. A file under docs/ is then linked relative to docs/blogs/, which GitHub
+	// and the Pages site both resolve; anything else is the file on GitHub's main branch (repoUrl), its raw file for an image, or relative to
+	// docs/blogs/ when there's no repoUrl. A target holding a backslash escape or an angle bracket is left as written, for
+	// check-blog-posts.sh to fail. RenderPost runs SanitizeMarkdown first, which writes an angle-bracket destination bare. Code is left as written:
 	// fenced code, raw HTML and indented code, read by CommonMark (ScanBlocks), and each code span, which can wrap onto the next lines of its
 	// paragraph. A paragraph ends at a blank line or code, so a backtick still open there opens no span. check-blog-posts.sh's prose()
 	// reads indented code only where no paragraph is open; a post holds no other kind, because SanitizeMarkdown fences every code block in
@@ -1750,23 +1758,59 @@ static class ReleasePost
 		return string.Join("\n", written);
 	}
 
+	// The paragraph with each link target and definition destination outside code relinked. They are found in a copy with each code span
+	// blanked to as many spaces, so each sits where it does in the paragraph, and text either side of a span can't join into a link.
 	static string RelinkParagraph(string paragraph, string root, string? repoUrl)
 	{
+		var prose = PostCodeSpanOrEscape.Replace(paragraph, m => m.Groups[1].Success ? new string(' ', m.Length) : m.Value);
+		var targets = PostLinkTarget.Matches(prose).Select(m => (Target: m.Groups[1], Image: IsImage(prose, m.Index)))
+				.Concat(PostDefinition.Matches(prose).Select(m => (Target: m.Groups[1], Image: false)))
+				.OrderBy(t => t.Target.Index);
 		StringBuilder written = new();
 		var done = 0;
-		foreach (Match span in PostCodeSpanOrEscape.Matches(paragraph))
+		foreach (var (target, image) in targets)
 		{
-			written.Append(RelinkProse(paragraph[done..span.Index], root, repoUrl)).Append(span.Value);
-			done = span.Index + span.Length;
+			if (target.Index < done)
+				continue; // inside a definition's destination, which was relinked whole
+			written.Append(paragraph, done, target.Index - done).Append(Relink(target.Value, root, repoUrl, image));
+			done = target.Index + target.Length;
 		}
-		return written.Append(RelinkProse(paragraph[done..], root, repoUrl)).ToString();
+		return written.Append(paragraph, done, paragraph.Length - done).ToString();
 	}
 
-	static string RelinkProse(string prose, string root, string? repoUrl) =>
-			PostLinkTarget.Replace(prose, m => "](" + Relink(m.Groups[1].Value, root, repoUrl));
-
-	static string Relink(string target, string root, string? repoUrl)
+	// Whether the link whose text closes at close is an image: its text opens at the "[" that pairs with that "]", and a "!" no backslash
+	// escapes comes before it. A bracket a backslash escapes neither opens nor closes.
+	static bool IsImage(string prose, int close)
 	{
+		var depth = 0;
+		for (var i = close - 1; i >= 0; i--)
+		{
+			if (prose[i] is not ('[' or ']') || Escaped(prose, i))
+				continue;
+			if (prose[i] == ']')
+				depth++;
+			else if (depth-- == 0)
+				return i > 0 && prose[i - 1] == '!' && !Escaped(prose, i - 1);
+		}
+		return false;
+	}
+
+	// Whether an odd run of backslashes comes before text[index].
+	static bool Escaped(string text, int index)
+	{
+		var run = 0;
+		while (index - run > 0 && text[index - run - 1] == '\\')
+			run++;
+		return run % 2 == 1;
+	}
+
+	// A target that resolves from docs/blogs/, or the target as written. A backslash escape or an angle bracket in it means the path isn't
+	// the text written, so it's left as written, and check-blog-posts.sh fails it loudly rather than the post linking another file. An image
+	// is the file itself, raw, since GitHub's blob page for it is HTML.
+	static string Relink(string target, string root, string? repoUrl, bool image)
+	{
+		if (target.IndexOfAny(['\\', '<', '>']) >= 0)
+			return target;
 		var hash = target.IndexOf('#', StringComparison.Ordinal);
 		var (path, anchor) = hash < 0 ? (target, "") : (target[..hash], target[hash..]);
 		var blogs = Path.GetFullPath(Path.Combine(root, "docs", "blogs"));
@@ -1779,7 +1823,7 @@ static class ReleasePost
 			return target; // outside the repo: nothing to resolve it to
 		if ((fromRoot.StartsWith("docs/", StringComparison.Ordinal) && File.Exists(full)) || repoUrl is null)
 			return Path.GetRelativePath(blogs, full).Replace('\\', '/') + anchor;
-		return $"{repoUrl}/blob/main/{fromRoot}{anchor}";
+		return $"{repoUrl}/{(image ? "raw" : "blob")}/main/{fromRoot}{anchor}";
 	}
 
 	// A "#" run at the end of a setext heading's text, after a space or as all of it, which an ATX heading would read as a closing sequence.

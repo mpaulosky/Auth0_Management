@@ -68,7 +68,14 @@ if ! terms="$(bash "$HERE/tests/config-pins.test.sh" --terms-only "$scratch")"; 
   failed=1
 fi
 
-# The links: each relative target outside code, without its #anchor, must be a file read from docs/blogs/.
+# The links: each relative target outside code, without its #anchor, must be a file read from docs/blogs/. A target is
+# what follows "](" up to a ")" or space, where an even run of backslashes (none included) comes before the "]": "\]"
+# is an escaped bracket, which closes no link. A reference definition's destination is one too: it follows "[label]:"
+# at the start of a line, after any quote or list markers, when the rest of the line is empty or a title in quotes or
+# parentheses. A footnote's text ("[^1]: ...") isn't one. ReleasePost.RepoLinks reads the same targets
+# (PostLinkTarget, PostDefinition), so what it relinks is what this checks.
+LINK_TARGET='(?<!\\)(?:\\\\)*\]\(\K[^)\s]+'
+DEFINITION_DESTINATION='^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[(?!\^)(?:[^\[\]\\]|\\.)+\]:[ \t]*\K\S+(?=(?:[ \t]+(?:\x22[^\x22]*\x22|\x27[^\x27]*\x27|\([^()]*\)))?[ \t]*$)'
 for post in "${posts[@]}"; do
   while IFS= read -r target; do
     path="${target%%#*}"
@@ -77,7 +84,7 @@ for post in "${posts[@]}"; do
       echo "${post#"$ROOT"/}: the link ($target) doesn't resolve from docs/blogs/"
       failed=1
     fi
-  done < <(prose "$post" | grep -oP '\]\(\K[^)\s]+')
+  done < <(prose "$post" | grep -oP -- "$LINK_TARGET|$DEFINITION_DESTINATION")
 done
 
 # The ADR paths: each docs/adr/NNNN-*.md a post names, linked or not, must be a record, as

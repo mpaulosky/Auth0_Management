@@ -12,7 +12,9 @@
 #   - Forbidden terms: the posts are run through config-pins.test.sh --terms-only, so a post fails on any term
 #     config-pins forbids, and the two can't drift apart. No post is exempt.
 #   - Links: every relative Markdown link target in a post (no scheme, not just an #anchor) must name a file that
-#     exists when read from the post's own folder, after dropping its #anchor. A repo-root path (docs/adr/...) or an
+#     exists when read from the post's own folder, after dropping its #anchor. A reference definition's destination
+#     ([r]: path, with or without a title) is a target too; a footnote's text isn't. An escaped bracket (\]) closes
+#     no link, and an escaped backslash before one (\\]) leaves it a link. A repo-root path (docs/adr/...) or an
 #     absolute one (/docs/...) fails; ../adr/... passes when the record exists. Links inside code spans and fenced
 #     blocks (``` with no other ` after it on the line, or ~~~) aren't read; links inside <code> elements are. A
 #     backslash-escaped backtick (\`) doesn't open a code span. A code span can wrap onto the next lines of its
