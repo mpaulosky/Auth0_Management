@@ -7,8 +7,9 @@
 #   - with a stub mktemp that names a folder that doesn't exist, so the cd -P fails. It must exit non-zero, print ENTER, run none
 #     of its cases, and leave the folder in place.
 # expose-dnx.test.sh came first: before #105, a failed mktemp -d there could leave WORK as the current folder, as a plain cd ""
-# succeeds before bash 5.3, and its EXIT trap deleted it. This suite lists itself; its nested runs stop right after the trap, so
-# its own guards are held to the same checks. The suites run under this script's own bash.
+# succeeds before bash 5.3, and its EXIT trap deleted it. This suite lists itself; its nested runs stop right after the trap with
+# exit 3, so its own guards are held to the same checks. Run at the top level with SCRATCH_DIRS_NESTED inherited, it fails, and a
+# case checks that. The suites run under this script's own bash.
 # Usage: bash .github/ci/tests/scratch-dirs.test.sh
 set -uo pipefail
 
@@ -31,8 +32,12 @@ WORK="$(cd -P -- "$tmp" && pwd -P)" || {
   exit 1
 }
 trap 'rm -rf "$WORK"' EXIT
-# A nested run of this suite (it lists itself) stops here, once its guards have run, so it never starts another.
-[[ -z "${SCRATCH_DIRS_NESTED:-}" ]] || exit 0
+# A nested run of this suite (it lists itself) stops here, once its guards have run, so it never starts another. It exits 3, a
+# status no guard uses, so a run that went on past a guard is caught, and a top-level run that inherited the variable fails.
+[[ -z "${SCRATCH_DIRS_NESTED:-}" ]] || {
+  echo "$NESTED"
+  exit 3
+}
 
 PASSED=0
 FAILED=0
