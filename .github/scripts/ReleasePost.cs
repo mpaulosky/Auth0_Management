@@ -1953,7 +1953,8 @@ static class ReleasePost
 		return run % 2 == 1;
 	}
 
-	// A target that resolves from docs/blogs/, or the target as written. A backslash escape or an angle bracket in it means the path isn't
+	// A target that resolves from docs/blogs/, or the target as written. A target the repo root names is relinked even when docs/blogs/
+	// holds a file of the same name; it's kept as written only when the root names nothing, as a sibling post's name doesn't. A backslash escape or an angle bracket in it means the path isn't
 	// the text written, so it's left as written, and check-blog-posts.sh fails it loudly rather than the post linking another file. An image
 	// is the file itself, raw, since GitHub's blob page for it is HTML. A NUL is left as written too: Path.GetFullPath throws on one. A
 	// relative result that reads as a scheme or a host ("javascript:x", a docs/blogs/ file named so) starts "./", so it stays a path: the
@@ -1966,7 +1967,9 @@ static class ReleasePost
 		var (path, anchor) = hash < 0 ? (target, "") : (target[..hash], target[hash..]);
 		var blogs = Path.GetFullPath(Path.Combine(root, "docs", "blogs"));
 		if (path.Length == 0 || UrlScheme.IsMatch(path) || path.StartsWith("//", StringComparison.Ordinal)
-				|| (!path.StartsWith('/') && File.Exists(Path.Combine(blogs, path))))
+				|| (!path.StartsWith('/') && File.Exists(Path.Combine(blogs, path))
+					// The PR text writes paths from the repo root, so a root file wins: README.md is the repo's, not the blog index.
+					&& !Path.Exists(Path.Combine(root, path))))
 			return target;
 		var full = Path.GetFullPath(path.StartsWith("../", StringComparison.Ordinal) ? Path.Combine(blogs, path) : Path.Combine(root, path.TrimStart('/')));
 		var fromRoot = Path.GetRelativePath(Path.GetFullPath(root), full).Replace('\\', '/');

@@ -13,10 +13,12 @@ public sealed partial class ReleasePostTests
 	// Split, so AdrLinkTests, which reads every tracked file for docs/adr/NNNN-*.md paths, doesn't read this file's made-up records.
 	const string Adr = "docs/" + "adr/";
 
-	// A repo with two ADRs, a post beside the one being written, and a source file.
+	// A repo with two ADRs, a post beside the one being written, the blog index, and a source file. MakeRepo writes the root README.md,
+	// so README.md names a file both at the root and in docs/blogs/.
 	string LinkRepo()
 	{
 		var root = MakeRepo(tmp);
+		Write(Path.Join(root, "docs", "blogs", "README.md"), "# Blog posts\n");
 		Write(Path.Join(root, "docs", "adr", "0004-target-net-11.md"), "# ADR 0004\n");
 		Write(Path.Join(root, "docs", "adr", "0015-aspire-17.md"), "# ADR 0015\n");
 		Write(Path.Join(root, "docs", "blogs", "2026-01-01-pr-1-older.md"), "post\n");
@@ -46,6 +48,23 @@ public sealed partial class ReleasePostTests
 	[InlineData("```text\n[A](src/A.cs)\n```", "```text\n[A](src/A.cs)\n```")]
 	public void RepoLinks_RepoRelativeLink_ResolvesFromTheBlogFolder(string text, string expected) =>
 			Assert.Equal(expected, ReleasePost.RepoLinks(text, LinkRepo(), RepoUrl));
+
+	// A path the PR text writes is read from the repo root first: README.md is the repo's README, not the blog index docs/blogs/README.md.
+	// A target is kept as written for resolving from docs/blogs/ only when the root names nothing, as a sibling post's name doesn't.
+	[Theory]
+	[InlineData("[README](README.md)", "[README](https://github.com/o/r/blob/main/README.md)", "[README](../../README.md)")]
+	[InlineData("[README](./README.md)", "[README](https://github.com/o/r/blob/main/README.md)", "[README](../../README.md)")]
+	[InlineData("[README](README.md#install)", "[README](https://github.com/o/r/blob/main/README.md#install)", "[README](../../README.md#install)")]
+	[InlineData("[r]: README.md", "[r]: https://github.com/o/r/blob/main/README.md", "[r]: ../../README.md")]
+	[InlineData("[index](docs/blogs/README.md)", "[index](README.md)", "[index](README.md)")]
+	[InlineData("[older](2026-01-01-pr-1-older.md)", "[older](2026-01-01-pr-1-older.md)", "[older](2026-01-01-pr-1-older.md)")]
+	public void RepoLinks_NameAtTheRootAndInTheBlogFolder_IsTheRootFile(string text, string expected, string expectedWithNoRepoUrl)
+	{
+		var root = LinkRepo();
+
+		Assert.Equal(expected, ReleasePost.RepoLinks(text, root, RepoUrl));
+		Assert.Equal(expectedWithNoRepoUrl, ReleasePost.RepoLinks(text, root, null));
+	}
 
 	[Fact]
 	public void RepoLinks_NoRepoUrl_LinksTheFileFromTheRepoRoot() =>
@@ -207,11 +226,32 @@ public sealed partial class ReleasePostTests
 	[InlineData("[q](src/A.cs?plain=1#L3 \"t\")", "[q](https://github.com/REPO/blob/main/src/A.cs?plain=1#L3 \"t\")")]
 	[InlineData("| a |\n| - |\n| [A](src/A.cs) |", "| [A](https://github.com/REPO/blob/main/src/A.cs) |")]
 	[InlineData("> [A](src/A.cs)", "> [A](https://github.com/REPO/blob/main/src/A.cs)")]
+	// The repo's README, not the blog index of the same name beside the post.
+	[InlineData("See [README](README.md).", "[README](https://github.com/REPO/blob/main/README.md)")]
 	public async Task WritePost_LinkKind_ResolvesAndPassesCheckBlogPostsSh(string body, string expected)
 	{
 		var (post, exit, output) = await WriteAndCheckPost(body);
 
 		Assert.Contains(expected.Replace("REPO", Repo, StringComparison.Ordinal), post);
+		Assert.True(exit == 0, $"check-blog-posts.sh exited {exit}:\n{output}");
+	}
+
+	// Code in a quote or a list item, fenced or indented: check-blog-posts.sh's prose() finds fences only at the top level and indented
+	// code only where no paragraph is open, so it would read link-shaped code here as a link. The post holds none of it: SanitizeMarkdown
+	// hoists every code block to a top-level fence, which prose() drops. Each holds handlers[i](args), which resolves to no file.
+	[Theory]
+	[InlineData("> ```js\n> handlers[i](args);\n> ```")]
+	[InlineData("> Before.\n> ```js\n> handlers[i](args);\n> ```")]
+	[InlineData("- An item\n\n  ```js\n  handlers[i](args);\n  ```")]
+	[InlineData("- An item\n  - A nested item\n\n     ```js\n     handlers[i](args);\n     ```")]
+	[InlineData("> Before.\n>\n>     handlers[i](args);")]
+	[InlineData("- An item\n\n      handlers[i](args);")]
+	public async Task WritePost_CodeInAQuoteOrAList_PassesCheckBlogPostsSh(string body)
+	{
+		var (post, exit, output) = await WriteAndCheckPost(body);
+
+		Assert.Contains("handlers[i](args);", post);
+		Assert.DoesNotContain("blob/main/args", post);
 		Assert.True(exit == 0, $"check-blog-posts.sh exited {exit}:\n{output}");
 	}
 

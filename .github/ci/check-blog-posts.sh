@@ -22,7 +22,8 @@ set -uo pipefail
 # PR text, and check-pr-description.sh fails any repo-relative ADR link in a PR's text wherever it is, so this reading
 # doesn't have to find them. A dropped span leaves a space, so the text either side of it
 # can't join into a link that isn't there (x]`y`(z.md)). Each paragraph is printed with a blank line after it, so a
-# reading that crosses a line break stays within its paragraph.
+# reading that crosses a line break stays within its paragraph. Generated posts hold only top-level fences, because
+# ReleasePost's SanitizeMarkdown hoists every code block, in a quote or a list item too, to one.
 prose() {
   perl -ne '
     sub flush {
