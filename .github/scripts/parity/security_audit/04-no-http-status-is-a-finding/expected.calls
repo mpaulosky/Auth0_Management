@@ -1,6 +1,8 @@
 rest.repos_o_r_environments?per_page=100
 rest.repos_o_r_dependabot_alerts?state=open&per_page=100 gh api "repos/o/r/dependabot/alerts?state=open&per_page=100" --paginate --slurp
+rest.repos_o_r_dependabot_alerts?state=auto_dismissed,dismissed&per_page=100 gh api "repos/o/r/dependabot/alerts?state=auto_dismissed,dismissed&per_page=100" --paginate --slurp
 rest.repos_o_r_code-scanning_alerts?state=open&per_page=100 gh api "repos/o/r/code-scanning/alerts?state=open&per_page=100" --paginate --slurp
+rest.repos_o_r_code-scanning_alerts?state=dismissed&per_page=100 gh api "repos/o/r/code-scanning/alerts?state=dismissed&per_page=100" --paginate --slurp
 rest.repos_o_r
 rest.repos_o_r_branches_main_protection
 rest.repos_o_r_rules_branches_main?per_page=100 gh api "repos/o/r/rules/branches/main?per_page=100" --paginate --slurp

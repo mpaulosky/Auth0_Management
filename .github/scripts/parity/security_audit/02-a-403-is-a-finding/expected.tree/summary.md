@@ -8,12 +8,14 @@
 State:
 
 - No open alerts.
+- No dismissed alerts.
 
 ## Code scanning alerts
 
 State:
 
 - No open alerts.
+- No dismissed alerts.
 
 ## Secret scanning and push protection
 

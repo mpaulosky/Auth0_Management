@@ -1,7 +1,7 @@
 <!-- security-audit -->
 # Security audit of `o/r`
 
-**2 findings**: settings that fall short of .github/security-audit.json, or that the audit couldn't read.
+**3 findings**: settings that fall short of .github/security-audit.json, or that the audit couldn't read.
 
 ## Dependabot alerts
 
@@ -9,16 +9,19 @@ Findings:
 
 - Open alert 1: https://github.com/o/r/security/dependabot/1.
 - Open alert 2: https://github.com/o/r/security/dependabot/2.
+- Dismissed alert 6, which the baseline doesn't list: https://github.com/o/r/security/dependabot/6.
 
 State:
 
 - 2 open alerts: https://github.com/o/r/security.
+- 2 dismissed alerts: 1 `not_used`, 1 auto-dismissed.
 
 ## Code scanning alerts
 
 State:
 
 - No open alerts.
+- No dismissed alerts.
 
 ## Secret scanning and push protection
 
