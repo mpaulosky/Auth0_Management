@@ -347,7 +347,7 @@ public sealed partial class ReleasePostTests
 		string[] summaries =
 		[
 			"Adds a dark theme.", "Write *\tto dev@example.com*s inbox.", "Write **\tto x**s inbox.\n\nMore.", "Open `tick\n\nNext `one`.",
-			"[x]: https://example.com/a \"t\"\n\nSee [x].", "# Heading\n\nText\twith a tab.", "- item\t*\n- two", "{% raw %} and {{ x }}", "```\nfence",
+			"[x]: https://example.com/a \"t\"\n\nSee [x].", "# Heading\n\nText\twith a tab.", "- item\t*\n- two", "{% raw %} and {{ x }}", "Ends {% endraw %} early.", "```\nfence",
 			"<!-- open\n\nText.", "Tabs\t\tend\t",
 		];
 		string[] bodies = ["Body.", "Open `tick", "*\tstar", "[ref]: https://example.com/r \"t\"", "```\nopen fence", "<!-- open", ""];

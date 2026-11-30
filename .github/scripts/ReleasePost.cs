@@ -592,10 +592,23 @@ static class ReleasePost
 	// paragraph, as PostExcerpt's FirstParagraph reads it for the card in docs/index.html. Plain text decodes entities, drops backslash
 	// escapes and strips code spans, emphasis and links, so it can put an address together that the written text doesn't hold;
 	// check-blog-posts.sh reads only the post, so nothing else would catch it. Last, the card's excerpt itself: PostExcerpt of a post holding
-	// only this section (SummaryAsWritten), so the two can't drift. Shorten can cut mid-word, and an allowed address
+	// only this section (SummaryAsWritten), which writes the summary through the same SummarySection and WriteBody that RenderPost does; a test
+	// checks the two give the same section and card. Shorten can cut mid-word, and an allowed address
 	// cut inside its domain can read as one pin_email fails. Html.Escape, which the card adds, writes only entities that start with "&" and end
-	// with ";", and pin_email's pattern takes neither as part of an address, so escaping can't put one together.
+	// with ";", and pin_email's pattern takes neither as part of an address, so escaping can't put one together. Each reading that holds a long
+	// s (U+017F) is read again with it as an "s": pin_email's pattern is ASCII and folds no case, but a caseless copy of it, as the Template's
+	// may still be, would read it that way in git grep under a UTF-8 locale, and .NET wouldn't.
 	static IEnumerable<string> SummaryReadings(string post)
+	{
+		foreach (var reading in SectionReadings(post))
+		{
+			yield return reading;
+			if (reading.Contains('ſ', StringComparison.Ordinal))
+				yield return reading.Replace('ſ', 's');
+		}
+	}
+
+	static IEnumerable<string> SectionReadings(string post)
 	{
 		var section = Section(post, "Summary");
 		yield return section;
@@ -606,12 +619,18 @@ static class ReleasePost
 		yield return PostExcerpt(post);
 	}
 
-	// A post holding only the summary's section, written as RenderPost writes it. RenderPost runs TidyLines and BreakLiquidRaw over the whole
-	// post after the sections are put together, and TidyLines can change what the section renders: a tab it writes as "&#9;" beside a "*"
+	// A post holding only the summary's section, written as RenderPost writes it: the same SummarySection, through the same WriteBody.
+	// WriteBody runs TidyLines over the whole body, and TidyLines can change what the section renders: a tab it writes as "&#9;" beside a "*"
 	// lets the "*" open emphasis. So the section alone isn't what the post or its card holds. The section after it starts with a heading after
 	// a blank line, which ends every block the summary can leave open, so TidyLines reads the summary's lines here as it does in the post.
-	internal static string SummaryAsWritten(string summary) =>
-			BreakLiquidRaw(TidyLines($"# Summary\n\n## Summary\n\n{NestHeadings(SanitizeMarkdown(summary))}\n"));
+	internal static string SummaryAsWritten(string summary) => WriteBody(["# Summary\n", SummarySection(summary)]);
+
+	// The post's "## Summary" section for the AI summary, before WriteBody.
+	static string SummarySection(string summary) => $"## Summary\n\n{NestHeadings(SanitizeMarkdown(summary))}\n";
+
+	// The post's body from its sections, as the file holds it inside the raw tags: TidyLines fixes what markdownlint fails, and BreakLiquidRaw
+	// keeps an endraw from ending the raw block.
+	static string WriteBody(IEnumerable<string> sections) => BreakLiquidRaw(TidyLines(string.Join("\n", sections)));
 
 	// Post file and blog index
 
@@ -1927,7 +1946,7 @@ static class ReleasePost
 			$"# {SanitizeInline(titleLine)}\n\n- **Release tag:** `{tag}`\n- **Source PR:** [#{number}]({Text(Get(pr, "html_url")) ?? ""})\n",
 		];
 		if (!string.IsNullOrEmpty(summary))
-			sections.Add($"## Summary\n\n{NestHeadings(SanitizeMarkdown(summary))}\n");
+			sections.Add(SummarySection(summary));
 		var body = Py.Strip(Text(Get(pr, "body")) ?? "");
 		if (body.Length == 0)
 			body = "No PR description was provided.";
@@ -1936,7 +1955,7 @@ static class ReleasePost
 		sections.Add(RenderFiles(files));
 		// Jekyll runs Liquid over the page first, even inside code; raw keeps the text as written. The tags sit in HTML comments, so neither
 		// GitHub's view of the file nor the Pages site shows them.
-		return frontMatter + "<!-- {% raw %} -->\n" + BreakLiquidRaw(TidyLines(string.Join("\n", sections))) + "\n<!-- {% endraw %} -->\n";
+		return frontMatter + "<!-- {% raw %} -->\n" + WriteBody(sections) + "\n<!-- {% endraw %} -->\n";
 	}
 
 	static readonly Regex LinkedPost = R(@"\]\(([^)]+\.md)\)");

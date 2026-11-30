@@ -123,9 +123,12 @@ pin_sandcastle_dir() { unnamed .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"; }
 # personal address, removed in phase 2, can't come back (Mal's review, #10). The allowlist names no personal domain, so
 # this file doesn't publish the one it keeps out; any other provider fails the same way. The address ends at the first
 # character that isn't an ASCII letter, digit or "_", not at a \b: git grep -P makes \b Unicode-aware in a UTF-8 locale,
-# and .NET's always is, so an address followed by a letter such as é would go unmatched. ReleasePost.EmailPattern
+# and .NET's always is, so an address followed by a letter such as é would go unmatched. The letters are spelled in
+# both cases rather than matched caselessly: a caseless match folds the long s (U+017F) and the Kelvin sign (U+212A) into
+# ASCII letters, git grep -P only in a UTF-8 locale and .NET only the Kelvin sign, so the engines and locales disagreed
+# on text holding either (River's R1). Spelled this way, every class is ASCII in each of them. ReleasePost.EmailPattern
 # reads this pattern too.
-EMAIL_OUTSIDE_ALLOWLIST='(?i)[a-z0-9._%+-]@(?!(?:[a-z0-9-]+\.)*(?:github\.com|anthropic\.com|evil\.com|example\.(?:com|org|net)|[a-z0-9-]+\.(?:test|example|invalid|localhost))(?![a-z0-9-]|\.[a-z0-9]))[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?![a-z0-9_])'
+EMAIL_OUTSIDE_ALLOWLIST='[A-Za-z0-9._%+-]@(?!(?:[A-Za-z0-9-]+\.)*(?:[Gg][Ii][Tt][Hh][Uu][Bb]\.[Cc][Oo][Mm]|[Aa][Nn][Tt][Hh][Rr][Oo][Pp][Ii][Cc]\.[Cc][Oo][Mm]|[Ee][Vv][Ii][Ll]\.[Cc][Oo][Mm]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]\.(?:[Cc][Oo][Mm]|[Oo][Rr][Gg]|[Nn][Ee][Tt])|[A-Za-z0-9-]+\.(?:[Tt][Ee][Ss][Tt]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]|[Ii][Nn][Vv][Aa][Ll][Ii][Dd]|[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]))(?![A-Za-z0-9-]|\.[A-Za-z0-9]))[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9_])'
 pin_email() { unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.test.sh; }
 
 # The forbidden-term pins: what no tracked file may name, but the files each one exempts.
