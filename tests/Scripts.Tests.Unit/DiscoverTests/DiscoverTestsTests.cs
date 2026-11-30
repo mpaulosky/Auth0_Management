@@ -279,15 +279,17 @@ public sealed class DiscoverTestsTests : IDisposable
 		Assert.False(UsesTestEnvByName(tmp)["App.Tests"]);
 	}
 
-	// The projects that read a TEST_ENV value: their fixtures take Auth0:Domain, ClientId and ClientSecret from the environment when it
-	// has them (AppHost.Tests.Integration's AppHostTests, UI.Tests.E2E's WebAppFixture). UI.Tests.Integration sets its own placeholders
-	// with UseSetting, which wins over the environment, and no other project reads configuration from the environment.
+	// The projects that read TEST_ENV's names (Auth0__*), judged by the names their code reads, never by the values. AppHost.Tests.Integration's
+	// AppHostTests and UI.Tests.E2E's WebAppFixture take Auth0:Domain, ClientId and ClientSecret from the environment when it has them.
+	// UI.Tests.Integration hosts the real Program, which reads the Auth0 section from the environment; its factory overrides three keys, but
+	// it keeps the secret while that's unproven. The unit, architecture and script projects read none of the names.
 	[Fact]
 	public void Repo_TestProjectsUsingTestEnv_AreTheOnesThatReadIt()
 	{
 		var uses = UsesTestEnvByName(Repo.Root);
 
-		Assert.Equal(["AppHost.Tests.Integration", "UI.Tests.E2E"], uses.Where(entry => entry.Value).Select(entry => entry.Key).Order(StringComparer.Ordinal));
+		Assert.Equal(["AppHost.Tests.Integration", "UI.Tests.E2E", "UI.Tests.Integration"],
+				uses.Where(entry => entry.Value).Select(entry => entry.Key).Order(StringComparer.Ordinal));
 	}
 
 	// tests/Workflows.Tests (#3, PR #115) runs workflow steps, which can read the test host's environment through /proc/$PPID/environ, so

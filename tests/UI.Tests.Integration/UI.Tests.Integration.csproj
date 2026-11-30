@@ -6,6 +6,13 @@
 		<NoWarn>$(NoWarn);CA1515</NoWarn>
 	</PropertyGroup>
 
+	<!-- CI loads the TEST_ENV secret into this project's job (discover_tests.cs, #118). The app under test reads the Auth0 section
+	     from the environment. UiWebApplicationFactory overrides Domain, ClientId and ClientSecret with placeholders, but the
+	     project hosts the real Program, so it keeps the secret until a test shows it needs none. -->
+	<PropertyGroup>
+		<UsesTestEnv>true</UsesTestEnv>
+	</PropertyGroup>
+
 	<ItemGroup>
 		<PackageReference Include="FluentAssertions" />
 		<!-- OpenIdConnectOptions and OpenIdConnectConfiguration, which the fixture and the login tests use to drive

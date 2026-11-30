@@ -17,6 +17,10 @@
 // nearest Directory.Build.props above it. MSBuild imports only that nearest file, so a parent one counts only when the nearest imports it
 // (the usual GetPathOfFileAbove('Directory.Build.props', ...) line). A helper library that sets neither is skipped.
 //
+// Each entry's uses_test_env is true when UsesTestEnv resolves to true for the project, read the same way, and false when nothing sets
+// it. ci.yml's test job loads the TEST_ENV secret only for an entry where it's true, so a project opts in to the secret with
+// <UsesTestEnv>true</UsesTestEnv>, and one that needs no secret (tests/Workflows.Tests, whose steps run workflow code) never gets it.
+//
 // A Condition on IsTestProject or its PropertyGroup is evaluated against the project's name when it has one of these shapes, optionally
 // negated with !: $(MSBuildProjectName.Contains('x')), .StartsWith('x'), .EndsWith('x'), or '$(MSBuildProjectName)' == 'x' (or !=). This
 // repo's root Directory.Build.props sets it only where $(MSBuildProjectName.Contains('.Tests')), so a helper library under tests/ whose
