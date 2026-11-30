@@ -7,7 +7,8 @@ using System.Xml.Linq;
 namespace Baseline;
 
 // One test project's matrix entry, its fields in the order the matrix's JSON gives them.
-sealed record MatrixEntry(string ProjectPath, string TestName, string TestId, bool BuildBeforeTest, bool NoBuild, bool RequiresPlaywright, string Verbosity);
+sealed record MatrixEntry(string ProjectPath, string TestName, string TestId, bool BuildBeforeTest, bool NoBuild, bool RequiresPlaywright, string Verbosity,
+		bool UsesTestEnv = false);
 
 static class DiscoverTests
 {

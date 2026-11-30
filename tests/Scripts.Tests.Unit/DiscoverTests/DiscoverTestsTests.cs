@@ -231,9 +231,78 @@ public sealed class DiscoverTestsTests : IDisposable
 
 		var entry = Assert.Single(DiscoverTests.Discover(tmp, new StringWriter()).Entries);
 
-		Assert.Equal(new MatrixEntry("tests/Web.Tests.E2E/Web.Tests.E2E.csproj", "Web.Tests.E2E", "web-tests-e2e", true, true, true, "normal"), entry);
+		Assert.Equal(new MatrixEntry("tests/Web.Tests.E2E/Web.Tests.E2E.csproj", "Web.Tests.E2E", "web-tests-e2e", true, true, true, "normal", false), entry);
 		Assert.Equal("{\"include\": [{\"project_path\": \"tests/Web.Tests.E2E/Web.Tests.E2E.csproj\", \"test_name\": \"Web.Tests.E2E\", \"test_id\": \"web-tests-e2e\", " +
-				"\"build_before_test\": true, \"no_build\": true, \"requires_playwright\": true, \"verbosity\": \"normal\"}]}", DiscoverTests.Matrix([entry]));
+				"\"build_before_test\": true, \"no_build\": true, \"requires_playwright\": true, \"verbosity\": \"normal\", \"uses_test_env\": false}]}", DiscoverTests.Matrix([entry]));
+	}
+
+	// Issue #118: ci.yml loads the TEST_ENV secret only for a matrix entry whose uses_test_env is true. A project opts in with
+	// <UsesTestEnv>true</UsesTestEnv>, resolved as IsTestProject is; one that sets nothing gets no secret.
+	const string UsesTestEnv = "<UsesTestEnv>true</UsesTestEnv>";
+
+	static Dictionary<string, bool> UsesTestEnvByName(string root) =>
+			DiscoverTests.Discover(root, new StringWriter()).Entries.ToDictionary(entry => entry.TestName, entry => entry.UsesTestEnv);
+
+	[Fact]
+	public void UsesTestEnv_ProjectSettingNothing_IsFalse()
+	{
+		Project(tmp, "App.Tests", True);
+
+		Assert.Equal(new Dictionary<string, bool> { ["App.Tests"] = false }, UsesTestEnvByName(tmp));
+	}
+
+	[Fact]
+	public void UsesTestEnv_CsprojOptsIn_IsTrueForItOnly()
+	{
+		Project(tmp, "App.Tests", True + UsesTestEnv);
+		Project(tmp, "Other.Tests", True);
+
+		Assert.Equal(new Dictionary<string, bool> { ["App.Tests"] = true, ["Other.Tests"] = false }, UsesTestEnvByName(tmp));
+	}
+
+	[Fact]
+	public void UsesTestEnv_SetInDirectoryBuildPropsAndOverriddenInACsproj_ResolvesAsIsTestProjectDoes()
+	{
+		PropsFile(Path.Join(tmp, "tests"), True, When("$(MSBuildProjectName.EndsWith('.Tests'))", UsesTestEnv));
+		Project(tmp, "App.Tests");
+		Project(tmp, "Opted.Out.Tests", "<UsesTestEnv>false</UsesTestEnv>");
+		Project(tmp, "App.Smoke");
+
+		Assert.Equal(new Dictionary<string, bool> { ["App.Smoke"] = false, ["App.Tests"] = true, ["Opted.Out.Tests"] = false }, UsesTestEnvByName(tmp));
+	}
+
+	[Fact]
+	public void UsesTestEnv_ValueOtherThanTrueOrFalse_IsIgnored()
+	{
+		Project(tmp, "App.Tests", True + "<UsesTestEnv>yes</UsesTestEnv>");
+
+		Assert.False(UsesTestEnvByName(tmp)["App.Tests"]);
+	}
+
+	// The projects that read a TEST_ENV value: their fixtures take Auth0:Domain, ClientId and ClientSecret from the environment when it
+	// has them (AppHost.Tests.Integration's AppHostTests, UI.Tests.E2E's WebAppFixture). UI.Tests.Integration sets its own placeholders
+	// with UseSetting, which wins over the environment, and no other project reads configuration from the environment.
+	[Fact]
+	public void Repo_TestProjectsUsingTestEnv_AreTheOnesThatReadIt()
+	{
+		var uses = UsesTestEnvByName(Repo.Root);
+
+		Assert.Equal(["AppHost.Tests.Integration", "UI.Tests.E2E"], uses.Where(entry => entry.Value).Select(entry => entry.Key).Order(StringComparer.Ordinal));
+	}
+
+	// tests/Workflows.Tests (#3, PR #115) runs workflow steps, which can read the test host's environment through /proc/$PPID/environ, so
+	// it must never get TEST_ENV. Read with the repo's own Directory.Build.props files, and its csproj if it exists or one like #115's if not.
+	[Fact]
+	public void Repo_WorkflowsTests_DoesNotUseTestEnv()
+	{
+		File.Copy(Repo.Path("Directory.Build.props"), Path.Join(tmp, "Directory.Build.props"));
+		foreach (var props in Directory.GetFiles(Repo.Path("tests"), "Directory.Build.props", SearchOption.AllDirectories))
+			WriteFile(Path.Join(tmp, Path.GetRelativePath(Repo.Root, props)), File.ReadAllText(props));
+		var csproj = Repo.Path("tests", "Workflows.Tests", "Workflows.Tests.csproj");
+		WriteFile(Path.Join(tmp, "tests", "Workflows.Tests", "Workflows.Tests.csproj"),
+				File.Exists(csproj) ? File.ReadAllText(csproj) : "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    <PackageReference Include=\"xunit.v3.mtp-v2\" />\n  </ItemGroup>\n</Project>\n");
+
+		Assert.Equal(new Dictionary<string, bool> { ["Workflows.Tests"] = false }, UsesTestEnvByName(tmp));
 	}
 
 	[Fact]
@@ -351,10 +420,10 @@ public sealed class DiscoverTestsTests : IDisposable
 	public void Matrix_SpecialCharacters_EscapesWhatJsonDumpsEscapes()
 	{
 		// A name with a line break, which the parity suite can't hold (its line-ending check reads git's file list a line at a time).
-		var entry = new MatrixEntry("tests/a\nb\r\"\\\t\b\f\x01\x7f~é😀/x.csproj", "", "", false, false, false, "minimal");
+		var entry = new MatrixEntry("tests/a\nb\r\"\\\t\b\f\x01\x7f~é😀/x.csproj", "", "", false, false, false, "minimal", true);
 
 		Assert.Equal("{\"include\": [{\"project_path\": \"tests/a\\nb\\r\\\"\\\\\\t\\b\\f\\u0001\\u007f~\\u00e9\\ud83d\\ude00/x.csproj\", \"test_name\": \"\", \"test_id\": \"\", " +
-				"\"build_before_test\": false, \"no_build\": false, \"requires_playwright\": false, \"verbosity\": \"minimal\"}]}", DiscoverTests.Matrix([entry]));
+				"\"build_before_test\": false, \"no_build\": false, \"requires_playwright\": false, \"verbosity\": \"minimal\", \"uses_test_env\": true}]}", DiscoverTests.Matrix([entry]));
 		Assert.Equal("{\"include\": []}", DiscoverTests.Matrix([]));
 	}
 
