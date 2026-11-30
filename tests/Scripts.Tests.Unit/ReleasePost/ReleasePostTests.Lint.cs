@@ -70,6 +70,10 @@ public sealed partial class ReleasePostTests
 	[InlineData("> `a\n    >b`", "> `a >b`")]
 	// A quote inside a list item: its marker may sit at the item's content column, and is still stripped.
 	[InlineData("- > Use `a\n  > b` here.", "- > Use `a b` here.")]
+	// A span that starts on a lazy line takes its quote markers from the line that opened its paragraph, so a later line's marker is stripped.
+	[InlineData("> Some text\nand `foo\n> bar` here.", "> Some text\nand `foo bar` here.")]
+	[InlineData("- > Some text\n  and `foo\n  > bar` here.", "- > Some text\n  and `foo bar` here.")]
+	[InlineData("> Some text\nmore\nand `foo\n> bar` here.", "> Some text\nmore\nand `foo bar` here.")]
 	// A code span on one line keeps its text too, a tab included: only the tabs outside it become entities.
 	[InlineData("`#x  `", "`#x  `")]
 	[InlineData("`a\tb` c\td", "`a\tb` c&#9;d")]
@@ -95,6 +99,8 @@ public sealed partial class ReleasePostTests
 	[InlineData("Run `a<b\n     > c` now.", "Run <code>a&#60;b &#62; c</code> now.")]
 	[InlineData("> Run `a<b\n>     >c` now.", "> Run <code>a&#60;b &#62;c</code> now.")]
 	[InlineData("> Run `a<b\n> c` now.", "> Run <code>a&#60;b c</code> now.")]
+	// A span that starts on a lazy line takes its quote markers from the line that opened its paragraph.
+	[InlineData("> Some text\nand `a<b\n> c` here.", "and <code>a&#60;b c</code> here.")]
 	public void RenderPost_MultiLineRiskyCodeSpan_KeepsAGreaterThanThatIsText(string body, string expected)
 	{
 		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = body }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
