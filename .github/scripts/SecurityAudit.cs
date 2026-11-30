@@ -1,8 +1,9 @@
 // security_audit.cs's logic: read the repository's security settings on GitHub, compare them with .github/security-audit.json, and keep
 // one squad:river tracking issue in step with what was found. security_audit.cs is its entry file, and its header the contract.
 //
-// The audit only reads. Each value it quotes from the API is put in a code span with its backticks and control characters replaced, so it
-// can't end the span, mention anyone or start a line of its own. It never reads a field that can hold a secret: a webhook's config (its URL
+// The audit only reads. Each value it quotes from the API is put in a code span with its backticks, control characters, invisible
+// characters and line separators replaced, so it can't end the span, mention anyone, start a line of its own or pass for other text.
+// It never reads a field that can hold a secret: a webhook's config (its URL
 // and secret), a deploy key's key, or a secret's value, which the API doesn't return anyway. An endpoint it can't read is a finding,
 // never a pass.
 //
@@ -191,12 +192,15 @@ static class SecurityAudit
 
 	static List<string> Strings(JsonNode? node) => [.. Items(node).Select(item => item is JsonValue scalar && scalar.TryGetValue<string>(out var text) ? text : null).OfType<string>()];
 
-	// A value from the API, as a code span it can't break out of: no backtick, no control character, at most MaxValue characters.
+	// A value from the API, as a code span it can't break out of: no backtick, no control character, at most MaxValue characters. A Format
+	// character (a bidi override or isolate, a zero-width character, a tag) and U+2028 and U+2029 become a space too, since they let a value
+	// read as other text or break its line. It's read by rune, so a character outside the BMP is one character, not two halves.
 	public static string Code(string? value)
 	{
 		var text = new StringBuilder();
-		foreach (var c in value ?? "")
-			text.Append(c == '`' ? '\'' : char.IsControl(c) ? ' ' : c);
+		foreach (var rune in (value ?? "").EnumerateRunes())
+			text.Append(rune.Value == '`' ? "'" : Rune.IsControl(rune) || Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format
+					or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator ? " " : rune.ToString());
 		var clean = text.ToString().Trim();
 		if (clean.Length > MaxValue)
 			clean = clean[..MaxValue] + "...";
@@ -209,7 +213,8 @@ static class SecurityAudit
 	static string Count(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
 
 	// An owner and a repository name as GitHub allows them, so a link built from them points at the repository and can't hold Markdown.
-	static readonly Regex OwnerAndName = new(@"^[A-Za-z0-9-]+/(?!\.+$)[A-Za-z0-9._-]+$");
+	// "\z", not "$": .NET's "$" also matches before a final line break.
+	static readonly Regex OwnerAndName = new(@"^[A-Za-z0-9-]+/(?!\.+\z)[A-Za-z0-9._-]+\z");
 
 	// The repository's page, built from --repo, or null when that isn't an owner and a name. A link in the report is only ever built from this,
 	// never taken from the API.
