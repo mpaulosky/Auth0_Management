@@ -576,7 +576,7 @@ static class ReleasePost
 			return null;
 		}
 		var redacted = RedactEmails(summary, pattern, out var count);
-		if (SummaryReadings(SummaryAsWritten(redacted)).Any(pattern.IsMatch))
+		if (SummaryReadings(SummaryAsWritten(redacted, root, repoUrl)).Any(pattern.IsMatch))
 		{
 			Log(log, "::warning::The AI summary still holds an email address once sanitized; writing the post without it.");
 			return null;
@@ -619,18 +619,27 @@ static class ReleasePost
 		yield return PostExcerpt(post);
 	}
 
-	// A post holding only the summary's section, written as RenderPost writes it: the same SummarySection, through the same WriteBody.
+	// A post holding only the summary's section, written as RenderPost writes it: the same SummarySection, through the same WriteBody, which
+	// relinks it with the same root and repo URL.
 	// WriteBody runs TidyLines over the whole body, and TidyLines can change what the section renders: a tab it writes as "&#9;" beside a "*"
 	// lets the "*" open emphasis. So the section alone isn't what the post or its card holds. The section after it starts with a heading after
 	// a blank line, which ends every block the summary can leave open, so TidyLines reads the summary's lines here as it does in the post.
-	internal static string SummaryAsWritten(string summary, string? root = null, string? repoUrl = null) => WriteBody(["# Summary\n", SummarySection(summary)]);
+	internal static string SummaryAsWritten(string summary, string? root = null, string? repoUrl = null) =>
+			WriteBody(["# Summary\n", SummarySection(summary)], root, repoUrl);
 
 	// The post's "## Summary" section for the AI summary, before WriteBody.
 	static string SummarySection(string summary) => $"## Summary\n\n{NestHeadings(SanitizeMarkdown(summary))}\n";
 
-	// The post's body from its sections, as the file holds it inside the raw tags: TidyLines fixes what markdownlint fails, and BreakLiquidRaw
-	// keeps an endraw from ending the raw block.
-	static string WriteBody(IEnumerable<string> sections) => BreakLiquidRaw(TidyLines(string.Join("\n", sections)));
+	// The post's body from its sections, as the file holds it inside the raw tags: TidyLines fixes what markdownlint fails; with the repo's
+	// root, RepoLinks makes the links the PR text wrote from the root resolve from docs/blogs/, in the tidied text the post holds (#51); and
+	// BreakLiquidRaw keeps an endraw from ending the raw block.
+	static string WriteBody(IEnumerable<string> sections, string? root, string? repoUrl)
+	{
+		var text = TidyLines(string.Join("\n", sections));
+		if (root is not null)
+			text = RepoLinks(text, root, repoUrl);
+		return BreakLiquidRaw(text);
+	}
 
 	// Post file and blog index
 
@@ -2093,11 +2102,7 @@ static class ReleasePost
 		sections.Add(RenderFiles(files));
 		// Jekyll runs Liquid over the page first, even inside code; raw keeps the text as written. The tags sit in HTML comments, so neither
 		// GitHub's view of the file nor the Pages site shows them.
-		// With the repo's root, the links the PR text wrote from the root are made to resolve from docs/blogs/, in the tidied text the post holds.
-		var text = TidyLines(string.Join("\n", sections));
-		if (root is not null)
-			text = RepoLinks(text, root, RepoUrlOf(pr));
-		return frontMatter + "<!-- {% raw %} -->\n" + BreakLiquidRaw(text) + "\n<!-- {% endraw %} -->\n";
+		return frontMatter + "<!-- {% raw %} -->\n" + WriteBody(sections, root, RepoUrlOf(pr)) + "\n<!-- {% endraw %} -->\n";
 	}
 
 	static readonly Regex LinkedPost = R(@"\]\(([^)]+\.md)\)");
@@ -2833,7 +2838,7 @@ static class ReleasePost
 		if (NoSummaryAuthors.Contains(author))
 			Log(log, $"::notice::PR #{prNumber} is by {author}; writing the post without an AI summary.");
 		else if (!string.IsNullOrEmpty(apiKey))
-			summary = RedactSummary(RequestSummary(apiKey, model, BuildPrompt(pr, commits, BuildDiff(files)), urlopen, log), root, log);
+			summary = RedactSummary(RequestSummary(apiKey, model, BuildPrompt(pr, commits, BuildDiff(files)), urlopen, log), root, log, RepoUrlOf(pr));
 		else
 			Log(log, "::notice::ANTHROPIC_API_KEY is not set; writing the post without an AI summary.");
 
