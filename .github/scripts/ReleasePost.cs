@@ -1698,6 +1698,9 @@ static class ReleasePost
 		return string.Join("\n", lines.Where(line => line is not null));
 	}
 
+	// Filled in by the next commit (issue #51).
+	public static string RepoLinks(string markdown, string root, string? repoUrl) => markdown;
+
 	public static string RenderPost(JsonNode? pr, string titleLine, string tag, string mergedDate, IReadOnlyList<JsonNode?> commits,
 			IReadOnlyList<JsonNode?> files, string? summary, string model)
 	{
