@@ -10,7 +10,13 @@
 // Called by the plan job in .github/workflows/release.yml before it releases anything, after a step that builds it (dotnet build
 // .github/scripts/release_queue.cs), so stdout is the JSON alone even on a cold build:
 //
-//     dotnet run --no-build --file .github/scripts/release_queue.cs -- --repo owner/name [--pr 42]
+//     dotnet run --no-build --file .github/scripts/release_queue.cs -- --repo owner/name [--pr 42 | --sha <merge commit>]
+//
+// The workflow runs on a push to main and passes --sha, the pushed commit (40 lowercase hex digits, or a usage error); a dispatch passes
+// --pr. The PR that triggered a push is the one merged into main whose merge commit is the pushed one (commits/{sha}/pulls), read up to 5
+// times, 10 seconds apart, since GitHub can link the two a little after the push. When there's none (a direct push), more than one, or the
+// read keeps failing, a ::notice:: (a ::warning:: with what gh said, for a failure) goes to stderr and the run has no trigger: it releases
+// what's owed, as any run does.
 //
 // Every release run shares one concurrency group, and GitHub keeps only the newest pending run in a group, cancelling the one it replaces.
 // So a run doesn't release only the PR that started it: it releases every merged PR that is still owed a release, oldest merge first. A PR
@@ -29,7 +35,8 @@
 //
 // Exit 0 with the JSON list on stdout ([3, 2, 4], or []) and the cutoff and queue explained on stderr; 1 when a gh or git call fails, or a
 // listed PR's merge commit isn't on the fetched main (the exception on stderr; a retry of the run fixes the second); 2 on a usage error
-// (argparse's: --repo is required, --pr must be an int, an option may be given by a unique prefix of its name).
+// (argparse's: --repo is required, --pr must be an int, an option may be given by a unique prefix of its name; and --sha must be a full sha,
+// and can't be given with --pr). A failed --sha read isn't exit 1: the run goes on with no trigger.
 // The standard library only; git and the gh CLI do the rest.
 using Baseline;
 

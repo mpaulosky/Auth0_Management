@@ -196,6 +196,10 @@ term_pins() {
     tests/UI.Tests.Unit/Components/Layout/CommitLabelTests.cs tests/UI.Tests.Unit/Components/Layout/FooterTests.cs \
     tests/UI.Tests.Unit/Components/Layout/ReleaseLabelTests.cs
   result "nothing tracked but the D10 HomePage link and the label fixtures links another mpaulosky repo" $?
+  # The variable that once switched scratch_failures off (#102) doesn't come back, in a release post or PR body either.
+  # Its name is written in two parts, so this file doesn't hold it and needs no exemption.
+  unnamed "CONFIG_PINS_SCRATCH""_RUN"
+  result "no tracked file names the variable that switched the scratch check off" $?
   pin_email
   result "nothing tracked holds an email address outside GitHub, a bot or a reserved example domain" $?
 }
@@ -366,7 +370,10 @@ listed() {
 }
 exemptions() {
   local scratch case pin word path fields exempt all=() others
-  scratch="$(mktemp -d)" || return 1
+  scratch="$(mktemp -d)" || {
+    result "exemptions could not make its scratch directory" 1
+    return 1
+  }
   # read -a splits each case on whitespace without globbing it, so a path holding *, ? or [ is the path, not a pattern.
   for case in "${EXEMPTION_CASES[@]}"; do
     read -r -d '' -a fields <<< "$case"
@@ -404,7 +411,10 @@ exemptions
 # only the case-blind pin exempts, and in the files that named it in lower case before #10 and no longer do.
 widened() {
   local scratch path
-  scratch="$(mktemp -d)" || return 1
+  scratch="$(mktemp -d)" || {
+    result "widened could not make its scratch directory" 1
+    return 1
+  }
   for path in "${SANDCASTLE_LOWER_EXEMPT[@]}" .github/scripts/tests/pr-automerge.test.mjs \
     .github/ci/tests/check-blog-posts.test.sh tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Sections.cs; do
     planted "$scratch" pin_sandcastle "$path" "We dropped Sandcastle."
@@ -430,7 +440,10 @@ result "listed matches an exact path" $?
 # The email pin: a personal provider's address fails, and GitHub's, a bot's and the reserved domains' pass.
 emails() {
   local scratch address
-  scratch="$(mktemp -d)" || return 1
+  scratch="$(mktemp -d)" || {
+    result "emails could not make its scratch directory" 1
+    return 1
+  }
   # evil.com is a registrable domain, so it's no example (#74): the hostile URL fixtures use the reserved evil.example.
   for address in someone@gmail.com a.b@outlook.com me@proton.me x@mail.example.co.uk user@evil.com x@ssh.evil.com \
     a@Qithub.com; do
@@ -565,18 +578,19 @@ pin_email_definition() {
   result "the pin_email definition check fails when it reads another variable" "$((! $?))"
   assigned_once "${BASH_SOURCE[0]}"
   result "config-pins.test.sh assigns EMAIL_OUTSIDE_ALLOWLIST once" $?
-  twice="$(mktemp)" || {
-    result "the assignment check fails on a second assignment" 1
-    return
-  }
-  {
-    cat "${BASH_SOURCE[0]}"
-    # Written in two parts, so this line isn't an assignment the check counts in this file.
-    printf '%s+=%s\n' EMAIL_OUTSIDE_ALLOWLIST "'|[Gg][Mm][Aa][Ii][Ll]'"
-  } > "$twice"
-  assigned_once "$twice"
-  result "the assignment check fails on a second assignment" "$((! $?))"
-  rm -f "$twice"
+  # Without its scratch file, the second-assignment case fails and the readonly checks below still run.
+  if twice="$(mktemp)"; then
+    {
+      cat "${BASH_SOURCE[0]}"
+      # Written in two parts, so this line isn't an assignment the check counts in this file.
+      printf '%s+=%s\n' EMAIL_OUTSIDE_ALLOWLIST "'|[Gg][Mm][Aa][Ii][Ll]'"
+    } > "$twice"
+    assigned_once "$twice"
+    result "the assignment check fails on a second assignment" "$((! $?))"
+    rm -f "$twice"
+  else
+    result "pin_email_definition could not make its scratch file" 1
+  fi
   # Both are readonly from their definition, so no later line can change what pin_email reads, in either mode.
   local status=0
   [[ "$(declare -p EMAIL_OUTSIDE_ALLOWLIST)" == "declare -r "* ]] || status=1
@@ -599,6 +613,42 @@ pin_email_definition() {
   result "a second pin_email definition leaves the first in place" "$status"
 }
 pin_email_definition
+
+# A group that can't make its scratch directory or file records a FAIL, so its cases can't drop out while the suite passes
+# (#102). Each group is called again in a subshell, with its own counts and a TMPDIR under this file, which can't exist,
+# and must count exactly one failure and name itself in it. Nothing switches this off: no variable or argument skips it, and
+# --terms-only, which runs only the term pins, exits before it.
+# zero_counts: set the counts to 0, in the subshell that calls it, so a group's failures are counted alone.
+zero_counts() {
+  PASSED=0
+  FAILED=0
+}
+scratch_failures() {
+  local group out status line check
+  for group in exemptions widened emails pin_email_definition; do
+    out="$(
+      zero_counts
+      TMPDIR="${BASH_SOURCE[0]}/no-such-dir" "$group" 2>&1
+      echo "failed=$FAILED"
+    )"
+    line="FAIL - $group could not make its scratch directory"
+    [[ $group != pin_email_definition ]] || line="FAIL - $group could not make its scratch file"
+    status=0
+    [[ "${out##*failed=}" == 1 ]] || status=1
+    grep -qxF "$line" <<< "$out" || status=1
+    # pin_email_definition's readonly checks don't use the file, so they still run without it.
+    if [[ $group == pin_email_definition ]]; then
+      for check in "EMAIL_OUTSIDE_ALLOWLIST is readonly" "pin_email is readonly" \
+        "a later printf -v leaves EMAIL_OUTSIDE_ALLOWLIST the reviewed pattern" \
+        "a second pin_email definition leaves the first in place"; do
+        grep -qxF "ok   - $check" <<< "$out" || status=1
+      done
+    fi
+    result "$group, without its scratch directory or file, counts one failure and names itself" "$status"
+    [[ $status == 0 ]] || printf '     %s\n' "${out//$'\n'/$'\n'     }"
+  done
+}
+scratch_failures
 
 # Without a C.UTF-8 locale, git grep falls back to C and every UTF-8 leg above passes without testing anything. CI has one,
 # so there a missing one fails; a machine without one (macOS, Alpine, Git Bash) skips with a note, so the pre-push hook
