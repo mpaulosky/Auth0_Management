@@ -560,7 +560,10 @@ static class ReleasePost
 	// The AI summary with its addresses removed, logging only how many. Null, after a warning, when pin_email's pattern can't be read, or when
 	// an address is still there in any reading of the summary once RenderPost sanitizes it (SummaryReadings): the post goes out without a
 	// summary rather than fail pin_email. Never throws.
-	public static string? RedactSummary(string? summary, string root, TextWriter log)
+	// root and repoUrl are the ones RenderPost relinks the post with, so the summary is checked relinked, as the post holds it. repoUrl stays
+	// optional because null is a real value: RepoUrlOf(pr) is null for a PR whose html_url isn't a github.com pull URL, and RenderPost then
+	// links relative to docs/blogs/. A caller with a PR passes RepoUrlOf(pr), as WritePost does. The warning's "sanitized" covers relinking.
+	public static string? RedactSummary(string? summary, string root, TextWriter log, string? repoUrl = null)
 	{
 		if (string.IsNullOrEmpty(summary))
 			return summary;
@@ -576,7 +579,7 @@ static class ReleasePost
 			return null;
 		}
 		var redacted = RedactEmails(summary, pattern, out var count);
-		if (SummaryReadings(SummaryAsWritten(redacted)).Any(pattern.IsMatch))
+		if (SummaryReadings(SummaryAsWritten(redacted, root, repoUrl)).Any(pattern.IsMatch))
 		{
 			Log(log, "::warning::The AI summary still holds an email address once sanitized; writing the post without it.");
 			return null;
@@ -619,18 +622,27 @@ static class ReleasePost
 		yield return PostExcerpt(post);
 	}
 
-	// A post holding only the summary's section, written as RenderPost writes it: the same SummarySection, through the same WriteBody.
+	// A post holding only the summary's section, written as RenderPost writes it: the same SummarySection, through the same WriteBody, which
+	// relinks it with the same root and repo URL.
 	// WriteBody runs TidyLines over the whole body, and TidyLines can change what the section renders: a tab it writes as "&#9;" beside a "*"
 	// lets the "*" open emphasis. So the section alone isn't what the post or its card holds. The section after it starts with a heading after
 	// a blank line, which ends every block the summary can leave open, so TidyLines reads the summary's lines here as it does in the post.
-	internal static string SummaryAsWritten(string summary) => WriteBody(["# Summary\n", SummarySection(summary)]);
+	internal static string SummaryAsWritten(string summary, string? root = null, string? repoUrl = null) =>
+			WriteBody(["# Summary\n", SummarySection(summary)], root, repoUrl);
 
 	// The post's "## Summary" section for the AI summary, before WriteBody.
 	static string SummarySection(string summary) => $"## Summary\n\n{NestHeadings(SanitizeMarkdown(summary))}\n";
 
-	// The post's body from its sections, as the file holds it inside the raw tags: TidyLines fixes what markdownlint fails, and BreakLiquidRaw
-	// keeps an endraw from ending the raw block.
-	static string WriteBody(IEnumerable<string> sections) => BreakLiquidRaw(TidyLines(string.Join("\n", sections)));
+	// The post's body from its sections, as the file holds it inside the raw tags: TidyLines fixes what markdownlint fails; with the repo's
+	// root, RepoLinks makes the links the PR text wrote from the root resolve from docs/blogs/, in the tidied text the post holds (#51); and
+	// BreakLiquidRaw keeps an endraw from ending the raw block.
+	static string WriteBody(IEnumerable<string> sections, string? root, string? repoUrl)
+	{
+		var text = TidyLines(string.Join("\n", sections));
+		if (root is not null)
+			text = RepoLinks(text, root, repoUrl);
+		return BreakLiquidRaw(text);
+	}
 
 	// Post file and blog index
 
@@ -1828,6 +1840,150 @@ static class ReleasePost
 		return string.Join("\n", lines.Where(line => line is not null));
 	}
 
+	// check-blog-posts.sh's reading of a post, which RepoLinks mirrors so what it writes passes that check, read outside code. Its prose()
+	// drops each code span (a backtick run, closed by one as long within the paragraph) and keeps each backslash escape of a backtick or
+	// backslash.
+	// - A link target is "](" then no ")" or space. The "]" has an even run of backslashes before it, none included: "\]" is an escaped
+	//   bracket, which closes no link, and "\\]" an escaped backslash before a real one.
+	// - A reference definition's destination follows "[label]:" at the start of a line, after any quote or list markers, on that line or the
+	//   next one, after that line's quote markers. It is a destination only when the rest of its line is empty or a title in quotes or
+	//   parentheses, as CommonMark reads it. A footnote's ("[^1]:") is text, as GFM reads it. Without block structure, a definition-shaped
+	//   line that CommonMark reads as text (one inside a paragraph, "[ ]: x") is relinked too; the result is a working link in the text, so
+	//   that errs the safe way.
+	static readonly Regex PostLinkTarget = R(@"(?<=(?<!\\)(?:\\\\)*)\]\(([^)\s]+)");
+	static readonly Regex PostDefinition = R(@"^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[(?!\^)(?:[^\[\]\\\n]|\\.)+\]:[ \t]*"
+			+ @"(?:\n(?>(?:[ \t]*>)*)[ \t]*)?(\S+)(?=(?:[ \t]+(?:""[^""\n]*""|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$)", RegexOptions.Multiline);
+	// An image file, read by a definition's destination: its link is the raw file, which a reference image needs and a plain link can use.
+	static readonly Regex ImagePath = R(@"\.(?:png|jpe?g|gif|svg|webp)(?:[?#]|$)", RegexOptions.IgnoreCase);
+	static readonly Regex PostCodeSpanOrEscape = R(@"\\[\\`]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)");
+	static readonly Regex UrlScheme = R("^[A-Za-z][A-Za-z0-9+.-]*:");
+	static readonly Regex PullUrl = R(@"^(https://github\.com/[^/\s]+/[^/\s]+)/pull/[0-9]+$");
+
+	// The repository's GitHub URL, from a PR's html_url; null when it isn't one.
+	public static string? RepoUrlOf(JsonNode? pr) => Text(Get(pr, "html_url")) is { } url && Match(PullUrl, url) is { } m ? m.Groups[1].Value : null;
+
+	// A post's text with the links its PR text wrote from the repo root made to resolve from docs/blogs/ (issue #51).
+	//
+	// A relative link target outside code that doesn't resolve from docs/blogs/ is read from the repo root, or from docs/blogs/ when it
+	// starts with "../". So is a reference definition's destination. A file under docs/ is then linked relative to docs/blogs/, which GitHub
+	// and the Pages site both resolve; anything else is the file on GitHub's main branch (repoUrl), its raw file for an image, or relative to
+	// docs/blogs/ when there's no repoUrl. A target holding a backslash escape or an angle bracket is left as written, for
+	// check-blog-posts.sh to fail. RenderPost runs SanitizeMarkdown first, which writes an angle-bracket destination bare. Code is left as written:
+	// fenced code, raw HTML and indented code, read by CommonMark (ScanBlocks), and each code span, which can wrap onto the next lines of its
+	// paragraph. A paragraph ends at a blank line or code, so a backtick still open there opens no span. check-blog-posts.sh's prose()
+	// reads indented code only where no paragraph is open; a post holds no other kind, because SanitizeMarkdown fences every code block in
+	// the PR text. The PR description check stops the rest before the merge: an ADR path that names no record, any repo-relative ADR link
+	// or path wherever the PR text writes it, and any other relative ADR link that doesn't resolve from docs/blogs/.
+	// Known gap, #86: TidyLines writes a tab in link syntax as "&#9;", after "]:" or before a title, and RepoLinks then reads the entity as
+	// part of the target, so it relinks it into a broken https link that the check skips. The fix belongs in TidyLines, not here.
+	public static string RepoLinks(string markdown, string root, string? repoUrl)
+	{
+		var lines = markdown.Split('\n');
+		HashSet<int> code = [];
+		List<CodeBlock> blocks = [];
+		ScanBlocks([.. lines], [], code, blocks);
+		code.UnionWith(blocks.Where(block => block.Kind == "indented").SelectMany(block => block.Lines));
+		List<string> written = [];
+		for (var i = 0; i < lines.Length;)
+		{
+			var end = i;
+			while (end < lines.Length && !code.Contains(end) && lines[end].Trim().Length > 0)
+				end++;
+			if (end == i)
+			{
+				written.Add(lines[i++]);
+				continue;
+			}
+			written.Add(RelinkParagraph(string.Join("\n", lines[i..end]), root, repoUrl));
+			i = end;
+		}
+		return string.Join("\n", written);
+	}
+
+	// The paragraph with each link target and definition destination outside code relinked. They are found in a copy with each code span
+	// blanked to as many spaces, so each sits where it does in the paragraph, and text either side of a span can't join into a link.
+	static string RelinkParagraph(string paragraph, string root, string? repoUrl)
+	{
+		var prose = PostCodeSpanOrEscape.Replace(paragraph, m => m.Groups[1].Success ? new string(' ', m.Length) : m.Value);
+		var openers = BracketPairs(prose);
+		var targets = PostLinkTarget.Matches(prose).Select(m => (Target: m.Groups[1], Image: IsImage(prose, openers, m.Index)))
+				.Concat(PostDefinition.Matches(prose).Select(m => (Target: m.Groups[1], Image: ImagePath.IsMatch(m.Groups[1].Value))))
+				.OrderBy(t => t.Target.Index);
+		StringBuilder written = new();
+		var done = 0;
+		foreach (var (target, image) in targets)
+		{
+			if (target.Index < done)
+				continue; // inside a definition's destination, which was relinked whole
+			written.Append(paragraph, done, target.Index - done).Append(Relink(target.Value, root, repoUrl, image));
+			done = target.Index + target.Length;
+		}
+		return written.Append(paragraph, done, paragraph.Length - done).ToString();
+	}
+
+	// Each "]" that closes a "[", mapped to that "[", in one pass: a "]" pairs with the latest "[" not yet paired, and one with none open
+	// pairs with nothing. A bracket a backslash escapes neither opens nor closes. A commit subject has no length bound, so this stays linear.
+	static Dictionary<int, int> BracketPairs(string prose)
+	{
+		Dictionary<int, int> pairs = [];
+		Stack<int> open = [];
+		for (var i = 0; i < prose.Length; i++)
+		{
+			if (prose[i] == '\\')
+				i++; // the escaped character, whatever it is
+			else if (prose[i] == '[')
+				open.Push(i);
+			else if (prose[i] == ']' && open.Count > 0)
+				pairs[i] = open.Pop();
+		}
+		return pairs;
+	}
+
+	// Whether the link whose text closes at close is an image: its text opens at the "[" that pairs with that "]", and a "!" no backslash
+	// escapes comes before it.
+	static bool IsImage(string prose, Dictionary<int, int> openers, int close) =>
+			openers.TryGetValue(close, out var open) && open > 0 && prose[open - 1] == '!' && !Escaped(prose, open - 1);
+
+	// Whether an odd run of backslashes comes before text[index].
+	static bool Escaped(string text, int index)
+	{
+		var run = 0;
+		while (index - run > 0 && text[index - run - 1] == '\\')
+			run++;
+		return run % 2 == 1;
+	}
+
+	// A target that resolves from docs/blogs/, or the target as written. A target the repo root names is relinked even when docs/blogs/
+	// holds a file of the same name; it's kept as written only when the root names nothing, as a sibling post's name doesn't. A backslash escape or an angle bracket in it means the path isn't
+	// the text written, so it's left as written, and check-blog-posts.sh fails it loudly rather than the post linking another file. An image
+	// is the file itself, raw, since GitHub's blob page for it is HTML. A NUL is left as written too: Path.GetFullPath throws on one. A
+	// relative result that reads as a scheme or a host ("javascript:x", a docs/blogs/ file named so) starts "./", so it stays a path: the
+	// Pages site writes a link's target as the href, and check-blog-posts.sh skips a scheme link.
+	static string Relink(string target, string root, string? repoUrl, bool image)
+	{
+		if (target.IndexOfAny(['\\', '<', '>', '\0']) >= 0)
+			return target;
+		var hash = target.IndexOf('#', StringComparison.Ordinal);
+		var (path, anchor) = hash < 0 ? (target, "") : (target[..hash], target[hash..]);
+		var blogs = Path.GetFullPath(Path.Combine(root, "docs", "blogs"));
+		if (path.Length == 0 || UrlScheme.IsMatch(path) || path.StartsWith("//", StringComparison.Ordinal)
+				|| (!path.StartsWith('/') && File.Exists(Path.Combine(blogs, path))
+					// The PR text writes paths from the repo root, so a root file wins: README.md is the repo's, not the blog index.
+					&& !Path.Exists(Path.Combine(root, path))))
+			return target;
+		var full = Path.GetFullPath(path.StartsWith("../", StringComparison.Ordinal) ? Path.Combine(blogs, path) : Path.Combine(root, path.TrimStart('/')));
+		var fromRoot = Path.GetRelativePath(Path.GetFullPath(root), full).Replace('\\', '/');
+		if (fromRoot == ".." || fromRoot.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(fromRoot))
+			return target; // outside the repo: nothing to resolve it to
+		if ((fromRoot.StartsWith("docs/", StringComparison.Ordinal) && File.Exists(full)) || repoUrl is null)
+		{
+			var relative = Path.GetRelativePath(blogs, full).Replace('\\', '/');
+			// A guard: GetRelativePath of a full path never starts with "//". Only the scheme test can be true here.
+			return (UrlScheme.IsMatch(relative) || relative.StartsWith("//", StringComparison.Ordinal) ? "./" : "") + relative + anchor;
+		}
+		return $"{repoUrl}/{(image ? "raw" : "blob")}/main/{fromRoot}{anchor}";
+	}
+
 	// A "#" run at the end of a setext heading's text, after a space or as all of it, which an ATX heading would read as a closing sequence.
 	static readonly Regex SetextClosingLike = R(@"(^|[ \t])(#+[ \t]*)$");
 	// An ATX heading's closing sequence: a "#" run after a space or tab, or the whole of its text.
@@ -1916,7 +2072,7 @@ static class ReleasePost
 	}
 
 	public static string RenderPost(JsonNode? pr, string titleLine, string tag, string mergedDate, IReadOnlyList<JsonNode?> commits,
-			IReadOnlyList<JsonNode?> files, string? summary, string model)
+			IReadOnlyList<JsonNode?> files, string? summary, string model, string? root = null)
 	{
 		var number = Str(pr is JsonObject o && o.TryGetPropertyValue("number", out var n) ? n : throw new KeyNotFoundException("number"));
 		// A YAML double-quoted scalar: escape backslashes before quotes.
@@ -1955,7 +2111,7 @@ static class ReleasePost
 		sections.Add(RenderFiles(files));
 		// Jekyll runs Liquid over the page first, even inside code; raw keeps the text as written. The tags sit in HTML comments, so neither
 		// GitHub's view of the file nor the Pages site shows them.
-		return frontMatter + "<!-- {% raw %} -->\n" + WriteBody(sections) + "\n<!-- {% endraw %} -->\n";
+		return frontMatter + "<!-- {% raw %} -->\n" + WriteBody(sections, root, RepoUrlOf(pr)) + "\n<!-- {% endraw %} -->\n";
 	}
 
 	static readonly Regex LinkedPost = R(@"\]\(([^)]+\.md)\)");
@@ -2691,7 +2847,7 @@ static class ReleasePost
 		if (NoSummaryAuthors.Contains(author))
 			Log(log, $"::notice::PR #{prNumber} is by {author}; writing the post without an AI summary.");
 		else if (!string.IsNullOrEmpty(apiKey))
-			summary = RedactSummary(RequestSummary(apiKey, model, BuildPrompt(pr, commits, BuildDiff(files)), urlopen, log), root, log);
+			summary = RedactSummary(RequestSummary(apiKey, model, BuildPrompt(pr, commits, BuildDiff(files)), urlopen, log), root, log, RepoUrlOf(pr));
 		else
 			Log(log, "::notice::ANTHROPIC_API_KEY is not set; writing the post without an AI summary.");
 
@@ -2707,7 +2863,7 @@ static class ReleasePost
 				Log(log, $"Removed docs/blogs/{Path.GetFileName(oldPost)}");
 			}
 		}
-		WriteText(Path.Combine(blogDir, postName), RenderPost(pr, titleLine, tag, mergedDate, commits, files, summary, model));
+		WriteText(Path.Combine(blogDir, postName), RenderPost(pr, titleLine, tag, mergedDate, commits, files, summary, model, root));
 		Log(log, $"Wrote docs/blogs/{postName}");
 		UpdateBlogIndex(blogDir, mergedDate, titleLine, postName);
 		return (mergedDate, titleLine);

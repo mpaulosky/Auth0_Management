@@ -46,4 +46,20 @@ public sealed class ReleasePostTimingTests
 			ReleasePost.SanitizeMarkdown(text);
 			ReleasePost.RebaseReadmeLinks(text);
 		});
+
+	// RepoLinks reads the Commits section too, and a commit subject has no length bound. Each link's "]" has to find the "[" it pairs with,
+	// to tell an image: with no "[" before it ("](x " repeated), or many, nested or not, that has to stay one pass over the paragraph.
+	public static readonly TheoryData<int> LinkShapeIndexes = [0, 1, 2, 3];
+	static readonly Func<int, string>[] LinkShapes =
+	[
+		n => string.Concat(Enumerable.Repeat("](x ", n)),
+		n => new string('[', n) + string.Concat(Enumerable.Repeat("](x)", n)),
+		n => string.Concat(Enumerable.Repeat("![a](x) ", n)),
+		n => string.Concat(Enumerable.Repeat("\\[", n)) + string.Concat(Enumerable.Repeat("](x ", n)),
+	];
+
+	[Theory]
+	[MemberData(nameof(LinkShapeIndexes))]
+	public void RepoLinks_ManyLinkClosersInOneParagraph_StaysLinear(int shape) =>
+		AssertLinear(LinkShapes[shape], text => ReleasePost.RepoLinks(text, Path.GetTempPath(), "https://github.com/o/r"));
 }

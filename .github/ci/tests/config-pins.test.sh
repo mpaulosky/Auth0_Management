@@ -128,8 +128,11 @@ pin_sandcastle_dir() { unnamed .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"; }
 # ASCII letters, git grep -P only in a UTF-8 locale and .NET only the Kelvin sign, so the engines and locales disagreed
 # on text holding either (River's R1). Spelled this way, every class is ASCII in each of them. ReleasePost.EmailPattern
 # reads this pattern too.
-EMAIL_OUTSIDE_ALLOWLIST='[A-Za-z0-9._%+-]@(?!(?:[A-Za-z0-9-]+\.)*(?:[Gg][Ii][Tt][Hh][Uu][Bb]\.[Cc][Oo][Mm]|[Aa][Nn][Tt][Hh][Rr][Oo][Pp][Ii][Cc]\.[Cc][Oo][Mm]|[Ee][Vv][Ii][Ll]\.[Cc][Oo][Mm]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]\.(?:[Cc][Oo][Mm]|[Oo][Rr][Gg]|[Nn][Ee][Tt])|[A-Za-z0-9-]+\.(?:[Tt][Ee][Ss][Tt]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]|[Ii][Nn][Vv][Aa][Ll][Ii][Dd]|[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]))(?![A-Za-z0-9-]|\.[A-Za-z0-9]))[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9_])'
+EMAIL_OUTSIDE_ALLOWLIST='[A-Za-z0-9._%+-]@(?!(?:[A-Za-z0-9-]+\.)*(?:[Gg][Ii][Tt][Hh][Uu][Bb]\.[Cc][Oo][Mm]|[Aa][Nn][Tt][Hh][Rr][Oo][Pp][Ii][Cc]\.[Cc][Oo][Mm]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]\.(?:[Cc][Oo][Mm]|[Oo][Rr][Gg]|[Nn][Ee][Tt])|[A-Za-z0-9-]+\.(?:[Tt][Ee][Ss][Tt]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]|[Ii][Nn][Vv][Aa][Ll][Ii][Dd]|[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]))(?![A-Za-z0-9-]|\.[A-Za-z0-9]))[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9_])'
 pin_email() { unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.test.sh; }
+# readonly, so no later line (printf -v, read, a second definition) can change what pin_email reads, in either mode.
+readonly EMAIL_OUTSIDE_ALLOWLIST
+readonly -f pin_email
 
 # The forbidden-term pins: what no tracked file may name, but the files each one exempts.
 term_pins() {
@@ -428,12 +431,14 @@ result "listed matches an exact path" $?
 emails() {
   local scratch address
   scratch="$(mktemp -d)" || return 1
-  for address in someone@gmail.com a.b@outlook.com me@proton.me x@mail.example.co.uk; do
+  # evil.com is a registrable domain, so it's no example (#74): the hostile URL fixtures use the reserved evil.example.
+  for address in someone@gmail.com a.b@outlook.com me@proton.me x@mail.example.co.uk user@evil.com x@ssh.evil.com \
+    a@Qithub.com; do
     planted "$scratch/${address//[@.]/-}" pin_email docs/notes.md "Contact $address."
     result "pin_email fails on $address" "$((! $?))"
   done
   for address in 12345+someone@users.noreply.github.com noreply@anthropic.com dev@example.com ops@git.example.com \
-    a@b.example.test; do
+    a@b.example.test user@evil.example; do
     planted "$scratch/${address//[@.+]/-}" pin_email docs/notes.md "Contact $address."
     result "pin_email passes on $address" $?
   done
@@ -473,6 +478,127 @@ emails() {
   rm -rf "$scratch"
 }
 emails
+# The allowlist is GitHub's and Anthropic's domains and the reserved example names (RFC 2606, RFC 6761) and nothing else, so a
+# registrable domain such as evil.com, which anyone can own, can't be added to it unseen (#74). The whole pattern is checked,
+# not just the allowlist's group, as an edit anywhere in it changes which addresses pass: it must be EMAIL_PREFIX, the reviewed
+# lower-case ALLOWED_DOMAINS with each letter spelled in both cases, and EMAIL_SUFFIX.
+# An edit to EMAIL_PREFIX or EMAIL_SUFFIX changes which addresses pass as surely as one to ALLOWED_DOMAINS, so it needs the
+# same security review.
+ALLOWED_DOMAINS='github\.com|anthropic\.com|example\.(?:com|org|net)|[A-Za-z0-9-]+\.(?:test|example|invalid|localhost)'
+EMAIL_PREFIX='[A-Za-z0-9._%+-]@(?!(?:[A-Za-z0-9-]+\.)*(?:'
+EMAIL_SUFFIX=')(?![A-Za-z0-9-]|\.[A-Za-z0-9]))[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9_])'
+# encase <text>: the text with each a-z letter outside a [...] bracket expression written as [Xx]. The letters are mapped
+# through two fixed strings, with no case conversion, tr or sed range, so no locale changes its output (a Turkish one would
+# upper-case i to the dotted İ, U+0130).
+encase() {
+  local LC_ALL=C text="$1" out="" char before i in_bracket=false
+  local upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ lower=abcdefghijklmnopqrstuvwxyz
+  for ((i = 0; i < ${#text}; i++)); do
+    char="${text:i:1}"
+    if [[ $in_bracket == true ]]; then
+      out+="$char"
+      [[ "$char" != "]" ]] || in_bracket=false
+    elif [[ "$char" == "[" ]]; then
+      out+="$char"
+      in_bracket=true
+    elif [[ "$lower" == *"$char"* ]]; then
+      before="${lower%%"$char"*}"
+      out+="[${upper:${#before}:1}$char]"
+    else
+      out+="$char"
+    fi
+  done
+  printf '%s' "$out"
+}
+# allowlist_case <name> <pattern> <expected status>: whether the pattern is exactly the one ALLOWED_DOMAINS makes.
+allowlist_case() {
+  local status=0
+  [[ "$2" == "$EMAIL_PREFIX$(encase "$ALLOWED_DOMAINS")$EMAIL_SUFFIX" ]] || status=1
+  [[ $status == "$3" ]]
+  result "$1" $?
+}
+allowlist_cases() {
+  allowlist_case "pin_email's allowlist names only GitHub, Anthropic and the reserved example domains" "$EMAIL_OUTSIDE_ALLOWLIST" 0
+  allowlist_case "the allowlist check fails when evil.com is added back" \
+    "${EMAIL_OUTSIDE_ALLOWLIST/'[Aa][Nn]'/'[Ee][Vv][Ii][Ll]\.[Cc][Oo][Mm]|[Aa][Nn]'}" 1
+  allowlist_case "the allowlist check fails when a provider's domain is added" \
+    "${EMAIL_OUTSIDE_ALLOWLIST/'[Ee][Xx][Aa][Mm][Pp][Ll][Ee]\.(?:'/'[Gg][Mm][Aa][Ii][Ll]\.[Cc][Oo][Mm]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]\.(?:'}" 1
+  allowlist_case "the allowlist check fails when a reserved name is widened to any domain" \
+    "${EMAIL_OUTSIDE_ALLOWLIST/'[Ii][Nn][Vv][Aa][Ll][Ii][Dd]'/'[Ii][Nn][Vv][Aa][Ll][Ii][Dd]|[A-Za-z]+'}" 1
+  allowlist_case "the allowlist check fails on a pattern it can't read" "[A-Za-z0-9._%+-]@x\.com" 1
+  # Edits outside the allowlist's group change which addresses pass too, so the check reads the whole pattern.
+  allowlist_case "the allowlist check fails on a second allowlist group after the first" \
+    "${EMAIL_OUTSIDE_ALLOWLIST/')(?![A-Za-z0-9-]|\.[A-Za-z0-9]))'/')(?![A-Za-z0-9-]|\.[A-Za-z0-9]))(?!(?:[A-Za-z0-9-]+\.)*(?:[Gg][Mm][Aa][Ii][Ll]\.[Cc][Oo][Mm])(?![A-Za-z0-9-]|\.[A-Za-z0-9]))'}" 1
+  allowlist_case "the allowlist check fails on a lookahead before the allowlist group" \
+    "${EMAIL_OUTSIDE_ALLOWLIST/'@(?!'/'@(?![Gg]mail\.com)(?!'}" 1
+  allowlist_case "the allowlist check fails on a lookahead in the top-level domain" \
+    "${EMAIL_OUTSIDE_ALLOWLIST/'\.[A-Za-z]{2,}(?!'/'\.(?![Cc][Oo][Mm])[A-Za-z]{2,}(?!'}" 1
+  allowlist_case "the allowlist check fails when a letter's class holds another upper-case letter ([Qg])" \
+    "${EMAIL_OUTSIDE_ALLOWLIST/'[Gg][Ii]'/'[Qg][Ii]'}" 1
+  allowlist_case "the allowlist check fails when a letter's class holds another allowed letter ([Eg])" \
+    "${EMAIL_OUTSIDE_ALLOWLIST/'[Gg][Ii]'/'[Eg][Ii]'}" 1
+  allowlist_case "the allowlist check fails when the end-of-domain boundary is deleted" \
+    "${EMAIL_OUTSIDE_ALLOWLIST/'(?![A-Za-z0-9-]|\.[A-Za-z0-9])'/}" 1
+}
+allowlist_cases
+# ReleasePost reads the pattern from pin_email's one-line definition and the file's one assignment of the variable it names,
+# so pin_email reads EMAIL_OUTSIDE_ALLOWLIST alone and the file assigns it once, for bash and ReleasePost to read the same one.
+# reads_allowlist <declare -f output>: whether the function's body is that one unmatched call.
+# shellcheck disable=SC2016 # the $ is the point: the call as the function's text holds it, not an expansion
+PIN_EMAIL_CALL='unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.test.sh'
+reads_allowlist() {
+  local lines
+  mapfile -t lines <<< "$1"
+  [[ ${#lines[@]} == 4 && "${lines[1]}" == "{ " && "${lines[3]}" == "}" && "${lines[2]#"${lines[2]%%[! ]*}"}" == "$PIN_EMAIL_CALL" ]]
+}
+# assigned_once <file>: whether the file assigns EMAIL_OUTSIDE_ALLOWLIST exactly once.
+assigned_once() {
+  # shellcheck disable=SC2016 # the $ is a character the name mustn't follow, not an expansion
+  [[ "$(grep -cE '(^|[^$A-Za-z_])EMAIL_OUTSIDE_ALLOWLIST\+?=' "$1")" == 1 ]]
+}
+pin_email_definition() {
+  local twice
+  reads_allowlist "$(declare -f pin_email)"
+  result "pin_email reads EMAIL_OUTSIDE_ALLOWLIST and exempts only this file" $?
+  # A stub of pin_email as declare -f prints it, reading another variable.
+  reads_allowlist "pin_email () "$'\n{ \n    unmatched "$EMAIL_OTHER" .github/ci/tests/config-pins.test.sh\n}'
+  result "the pin_email definition check fails when it reads another variable" "$((! $?))"
+  assigned_once "${BASH_SOURCE[0]}"
+  result "config-pins.test.sh assigns EMAIL_OUTSIDE_ALLOWLIST once" $?
+  twice="$(mktemp)" || {
+    result "the assignment check fails on a second assignment" 1
+    return
+  }
+  {
+    cat "${BASH_SOURCE[0]}"
+    # Written in two parts, so this line isn't an assignment the check counts in this file.
+    printf '%s+=%s\n' EMAIL_OUTSIDE_ALLOWLIST "'|[Gg][Mm][Aa][Ii][Ll]'"
+  } > "$twice"
+  assigned_once "$twice"
+  result "the assignment check fails on a second assignment" "$((! $?))"
+  rm -f "$twice"
+  # Both are readonly from their definition, so no later line can change what pin_email reads, in either mode.
+  local status=0
+  [[ "$(declare -p EMAIL_OUTSIDE_ALLOWLIST)" == "declare -r "* ]] || status=1
+  result "EMAIL_OUTSIDE_ALLOWLIST is readonly" "$status"
+  status=0
+  grep -qxF "declare -fr pin_email" <<< "$(readonly -f)" || status=1
+  result "pin_email is readonly" "$status"
+  status=0
+  (
+    printf -v EMAIL_OUTSIDE_ALLOWLIST '%s' x 2> /dev/null
+    [[ "$EMAIL_OUTSIDE_ALLOWLIST" == "$EMAIL_PREFIX$(encase "$ALLOWED_DOMAINS")$EMAIL_SUFFIX" ]]
+  ) || status=1
+  result "a later printf -v leaves EMAIL_OUTSIDE_ALLOWLIST the reviewed pattern" "$status"
+  status=0
+  (
+    # shellcheck disable=SC2329 # never called: the point is that defining it fails
+    pin_email() { :; }
+    reads_allowlist "$(declare -f pin_email)"
+  ) 2> /dev/null || status=1
+  result "a second pin_email definition leaves the first in place" "$status"
+}
+pin_email_definition
 
 # Without a C.UTF-8 locale, git grep falls back to C and every UTF-8 leg above passes without testing anything. CI has one,
 # so there a missing one fails; a machine without one (macOS, Alpine, Git Bash) skips with a note, so the pre-push hook

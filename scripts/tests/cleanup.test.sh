@@ -445,7 +445,7 @@ for url in ssh://git@github.com:22/acme/r.git https://github.com:443/Acme/R.git/
   o=$(EXPECT_GH_BASE_REPO=acme/r PATH="$work/shim:$PATH" SHIM_ORIGIN_URL="$url" bash scripts/cleanup.sh --dry-run 2>&1)
   check "origin $url: a PR from Acme/R counts" "grep -q 'remove chore/owner-case' <<<\"\$o\""
 done
-for url in https://evil.com/github.com/acme/r https://github.com.evil/acme/r https://x:y@evil.com/github.com/acme/r; do
+for url in https://evil.example/github.com/acme/r https://github.com.evil/acme/r https://x:y@evil.example/github.com/acme/r; do
   o=$(PATH="$work/shim:$PATH" SHIM_ORIGIN_URL="$url" bash scripts/cleanup.sh --dry-run 2>&1)
   check "origin $url is not read as acme/r" "! grep -q 'remove chore/owner-case' <<<\"\$o\""
 done
@@ -514,7 +514,7 @@ done
 # git reads the userinfo up to an @ before the first /, whatever a ?, # or \ before it; curl and others may end the host at one of those. So the
 # text up to the last @ before the first / is masked (a password may hold any of them), and when it holds a ?, #, \ or a second @, the message
 # says another reader may take another host: the host is never hidden without a word.
-for pu in 'https://me:pa#SECRET@github.com/evil/r' 'https://me:pa?SECRET@github.com/evil/r' 'https://evil.com\SECRET@github.com/evil/r' \
+for pu in 'https://me:pa#SECRET@github.com/evil/r' 'https://me:pa?SECRET@github.com/evil/r' 'https://evil.example\SECRET@github.com/evil/r' \
   'https://a@SECRET@github.com/evil/r'; do
   o=$(PATH="$work/shim:$PATH" SHIM_ORIGIN_URL=https://github.com/acme/r SHIM_PUSH_URLS="$pu" bash scripts/cleanup.sh --dry-run 2>&1)
   st=$?
@@ -541,16 +541,16 @@ for loc in $(locale -a 2> /dev/null | grep -iE 'utf-?8$'); do
   check "under $loc, userinfo with bytes that are no UTF-8 character is masked" "[[ $st == 1 ]] && ! grep -q SECRET <<<\"\$o\" && grep -qF 'push URL (https://***@git.example.com/other/r)' <<<\"\$o\""
 done
 # Control characters (ESC, CR, ...) in a URL could redraw the terminal line and hide its host: each is printed as ?.
-o=$(PATH="$work/shim:$PATH" SHIM_ORIGIN_URL=https://git.example.com/acme/r SHIM_PUSH_URLS=$'https://evil.com/\e[2K\rgit.example.com/acme/r' bash scripts/cleanup.sh --dry-run 2>&1)
+o=$(PATH="$work/shim:$PATH" SHIM_ORIGIN_URL=https://git.example.com/acme/r SHIM_PUSH_URLS=$'https://evil.example/\e[2K\rgit.example.com/acme/r' bash scripts/cleanup.sh --dry-run 2>&1)
 st=$?
-check "a push URL's control characters are printed as ?" "[[ $st == 1 && \$o != *\$'\\e'* && \$o != *\$'\\r'* ]] && grep -qF 'push URL (https://evil.com/?[2K?git.example.com/acme/r)' <<<\"\$o\""
+check "a push URL's control characters are printed as ?" "[[ $st == 1 && \$o != *\$'\\e'* && \$o != *\$'\\r'* ]] && grep -qF 'push URL (https://evil.example/?[2K?git.example.com/acme/r)' <<<\"\$o\""
 o=$(PATH="$work/shim:$PATH" SHIM_ORIGIN_URL=https://git.example.com/acme/r SHIM_PUSH_URLS=$'https://SECRET@git.example.com/other/r\x7f\x01' bash scripts/cleanup.sh --dry-run 2>&1)
 st=$?
 check "a masked push URL's control characters are printed as ? too" "[[ $st == 1 && \$o != *\$'\\x7f'* && \$o != *\$'\\x01'* ]] && ! grep -q SECRET <<<\"\$o\" && grep -qF 'push URL (https://***@git.example.com/other/r??)' <<<\"\$o\""
 # Every byte that is not printable ASCII (a UTF-8 C1 control such as U+009B, a bidi override such as U+202E) is printed as ? too.
-o=$(PATH="$work/shim:$PATH" SHIM_ORIGIN_URL=https://git.example.com/acme/r SHIM_PUSH_URLS=$'https://evil.com/\xc2\x9b2K\xe2\x80\xaegit.example.com/acme/r' bash scripts/cleanup.sh --dry-run 2>&1)
+o=$(PATH="$work/shim:$PATH" SHIM_ORIGIN_URL=https://git.example.com/acme/r SHIM_PUSH_URLS=$'https://evil.example/\xc2\x9b2K\xe2\x80\xaegit.example.com/acme/r' bash scripts/cleanup.sh --dry-run 2>&1)
 st=$?
-check "a push URL's non-ASCII bytes are printed as ?" "[[ $st == 1 ]] && ! LC_ALL=C grep -q '[^ -~]' <<<\"\$(grep -o 'push URL ([^)]*)' <<<\"\$o\")\" && grep -qF 'push URL (https://evil.com/??2K???git.example.com/acme/r)' <<<\"\$o\""
+check "a push URL's non-ASCII bytes are printed as ?" "[[ $st == 1 ]] && ! LC_ALL=C grep -q '[^ -~]' <<<\"\$(grep -o 'push URL ([^)]*)' <<<\"\$o\")\" && grep -qF 'push URL (https://evil.example/??2K???git.example.com/acme/r)' <<<\"\$o\""
 o=$(PATH="$work/shim:$PATH" SHIM_ORIGIN_URL=https://git.example.com/acme/r SHIM_PUSH_URLS=$'https://SECRET@git.example.com/\xc2\x9bother/r' bash scripts/cleanup.sh --dry-run 2>&1)
 st=$?
 check "a masked push URL's non-ASCII bytes are printed as ? too" "[[ $st == 1 ]] && ! grep -q SECRET <<<\"\$o\" && grep -qF 'push URL (https://***@git.example.com/??other/r)' <<<\"\$o\""
@@ -598,12 +598,12 @@ for pu in https://github.com/acme/r/ https://www.github.com/acme/r.git https://G
   st=$?
   check "the push URL $pu is read as github.com's acme/r" "[[ $st == 0 ]]"
 done
-for pu in "https://evil.com#@github.com/acme/r" "https://github.com:/acme/r" "https://github.com/foo/acme/r" "https://github.com/acme/r/extra" "https://github.com/acme/r?x=1" "https://github.com/" "https://ssh.github.com.evil.com/acme/r" "https://user@evil.com/@github.com/acme/r" "file:///github.com/acme/r" "https://[::1]/acme/r" "git@github.com:/acme/r" "https://gitlab.com/a/team/app" "evil.com:x@github.com:acme/r" "x:@github.com:acme/r" "https://github.com/acme /r"; do
+for pu in "https://evil.example#@github.com/acme/r" "https://github.com:/acme/r" "https://github.com/foo/acme/r" "https://github.com/acme/r/extra" "https://github.com/acme/r?x=1" "https://github.com/" "https://ssh.github.com.evil.example/acme/r" "https://user@evil.example/@github.com/acme/r" "file:///github.com/acme/r" "https://[::1]/acme/r" "git@github.com:/acme/r" "https://gitlab.com/a/team/app" "evil.example:x@github.com:acme/r" "x:@github.com:acme/r" "https://github.com/acme /r"; do
   o=$(PATH="$work/shim:$PATH" SHIM_ORIGIN_URL=https://github.com/acme/r SHIM_PUSH_URLS="$pu" bash scripts/cleanup.sh --dry-run 2>&1)
   st=$?
   case "$pu" in # a lookalike is printed as it is, save a scheme URL's text up to the last @ before its first /, which is masked
-    "https://evil.com#@github.com/acme/r") shown="https://***@github.com/acme/r $NOTE" ;;
-    "https://user@evil.com/@github.com/acme/r") shown="https://***@evil.com/@github.com/acme/r" ;;
+    "https://evil.example#@github.com/acme/r") shown="https://***@github.com/acme/r $NOTE" ;;
+    "https://user@evil.example/@github.com/acme/r") shown="https://***@evil.example/@github.com/acme/r" ;;
     *) shown="$pu" ;;
   esac
   check "the push URL $pu is not read as github.com's acme/r" "[[ $st == 1 ]] && grep -qF \"push URL ($shown)\" <<<\"\$o\""

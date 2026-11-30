@@ -229,6 +229,18 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.33">v0.0.33</a></td>
+                <td>2026-11-30</td>
+                <td>fix(config-pins): Drop evil.com from the email allowlist, and use the reserved evil.example</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-97-fix-config-pins-drop-evil-com-from-the-email-allowlist-and-use-the-reserved-evil-example.md">Post</a></td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.32">v0.0.32</a></td>
+                <td>2026-11-30</td>
+                <td>fix(release): Keep a PR&#x27;s text from breaking its release post&#x27;s checks</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-55-fix-release-keep-a-pr-s-text-from-breaking-its-release-post-s-checks.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.31">v0.0.31</a></td>
                 <td>2026-11-30</td>
                 <td>fix(security-audit): Report dismissed alerts, and find any the baseline doesn&#x27;t list</td>
@@ -276,18 +288,6 @@
                 <td>feat(hooks): Run the Node test suites before a push, as CI does</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-61-feat-hooks-run-the-node-test-suites-before-a-push-as-ci-does.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.23">v0.0.23</a></td>
-                <td>2026-11-30</td>
-                <td>fix(ci): Give RELEASE_PR_PAT only to the step that pushes (#49)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-59-fix-ci-give-release-pr-pat-only-to-the-step-that-pushes-49.md">Post</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.22">v0.0.22</a></td>
-                <td>2026-11-30</td>
-                <td>fix(ci): Harden the workflows, pins and .gitignore from River&#x27;s audit</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-50-fix-ci-harden-the-workflows-pins-and-gitignore-from-river-s-audit.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,22 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.33</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-97-fix-config-pins-drop-evil-com-from-the-email-allowlist-and-use-the-reserved-evil-example.md">fix(config-pins): Drop evil.com from the email allowlist, and use the reserved evil.example</a></h3>
+              <p class="post-excerpt">pin_email&#x27;s allowlist named evil.com, a real, registrable domain. Any address at it, or at a subdomain of it, passed the email pin and the release post&#x27;s summary redaction, which reads the same…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/97">PR #97</a></p>
+            </article>
+          </li>
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.32</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-55-fix-release-keep-a-pr-s-text-from-breaking-its-release-post-s-checks.md">fix(release): Keep a PR&#x27;s text from breaking its release post&#x27;s checks</a></h3>
+              <p class="post-excerpt">A release post copies its PR&#x27;s title, description and commit subjects. When that text breaks the repo&#x27;s own checks, the post fails its blog PR after the PR has merged. Then every release run fails…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/55">PR #55</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.31</span></p>
@@ -360,22 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-61-feat-hooks-run-the-node-test-suites-before-a-push-as-ci-does.md">feat(hooks): Run the Node test suites before a push, as CI does</a></h3>
               <p class="post-excerpt">The pre-push hook didn&#x27;t run the Node suites in .github/scripts/tests/.test.mjs. pr-automerge.test.mjs has 414 tests, so a change that broke them passed locally and failed only in CI&#x27;s *Auto-merge…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/61">PR #61</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.23</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-59-fix-ci-give-release-pr-pat-only-to-the-step-that-pushes-49.md">fix(ci): Give RELEASE_PR_PAT only to the step that pushes (#49)</a></h3>
-              <p class="post-excerpt">Only the step that pushes now gets RELEASE_PR_PAT. Before this, the release job (the tag push), the docs job (the blog branch) and the backfill job (the backfill branch) each checked out with the…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/59">PR #59</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.22</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-50-fix-ci-harden-the-workflows-pins-and-gitignore-from-river-s-audit.md">fix(ci): Harden the workflows, pins and .gitignore from River&#x27;s audit</a></h3>
-              <p class="post-excerpt">Part of #10. This PR does the repo changes from River&#x27;s baseline audit. Two items are split out because each one is risky or depends on a setting, as described below.</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/50">PR #50</a></p>
             </article>
           </li>
         </ul>

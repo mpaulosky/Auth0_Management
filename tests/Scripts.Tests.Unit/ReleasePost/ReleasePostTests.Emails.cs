@@ -368,14 +368,21 @@ public sealed partial class ReleasePostTests
 	// RedactSummary checks the summary as SummaryAsWritten writes it, so that has to be what RenderPost writes: the same ## Summary section, and
 	// the same card when the summary has a paragraph for it (Mal's review). The PR text around it holds what TidyLines and the sanitizer read
 	// across lines: an open backtick, a tab beside "*" and a reference definition.
+	// The summary is relinked as the rest of the post is (#51), so SummaryAsWritten, given the repo's root and URL, relinks it too: inline
+	// links, an image, a reference definition, one on the next line, and a link that already resolves from docs/blogs/.
 	[Fact]
 	public void SummaryAsWritten_AnyPrText_WritesTheSummaryAsRenderPostDoes()
 	{
+		var root = MakeRepo(tmp);
+		Write(Path.Join(root, "src", "A.cs"), "class A;\n");
+		Write(Path.Join(root, "docs", "adr", "0004-a-record.md"), "# ADR 0004\n");
 		string[] summaries =
 		[
 			"Adds a dark theme.", "Write *\tto dev@example.com*s inbox.", "Write **\tto x**s inbox.\n\nMore.", "Open `tick\n\nNext `one`.",
 			"[x]: https://example.com/a \"t\"\n\nSee [x].", "# Heading\n\nText\twith a tab.", "- item\t*\n- two", "{% raw %} and {{ x }}", "Ends {% endraw %} early.", "```\nfence",
 			"<!-- open\n\nText.", "Tabs\t\tend\t",
+			"See [the code](src/A.cs).", "See ![i](src/a.png) and [d](docs/" + "adr/0004-a-record.md).", "[c]: src/A.cs\n\nSee [c].",
+			"See [c].\n\n[c]:\n  src/A.cs \"t\"", "Already [ok](../" + "adr/0004-a-record.md).",
 		];
 		string[] bodies = ["Body.", "Open `tick", "*\tstar", "[ref]: https://example.com/r \"t\"", "```\nopen fence", "<!-- open", ""];
 		string[] titles = ["T", "fix: open `tick", "T *\tx", "[r]: x"];
@@ -383,17 +390,17 @@ public sealed partial class ReleasePostTests
 		List<string> failures = [];
 		foreach (var summary in summaries)
 		{
-			var written = ReleasePost.SummaryAsWritten(summary);
+			var written = ReleasePost.SummaryAsWritten(summary, root, "https://github.com/o/r");
 			var paragraph = ReleasePost.FirstParagraph(ReleasePost.Section(written, "Summary")).Length > 0;
 			for (var i = 0; i < bodies.Length; i++)
 			{
-				var pr = new JsonObject { ["number"] = 7, ["body"] = bodies[i] };
+				var pr = new JsonObject { ["number"] = 7, ["html_url"] = "https://github.com/o/r/pull/7", ["body"] = bodies[i] };
 				var commits = Many(new JsonArray(subjects.Select(subject => (JsonNode?)new JsonObject
 				{
 					["sha"] = "abc1234def",
 					["commit"] = new JsonObject { ["message"] = $"{subject} {i}" },
 				}).ToArray()).ToJsonString());
-				var post = ReleasePost.RenderPost(pr, titles[i % titles.Length], "v1.2.3", "2026-09-26", commits, [], summary, "m");
+				var post = ReleasePost.RenderPost(pr, titles[i % titles.Length], "v1.2.3", "2026-09-26", commits, [], summary, "m", root);
 				if (ReleasePost.Section(post, "Summary").TrimEnd() != ReleasePost.Section(written, "Summary").TrimEnd())
 					failures.Add($"section: {summary} / {bodies[i]}");
 				if (paragraph && ReleasePost.PostExcerpt(post) != ReleasePost.PostExcerpt(written))
@@ -401,6 +408,55 @@ public sealed partial class ReleasePostTests
 			}
 		}
 		Assert.Empty(failures);
+	}
+
+	// A summary's repo-relative link is relinked, the summary is kept (pin_email reads the relinked text and finds no address), and the post
+	// passes the real check-blog-posts.sh, pin_email included.
+	[Fact]
+	public async Task Run_SummaryWithARepoRelativeLink_IsRelinkedAndPassesTheChecks()
+	{
+		MakeRepo(tmp);
+		CopyEmailPin(tmp);
+		Write(Path.Join(tmp, "src", "A.cs"), "class A;\n");
+
+		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf("See [the code](src/A.cs) and [c].\n\n[c]:\nsrc/A.cs"));
+		var summary = SummarySection(PostText(tmp));
+
+		Assert.DoesNotContain("::warning::", output);
+		Assert.Contains($"[the code](https://github.com/{Repo}/blob/main/src/A.cs)", summary);
+		Assert.Contains($"[c]:\nhttps://github.com/{Repo}/blob/main/src/A.cs", summary);
+		Assert.Equal(ReleasePost.Section(ReleasePost.SummaryAsWritten(
+				"See [the code](src/A.cs) and [c].\n\n[c]:\nsrc/A.cs", tmp, $"https://github.com/{Repo}"), "Summary").TrimEnd(),
+				ReleasePost.Section(PostText(tmp), "Summary").TrimEnd());
+
+		var start = new ProcessStartInfo("bash", [global::Repo.Path(".github", "ci", "check-blog-posts.sh"), tmp])
+		{
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+		};
+		using var run = Process.Start(start)!;
+		var stdout = run.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+		var stderr = run.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+		await run.WaitForExitAsync(TestContext.Current.CancellationToken);
+		Assert.True(run.ExitCode == 0, $"check-blog-posts.sh exited {run.ExitCode}:\n{await stdout}{await stderr}");
+	}
+
+	// pin_email reads the summary relinked, as the post holds it: a relinked link carries the repo's URL, taken from the PR's html_url, so an
+	// address in that URL (made up here; GitHub's logins hold no "@") shows only once the summary is relinked. It's found, and the summary
+	// dropped, rather than published.
+	[Fact]
+	public void Run_SummaryWhoseRelinkedLinkHoldsAnAddress_IsDropped()
+	{
+		MakeRepo(tmp);
+		CopyEmailPin(tmp);
+		Write(Path.Join(tmp, "src", "A.cs"), "class A;\n");
+		var gh = new FakeGitHub();
+		gh.Pulls[42]["html_url"] = $"https://github.com/{Outside}/r/pull/42";
+
+		var output = Run(tmp, gh, apiKey: "sk-test", urlopen: SummaryOf("See [the code](src/A.cs)."));
+
+		Assert.Contains("::warning::The AI summary still holds an email address once sanitized; writing the post without it.", output);
+		Assert.DoesNotContain("## Summary", PostText(tmp));
 	}
 
 	[Fact]
