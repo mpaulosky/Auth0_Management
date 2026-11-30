@@ -387,7 +387,7 @@ grep_failures
 # The ADR and plan exemptions, on scratch repos: each of the four pins above passes on just the files it lists, and
 # still fails on any other file naming its word, a new ADR or another plan included.
 # planted <scratch> <pin function> <path> <text>: the pin's exit with only <path>, holding <text>, tracked in a new
-# repo under <scratch>.
+# repo under <scratch>. 1 is a hit and 2 a failed grep, so a case that expects a hit scores $? != 1, not ! $? (#94).
 planted() {
   local repo="$1/$2-${3//\//-}"
   mkdir -p "$repo/$(dirname "$3")"
@@ -458,7 +458,7 @@ exemptions() {
       "$BACKFILL_11/gh/rest.repos_o_app_pulls_2_files?per_page=100.json" \
       "$RELEASE_08/gh/rest.repos_o_app_pulls_7_files?per_page=100.json" "${others[@]}"; do
       planted "$scratch" "$pin" "$path" "We dropped $word."
-      result "$pin still fails on $path naming $word" "$((! $?))"
+      result "$pin still fails on $path naming $word" "$(($? != 1))"
     done
     for path in "${exempt[@]}"; do
       planted "$scratch" "$pin" "$path" "We dropped $word."
@@ -480,12 +480,12 @@ widened() {
   for path in "${SANDCASTLE_LOWER_EXEMPT[@]}" .github/scripts/tests/pr-automerge.test.mjs \
     .github/ci/tests/check-blog-posts.test.sh tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Sections.cs; do
     planted "$scratch" pin_sandcastle "$path" "We dropped Sandcastle."
-    result "pin_sandcastle still fails on $path naming Sandcastle" "$((! $?))"
+    result "pin_sandcastle still fails on $path naming Sandcastle" "$(($? != 1))"
   done
   for path in .github/scripts/tests/pr-automerge.test.mjs .github/ci/tests/check-blog-posts.test.sh \
     tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Sections.cs; do
     planted "$scratch" pin_sandcastle_i "$path" "It held sandcastle:needs-human PRs."
-    result "pin_sandcastle_i fails on $path naming sandcastle:needs-human" "$((! $?))"
+    result "pin_sandcastle_i fails on $path naming sandcastle:needs-human" "$(($? != 1))"
   done
   rm -rf "$scratch"
 }
@@ -510,7 +510,7 @@ emails() {
   for address in someone@gmail.com a.b@outlook.com me@proton.me x@mail.example.co.uk user@evil.com x@ssh.evil.com \
     a@Qithub.com; do
     planted "$scratch/${address//[@.]/-}" pin_email docs/notes.md "Contact $address."
-    result "pin_email fails on $address" "$((! $?))"
+    result "pin_email fails on $address" "$(($? != 1))"
   done
   for address in 12345+someone@users.noreply.github.com noreply@anthropic.com dev@example.com ops@git.example.com \
     a@b.example.test user@evil.example; do
@@ -525,7 +525,7 @@ emails() {
     for ending in $'\xe8\xaf\xb7' $'\xc3\xa9' $'\xe3\x81\xae' -x " x"; do
       name="$locale-$(printf '%s' "$ending" | od -An -tx1 | tr -d ' \n')"
       LC_ALL="$locale" planted "$scratch/$name" pin_email docs/notes.md "Contact someone@gmail.com${ending}."
-      result "pin_email fails on an address followed by \"$ending\" under LC_ALL=$locale" "$((! $?))"
+      result "pin_email fails on an address followed by \"$ending\" under LC_ALL=$locale" "$(($? != 1))"
     done
     for ending in _x 1; do
       LC_ALL="$locale" planted "$scratch/$locale-$ending" pin_email docs/notes.md "Contact someone@gmail.com${ending}."
@@ -541,7 +541,7 @@ emails() {
       "someone@gmail.co"$'\xe2\x84\xaa'"_x"; do
       name="$locale-$(printf '%s' "$text" | od -An -tx1 | tr -d ' \n')"
       LC_ALL="$locale" planted "$scratch/$name" pin_email docs/notes.md "Contact ${text}."
-      result "pin_email fails on \"$text\" under LC_ALL=$locale" "$((! $?))"
+      result "pin_email fails on \"$text\" under LC_ALL=$locale" "$(($? != 1))"
     done
     for text in "dev@example.com"$'\xc5\xbf' "x@github.com"$'\xe2\x84\xaa' "x@gma"$'\xc5\xbf'"l.com" "x@gmai"$'\xe2\x84\xaa'".com" \
       "x@GitHub.COM" "x@Mail.Example.Test"; do
