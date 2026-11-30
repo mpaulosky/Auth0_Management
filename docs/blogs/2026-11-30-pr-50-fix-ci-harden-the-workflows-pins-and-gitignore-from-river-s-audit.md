@@ -60,11 +60,14 @@ risky or depends on a setting, as described below.
   - Email pin: no tracked file may hold an email address outside an **allowlist**: GitHub, Anthropic,
     `example.com/org/net`, the reserved `.test`, `.example`, `.invalid` and `.localhost`, and `evil.com`. `evil.com`
     is there for the hostile URL fixtures in `cleanup.test.sh` and the matching comment in `cleanup.sh`, such as
-    `https://user@evil.com/@github.com/acme/r`, which the pin would otherwise read as an address. The issue asked for
+    `https://user@evil.example/@github.com/acme/r`, which the pin would otherwise read as an address. The issue asked for
     a check that names the personal domain. The team records redact that domain, and a check that names it would
     publish it, so the allowlist names nothing personal and still catches that provider and any other. Planted cases
     show that gmail, outlook, proton and a lookalike `example.co.uk` fail, and that the noreply, bot and example
     addresses pass. If the maintainer prefers a check that names the domain, it's a one-line change.
+    (Updated for [#74](https://github.com/mpaulosky/Auth0_Management/issues/74): `evil.com` is a registrable domain, so
+    the allowlist no longer names it. The fixtures use the reserved `evil.example` now, and the example URL above is
+    shown that way, since the pin checks this post too.)
 
 **Split out.** These are risky, so they're tracked in
 [#52](https://github.com/mpaulosky/Auth0_Management/issues/52) rather than growing this PR:
