@@ -366,7 +366,10 @@ listed() {
 }
 exemptions() {
   local scratch case pin word path fields exempt all=() others
-  scratch="$(mktemp -d)" || return 1
+  scratch="$(mktemp -d)" || {
+    result "exemptions could not make its scratch directory" 1
+    return 1
+  }
   # read -a splits each case on whitespace without globbing it, so a path holding *, ? or [ is the path, not a pattern.
   for case in "${EXEMPTION_CASES[@]}"; do
     read -r -d '' -a fields <<< "$case"
@@ -404,7 +407,10 @@ exemptions
 # only the case-blind pin exempts, and in the files that named it in lower case before #10 and no longer do.
 widened() {
   local scratch path
-  scratch="$(mktemp -d)" || return 1
+  scratch="$(mktemp -d)" || {
+    result "widened could not make its scratch directory" 1
+    return 1
+  }
   for path in "${SANDCASTLE_LOWER_EXEMPT[@]}" .github/scripts/tests/pr-automerge.test.mjs \
     .github/ci/tests/check-blog-posts.test.sh tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Sections.cs; do
     planted "$scratch" pin_sandcastle "$path" "We dropped Sandcastle."
@@ -430,7 +436,10 @@ result "listed matches an exact path" $?
 # The email pin: a personal provider's address fails, and GitHub's, a bot's and the reserved domains' pass.
 emails() {
   local scratch address
-  scratch="$(mktemp -d)" || return 1
+  scratch="$(mktemp -d)" || {
+    result "emails could not make its scratch directory" 1
+    return 1
+  }
   # evil.com is a registrable domain, so it's no example (#74): the hostile URL fixtures use the reserved evil.example.
   for address in someone@gmail.com a.b@outlook.com me@proton.me x@mail.example.co.uk user@evil.com x@ssh.evil.com \
     a@Qithub.com; do
