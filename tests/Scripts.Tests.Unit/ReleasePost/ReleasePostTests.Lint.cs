@@ -1,0 +1,215 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+
+namespace Baseline.Tests;
+
+// The release blog posts pass markdownlint (issue #48). PR text can break a rule the generator can fix without changing what renders:
+// trailing spaces (MD009), hard tabs (MD010), a line-start "#" that isn't a heading (MD018, MD020), and a heading's spacing or closing "#"s
+// (MD003, MD019, MD021). TidyLines and NestHeadings fix those; the last test runs the real markdownlint-cli2, under the repo's config, on a
+// post made from PR text that breaks each of them.
+public sealed partial class ReleasePostTests
+{
+	[Theory]
+	// MD009: one space, or a tab, is dropped; two or more spaces are a hard break, kept as exactly two.
+	[InlineData("a \nb", "a\nb")]
+	[InlineData("a\t\nb", "a\nb")]
+	[InlineData("a   \nb", "a  \nb")]
+	[InlineData("a  \nb", "a  \nb")]
+	[InlineData("a\n   \nb", "a\n\nb")]
+	[InlineData("> a \n>  \n> b", "> a\n>\n> b")]
+	// A ">" or list marker that continues a paragraph is text, not a container, so the spaces after it are a hard break and stay.
+	[InlineData("e\n    >      \n2) f", "e\n    >  \n2) f")]
+	[InlineData("d f\n  1.  \nx", "d f\n  1.  \nx")]
+	[InlineData("  e e\n    > 1. -  \n  2) f", "  e e\n    > 1. -  \n  2) f")]
+	// An empty list item that opens no paragraph is a blank line's worth of text, so its spaces go.
+	[InlineData("- a\n-  \n- b", "- a\n-\n- b")]
+	public void TidyLines_TrailingWhitespace_KeepsOnlyAHardBreak(string text, string expected) =>
+			Assert.Equal(expected, ReleasePost.TidyLines(text));
+
+	[Theory]
+	// MD010: a tab in a line's indentation or after its container markers is spaces to the next 4-column stop, as CommonMark reads it;
+	// any other tab is an entity, which renders as the tab it was.
+	[InlineData("-\tlist", "-   list")]
+	[InlineData("\t- nested", "    - nested")]
+	[InlineData(">\tquote", ">   quote")]
+	[InlineData("a\tb", "a&#9;b")]
+	[InlineData("- a\tb", "- a&#9;b")]
+	public void TidyLines_HardTabs_BecomeSpacesOrAnEntity(string text, string expected) =>
+			Assert.Equal(expected, ReleasePost.TidyLines(text));
+
+	[Theory]
+	// MD018, MD020: a "#" run that starts a line's text but isn't followed by a space is text, so a backslash keeps it text for markdownlint
+	// too. It renders the same.
+	[InlineData("#20 is the issue", "\\#20 is the issue")]
+	[InlineData("##hashtag", "\\##hashtag")]
+	[InlineData("#no closed#", "\\#no closed#")]
+	[InlineData("- #20 is the issue", "- \\#20 is the issue")]
+	[InlineData("> #20", "> \\#20")]
+	[InlineData("  #20", "  \\#20")]
+	[InlineData("text\n#20", "text\n\\#20")]
+	// Headings, an empty heading, text that's already escaped and a "#" later in the line are left alone.
+	[InlineData("## Heading", "## Heading")]
+	[InlineData("#", "#")]
+	[InlineData("\\#20", "\\#20")]
+	[InlineData("See #20", "See #20")]
+	public void TidyLines_LineStartHash_IsEscapedUnlessAHeading(string text, string expected) =>
+			Assert.Equal(expected, ReleasePost.TidyLines(text));
+
+	[Theory]
+	// A code span on one line keeps its text: a backslash in it is literal and its spaces are its text, so neither the "#" escape nor the
+	// whitespace rules touch it, and a tab in it stays a tab. Only the tabs outside it become entities.
+	[InlineData("`#x  `", "`#x  `")]
+	[InlineData("`a\tb` c\td", "`a\tb` c&#9;d")]
+	[InlineData("-\t`a\tb` c\td", "-   `a\tb` c&#9;d")]
+	// A backtick that no run closes opens no span, so the next line's "#" is text and is escaped.
+	[InlineData("Use `foo\n#bar here", "Use `foo\n\\#bar here")]
+	[InlineData("Use ``foo\n#bar` here", "Use ``foo\n\\#bar` here")]
+	public void TidyLines_CodeSpan_IsLeftAsItRenders(string text, string expected) =>
+			Assert.Equal(expected, ReleasePost.TidyLines(text));
+
+	[Theory]
+	// A code span that crosses a line break is left as main writes it (Q43 A): every line it touches is left as written, whitespace, tabs,
+	// quote markers and a line-start "#" included, so the post renders it exactly as the PR text does.
+	[InlineData("Use `foo\n#bar` here.")]
+	[InlineData("Use `a     \nb` here.")]
+	[InlineData("Use `a \n#b` here.")]
+	[InlineData("Use ``x`\n#y`` here.")]
+	[InlineData("Use ```a\n##b``` here.")]
+	[InlineData("Use `a ``\n#b` here.")]
+	[InlineData("Use ``a\n#b\n  #c `` here.")]
+	[InlineData("Use ``foo`\n#bar` here")]
+	[InlineData("> Use `foo\n> #bar` here.")]
+	[InlineData("- Use `foo   \n  #bar` here.")]
+	[InlineData("Run `make all\n     > build.log` first.")]
+	[InlineData("> Use `foo\n>     >bar` here.")]
+	[InlineData("> `a\n    >b`")]
+	[InlineData("> `a\n    b`")]
+	[InlineData("- `a\n b`")]
+	[InlineData("> > `a\n>    b`")]
+	[InlineData("> x\n`a\n    b`")]
+	[InlineData("> `a\n>     b`")]
+	[InlineData("- `a\n    b`")]
+	[InlineData("- > Use `a\n  > b` here.")]
+	[InlineData("> Some text\nand `foo\n> bar` here.")]
+	[InlineData("- > Some text\n  and `foo\n  > bar` here.")]
+	[InlineData("> Some text\nmore\nand `foo\n> bar` here.")]
+	// A quote in a list item, 4 or more columns in (the four cases of Mal's REJECT 11573bc1).
+	[InlineData("- x\n\n    > a `b\n    > c` d")]
+	[InlineData("- x\n  - y\n\n      > a `b\n      > c` d")]
+	[InlineData("- 2)\n    > a `b\n    > c` d")]
+	[InlineData("- 2)\n    > f`g\n    > f`g f`g e")]
+	// The rest of a line the span touches is left as written too: its tabs, trailing spaces and line-start "#".
+	[InlineData("#x\t`a  \n\tb`\tc ")]
+	[InlineData("- `a\n\tb` c\td  ")]
+	public void TidyLines_MultiLineCodeSpan_IsLeftAsWritten(string text) =>
+			Assert.Equal(text, ReleasePost.TidyLines(text));
+
+	[Fact]
+	public void TidyLines_MultiLineCodeSpan_LeavesOnlyItsOwnLinesAsWritten() =>
+			Assert.Equal("\\#1 a\n\nUse `a  \nb` c\n\n\\#2&#9;d", ReleasePost.TidyLines("#1 a \n\nUse `a  \nb` c\n\n#2\td "));
+
+	[Fact]
+	public void RenderPost_MultiLineCodeSpanWithATab_IsLeftAsWritten()
+	{
+		// Main writes a span over lines whose only risk is a tab between its backticks as it is, so the post does too.
+		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = "Run `a\tb\nc` now." }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
+		Assert.Contains("Run `a\tb\nc` now.", post);
+	}
+
+	[Theory]
+	// A risky span over lines becomes <code> exactly as main writes it: each later line loses its leading whitespace and ">"s.
+	[InlineData("> Run `a<b\n> c` now.", "> Run <code>a&#60;b c</code> now.")]
+	[InlineData("> Some text\nand `a<b\n> c` here.", "and <code>a&#60;b c</code> here.")]
+	// A quote in a list item, 4 or more columns in (Mal's REJECT 11573bc1), which GitHub renders as "b< c" too.
+	[InlineData("- x\n\n    > a `b<\n    > c` d", "> a <code>b&#60; c</code> d")]
+	[InlineData("- x\n  - y\n\n      > a `b<\n      > c` d", "> a <code>b&#60; c</code> d")]
+	[InlineData("- 2)\n    > a `b<\n    > c` d", "> a <code>b&#60; c</code> d")]
+	public void RenderPost_MultiLineRiskyCodeSpan_IsWrittenAsMainWritesIt(string body, string expected)
+	{
+		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = body }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
+		Assert.Contains(expected, post);
+	}
+
+	[Fact]
+	public void TidyLines_FencedCode_IsLeftAsWritten()
+	{
+		var text = "```text\n#20 \tx  \n\tindented   \n```";
+		Assert.Equal(text, ReleasePost.TidyLines(text));
+	}
+
+	[Theory]
+	// MD019, MD021, MD003: one space after the "#"s, and no closing sequence, which CommonMark doesn't render.
+	[InlineData("##  Two spaces", "### Two spaces")]
+	[InlineData("#\tA tab", "### A tab")]
+	[InlineData("## Closed ##", "### Closed")]
+	[InlineData("# Closed  two  #", "### Closed  two")]
+	[InlineData("## Hash \\#", "### Hash \\#")]
+	[InlineData("## C#", "### C#")]
+	[InlineData("## ##", "###")]
+	[InlineData("> ##  Quoted ##", "> ### Quoted")]
+	// A setext heading's trailing "#"s are its text, so they're escaped rather than dropped.
+	[InlineData("Setext ##\n---", "### Setext \\#\\#")]
+	[InlineData("> Title #\n> ===", "> ### Title \\#")]
+	public void NestHeadings_HeadingSpacing_IsOneSpaceAndNoClosingHashes(string text, string expected) =>
+			Assert.Equal(expected, ReleasePost.NestHeadings(text));
+
+	[Fact]
+	public void RenderPost_CodeSpanWithATab_WritesItAsCodeHtml()
+	{
+		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = "Run `a\tb` now." }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
+		Assert.Contains("Run <code>a&#9;b</code> now.", post);
+		Assert.DoesNotContain('\t', post);
+	}
+
+	[Fact]
+	public void UpdateBlogIndex_Index_StartsWithAnH1()
+	{
+		// MD041: the index's first line is a top-level heading.
+		var blogDir = Path.Join(MakeRepo(tmp), "docs", "blogs");
+		ReleasePost.UpdateBlogIndex(blogDir, "2026-09-24", "feat(ui): Next", "2026-09-24-pr-8-feat-ui-next.md");
+		Assert.StartsWith("# Release review posts\n", Read(Path.Join(blogDir, "README.md")));
+	}
+
+	// PR text that breaks each rule TidyLines and NestHeadings fix, besides those the generator already met. Three tabs are left out: one
+	// after a list marker or before a nested one becomes the spaces it stands for, which MD030 or MD007 counts, and one in a code span
+	// becomes <code>, which MD033 counts. A code span over lines is left out too: its lines are left as written (Q43 A), so trailing spaces
+	// or a line-start "#" in one still break MD009 or MD018. None can change without changing what renders.
+	const string LintBreakingBody =
+			"Line with trailing   \nspaces and one \n\nText\twith a tab.\n\n#20 starts this line.\n\n#no closed#\n\n"
+			+ "##  Two spaces\n\ntext\n\n## Closed ##\n\ntext\n\n# Closed  two  #\n\ntext\n\nSetext ##\n---\n\ntext";
+
+	[Fact]
+	public async Task RenderPost_LintBreakingPrText_PassesMarkdownlint()
+	{
+		// The real linter: the repo's own, which .github/ci/prepare.sh and the pre-push hook's prepare step install in node_modules/.bin, which
+		// isn't on PATH, else one on PATH. CI installs it, so there a missing linter fails the test rather than skipping the only end-to-end lint
+		// of a post; a machine without it skips.
+		var linter = FindLinter("markdownlint-cli2");
+		if (linter is null)
+		{
+			if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")))
+				Assert.Fail("markdownlint-cli2 is in neither node_modules/.bin nor PATH, and CI installs it, so the post isn't linted");
+			Assert.Skip("markdownlint-cli2 is not installed, so the post isn't linted");
+		}
+		var commits = Many("""[{"sha": "abc1234def", "commit": {"message": "#20 a subject with a\ttab "}}]""");
+		var files = Many("""[{"filename": "src/A.cs", "additions": 1, "deletions": 0}]""");
+		var pr = new JsonObject { ["number"] = 7, ["html_url"] = "https://github.com/o/r/pull/7", ["body"] = LintBreakingBody };
+		var post = ReleasePost.RenderPost(pr, "fix: A title", "v1.2.3", "2026-09-26", commits, files, "##  Gist ##\n\nShort. ", "m");
+		File.Copy(global::Repo.Path(".markdownlint-cli2.jsonc"), Path.Join(tmp, ".markdownlint-cli2.jsonc"));
+		Write(Path.Join(tmp, "post.md"), post);
+
+		var start = new ProcessStartInfo(linter, ":post.md") { WorkingDirectory = tmp, RedirectStandardOutput = true, RedirectStandardError = true };
+		using var run = Process.Start(start)!;
+		var output = run.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+		var errors = run.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+		await run.WaitForExitAsync(TestContext.Current.CancellationToken);
+		Assert.True(run.ExitCode == 0, $"markdownlint-cli2 exited {run.ExitCode}:\n{await output}{await errors}\n\n{post}");
+	}
+
+	static string? FindLinter(string name) =>
+			File.Exists(global::Repo.Path("node_modules", ".bin", name)) ? global::Repo.Path("node_modules", ".bin", name) : FindOnPath(name);
+
+	static string? FindOnPath(string name) =>
+			(Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Where(Path.IsPathFullyQualified)
+				.Select(dir => Path.Join(dir, name)).FirstOrDefault(File.Exists);
+}
