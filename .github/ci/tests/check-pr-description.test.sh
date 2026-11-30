@@ -23,7 +23,9 @@
 #     GitHub URL or names it in words.
 #   - Any other relative link into an adr/ folder (its AdrLinkTests pattern) must resolve from docs/blogs/ as written,
 #     anywhere: ../adr/NNNN-*.md passes, adr/NNNN-*.md and ../docs/adr/NNNN-*.md fail.
-#   - No PR is exempt, Dependabot's and the release workflow's included.
+#   - Exempt, with a notice: a PR by dependabot[bot] (PR_AUTHOR) or whose title holds [skip-release], matched
+#     case-sensitively, as ReleaseQueue.Owed matches them, since neither gets a post. Every other PR is checked, and the
+#     job has no if:, so the required check reports on every PR.
 #   - Exit 0 when all of it passes, 1 when a part fails, 2 when PR_NUMBER isn't a number.
 #
 # Each case runs the script with fixture text and a fixture root, so nothing in the repo is read or changed, except the
@@ -145,6 +147,8 @@ expect_fail "a ./docs/adr/ reference definition in angle brackets fails" \
   "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]: <./docs/adr/0004-a-record.md> "Title"\n')" "" "$RELATIVE"
 expect_fail "a repo-relative ADR path in angle brackets fails" "$TITLE" "See <docs/adr/0004-a-record.md>." "" "$RELATIVE"
 expect_fail "a bare repo-relative ADR path fails, calling it a path" "$TITLE" "Changed docs/adr/0004-a-record.md." "" "$RELATIVE_PATH"
+expect_fail "a bare repo-relative ADR path before an HTML tag is reported without the tag" \
+  "$TITLE" "<p>Changed docs/adr/0004-a-record.md.</p>" "" "$RELATIVE_PATH"
 expect_fail "a repo-relative ADR link in a list item fails" "$TITLE" "$(printf -- '- See %s.\n' "$A")" "" "$RELATIVE"
 expect_fail "a repo-relative ADR link in a title fails, naming the title" "docs: Follow $A" "$CLEAN" "" pr-7-title.md "$RELATIVE"
 expect_fail "a repo-relative ADR path in a commit subject fails, naming the commits" \
@@ -227,6 +231,35 @@ else
   fail "a grep that fails fails the check" "exit $STATUS, want 1 and the output naming the failed grep"
 fi
 
+# ReleaseQueue.Owed writes no post for a Dependabot PR or a PR whose title holds [skip-release], so the check passes
+# their text with a notice, matched as Owed matches them: the exact login, and the marker case-sensitively.
+FORBIDDEN="Bumps a changelog that names docs/adr/0004-a-record.md and scripts/$GATE_SH."
+# run_as <author> <title>: the script on FORBIDDEN, as that author with that title.
+run_as() {
+  OUTPUT="$(cd "$TMP" && PR_AUTHOR="$1" PR_NUMBER=7 PR_TITLE="$2" PR_BODY="$FORBIDDEN" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+  STATUS=$?
+}
+run_as "dependabot[bot]" "build(deps): Bump a thing"
+if [[ $STATUS -eq 0 && "$OUTPUT" == *"::notice::"* ]]; then
+  pass "a Dependabot PR's text passes with a notice, as it gets no post"
+else
+  fail "a Dependabot PR's text passes with a notice, as it gets no post" "exit $STATUS, want 0 and a notice"
+fi
+run_as "someone" "docs: Add release blog for PR #7 [skip-release]"
+if [[ $STATUS -eq 0 && "$OUTPUT" == *"::notice::"* ]]; then
+  pass "a [skip-release] PR's text passes with a notice, as it gets no post"
+else
+  fail "a [skip-release] PR's text passes with a notice, as it gets no post" "exit $STATUS, want 0 and a notice"
+fi
+run_as "someone" "docs: Add release blog for PR #7 [Skip-Release]"
+if [[ $STATUS -eq 1 ]]; then pass "a [Skip-Release] title still fails, as Owed matches the marker case-sensitively"; else
+  fail "a [Skip-Release] title still fails, as Owed matches the marker case-sensitively" "exit $STATUS, want 1"
+fi
+run_as "renovate[bot]" "build(deps): Bump a thing"
+if [[ $STATUS -eq 1 ]]; then pass "another bot's PR still fails"; else fail "another bot's PR still fails" "exit $STATUS, want 1"; fi
+run_as "" "build(deps): Bump a thing"
+if [[ $STATUS -eq 1 ]]; then pass "a PR with no PR_AUTHOR still fails"; else fail "a PR with no PR_AUTHOR still fails" "exit $STATUS, want 1"; fi
+
 OUTPUT="$(cd "$TMP" && PR_NUMBER=x PR_TITLE="$TITLE" PR_BODY="" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
 STATUS=$?
 if [[ $STATUS -eq 2 ]]; then pass "a PR_NUMBER that isn't a number exits 2"; else fail "a PR_NUMBER that isn't a number exits 2" "exit $STATUS"; fi
@@ -252,6 +285,16 @@ if awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 } job && /^    
   fail "the job exempts no PR" "it has an if:"
 else
   pass "the job exempts no PR"
+fi
+# The author reaches the script through env:, from the event's pull_request.user.login, and no run: line expands an
+# expression, so no PR text is ever spliced into a shell command.
+if awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 }
+  job && /^ +PR_AUTHOR: \$\{\{ github\.event\.pull_request\.user\.login \}\}$/ { author = 1 }
+  job && /^ +run: .*\$\{\{/ { spliced = 1 } END { exit !(author && !spliced) }' "$WORKFLOW" 2> /dev/null; then
+  pass "the job passes PR_AUTHOR from pull_request.user.login through env:, and no run: line expands an expression"
+else
+  fail "the job passes PR_AUTHOR from pull_request.user.login through env:, and no run: line expands an expression" \
+    "no such env: entry in $WORKFLOW, or a run: line holds \${{"
 fi
 if grep -qF -e "$TICKETS" -e "$DOTFILES" "$SCRIPT" 2> /dev/null; then
   OUTPUT="$(grep -nF -e "$TICKETS" -e "$DOTFILES" "$SCRIPT")"
