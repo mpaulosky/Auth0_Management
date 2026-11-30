@@ -589,7 +589,10 @@ static class ReleasePost
 	// The ways a generated file reads the summary's ## Summary section: as written, which the post holds; with its entities decoded, as the
 	// rendered post shows it; and as plain text, whole and paragraph by paragraph, as PostExcerpt's FirstParagraph reads it for the card in
 	// docs/index.html. Plain text decodes entities, drops backslash escapes and strips code spans, emphasis and links, so it can put an address
-	// together that the written text doesn't hold; check-blog-posts.sh reads only the post, so nothing else would catch it.
+	// together that the written text doesn't hold; check-blog-posts.sh reads only the post, so nothing else would catch it. Last, the card's
+	// excerpt itself: PostExcerpt of a post holding only this section, so the two can't drift. Shorten can cut mid-word, and an allowed address
+	// cut inside its domain can read as one pin_email fails. Html.Escape, which the card adds, writes only entities that start with "&" and end
+	// with ";", and pin_email's pattern takes neither as part of an address, so escaping can't put one together.
 	static IEnumerable<string> SummaryReadings(string section)
 	{
 		yield return section;
@@ -597,6 +600,7 @@ static class ReleasePost
 		yield return PlainText(section);
 		foreach (var block in BlankLineSplit.Split(BlankCode(section)))
 			yield return PlainText(string.Join(" ", Py.SplitLines(Py.Strip(block)).Select(Py.Strip).Select(line => ListItemStart.Replace(line, "", 1))));
+		yield return PostExcerpt($"# Summary\n\n## Summary\n\n{section}\n");
 	}
 
 	// Post file and blog index
