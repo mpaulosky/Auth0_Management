@@ -56,13 +56,15 @@ done
 # RelativeAdrLinkPattern) a part writes in code must resolve from docs/blogs/ as written. Code is what
 # check-blog-posts.sh --prose drops, as it reads the post: a code span, one that wraps over lines, a fence or indented
 # code. A link is in code when a part writes it more often than its prose does, or when it sits on a line indented 4 or
-# more columns (a tab is 4) once its quote markers are stripped. prose() reads such a line as prose when it follows a
-# heading, or a quote line with text, but CommonMark can read it as indented code there, which the post fences. So any
-# such line fails, which fails some prose too (a 4-column line that continues a paragraph): ../adr/ passes in both.
+# more columns (a tab is 4) once its leading quote markers (>) and list markers (-, +, *, 1. or 1)), each with up to 3
+# spaces before it and one after, are stripped. prose() reads such a line as prose when it follows a heading, a quote
+# line with text or a list marker, but CommonMark can read it as indented code there (a list item whose content opens 5
+# or more columns past its marker), which the post fences. So any such line fails, which fails some prose too (a
+# 4-column line that continues a paragraph): ../adr/ passes in both.
 link='\]\(\K(?:[A-Za-z0-9._-]+/)*\d{4}-[A-Za-z0-9.-]+?\.md(?=[)#])'
 for part in "$scratch"/docs/blogs/*.md; do
   prose="$(bash "$HERE/check-blog-posts.sh" --prose "$part")" || exit 1
-  indented="$(perl -ne 's/^(?: {0,3}> ?)+//; print if /^(?: {4}| {0,3}\t)/' -- "$part")"
+  indented="$(perl -ne 's/^(?: {0,3}(?:>|[-+*]|\d{1,9}[.)])(?= |\t|$) ?)+//; print if /^(?: {4}| {0,3}\t)/' -- "$part")" || exit 1
   while IFS= read -r target; do
     [[ "$target" == adr/* || "$target" == */adr/* ]] || continue
     [[ -f "$(realpath -m -- "$ROOT/docs/blogs/$target")" ]] && continue
