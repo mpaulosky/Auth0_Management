@@ -279,6 +279,27 @@ public sealed class DiscoverTestsTests : IDisposable
 		Assert.False(UsesTestEnvByName(tmp)["App.Tests"]);
 	}
 
+	// IsTestProject fails open on a Condition this can't evaluate, but UsesTestEnv loads a secret, so it fails closed: the 'Or' below opts in
+	// neither project, and a warning names each project, the Condition and the file (#127, W1).
+	[Fact]
+	public void UsesTestEnv_ConditionItCannotEvaluate_CountsAsNotHoldingAndWarns()
+	{
+		const string Or = "'$(MSBuildProjectName)' == 'A.Tests' Or '$(MSBuildProjectName)' == 'Z.Tests'";
+		var tests = Path.Join(tmp, "tests");
+		PropsFile(tests, "", When("$(MSBuildProjectName.Contains('.Tests'))", True) + "\n  " + When(Or, UsesTestEnv));
+		Project(tmp, "A.Tests");
+		Project(tmp, "B.Tests");
+		var log = new StringWriter();
+
+		var uses = DiscoverTests.Discover(tmp, log).Entries.ToDictionary(entry => entry.TestName, entry => entry.UsesTestEnv);
+
+		Assert.Equal(new Dictionary<string, bool> { ["A.Tests"] = false, ["B.Tests"] = false }, uses);
+		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
+		foreach (var name in new[] { "A.Tests", "B.Tests" })
+			Assert.Contains($"::warning::{name}: can't evaluate Condition \"{Or}\" on UsesTestEnv in {props}; counting it as not holding\n", log.ToString());
+		Assert.DoesNotContain("::notice::", log.ToString());
+	}
+
 	// The owner's rule for #118: TEST_ENV goes only to the test projects that run against the UI project, and no other project gets it.
 	// Those are UI.Tests.Integration, which hosts the UI's Program, and UI.Tests.E2E, which starts the UI through the AppHost. Adding
 	// UsesTestEnv to any other project, or dropping it from one of these, fails here. Judged by project and variable names, never values.

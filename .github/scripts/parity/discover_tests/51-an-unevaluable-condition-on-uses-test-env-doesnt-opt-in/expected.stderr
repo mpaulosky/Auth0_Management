@@ -1,0 +1,2 @@
+^::warning::A\.Tests: can't evaluate Condition "'\$\(MSBuildProjectName\)' == 'A\.Tests' Or '\$\(MSBuildProjectName\)' == 'Z\.Tests'" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting it as not holding$
+^::warning::B\.Tests: can't evaluate Condition "'\$\(MSBuildProjectName\)' == 'A\.Tests' Or '\$\(MSBuildProjectName\)' == 'Z\.Tests'" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting it as not holding$
