@@ -4,6 +4,9 @@
 # and .editorconfig leave the files Squad writes alone) and D4 (no Sandcastle
 # workflow). It also pins what phase 2 removed, so it doesn't come back.
 # Usage: bash .github/ci/tests/config-pins.test.sh [--terms-only <work tree>]
+# Exit 0 when every pin passes and 1 when one fails; a git grep that fails (exit 2 or more; 1 is no match) fails its pin.
+# With --terms-only, exit 2 when a git grep fails or the work tree can't be entered, so a caller such as
+# check-blog-posts.sh can tell a run that couldn't read the files from a term hit.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -16,6 +19,7 @@ if [[ "${1:-}" == --terms-only ]]; then
 fi
 PASSED=0
 FAILED=0
+GREP_FAILED=0
 result() {
   if [[ "$2" == 0 ]]; then
     PASSED=$((PASSED + 1))
@@ -36,11 +40,21 @@ gone() {
   local path
   for path in "$@"; do [[ ! -e "$ROOT/$path" ]] || return 1; done
 }
+# grep_failed <status> <options> <text>: true when git grep's status is 1, no match. Any other (2 or more: a git without
+# PCRE exits 128 on grep -P) says on stderr which grep failed, counts it in GREP_FAILED and returns 2, so the pin fails
+# and --terms-only exits 2, not 1 as for a term hit (#94). It's only called with a status that isn't 0.
+grep_failed() {
+  [[ $1 != 1 ]] || return 0
+  echo "config-pins: git grep $2 failed (exit $1) looking for $3, so its pin can't tell what names it" >&2
+  GREP_FAILED=$((GREP_FAILED + 1))
+  return 2
+}
 # unnamed <text> <file>...: true when no tracked file but the ones given names the text.
 unnamed() {
   local text="$1" hits
   shift
-  hits="$(git -C "$ROOT" grep -lF -- "$text" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}" || true)"
+  hits="$(git -C "$ROOT" grep -lF -- "$text" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}")" \
+    || grep_failed $? -lF "$text" || return
   [[ -z "$hits" ]] || {
     echo "     named in: ${hits//$'\n'/ }"
     return 1
@@ -50,7 +64,8 @@ unnamed() {
 unnamed_i() {
   local text="$1" hits
   shift
-  hits="$(git -C "$ROOT" grep -liF -- "$text" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}" || true)"
+  hits="$(git -C "$ROOT" grep -liF -- "$text" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}")" \
+    || grep_failed $? -liF "$text" || return
   [[ -z "$hits" ]] || {
     echo "     named in: ${hits//$'\n'/ }"
     return 1
@@ -60,7 +75,8 @@ unnamed_i() {
 unmatched() {
   local regex="$1" hits
   shift
-  hits="$(git -C "$ROOT" grep -lIP -- "$regex" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}" || true)"
+  hits="$(git -C "$ROOT" grep -lIP -- "$regex" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}")" \
+    || grep_failed $? -lIP "$regex" || return
   [[ -z "$hits" ]] || {
     echo "     matched in: ${hits//$'\n'/ }"
     return 1
@@ -208,6 +224,7 @@ if [[ $TERMS_ONLY == true ]]; then
   term_pins
   echo
   echo "config pins (terms only): $PASSED passed, $FAILED failed"
+  [[ $GREP_FAILED -eq 0 ]] || exit 2
   [[ $FAILED -eq 0 ]]
   exit
 fi
@@ -322,8 +339,8 @@ result "every file CHECK_OWNED_FILES_EXEMPT lists still names check_owned_files"
 still_named re-Apply "${RE_APPLY_EXEMPT[@]}"
 result "every file RE_APPLY_EXEMPT lists still names re-Apply" $?
 
-# A git grep that fails (exit 2 or more; 1 is no match) fails the pin that ran it, naming the grep on stderr, and the
-# run exits 2, so check-blog-posts.sh can tell it from a term hit (#94). A git built without PCRE exits 128 on grep -P.
+# A git grep that fails (exit 2 or more; 1 is no match) fails the pin that ran it, naming the grep on stderr, and
+# --terms-only exits 2, so check-blog-posts.sh can tell it from a term hit (#94). A git built without PCRE exits 128 on grep -P.
 # Each case puts a git first on PATH that exits with the given status on grep and runs the real git otherwise.
 grep_failures() {
   local scratch status shim helper err code out ok fails
