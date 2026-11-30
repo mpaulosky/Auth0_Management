@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.39](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.39) | 2026-11-30 | fix: Skip the front matter when check-blog-posts.sh reads a post's links | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-120-fix-skip-the-front-matter-when-check-blog-posts-sh-reads-a-post-s-links.md) |
 | [v0.0.38](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.38) | 2026-11-30 | fix(ci): Fail check-pr-description.sh when sort fails | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-114-fix-ci-fail-check-pr-description-sh-when-sort-fails.md) |
 | [v0.0.37](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.37) | 2026-11-30 | docs: Record #108's merge in ADRs 0004 and 0015 and the integration plan | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-113-docs-record-108-s-merge-in-adrs-0004-and-0015-and-the-integration-plan.md) |
 | [v0.0.36](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.36) | 2026-11-30 | chore: Retarget to net11.0 with C# 15 by default | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-108-chore-retarget-to-net11-0-with-c-15-by-default.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.32](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.32) | 2026-11-30 | fix(release): Keep a PR's text from breaking its release post's checks | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-55-fix-release-keep-a-pr-s-text-from-breaking-its-release-post-s-checks.md) |
 | [v0.0.31](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.31) | 2026-11-30 | fix(security-audit): Report dismissed alerts, and find any the baseline doesn't list | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-88-fix-security-audit-report-dismissed-alerts-and-find-any-the-baseline-doesn-t-list.md) |
 | [v0.0.30](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.30) | 2026-11-30 | fix(release-post): Run the lint test's markdownlint-cli2 through node, so it runs on Windows (#70) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-75-fix-release-post-run-the-lint-test-s-markdownlint-cli2-through-node-so-it-runs-on-windows-70.md) |
-| [v0.0.29](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.29) | 2026-11-30 | fix(security-audit): Add ci, release and review to the audit's baseline | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-82-fix-security-audit-add-ci-release-and-review-to-the-audit-s-baseline.md) |
 
 <!-- RELEASES_END -->
 
