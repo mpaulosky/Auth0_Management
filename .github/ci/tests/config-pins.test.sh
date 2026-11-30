@@ -322,6 +322,51 @@ result "every file CHECK_OWNED_FILES_EXEMPT lists still names check_owned_files"
 still_named re-Apply "${RE_APPLY_EXEMPT[@]}"
 result "every file RE_APPLY_EXEMPT lists still names re-Apply" $?
 
+# A git grep that fails (exit 2 or more; 1 is no match) fails the pin that ran it, naming the grep on stderr, and the
+# run exits 2, so check-blog-posts.sh can tell it from a term hit (#94). A git built without PCRE exits 128 on grep -P.
+# Each case puts a git first on PATH that exits with the given status on grep and runs the real git otherwise.
+grep_failures() {
+  local scratch status shim helper err code out ok fails
+  scratch="$(mktemp -d)" || {
+    result "grep_failures could not make its scratch directory" 1
+    return 1
+  }
+  git init -q "$scratch/repo"
+  for status in 1 2 128; do
+    shim="$scratch/shim-$status"
+    mkdir "$shim"
+    # The shebang and the real git are resolved before the shim folder goes on PATH, so the shim can't find itself.
+    # shellcheck disable=SC2016 # the shim's own $3 and $@, written as they are
+    printf '#!%s\n[[ "${3:-}" == grep ]] && exit %d\nexec %q "$@"\n' "$(type -P bash)" "$status" "$(type -P git)" \
+      > "$shim/git"
+    chmod +x "$shim/git"
+    for helper in unnamed unnamed_i unmatched; do
+      # The assignments hold only for the call, and the substitution's subshell keeps any change from this shell.
+      err="$({ ROOT="$scratch/repo" PATH="$shim:$PATH" "$helper" Sandcastle > /dev/null; } 2>&1)"
+      code=$? ok=0
+      if [[ $status == 1 ]]; then
+        [[ $code == 0 && -z "$err" ]] || ok=1
+        result "$helper reads a git grep exit 1 as no hits" "$ok"
+      else
+        [[ $code == 2 && "$err" == *"git grep"*"failed (exit $status)"*Sandcastle* ]] || ok=1
+        result "$helper fails with exit 2 and names the grep when git grep exits $status" "$ok"
+      fi
+    done
+  done
+  out="$(PATH="$scratch/shim-128:$PATH" bash "${BASH_SOURCE[0]}" --terms-only "$scratch/repo" 2> "$scratch/err")"
+  code=$? ok=0
+  # Every pin that ran a grep fails and says so on stderr, and the run exits 2, not 1, the exit for a term hit.
+  fails="$(grep -c '^FAIL - ' <<< "$out")"
+  [[ $code == 2 && $fails -gt 0 && $fails == "$(grep -c 'git grep .*failed (exit 128)' "$scratch/err")" ]] || ok=1
+  result "--terms-only exits 2 when git grep exits 128, with a FAIL and a git grep error for each pin" "$ok"
+  out="$(PATH="$scratch/shim-1:$PATH" bash "${BASH_SOURCE[0]}" --terms-only "$scratch/repo" 2>&1)"
+  code=$? ok=0
+  [[ $code == 0 && "$out" == *", 0 failed" ]] || ok=1
+  result "--terms-only passes when git grep exits 1, finding nothing" "$ok"
+  rm -rf "$scratch"
+}
+grep_failures
+
 # The ADR and plan exemptions, on scratch repos: each of the four pins above passes on just the files it lists, and
 # still fails on any other file naming its word, a new ADR or another plan included.
 # planted <scratch> <pin function> <path> <text>: the pin's exit with only <path>, holding <text>, tracked in a new
@@ -625,7 +670,7 @@ zero_counts() {
 }
 scratch_failures() {
   local group out status line check
-  for group in exemptions widened emails pin_email_definition; do
+  for group in grep_failures exemptions widened emails pin_email_definition; do
     out="$(
       zero_counts
       TMPDIR="${BASH_SOURCE[0]}/no-such-dir" "$group" 2>&1
