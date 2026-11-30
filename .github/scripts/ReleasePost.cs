@@ -560,6 +560,9 @@ static class ReleasePost
 	// The AI summary with its addresses removed, logging only how many. Null, after a warning, when pin_email's pattern can't be read, or when
 	// an address is still there in any reading of the summary once RenderPost sanitizes it (SummaryReadings): the post goes out without a
 	// summary rather than fail pin_email. Never throws.
+	// root and repoUrl are the ones RenderPost relinks the post with, so the summary is checked relinked, as the post holds it. repoUrl stays
+	// optional because null is a real value: RepoUrlOf(pr) is null for a PR whose html_url isn't a github.com pull URL, and RenderPost then
+	// links relative to docs/blogs/. A caller with a PR passes RepoUrlOf(pr), as WritePost does. The warning's "sanitized" covers relinking.
 	public static string? RedactSummary(string? summary, string root, TextWriter log, string? repoUrl = null)
 	{
 		if (string.IsNullOrEmpty(summary))
@@ -1871,6 +1874,8 @@ static class ReleasePost
 	// reads indented code only where no paragraph is open; a post holds no other kind, because SanitizeMarkdown fences every code block in
 	// the PR text. The PR description check stops the rest before the merge: an ADR path that names no record, any repo-relative ADR link
 	// or path wherever the PR text writes it, and any other relative ADR link that doesn't resolve from docs/blogs/.
+	// Known gap, #86: TidyLines writes a tab in link syntax as "&#9;", after "]:" or before a title, and RepoLinks then reads the entity as
+	// part of the target, so it relinks it into a broken https link that the check skips. The fix belongs in TidyLines, not here.
 	public static string RepoLinks(string markdown, string root, string? repoUrl)
 	{
 		var lines = markdown.Split('\n');
@@ -1970,6 +1975,7 @@ static class ReleasePost
 		if ((fromRoot.StartsWith("docs/", StringComparison.Ordinal) && File.Exists(full)) || repoUrl is null)
 		{
 			var relative = Path.GetRelativePath(blogs, full).Replace('\\', '/');
+			// A guard: GetRelativePath of a full path never starts with "//". Only the scheme test can be true here.
 			return (UrlScheme.IsMatch(relative) || relative.StartsWith("//", StringComparison.Ordinal) ? "./" : "") + relative + anchor;
 		}
 		return $"{repoUrl}/{(image ? "raw" : "blob")}/main/{fromRoot}{anchor}";
