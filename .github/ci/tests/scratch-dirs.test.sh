@@ -17,6 +17,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 MESSAGE="::error::could not make a scratch directory"
 ENTER="::error::could not enter the scratch directory"
 NESTED="::error::scratch-dirs: SCRATCH_DIRS_NESTED is set, so this run checks nothing"
+DEEP="::error::scratch-dirs: nested "
 SUITES=(
   .github/ci/tests/expose-dnx.test.sh
   .github/ci/tests/scratch-dirs.test.sh
@@ -57,6 +58,11 @@ report() {
   result "$name" "$#"
   for problem in "$@"; do echo "     $problem"; done
 }
+# has_line <line> <text>: whether <text> holds <line> as a whole line. A substring check would also match a nested run's own
+# report, whose FAIL detail quotes the line.
+has_line() {
+  [[ $'\n'"$2"$'\n' == *$'\n'"$1"$'\n'* ]]
+}
 
 # A mktemp that succeeds but names a folder that doesn't exist, so the suite's cd -P step is the one that fails.
 mkdir -p "$WORK/bin"
@@ -94,9 +100,19 @@ out="$(cd "$WORK" && SCRATCH_DIRS_NESTED=1 "$BASH" "$ROOT/.github/ci/tests/scrat
 status=$?
 problems=()
 [[ $status != 0 ]] || problems+=("it exited 0")
-[[ "$out" == *"$NESTED"* ]] || problems+=("it printed no \"$NESTED\"")
+has_line "$NESTED" "$out" || problems+=("it printed no line \"$NESTED\"")
 [[ "$out" != *" passed, "* ]] || problems+=("it ran its cases")
 report "scratch-dirs.test.sh, with SCRATCH_DIRS_NESTED inherited, fails" ${problems[@]+"${problems[@]}"}
+
+# Run as a third level, this suite must stop before its guards with DEEP and exit 4. SCRATCH_DIRS_NESTED is set too, so a run
+# without the bound stops at the trap rather than starting another.
+out="$(cd "$WORK" && SCRATCH_DIRS_DEPTH=2 SCRATCH_DIRS_NESTED=1 "$BASH" "$ROOT/.github/ci/tests/scratch-dirs.test.sh" 2>&1)"
+status=$?
+problems=()
+[[ $status == 4 ]] || problems+=("it exited $status, not 4")
+has_line "${DEEP}3 deep, so the stop after the trap is gone" "$out" || problems+=("it printed no \"${DEEP}3 deep\" line")
+[[ "$out" != *" passed, "* ]] || problems+=("it ran its cases")
+report "scratch-dirs.test.sh, run three deep, stops before its guards" ${problems[@]+"${problems[@]}"}
 
 # Listing itself is what holds its own guards to the checks above.
 problems=()
