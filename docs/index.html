@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.39">v0.0.39</a></td>
+                <td>2026-11-30</td>
+                <td>fix: Skip the front matter when check-blog-posts.sh reads a post&#x27;s links</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-120-fix-skip-the-front-matter-when-check-blog-posts-sh-reads-a-post-s-links.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.38">v0.0.38</a></td>
                 <td>2026-11-30</td>
                 <td>fix(ci): Fail check-pr-description.sh when sort fails</td>
@@ -282,12 +288,6 @@
                 <td>fix(release-post): Run the lint test&#x27;s markdownlint-cli2 through node, so it runs on Windows (#70)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-75-fix-release-post-run-the-lint-test-s-markdownlint-cli2-through-node-so-it-runs-on-windows-70.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.29">v0.0.29</a></td>
-                <td>2026-11-30</td>
-                <td>fix(security-audit): Add ci, release and review to the audit&#x27;s baseline</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-82-fix-security-audit-add-ci-release-and-review-to-the-audit-s-baseline.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.39</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-120-fix-skip-the-front-matter-when-check-blog-posts-sh-reads-a-post-s-links.md">fix: Skip the front matter when check-blog-posts.sh reads a post&#x27;s links</a></h3>
+              <p class="post-excerpt">A PR title with a repo-relative link, such as docs: update [guide](docs/guide.md), failed its own release blog post&#x27;s check. RenderPost writes the title into the front matter&#x27;s post_title as written…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/120">PR #120</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.38</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-75-fix-release-post-run-the-lint-test-s-markdownlint-cli2-through-node-so-it-runs-on-windows-70.md">fix(release-post): Run the lint test&#x27;s markdownlint-cli2 through node, so it runs on Windows (#70)</a></h3>
               <p class="post-excerpt">RenderPost_LintBreakingPrText_PassesMarkdownlint in tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Lint.cs ran markdownlint-cli2 with Process.Start and no shell. On Windows, node_modules/.bin…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/75">PR #75</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.29</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-82-fix-security-audit-add-ci-release-and-review-to-the-audit-s-baseline.md">fix(security-audit): Add ci, release and review to the audit&#x27;s baseline</a></h3>
-              <p class="post-excerpt">The owner set up three environments for #52 on 2026-11-30: ci, release and review. The audit&#x27;s baseline didn&#x27;t name them, so their secrets were findings (the 4 secrets behind #76&#x27;s 3 findings), and…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/82">PR #82</a></p>
             </article>
           </li>
         </ul>
