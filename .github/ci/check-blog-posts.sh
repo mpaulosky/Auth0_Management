@@ -4,7 +4,8 @@
 # commits, and its blog PR is docs-only, so CI's build and tests skip it. Lint Markdown's markdownlint job, a required
 # check on every PR, runs this, so a bad post fails its own blog PR rather than reaching main.
 # Usage: bash .github/ci/check-blog-posts.sh [<root>]   (default <root>: this repo)
-# Checks <root>/docs/blogs/*.md. Exit 0 when every post passes (or there are none). Exit 1 when a post fails; when perl,
+# Checks <root>/docs/blogs/*.md. Exit 0 when every post passes (or there are none). Exit 1 when a post fails, its front
+# matter never closed or holding a '...' line included; when perl,
 # grep or sort fails reading one, or config-pins.test.sh can't run; when the posts can't be listed; when a post's name
 # has a character outside [A-Za-z0-9._-]; or when there's no <root>/docs/blogs.
 set -uo pipefail
@@ -26,13 +27,20 @@ set -uo pipefail
 # can't join into a link that isn't there (x]`y`(z.md)). Each paragraph is printed with a blank line after it, so a
 # reading that crosses a line break stays within its paragraph. Generated posts hold only top-level fences, because
 # ReleasePost's SanitizeMarkdown hoists every code block, in a quote or a list item too, to one. The leading YAML front
-# matter, from a --- on the first line to the next --- or ..., is dropped too: it isn't Markdown and never renders as a
-# link, and its post_title is the PR title as written, which RepoLinks doesn't relink (#99). The ADR scan below still
-# reads the whole post.
+# matter, from a --- on the first line to the next ---, is dropped too: it isn't Markdown and never renders as a link,
+# and its post_title is the PR title as written, which RepoLinks doesn't relink (#99). Only --- closes it, as only ---
+# closes the front matter ReleasePost writes and reads. A front matter that is never closed exits 200, and one that
+# holds a line that is only ... exits 201: a renderer may read the rest as Markdown, links included, so the post fails
+# rather than having its links skipped. The codes sit above any errno a perl die exits with and below the 255 it falls
+# back to, so a perl that fails can't pass for either. The ADR scan below still reads the whole post.
 prose() {
   perl -ne '
     if ($. == 1 && /^---\s*$/) { $front = 1; next }
-    if ($front) { undef $front if /^(?:---|\.\.\.)\s*$/; next }
+    if ($front) {
+      if (/^\.\.\.\s*$/) { undef $front; exit 201 }
+      undef $front if /^---\s*$/;
+      next;
+    }
     sub flush {
       $para =~ s/\\[\\`]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/defined $1 ? " " : $&/ge;
       print $para, "\n" if $para ne "";
@@ -46,7 +54,7 @@ prose() {
     if (/^\s*$/) { flush(); next }
     next if $para eq "" && /^(?: {4}| {0,3}\t)/;
     $para .= $_;
-    END { flush() }
+    END { flush(); $? = 200 if $front }
   ' -- "$1"
 }
 
@@ -119,9 +127,20 @@ LINK_TARGET='(?<!\\)(?:\\\\)*\]\(\K[^)\s]+'
 DEFINITION_DESTINATION='^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[(?!\^)(?:[^\[\]\\\n]|\\.)+\]:[ \t]*(?:\n(?>(?:[ \t]*>)*)[ \t]*)?\K\S+(?=(?:[ \t]+(?:\x22[^\x22\n]*\x22|\x27[^\x27\n]*\x27|\([^()\n]*\)))?[ \t]*$)'
 # prose's output and grep's matches go through files, not a pipe in a process substitution, so a perl or grep that
 # fails (grep's status 2; 1 is no match) fails the post rather than reading as a post with no links. The ADR scan below
-# does the same with its grep and sort, and each tool failure sets tool_failed.
+# does the same with its grep and sort, and each tool failure sets tool_failed. prose's 200 and 201 are faults in the
+# post, not in perl, so they fail the post without setting tool_failed.
 for post in "${posts[@]}"; do
-  if ! prose "$post" > "$scratch/prose"; then
+  prose "$post" > "$scratch/prose"
+  read_status=$?
+  if ((read_status == 200)); then
+    echo "::error::${post#"$ROOT"/}: its front matter opened on line 1 is never closed, so its links weren't checked. Close it with a --- line."
+    failed=1
+    continue
+  elif ((read_status == 201)); then
+    echo "::error::${post#"$ROOT"/}: its front matter holds a '...' line, so its links weren't checked. Only --- closes a post's front matter."
+    failed=1
+    continue
+  elif ((read_status != 0)); then
     echo "::error::${post#"$ROOT"/}: perl failed reading its prose, so its links weren't checked."
     failed=1
     tool_failed=1
