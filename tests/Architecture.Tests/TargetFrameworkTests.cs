@@ -13,13 +13,16 @@ using System.Xml.Linq;
 
 using Architecture.Tests.Rules;
 
+using FluentAssertions.Execution;
+
 namespace Architecture.Tests;
 
 /// <summary>
 ///   Pins the framework (issue #107): every project targets <c>net11.0</c>, set once in Directory.Build.props, and no
 ///   build file sets <c>LangVersion</c>, so C# 15, the default for <c>net11.0</c>, is the language. The file-based apps in
 ///   <c>.github/scripts</c> don't import the root props: they get the SDK's default framework, which the global.json test
-///   pins to <c>net11.0</c>, and the build-file and <c>#:property</c> tests stop them overriding it.
+///   pins to <c>net11.0</c>, and the build-file and <c>#:property</c> tests stop them overriding it. The scripts include
+///   only sibling files, so the top-level scan sees every directive they get.
 /// </summary>
 public class TargetFrameworkTests
 {
@@ -98,19 +101,39 @@ public class TargetFrameworkTests
 		Regex propertyDirective = new(@"^\s*#:property\s+(TargetFrameworks?|LangVersion)\s*=",
 			RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
+		Regex includeDirective = new(@"^\s*#:include\s+(.+?)\s*$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
 		// Act
-		string[] directives = Directory.EnumerateFiles(scriptsFolder, "*.cs", SearchOption.TopDirectoryOnly)
+		(string Path, int Number, string Line)[] lines = Directory
+			.EnumerateFiles(scriptsFolder, "*.cs", SearchOption.TopDirectoryOnly)
 			.Order(StringComparer.Ordinal)
 			.SelectMany(path => File.ReadLines(path)
-				.Select((line, index) => (line, number: index + 1))
-				.Where(entry => propertyDirective.IsMatch(entry.line))
-				.Select(entry => $"{Path.GetRelativePath(repositoryRoot, path)}:{entry.number}: {entry.line.Trim()}"))
+				.Select((line, index) => (Path: Path.GetRelativePath(repositoryRoot, path), Number: index + 1, Line: line)))
+			.ToArray();
+
+		string[] directives = lines
+			.Where(entry => propertyDirective.IsMatch(entry.Line))
+			.Select(entry => $"{entry.Path}:{entry.Number}: {entry.Line.Trim()}")
+			.ToArray();
+
+		string[] nonSiblingIncludes = lines
+			.Select(entry => (entry, match: includeDirective.Match(entry.Line)))
+			.Where(item => item.match.Success && !IsSiblingFileName(item.match.Groups[1].Value))
+			.Select(item => $"{item.entry.Path}:{item.entry.Number}: #:include {item.match.Groups[1].Value}")
 			.ToArray();
 
 		// Assert
-		directives.Should().BeEmpty(
-			"a script gets the SDK's default framework (net11.0 for the SDK global.json pins) and its default language, and a #:property directive would move it off them");
+		using (new AssertionScope())
+		{
+			directives.Should().BeEmpty(
+				"a script gets the SDK's default framework (net11.0 for the SDK global.json pins) and its default language, and a #:property directive would move it off them");
+			nonSiblingIncludes.Should().BeEmpty(
+				"the SDK applies #:property from included files, so every #:include must name a sibling file: each included file is then a top-level file the #:property scan reads, and so is anything an included file includes");
+		}
 	}
+
+	private static bool IsSiblingFileName(string target) =>
+		target is not ("." or "..") && target.IndexOfAny(['/', '\\', '*', '?']) < 0;
 
 	[Fact]
 	public void GlobalJson_SdkMajor_MatchesTargetFramework()
