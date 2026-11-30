@@ -600,6 +600,21 @@ pin_email_definition() {
 }
 pin_email_definition
 
+# A group that can't make its scratch directory records a FAIL, so its cases can't drop out while the suite passes (#102).
+# The suite runs itself once with an unusable TMPDIR; CONFIG_PINS_SCRATCH_RUN keeps that run from starting another.
+scratch_failures() {
+  local out status=0 group
+  out="$(CONFIG_PINS_SCRATCH_RUN=1 TMPDIR=/nonexistent bash "${BASH_SOURCE[0]}" 2>&1)" && status=1
+  for group in exemptions widened emails; do
+    grep -qxF "FAIL - $group could not make its scratch directory" <<< "$out" || {
+      echo "     no FAIL line for $group"
+      status=1
+    }
+  done
+  result "a group that can't make its scratch directory fails the suite, and says which" "$status"
+}
+[[ -n "${CONFIG_PINS_SCRATCH_RUN:-}" ]] || scratch_failures
+
 # Without a C.UTF-8 locale, git grep falls back to C and every UTF-8 leg above passes without testing anything. CI has one,
 # so there a missing one fails; a machine without one (macOS, Alpine, Git Bash) skips with a note, so the pre-push hook
 # still lets it push. The listing is read whole before grep, as a pipe under pipefail can report a locale -a that grep -q
