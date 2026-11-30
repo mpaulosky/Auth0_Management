@@ -428,12 +428,13 @@ result "listed matches an exact path" $?
 emails() {
   local scratch address
   scratch="$(mktemp -d)" || return 1
-  for address in someone@gmail.com a.b@outlook.com me@proton.me x@mail.example.co.uk; do
+  # evil.com is a registrable domain, so it's no example (#74): the hostile URL fixtures use the reserved evil.example.
+  for address in someone@gmail.com a.b@outlook.com me@proton.me x@mail.example.co.uk user@evil.com x@ssh.evil.com; do
     planted "$scratch/${address//[@.]/-}" pin_email docs/notes.md "Contact $address."
     result "pin_email fails on $address" "$((! $?))"
   done
   for address in 12345+someone@users.noreply.github.com noreply@anthropic.com dev@example.com ops@git.example.com \
-    a@b.example.test; do
+    a@b.example.test user@evil.example; do
     planted "$scratch/${address//[@.+]/-}" pin_email docs/notes.md "Contact $address."
     result "pin_email passes on $address" $?
   done
@@ -473,6 +474,31 @@ emails() {
   rm -rf "$scratch"
 }
 emails
+# The allowlist is GitHub's and Anthropic's domains and the reserved example names (RFC 2606, RFC 6761) and nothing else, so a
+# registrable domain such as evil.com, which anyone can own, can't be added to it unseen (#74). Read from the pattern's text:
+# the alternatives between its subdomain prefix and its end-of-domain lookahead, with each [Xx] read as x.
+ALLOWED_DOMAINS='github\.com|anthropic\.com|example\.(?:com|org|net)|[A-Za-z0-9-]+\.(?:test|example|invalid|localhost)'
+# allowlist_of <pattern>: the domains the pattern's allowlist names, in lower case.
+allowlist_of() {
+  local list="${1#*'(?!(?:[A-Za-z0-9-]+\.)*(?:'}"
+  [[ "$list" != "$1" ]] || return 1
+  list="${list%%')(?![A-Za-z0-9-]|\.[A-Za-z0-9]))'*}"
+  sed -E 's/\[([A-Z])([a-z])\]/\2/g' <<< "$list"
+}
+# allowlist_case <name> <pattern> <expected status>: whether the pattern's allowlist is exactly ALLOWED_DOMAINS.
+allowlist_case() {
+  [[ "$(allowlist_of "$2")" == "$ALLOWED_DOMAINS" ]]
+  [[ $? == "$3" ]]
+  result "$1" $?
+}
+allowlist_case "pin_email's allowlist names only GitHub, Anthropic and the reserved example domains" "$EMAIL_OUTSIDE_ALLOWLIST" 0
+allowlist_case "the allowlist check fails when evil.com is added back" \
+  "${EMAIL_OUTSIDE_ALLOWLIST/'[Aa][Nn]'/'[Ee][Vv][Ii][Ll]\.[Cc][Oo][Mm]|[Aa][Nn]'}" 1
+allowlist_case "the allowlist check fails when a provider's domain is added" \
+  "${EMAIL_OUTSIDE_ALLOWLIST/'[Ee][Xx][Aa][Mm][Pp][Ll][Ee]\.(?:'/'[Gg][Mm][Aa][Ii][Ll]\.[Cc][Oo][Mm]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]\.(?:'}" 1
+allowlist_case "the allowlist check fails when a reserved name is widened to any domain" \
+  "${EMAIL_OUTSIDE_ALLOWLIST/'[Ii][Nn][Vv][Aa][Ll][Ii][Dd]'/'[Ii][Nn][Vv][Aa][Ll][Ii][Dd]|[A-Za-z]+'}" 1
+allowlist_case "the allowlist check fails on a pattern it can't read" "[A-Za-z0-9._%+-]@x\.com" 1
 
 # Without a C.UTF-8 locale, git grep falls back to C and every UTF-8 leg above passes without testing anything. CI has one,
 # so there a missing one fails; a machine without one (macOS, Alpine, Git Bash) skips with a note, so the pre-push hook
