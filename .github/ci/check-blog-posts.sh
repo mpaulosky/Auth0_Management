@@ -50,18 +50,28 @@ if [[ ! -d "$BLOGS" ]]; then
   echo "::error::There's no docs/blogs folder under ${ROOT:-.}."
   exit 1
 fi
-mapfile -t posts < <(find "$BLOGS" -maxdepth 1 -type f -name '*.md' | sort)
-
-failed=0
-
-# The forbidden terms: config-pins' own pins, run over a scratch repo that tracks only the posts, at their own paths.
 scratch="$(mktemp -d)" || exit 1
 trap 'rm -rf "$scratch"' EXIT
+
+# The posts, listed NUL-separated through a file, so a name with a line break in it stays one post, and a find or sort
+# that fails ends the run rather than reading as no posts.
+if ! find "$BLOGS" -maxdepth 1 -type f -name '*.md' -print0 > "$scratch/posts" \
+  || ! sort -z -o "$scratch/posts" -- "$scratch/posts"; then
+  echo "::error::Couldn't list the posts in docs/blogs."
+  exit 1
+fi
+mapfile -d '' -t posts < "$scratch/posts"
+
+failed=0
+# tool_failed: a tool failed reading a post, so the closing error blames the run rather than the post.
+tool_failed=0
+
+# The forbidden terms: config-pins' own pins, run over a scratch repo that tracks only the posts, at their own paths.
 mkdir -p "$scratch/docs/blogs"
 if ((${#posts[@]} > 0)); then
   cp -- "${posts[@]}" "$scratch/docs/blogs/"
 fi
-git -C "$scratch" init -q && git -C "$scratch" add -A || exit 1
+git -C "$scratch" init -q && git -C "$scratch" add -A -- docs/blogs || exit 1
 if ! terms="$(bash "$HERE/tests/config-pins.test.sh" --terms-only "$scratch")"; then
   echo "A blog post names a term the config pins forbid:"
   # A pin prints its hits before its result line, so each hit is held and printed under the FAIL it belongs to.
@@ -82,17 +92,20 @@ fi
 LINK_TARGET='(?<!\\)(?:\\\\)*\]\(\K[^)\s]+'
 DEFINITION_DESTINATION='^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[(?!\^)(?:[^\[\]\\\n]|\\.)+\]:[ \t]*(?:\n(?>(?:[ \t]*>)*)[ \t]*)?\K\S+(?=(?:[ \t]+(?:\x22[^\x22\n]*\x22|\x27[^\x27\n]*\x27|\([^()\n]*\)))?[ \t]*$)'
 # prose's output and grep's matches go through files, not a pipe in a process substitution, so a perl or grep that
-# fails (grep's status 2; 1 is no match) fails the post rather than reading as a post with no links.
+# fails (grep's status 2; 1 is no match) fails the post rather than reading as a post with no links. The ADR scan below
+# does the same with its grep and sort, and each tool failure sets tool_failed.
 for post in "${posts[@]}"; do
   if ! prose "$post" > "$scratch/prose"; then
     echo "::error::${post#"$ROOT"/}: perl failed reading its prose, so its links weren't checked."
     failed=1
+    tool_failed=1
     continue
   fi
   grep -ozP -- "(?m)$LINK_TARGET|$DEFINITION_DESTINATION" "$scratch/prose" > "$scratch/targets"
   if (($? > 1)); then
     echo "::error::${post#"$ROOT"/}: grep failed reading its links, so they weren't checked."
     failed=1
+    tool_failed=1
     continue
   fi
   while IFS= read -r -d '' target; do
@@ -112,6 +125,13 @@ for post in "${posts[@]}"; do
   if (($? > 1)); then
     echo "::error::${post#"$ROOT"/}: grep failed reading its ADR paths, so they weren't checked."
     failed=1
+    tool_failed=1
+    continue
+  fi
+  if ! sort -u -o "$scratch/records" -- "$scratch/records"; then
+    echo "::error::${post#"$ROOT"/}: sort failed reading its ADR paths, so they weren't checked."
+    failed=1
+    tool_failed=1
     continue
   fi
   while IFS= read -r record; do
@@ -119,9 +139,13 @@ for post in "${posts[@]}"; do
       echo "${post#"$ROOT"/}: docs/adr/$record names no record in docs/adr"
       failed=1
     fi
-  done < <(sort -u -- "$scratch/records")
+  done < "$scratch/records"
 done
 
+if ((tool_failed)); then
+  echo "::error::A tool failed reading a blog post, so it wasn't fully checked; see above. Rerun the job; if it fails again, the runner is at fault, not the post."
+  exit 1
+fi
 if ((failed)); then
   echo "::error::A release blog post fails the checks above. Reword it, fix the link relative to docs/blogs/, or name the ADR record in full."
   exit 1
