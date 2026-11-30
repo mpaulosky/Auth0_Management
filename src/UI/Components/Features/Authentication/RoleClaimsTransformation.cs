@@ -79,7 +79,7 @@ public sealed class RoleClaimsTransformation : IClaimsTransformation
 			return [];
 		}
 
-		if (value.StartsWith('[') && TryParseJsonArray(value, out string[]? roles))
+		if (value.StartsWith('[', StringComparison.Ordinal) && TryParseJsonArray(value, out string[]? roles))
 		{
 			return roles.Where(role => !string.IsNullOrEmpty(role));
 		}

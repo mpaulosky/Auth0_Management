@@ -61,13 +61,13 @@ internal sealed class PnpmYaml
 
 		string inline = node.Value.InlineValue;
 
-		if (inline.StartsWith('[') && inline.EndsWith(']'))
+		if (inline.StartsWith('[', StringComparison.Ordinal) && inline.EndsWith(']', StringComparison.Ordinal))
 		{
 			return SplitFlow(inline[1..^1]).Select(Unquote).ToArray();
 		}
 
 		return node.Value.Body
-			.Where(line => line.Text.StartsWith('-'))
+			.Where(line => line.Text.StartsWith('-', StringComparison.Ordinal))
 			.Select(line => Unquote(line.Text[1..].Trim()))
 			.ToArray();
 	}
@@ -84,7 +84,7 @@ internal sealed class PnpmYaml
 		}
 
 		string inline = node.Value.InlineValue;
-		IEnumerable<string> entries = inline.StartsWith('{') && inline.EndsWith('}')
+		IEnumerable<string> entries = inline.StartsWith('{', StringComparison.Ordinal) && inline.EndsWith('}', StringComparison.Ordinal)
 			? SplitFlow(inline[1..^1])
 			: ChildLines(node.Value.Body).Select(line => line.Text);
 
@@ -123,7 +123,7 @@ internal sealed class PnpmYaml
 
 		foreach (YamlLine child in children)
 		{
-			if (child.Text.StartsWith('-') || !child.Text.Contains(':', StringComparison.Ordinal))
+			if (child.Text.StartsWith('-', StringComparison.Ordinal) || !child.Text.Contains(':', StringComparison.Ordinal))
 			{
 				continue;
 			}
@@ -143,7 +143,7 @@ internal sealed class PnpmYaml
 				YamlLine line = scope[index];
 				bool deeper = line.Indent > child.Indent;
 				// YAML lets a block sequence sit at its parent key's indentation ("packages:\n- src/UI").
-				bool sameIndentSequenceItem = (line.Indent == child.Indent) && line.Text.StartsWith('-');
+				bool sameIndentSequenceItem = (line.Indent == child.Indent) && line.Text.StartsWith('-', StringComparison.Ordinal);
 
 				if (!deeper && !sameIndentSequenceItem)
 				{

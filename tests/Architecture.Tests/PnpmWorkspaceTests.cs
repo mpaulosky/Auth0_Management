@@ -126,7 +126,7 @@ public class PnpmWorkspaceTests
 		int peerSuffix = lockedVersion.IndexOf('(', StringComparison.Ordinal);
 		Version version = ParseVersion(peerSuffix >= 0 ? lockedVersion[..peerSuffix] : lockedVersion);
 
-		if (range.StartsWith('^'))
+		if (range.StartsWith('^', StringComparison.Ordinal))
 		{
 			Version minimum = ParseVersion(range[1..]);
 
