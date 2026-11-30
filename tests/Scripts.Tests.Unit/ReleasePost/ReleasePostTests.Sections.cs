@@ -13,8 +13,8 @@ public sealed partial class ReleasePostTests
 	[Fact]
 	public void Slugify_Title_MatchesTheWorkflowSlug()
 	{
-		Assert.Equal("feat-sandcastle-hold-back-issues-whose-blockers-haven-t-landed",
-				ReleasePost.Slugify("feat(sandcastle): Hold back issues whose blockers haven't landed"));
+		Assert.Equal("feat-release-hold-back-issues-whose-blockers-haven-t-landed",
+				ReleasePost.Slugify("feat(release): Hold back issues whose blockers haven't landed"));
 		Assert.Equal("pr-update", ReleasePost.Slugify("!!!"));
 	}
 
