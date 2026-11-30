@@ -475,8 +475,23 @@ emails() {
 emails
 
 # Without a C.UTF-8 locale, git grep falls back to C and every UTF-8 leg above passes without testing anything.
-locale -a 2> /dev/null | grep -qixE 'c\.utf-?8'
-result "the C.UTF-8 locale the UTF-8 legs run under is installed" $?
+# utf8_result <locale -a listing> <CI>: the check on that listing.
+utf8_result() {
+  grep -qixE 'c\.utf-?8' <<< "$1"
+  result "the C.UTF-8 locale the UTF-8 legs run under is installed" $?
+}
+# utf8_case <name> <listing> <CI> <prefix> <failures>: utf8_result's line starts with <prefix> and adds <failures> to FAILED.
+utf8_case() {
+  local out
+  out="$(utf8_result "$2" "$3"; echo "failed=$FAILED")"
+  [[ "$out" == "$4"* && "${out##*failed=}" == "$((FAILED + $5))" ]]
+  result "$1" $?
+}
+utf8_case "the C.UTF-8 check passes when the locale is installed" $'C\nC.utf8\nPOSIX' "" "ok   - " 0
+utf8_case "the C.UTF-8 check fails in CI when the locale is missing" $'C\nPOSIX\nen_US.UTF-8' true "FAIL - " 1
+utf8_case "the C.UTF-8 check skips locally when the locale is missing, and counts no failure" $'C\nPOSIX\nen_US.UTF-8' "" "skip - " 0
+utf8_case "the C.UTF-8 check skips locally when there's no locale command, and counts no failure" "" "" "skip - " 0
+utf8_result "$(locale -a 2> /dev/null)" "${CI:-}"
 
 echo
 echo "config pins: $PASSED passed, $FAILED failed"
