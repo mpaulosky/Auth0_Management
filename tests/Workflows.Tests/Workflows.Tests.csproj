@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- Tests of the workflows in .github/workflows/: their structure, read as YAML, and their inline steps, each run as the
+	     workflow runs it (Support/Steps.cs). The project references no src/ project and compiles none of the scripts in
+	     .github/scripts/, so it adds nothing to the repo's coverage figure: its own assembly is the test assembly, which
+	     coverage leaves out. Linux and macOS only: the steps need bash, and some need python3, jq, shfmt or git. -->
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+		<!-- The report-trx option, the platform's TRX report, for running these suites by hand, for example to name a
+		     flaky test. The hook and CI write xunit's own TRX with the report-xunit-trx option. (XML comments cannot
+		     hold a double dash, so the options are named without theirs.) -->
+		<PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
+		<PackageReference Include="xunit.v3.mtp-v2" />
+		<PackageReference Include="YamlDotNet" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Using Include="Xunit" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- The repository root, so a test finds the workflows beside the copy of the project it was built from. -->
+		<AssemblyMetadata Include="RepoRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))" />
+	</ItemGroup>
+
+</Project>
