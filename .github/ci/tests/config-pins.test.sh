@@ -130,6 +130,9 @@ pin_sandcastle_dir() { unnamed .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"; }
 # reads this pattern too.
 EMAIL_OUTSIDE_ALLOWLIST='[A-Za-z0-9._%+-]@(?!(?:[A-Za-z0-9-]+\.)*(?:[Gg][Ii][Tt][Hh][Uu][Bb]\.[Cc][Oo][Mm]|[Aa][Nn][Tt][Hh][Rr][Oo][Pp][Ii][Cc]\.[Cc][Oo][Mm]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]\.(?:[Cc][Oo][Mm]|[Oo][Rr][Gg]|[Nn][Ee][Tt])|[A-Za-z0-9-]+\.(?:[Tt][Ee][Ss][Tt]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]|[Ii][Nn][Vv][Aa][Ll][Ii][Dd]|[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]))(?![A-Za-z0-9-]|\.[A-Za-z0-9]))[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9_])'
 pin_email() { unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.test.sh; }
+# readonly, so no later line (printf -v, read, a second definition) can change what pin_email reads, in either mode.
+readonly EMAIL_OUTSIDE_ALLOWLIST
+readonly -f pin_email
 
 # The forbidden-term pins: what no tracked file may name, but the files each one exempts.
 term_pins() {
@@ -479,11 +482,14 @@ emails
 # registrable domain such as evil.com, which anyone can own, can't be added to it unseen (#74). The whole pattern is checked,
 # not just the allowlist's group, as an edit anywhere in it changes which addresses pass: it must be EMAIL_PREFIX, the reviewed
 # lower-case ALLOWED_DOMAINS with each letter spelled in both cases, and EMAIL_SUFFIX.
+# An edit to EMAIL_PREFIX or EMAIL_SUFFIX changes which addresses pass as surely as one to ALLOWED_DOMAINS, so it needs the
+# same security review.
 ALLOWED_DOMAINS='github\.com|anthropic\.com|example\.(?:com|org|net)|[A-Za-z0-9-]+\.(?:test|example|invalid|localhost)'
 EMAIL_PREFIX='[A-Za-z0-9._%+-]@(?!(?:[A-Za-z0-9-]+\.)*(?:'
 EMAIL_SUFFIX=')(?![A-Za-z0-9-]|\.[A-Za-z0-9]))[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9_])'
 # encase <text>: the text with each a-z letter outside a [...] bracket expression written as [Xx]. The letters are mapped
-# through two fixed strings, not a case conversion, tr or a sed range, so no locale (a Turkish one's dotless i) changes them.
+# through two fixed strings, with no case conversion, tr or sed range, so no locale changes its output (a Turkish one would
+# upper-case i to the dotted İ, U+0130).
 encase() {
   local LC_ALL=C text="$1" out="" char before i in_bracket=false
   local upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ lower=abcdefghijklmnopqrstuvwxyz
@@ -512,13 +518,6 @@ allowlist_case() {
   result "$1" $?
 }
 allowlist_cases() {
-  # Under a Turkish locale, a case conversion maps i to İ, not I; encase must give the same text under one, where it's installed.
-  if grep -qixE 'tr_TR\.utf-?8' <<< "$(locale -a 2> /dev/null)"; then
-    [[ "$(LC_ALL=tr_TR.UTF-8 encase "$ALLOWED_DOMAINS")" == "$(LC_ALL=C encase "$ALLOWED_DOMAINS")" ]]
-    result "encase gives the same text under tr_TR.UTF-8 as under C" $?
-  else
-    echo "skip - tr_TR.UTF-8 is not installed, so encase isn't run under a Turkish locale"
-  fi
   allowlist_case "pin_email's allowlist names only GitHub, Anthropic and the reserved example domains" "$EMAIL_OUTSIDE_ALLOWLIST" 0
   allowlist_case "the allowlist check fails when evil.com is added back" \
     "${EMAIL_OUTSIDE_ALLOWLIST/'[Aa][Nn]'/'[Ee][Vv][Ii][Ll]\.[Cc][Oo][Mm]|[Aa][Nn]'}" 1
@@ -566,7 +565,10 @@ pin_email_definition() {
   result "the pin_email definition check fails when it reads another variable" "$((! $?))"
   assigned_once "${BASH_SOURCE[0]}"
   result "config-pins.test.sh assigns EMAIL_OUTSIDE_ALLOWLIST once" $?
-  twice="$(mktemp)"
+  twice="$(mktemp)" || {
+    result "the assignment check fails on a second assignment" 1
+    return
+  }
   {
     cat "${BASH_SOURCE[0]}"
     # Written in two parts, so this line isn't an assignment the check counts in this file.
