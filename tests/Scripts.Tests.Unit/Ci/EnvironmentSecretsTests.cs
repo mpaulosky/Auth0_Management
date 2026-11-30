@@ -339,7 +339,8 @@ public partial class EnvironmentSecretsTests
 	}
 
 	// build runs the third-party action, so anything it exports is the action's text. It exports only updated, which publish compares
-	// with 'true' in its job if and reads nowhere else, so none of the action's text reaches the PR the PAT opens.
+	// with 'true' in its job if and reads nowhere else, so none of the action's text reaches the title or body of the PR the PAT opens.
+	// CODE_METRICS.md, the PR's diff, is the action's output too: publish's checks of the artifact's shape and size are what limit it.
 	[Fact]
 	public void CodeMetrics_Build_ExportsOnlyUpdated()
 	{
@@ -356,8 +357,10 @@ public partial class EnvironmentSecretsTests
 		var publish = Assert.Single(Jobs("code-metrics.yml"), job => job.Id == "publish").Body;
 		var rest = new YamlMappingNode(publish.Children.Where(pair => ((YamlScalarNode)pair.Key).Value is not ("if" or "needs")));
 
-		Assert.Equal<IEnumerable<string>>(["needs.build.outputs.updated"], NeedsReads(Text(publish, "if")).Distinct());
-		Assert.Contains("needs.build.outputs.updated == 'true'", Text(publish, "if"), StringComparison.Ordinal);
+		// GitHub reads expressions case-insensitively, so NEEDS.Build.Outputs.Updated is the same read.
+		Assert.Equal<IEnumerable<string>>(["needs.build.outputs.updated"],
+				NeedsReads(Text(publish, "if")).Select(read => read.ToLowerInvariant()).Distinct());
+		Assert.Contains("needs.build.outputs.updated == 'true'", Text(publish, "if"), StringComparison.OrdinalIgnoreCase);
 		Assert.Empty(Scalars(rest).SelectMany(text => Expression().Matches(text)).SelectMany(match => NeedsReads(match.Groups["body"].Value)));
 	}
 
@@ -369,16 +372,34 @@ public partial class EnvironmentSecretsTests
 		var create = Assert.Single(Steps(publish), step => Uses(step).StartsWith("peter-evans/create-pull-request@", StringComparison.Ordinal));
 		var body = Text(Child(create, "with"), "body");
 
-		Assert.DoesNotContain("needs.", body, StringComparison.Ordinal);
-		Assert.DoesNotContain("steps.", body, StringComparison.Ordinal);
+		Assert.DoesNotContain("needs.", body, StringComparison.OrdinalIgnoreCase);
+		Assert.DoesNotContain("steps.", body, StringComparison.OrdinalIgnoreCase);
 		Assert.Equal<IEnumerable<string>>(["github.repository", "github.run_id", "github.server_url"],
 				Expression().Matches(body).Select(match => match.Groups["body"].Value.Trim()).Distinct().Order(StringComparer.Ordinal));
 	}
 
-	// Every read of the needs context in an expression, as written: needs.build.outputs.updated, or a bare needs for needs['build'] or toJSON(needs).
+	// The PR's other inputs are fixed too: no body-path (which create-pull-request reads in place of body) or other added input, no
+	// expression in the title, commit message or branch, and the PAT as the token.
+	[Fact]
+	public void CodeMetrics_CreatePullRequest_TakesOnlyFixedInputs()
+	{
+		var publish = Assert.Single(Jobs("code-metrics.yml"), job => job.Id == "publish").Body;
+		var create = Assert.Single(Steps(publish), step => Uses(step).StartsWith("peter-evans/create-pull-request@", StringComparison.Ordinal));
+		var with = (YamlMappingNode)Child(create, "with")!;
+
+		Assert.Equal<IEnumerable<string>>(["body", "branch", "commit-message", "title", "token"],
+				with.Children.Keys.Select(key => ((YamlScalarNode)key).Value!).Order(StringComparer.Ordinal));
+		Assert.All(["title", "commit-message", "branch"], key => Assert.DoesNotContain("${{", Text(with, key), StringComparison.Ordinal));
+		Assert.Equal<IEnumerable<string>>(["github.repository", "github.run_id", "github.server_url"],
+				Expression().Matches(Text(with, "body")).Select(match => match.Groups["body"].Value.Trim()).Distinct().Order(StringComparer.Ordinal));
+		Assert.Equal("${{ secrets.RELEASE_PR_PAT }}", Text(with, "token"));
+	}
+
+	// Every read of the needs context in an expression, as written and in any case: needs.build.outputs.updated, or a bare needs for
+	// needs['build'] or toJSON(needs).
 	static IEnumerable<string> NeedsReads(string expression) => NeedsRead().Matches(expression).Select(match => match.Value);
 
-	[GeneratedRegex(@"\bneeds\b(\.[A-Za-z_][A-Za-z0-9_-]*)*")]
+	[GeneratedRegex(@"\bneeds\b(\.[A-Za-z_][A-Za-z0-9_-]*)*", RegexOptions.IgnoreCase)]
 	private static partial Regex NeedsRead();
 
 	// The release environment admits only refs/heads/main, and GitHub checks a pull_request-family run as refs/pull/N/merge, a merged PR's
