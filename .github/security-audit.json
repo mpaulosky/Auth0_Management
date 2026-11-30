@@ -1,5 +1,5 @@
 {
-  "$comment": "The least the scheduled security audit (.github/workflows/security-audit.yml, .github/scripts/security_audit.cs) accepts on origin. It matches River's audit of 2026-11-29. Anything weaker is a finding, anything stronger isn't. Tighten a value here in the PR that hardens the setting (#10's sha_pinning_required and approval_policy, for example), and add a secret, deploy key, webhook or bypass actor here only after River has reviewed it.",
+  "$comment": "The least the scheduled security audit (.github/workflows/security-audit.yml, .github/scripts/security_audit.cs) accepts on origin. It matches origin on 2026-11-30: River's audit of 2026-11-29, with the 12 checks main-rules requires since #46, and the security-audit environment as the owner's setup in PR #56 makes it. Anything weaker is a finding, anything stronger isn't. Tighten a value here in the PR that hardens the setting (#10's sha_pinning_required and approval_policy, for example), and add a secret, deploy key, webhook, bypass actor, environment or branch policy here only after River has reviewed it.",
   "branch": "main",
   "securityAndAnalysis": {
     "enabled": [
@@ -26,12 +26,24 @@
       "zizmor",
       "shellcheck",
       "markdownlint",
-      "yamllint"
+      "yamllint",
+      "Cleanup script tests",
+      "Hook tests",
+      "PR watcher script tests"
     ],
+    "$requiredStatusCheckIntegrationId": "GitHub Actions' app: a required check from any other app, or from none, is a finding, since a status of that name from anywhere would satisfy the rule.",
+    "requiredStatusCheckIntegrationId": 15368,
     "strictRequiredStatusChecks": true,
     "dismissStaleReviewsOnPush": true,
     "requiredApprovingReviewCount": 0,
-    "codeScanningTools": ["CodeQL"],
+    "$codeScanningTools": "Each tool the code_scanning rule must require, with the lowest alert severities that block a merge. alertsThreshold ranks none < errors < errors_and_warnings < all; securityAlertsThreshold ranks none < critical < high_or_higher < medium_or_higher < all.",
+    "codeScanningTools": [
+      {
+        "tool": "CodeQL",
+        "alertsThreshold": "errors",
+        "securityAlertsThreshold": "high_or_higher"
+      }
+    ],
     "rulesets": ["main-rules"],
     "bypassActors": []
   },
@@ -42,13 +54,16 @@
     "canApprovePullRequestReviews": false,
     "forkPrApprovalPolicy": "first_time_contributors"
   },
+  "$environments": "Each environment must exist with custom_branch_policies on and exactly these branch policies, as type:name. security-audit's token reads the repository's settings, so only main may run it.",
+  "environments": {
+    "github-pages": ["branch:main"],
+    "security-audit": ["branch:main"]
+  },
   "deployKeys": [],
   "webhooks": [],
   "secrets": {
     "actions": [
-      "ANTHROPIC_API_KEY",
       "CLAUDE_CODE_OAUTH_TOKEN",
-      "COPILOT_ASSIGN_TOKEN",
       "RELEASE_PR_PAT",
       "TEST_ENV"
     ],

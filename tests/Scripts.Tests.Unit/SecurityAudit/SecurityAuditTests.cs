@@ -24,11 +24,38 @@ public sealed class SecurityAuditTests : IDisposable
 	const string StatusChecks = """
 			[{"context":"Build Solution","integration_id":15368},{"context":"Test Suite","integration_id":15368},{"context":"Branch name","integration_id":15368},
 			 {"context":"PR title","integration_id":15368},{"context":"actionlint","integration_id":15368},{"context":"zizmor","integration_id":15368},
-			 {"context":"shellcheck","integration_id":15368},{"context":"markdownlint","integration_id":15368},{"context":"yamllint","integration_id":15368}]
+			 {"context":"shellcheck","integration_id":15368},{"context":"markdownlint","integration_id":15368},{"context":"yamllint","integration_id":15368},
+			 {"context":"Cleanup script tests","integration_id":15368},{"context":"Hook tests","integration_id":15368},{"context":"PR watcher script tests","integration_id":15368}]
 			""";
 
+	// The required checks with one changed: dropped when change is null, else rewritten by it.
+	static string StatusChecksWith(string context, Action<JsonObject>? change = null)
+	{
+		var checks = JsonNode.Parse(StatusChecks)!.AsArray();
+		var check = checks.Single(c => (string?)c!["context"] == context)!.AsObject();
+		if (change is null)
+			checks.Remove(check);
+		else
+			change(check);
+		return checks.ToJsonString();
+	}
+
+	const string CodeQl = """[{"alerts_threshold":"errors","security_alerts_threshold":"high_or_higher","tool":"CodeQL"}]""";
+
+	// The environments on origin once the owner has set up security-audit: each limited to the branch policies the baseline names.
+	const string Environments = """
+			{"total_count":2,"environments":[
+			 {"id":1,"name":"github-pages","deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}},
+			 {"id":2,"name":"security-audit","deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}]}
+			""";
+
+	static ApiResponse BranchPolicies(params string[] policies) =>
+			Ok($$"""{"total_count":{{policies.Length}},"branch_policies":[{{string.Join(",", policies)}}]}""");
+
+	const string MainPolicy = """{"id":68778096,"name":"main","type":"branch"}""";
+
 	static string Rules(string pullRequest = """{"allowed_merge_methods":["squash"],"dismiss_stale_reviews_on_push":true,"require_code_owner_review":false,"require_last_push_approval":false,"required_approving_review_count":0,"required_review_thread_resolution":false}""",
-			string statusChecks = StatusChecks, bool strict = true, string tools = """[{"alerts_threshold":"errors","security_alerts_threshold":"high_or_higher","tool":"CodeQL"}]""") => $$$"""
+			string statusChecks = StatusChecks, bool strict = true, string tools = CodeQl) => $$$"""
 			[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"required_linear_history"},
 			 {"type":"pull_request","parameters":{{{pullRequest}}}},
 			 {"type":"required_status_checks","parameters":{"do_not_enforce_on_create":true,"required_status_checks":{{{statusChecks}}},"strict_required_status_checks_policy":{{{(strict ? "true" : "false")}}}}},
@@ -66,7 +93,10 @@ public sealed class SecurityAuditTests : IDisposable
 					 {"name":"TEST_ENV","created_at":"2026-11-29T17:31:44Z"}]}
 					"""),
 			["dependabot/secrets?per_page=100"] = Ok("""{"total_count":0,"secrets":[]}"""),
-			["environments?per_page=100"] = Ok("""{"total_count":1,"environments":[{"id":1,"name":"security-audit"}]}"""),
+			["environments?per_page=100"] = Ok(Environments),
+			["environments/github-pages/deployment-branch-policies?per_page=100"] = BranchPolicies(MainPolicy),
+			["environments/security-audit/deployment-branch-policies?per_page=100"] = BranchPolicies(MainPolicy),
+			["environments/github-pages/secrets?per_page=100"] = Ok("""{"total_count":0,"secrets":[]}"""),
 			["environments/security-audit/secrets?per_page=100"] = Ok("""{"total_count":1,"secrets":[{"name":"SECURITY_AUDIT_TOKEN","created_at":"2026-11-30T00:00:00Z"}]}"""),
 		};
 	}
@@ -136,12 +166,12 @@ public sealed class SecurityAuditTests : IDisposable
 	// Audit()
 
 	[Fact]
-	public void Audit_StateAtRiversLastAudit_HasNoFindingsInAnyOfTheSevenSections()
+	public void Audit_StateOnOrigin_HasNoFindingsInAnyOfTheEightSections()
 	{
 		var sections = Audit(Clean());
 
 		Assert.Equal(["Dependabot alerts", "Code scanning alerts", "Secret scanning and push protection", "Branch protection and rulesets on main",
-				"Actions permissions", "Deploy keys and webhooks", "Secret names"], sections.Select(s => s.Title));
+				"Actions permissions", "Environments", "Deploy keys and webhooks", "Secret names"], sections.Select(s => s.Title));
 		Assert.All(sections, s => Assert.Empty(s.Findings));
 		Assert.All(sections, s => Assert.NotEmpty(s.State));
 	}
@@ -228,13 +258,60 @@ public sealed class SecurityAuditTests : IDisposable
 		Assert.Contains(Findings(responses), finding => finding.Contains(type, StringComparison.Ordinal));
 	}
 
+	// The baseline is origin's: the 12 checks main-rules requires (#46 added the last three) and the three Actions secrets origin has.
 	[Fact]
-	public void Audit_RequiredCheckDropped_IsAFindingNamingIt()
+	public void Baseline_RequiredStatusChecks_AreTheOnesMainRulesRequires() =>
+			Assert.Equal(JsonNode.Parse(StatusChecks)!.AsArray().Select(c => (string)c!["context"]!).Order(StringComparer.Ordinal),
+					Baseline()["rules"]!["requiredStatusChecks"]!.AsArray().Select(c => (string)c!).Order(StringComparer.Ordinal));
+
+	[Fact]
+	public void Baseline_ActionsSecrets_AreTheThreeOriginHas() =>
+			Assert.Equal(["CLAUDE_CODE_OAUTH_TOKEN", "RELEASE_PR_PAT", "TEST_ENV"],
+					Baseline()["secrets"]!["actions"]!.AsArray().Select(c => (string)c!).Order(StringComparer.Ordinal));
+
+	[Theory]
+	[InlineData("zizmor")]
+	[InlineData("Cleanup script tests")]
+	[InlineData("Hook tests")]
+	[InlineData("PR watcher script tests")]
+	public void Audit_RequiredCheckDropped_IsAFindingNamingIt(string context)
 	{
 		var responses = Clean();
-		responses["rules/branches/main?per_page=100"] = Ok(Rules(statusChecks: """[{"context":"Build Solution"},{"context":"Test Suite"},{"context":"Branch name"},{"context":"PR title"},{"context":"actionlint"},{"context":"shellcheck"},{"context":"markdownlint"},{"context":"yamllint"}]"""));
+		responses["rules/branches/main?per_page=100"] = Ok(Rules(statusChecks: StatusChecksWith(context)));
 
-		Assert.Contains("zizmor", OnlyFinding(responses, "Branch protection and rulesets on main"));
+		Assert.Contains(context, OnlyFinding(responses, "Branch protection and rulesets on main"));
+	}
+
+	[Theory]
+	[InlineData(99)]
+	[InlineData(null)]
+	public void Audit_RequiredCheckFromAnyApp_IsAFinding(int? integration)
+	{
+		// Without GitHub Actions' integration_id, a status of that name from any app or token satisfies the rule.
+		var responses = Clean();
+		responses["rules/branches/main?per_page=100"] = Ok(Rules(statusChecks: StatusChecksWith("Hook tests", check =>
+		{
+			if (integration is null)
+				check.Remove("integration_id");
+			else
+				check["integration_id"] = integration;
+		})));
+
+		var finding = OnlyFinding(responses, "Branch protection and rulesets on main");
+
+		Assert.Contains("Hook tests", finding);
+		Assert.Contains("15368", finding);
+	}
+
+	[Theory]
+	[InlineData("ANTHROPIC_API_KEY")]
+	[InlineData("COPILOT_ASSIGN_TOKEN")]
+	public void Audit_ActionsSecretOriginDoesNotHave_IsAFinding(string name)
+	{
+		var responses = Clean();
+		responses["actions/secrets?per_page=100"].Body!["secrets"]!.AsArray().Add(new JsonObject { ["name"] = name });
+
+		Assert.Contains(name, OnlyFinding(responses, "Secret names"));
 	}
 
 	[Fact]
@@ -282,6 +359,39 @@ public sealed class SecurityAuditTests : IDisposable
 		responses["rules/branches/main?per_page=100"] = Ok(Rules(tools: "[]"));
 
 		Assert.Contains("CodeQL", OnlyFinding(responses, "Branch protection and rulesets on main"));
+	}
+
+	// The code_scanning rule blocks a merge on CodeQL alerts at or above its thresholds; a lower one lets more through.
+	[Theory]
+	[InlineData("none", "high_or_higher", "alerts_threshold")]
+	[InlineData("errors", "none", "security_alerts_threshold")]
+	[InlineData("errors", "critical", "security_alerts_threshold")]
+	[InlineData("something_new", "high_or_higher", "something_new")]
+	[InlineData("errors", null, "security_alerts_threshold")]
+	public void Audit_CodeQlThresholdLowered_IsAFinding(string alerts, string? security, string named)
+	{
+		var tool = new JsonObject { ["alerts_threshold"] = alerts, ["tool"] = "CodeQL" };
+		if (security is not null)
+			tool["security_alerts_threshold"] = security;
+		var responses = Clean();
+		responses["rules/branches/main?per_page=100"] = Ok(Rules(tools: new JsonArray(tool).ToJsonString()));
+
+		var finding = OnlyFinding(responses, "Branch protection and rulesets on main");
+
+		Assert.Contains("CodeQL", finding);
+		Assert.Contains(named, finding);
+	}
+
+	[Theory]
+	[InlineData("errors_and_warnings", "high_or_higher")]
+	[InlineData("errors", "medium_or_higher")]
+	[InlineData("all", "all")]
+	public void Audit_CodeQlThresholdRaised_IsNoFinding(string alerts, string security)
+	{
+		var responses = Clean();
+		responses["rules/branches/main?per_page=100"] = Ok(Rules(tools: $$"""[{"alerts_threshold":"{{alerts}}","security_alerts_threshold":"{{security}}","tool":"CodeQL"}]"""));
+
+		Assert.Empty(Findings(responses));
 	}
 
 	[Fact]
@@ -447,7 +557,7 @@ public sealed class SecurityAuditTests : IDisposable
 	public void Audit_NewEnvironment_IsReadAndItsSecretNamesChecked()
 	{
 		var responses = Clean();
-		responses["environments?per_page=100"] = Ok("""{"total_count":2,"environments":[{"name":"security-audit"},{"name":"release env"}]}""");
+		responses["environments?per_page=100"].Body!["environments"]!.AsArray().Add(new JsonObject { ["name"] = "release env", ["deployment_branch_policy"] = null });
 		responses["environments/release%20env/secrets?per_page=100"] = Ok("""{"total_count":1,"secrets":[{"name":"RELEASE_PR_PAT"}]}""");
 
 		var finding = OnlyFinding(responses, "Secret names");
@@ -468,18 +578,28 @@ public sealed class SecurityAuditTests : IDisposable
 		Assert.Contains(section.State, line => line.Contains("SECURITY_AUDIT_TOKEN", StringComparison.Ordinal) && line.Contains("not set", StringComparison.Ordinal));
 	}
 
+	// Every read the audit makes, with the section it reports in and the token permission its finding names.
 	[Theory]
-	[InlineData("", "Secret scanning and push protection")]
-	[InlineData("dependabot/alerts?state=open&per_page=100", "Dependabot alerts")]
-	[InlineData("code-scanning/alerts?state=open&per_page=100", "Code scanning alerts")]
-	[InlineData("rules/branches/main?per_page=100", "Branch protection and rulesets on main")]
-	[InlineData("branches/main/protection", "Branch protection and rulesets on main")]
-	[InlineData("actions/permissions/workflow", "Actions permissions")]
-	[InlineData("keys?per_page=100", "Deploy keys and webhooks")]
-	[InlineData("hooks?per_page=100", "Deploy keys and webhooks")]
-	[InlineData("actions/secrets?per_page=100", "Secret names")]
-	[InlineData("environments?per_page=100", "Secret names")]
-	public void Audit_EndpointItCannotRead_IsAFindingNotAPass(string path, string section)
+	[InlineData("", "Secret scanning and push protection", "Metadata: read")]
+	[InlineData("dependabot/alerts?state=open&per_page=100", "Dependabot alerts", "Dependabot alerts: read")]
+	[InlineData("code-scanning/alerts?state=open&per_page=100", "Code scanning alerts", "Code scanning alerts: read")]
+	[InlineData("branches/main/protection", "Branch protection and rulesets on main", "Administration: read")]
+	[InlineData("rules/branches/main?per_page=100", "Branch protection and rulesets on main", "Metadata: read")]
+	[InlineData("rulesets?includes_parents=true&per_page=100", "Branch protection and rulesets on main", "Metadata: read")]
+	[InlineData("rulesets/28320511", "Branch protection and rulesets on main", "Metadata: read")]
+	[InlineData("actions/permissions", "Actions permissions", "Administration: read")]
+	[InlineData("actions/permissions/workflow", "Actions permissions", "Administration: read")]
+	[InlineData("actions/permissions/fork-pr-contributor-approval", "Actions permissions", "Administration: read")]
+	[InlineData("environments?per_page=100", "Environments", "Actions: read")]
+	[InlineData("environments/github-pages/deployment-branch-policies?per_page=100", "Environments", "Actions: read")]
+	[InlineData("environments/security-audit/deployment-branch-policies?per_page=100", "Environments", "Actions: read")]
+	[InlineData("keys?per_page=100", "Deploy keys and webhooks", "Administration: read")]
+	[InlineData("hooks?per_page=100", "Deploy keys and webhooks", "Webhooks: read")]
+	[InlineData("actions/secrets?per_page=100", "Secret names", "Secrets: read")]
+	[InlineData("dependabot/secrets?per_page=100", "Secret names", "Dependabot secrets: read")]
+	[InlineData("environments/github-pages/secrets?per_page=100", "Secret names", "Environments: read")]
+	[InlineData("environments/security-audit/secrets?per_page=100", "Secret names", "Environments: read")]
+	public void Audit_EndpointItCannotRead_IsAFindingNotAPass(string path, string section, string permission)
 	{
 		var responses = Clean();
 		responses[path] = Status(403, "Resource not accessible by personal access token");
@@ -488,6 +608,30 @@ public sealed class SecurityAuditTests : IDisposable
 
 		Assert.Contains("403", finding);
 		Assert.Contains("Resource not accessible", finding);
+		Assert.Contains(permission, finding);
+	}
+
+	// Each read the theory above covers is one the audit makes, so a new read can't go without a row.
+	[Fact]
+	public void Audit_EveryReadItMakes_IsInTheUnreadableTheory()
+	{
+		var fake = new FakeAudit(Clean());
+		SecurityAudit.Audit(fake, Baseline());
+		var rows = typeof(SecurityAuditTests).GetMethod(nameof(Audit_EndpointItCannotRead_IsAFindingNotAPass))!
+				.GetCustomAttributes(typeof(InlineDataAttribute), false).Cast<InlineDataAttribute>().Select(row => (string)row.Data[0]!);
+
+		Assert.Equal(fake.Asked.Distinct().Order(StringComparer.Ordinal), rows.Order(StringComparer.Ordinal));
+	}
+
+	[Theory]
+	[InlineData("Not Found", true)]
+	[InlineData("Branch not protected", false)]
+	public void Audit_BranchProtection404_IsAFindingUnlessTheBranchIsNotProtected(string message, bool finding)
+	{
+		var responses = Clean();
+		responses["branches/main/protection"] = Status(404, message);
+
+		Assert.Equal(finding ? 1 : 0, Assert.Single(Audit(responses), s => s.Title == "Branch protection and rulesets on main").Findings.Count);
 	}
 
 	[Fact]
@@ -497,6 +641,74 @@ public sealed class SecurityAuditTests : IDisposable
 		responses["code-scanning/alerts?state=open&per_page=100"] = Status(404, "no analysis found");
 
 		Assert.Contains("404", OnlyFinding(responses, "Code scanning alerts"));
+	}
+
+	// The environments: security-audit holds the audit's token, and github-pages publishes the site; each is limited to main.
+
+	[Theory]
+	[InlineData("security-audit")]
+	[InlineData("github-pages")]
+	public void Audit_BaselineEnvironmentGone_IsAFinding(string name)
+	{
+		// A workflow run that names a missing environment creates it, with no branch policy.
+		var responses = Clean();
+		var environments = responses["environments?per_page=100"].Body!["environments"]!.AsArray();
+		environments.Remove(environments.Single(e => (string?)e!["name"] == name));
+
+		Assert.Contains(name, OnlyFinding(responses, "Environments"));
+	}
+
+	[Theory]
+	[InlineData("""null""", "any branch")]
+	[InlineData("""{"protected_branches":true,"custom_branch_policies":false}""", "protected branch")]
+	public void Audit_EnvironmentNotLimitedToItsBranches_IsAFinding(string policy, string said)
+	{
+		var responses = Clean();
+		responses["environments?per_page=100"].Body!["environments"]![1]!["deployment_branch_policy"] = JsonNode.Parse(policy);
+
+		var finding = OnlyFinding(responses, "Environments");
+
+		Assert.Contains("security-audit", finding);
+		Assert.Contains(said, finding);
+	}
+
+	[Theory]
+	[InlineData("""{"id":2,"name":"release/*","type":"branch"}""", "release/*")]
+	[InlineData("""{"id":3,"name":"main","type":"tag"}""", "tag")]
+	public void Audit_EnvironmentGainsABranchPolicy_IsAFindingNamingIt(string extra, string named)
+	{
+		var responses = Clean();
+		responses["environments/security-audit/deployment-branch-policies?per_page=100"] = BranchPolicies(MainPolicy, extra);
+
+		var finding = OnlyFinding(responses, "Environments");
+
+		Assert.Contains("security-audit", finding);
+		Assert.Contains(named, finding);
+	}
+
+	[Fact]
+	public void Audit_GithubPagesPolicyChanged_IsAFinding()
+	{
+		var responses = Clean();
+		responses["environments/github-pages/deployment-branch-policies?per_page=100"] = BranchPolicies("""{"id":4,"name":"*","type":"branch"}""");
+
+		var findings = Assert.Single(Audit(responses), s => s.Title == "Environments").Findings;
+
+		Assert.Equal(2, findings.Count);
+		Assert.All(findings, finding => Assert.Contains("github-pages", finding));
+	}
+
+	[Fact]
+	public void Audit_EnvironmentOutsideTheBaseline_IsStateNotAFinding()
+	{
+		var responses = Clean();
+		responses["environments?per_page=100"].Body!["environments"]!.AsArray().Add(new JsonObject { ["name"] = "preview", ["deployment_branch_policy"] = null });
+		responses["environments/preview/secrets?per_page=100"] = Ok("""{"total_count":0,"secrets":[]}""");
+
+		var section = Assert.Single(Audit(responses), s => s.Title == "Environments");
+
+		Assert.Empty(Findings(responses));
+		Assert.Contains(section.State, line => line.Contains("preview", StringComparison.Ordinal));
 	}
 
 	// Report()

@@ -96,3 +96,14 @@ public sealed class ReleaseQueueParityTests() : ScriptParityTests("release_queue
 	[MemberData(nameof(Cases))]
 	public Task ReleaseQueueCli_RecordedCase_MatchesTheRecording(string name) => AssertMatchesTheRecordingAsync(name);
 }
+
+// security_audit against the fake gh: GhAudit's reads (the HTTP status from gh's stderr, "gh: " and "(HTTP nnn)" stripped from its message,
+// --paginate --slurp's pages joined, a 404 that is state and one that is a finding) and GhIssues' calls (the open issue it finds, the body on stdin).
+public sealed class SecurityAuditParityTests() : ScriptParityTests("security_audit")
+{
+	public static TheoryData<string> Cases => CasesOf("security_audit");
+
+	[Theory]
+	[MemberData(nameof(Cases))]
+	public Task SecurityAuditCli_RecordedCase_MatchesTheRecording(string name) => AssertMatchesTheRecordingAsync(name);
+}
