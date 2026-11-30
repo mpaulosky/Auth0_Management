@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.34](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.34) | 2026-11-30 | fix(config-pins): Record a FAIL when a group can't make its scratch directory | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-104-fix-config-pins-record-a-fail-when-a-group-can-t-make-its-scratch-directory.md) |
 | [v0.0.33](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.33) | 2026-11-30 | fix(config-pins): Drop evil.com from the email allowlist, and use the reserved evil.example | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-97-fix-config-pins-drop-evil-com-from-the-email-allowlist-and-use-the-reserved-evil-example.md) |
 | [v0.0.32](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.32) | 2026-11-30 | fix(release): Keep a PR's text from breaking its release post's checks | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-55-fix-release-keep-a-pr-s-text-from-breaking-its-release-post-s-checks.md) |
 | [v0.0.31](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.31) | 2026-11-30 | fix(security-audit): Report dismissed alerts, and find any the baseline doesn't list | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-88-fix-security-audit-report-dismissed-alerts-and-find-any-the-baseline-doesn-t-list.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.27](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.27) | 2026-11-30 | feat: Add a scheduled security audit workflow (#9) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-56-feat-add-a-scheduled-security-audit-workflow-9.md) |
 | [v0.0.26](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.26) | 2026-11-30 | fix(release): Write blog posts that pass markdownlint's whitespace and heading rules | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-54-fix-release-write-blog-posts-that-pass-markdownlint-s-whitespace-and-heading-rules.md) |
 | [v0.0.25](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.25) | 2026-11-30 | docs(adr): Track fixes to Template-owned files for the port (ADR 0016) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-63-docs-adr-track-fixes-to-template-owned-files-for-the-port-adr-0016.md) |
-| [v0.0.24](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.24) | 2026-11-30 | feat(hooks): Run the Node test suites before a push, as CI does | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-61-feat-hooks-run-the-node-test-suites-before-a-push-as-ci-does.md) |
 
 <!-- RELEASES_END -->
 
