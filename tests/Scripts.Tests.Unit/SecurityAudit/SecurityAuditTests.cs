@@ -25,7 +25,8 @@ public sealed class SecurityAuditTests : IDisposable
 			[{"context":"Build Solution","integration_id":15368},{"context":"Test Suite","integration_id":15368},{"context":"Branch name","integration_id":15368},
 			 {"context":"PR title","integration_id":15368},{"context":"actionlint","integration_id":15368},{"context":"zizmor","integration_id":15368},
 			 {"context":"shellcheck","integration_id":15368},{"context":"markdownlint","integration_id":15368},{"context":"yamllint","integration_id":15368},
-			 {"context":"Cleanup script tests","integration_id":15368},{"context":"Hook tests","integration_id":15368},{"context":"PR watcher script tests","integration_id":15368}]
+			 {"context":"Cleanup script tests","integration_id":15368},{"context":"Hook tests","integration_id":15368},{"context":"PR watcher script tests","integration_id":15368},
+			 {"context":"Auto-merge tests","integration_id":15368}]
 			""";
 
 	// The required checks with one changed: dropped when change is null, else rewritten by it.
@@ -258,7 +259,7 @@ public sealed class SecurityAuditTests : IDisposable
 		Assert.Contains(Findings(responses), finding => finding.Contains(type, StringComparison.Ordinal));
 	}
 
-	// The baseline is origin's: the 12 checks main-rules requires (#46 added the last three) and the three Actions secrets origin has.
+	// The baseline is origin's: the 13 checks main-rules requires (#46 added three, and the owner Auto-merge tests) and the three Actions secrets origin has.
 	[Fact]
 	public void Baseline_RequiredStatusChecks_AreTheOnesMainRulesRequires() =>
 			Assert.Equal(JsonNode.Parse(StatusChecks)!.AsArray().Select(c => (string)c!["context"]!).Order(StringComparer.Ordinal),
@@ -274,6 +275,7 @@ public sealed class SecurityAuditTests : IDisposable
 	[InlineData("Cleanup script tests")]
 	[InlineData("Hook tests")]
 	[InlineData("PR watcher script tests")]
+	[InlineData("Auto-merge tests")]
 	public void Audit_RequiredCheckDropped_IsAFindingNamingIt(string context)
 	{
 		var responses = Clean();
