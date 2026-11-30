@@ -19,6 +19,9 @@ jobs:
     # Only trigger on squad:{member} labels (not the base "squad" label)
     if: github.event_name == 'workflow_dispatch' || startsWith(github.event.label.name, 'squad:')
     runs-on: ubuntu-latest
+    # COPILOT_ASSIGN_TOKEN, when set, lives in the release environment, which
+    # only main can deploy to.
+    environment: release
     permissions:
       contents: read # check out .squad/team.md
       issues: write # assignment comments and the parent squad label

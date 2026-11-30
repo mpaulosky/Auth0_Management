@@ -526,6 +526,9 @@ jobs:
     if: ${{ needs.discover-tests.outputs.has_tests == 'true' }}
     name: "Tests: ${{ matrix.test_name }}"
     runs-on: ubuntu-latest
+    # TEST_ENV lives in the ci environment, which main and PR merge refs
+    # (refs/pull/*/merge) can deploy to. A fork's PR gets no secrets anyway.
+    environment: ci
     timeout-minutes: 45
     needs:
       - build
