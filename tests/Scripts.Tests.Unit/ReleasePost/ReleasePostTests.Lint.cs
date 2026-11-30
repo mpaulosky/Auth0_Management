@@ -183,8 +183,9 @@ public sealed partial class ReleasePostTests
 	{
 		// The real linter: the repo's own, which .github/ci/prepare.sh and the pre-push hook's prepare step install in node_modules/.bin, which
 		// isn't on PATH, else one on PATH. CI installs it, so there a missing linter fails the test rather than skipping the only end-to-end lint
-		// of a post; a machine without it skips.
-		var linter = FindLinter("markdownlint-cli2");
+		// of a post; a machine without it skips. It runs as node on the package's script, so a Windows checkout runs it too (#70).
+		var linter = FindLinter("markdownlint-cli2", global::Repo.Root, Environment.GetEnvironmentVariable("PATH"),
+				Environment.GetEnvironmentVariable("PATHEXT"));
 		if (linter is null)
 		{
 			if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")))
@@ -198,7 +199,10 @@ public sealed partial class ReleasePostTests
 		File.Copy(global::Repo.Path(".markdownlint-cli2.jsonc"), Path.Join(tmp, ".markdownlint-cli2.jsonc"));
 		Write(Path.Join(tmp, "post.md"), post);
 
-		var start = new ProcessStartInfo(linter, ":post.md") { WorkingDirectory = tmp, RedirectStandardOutput = true, RedirectStandardError = true };
+		var start = linter.Start(":post.md");
+		start.WorkingDirectory = tmp;
+		start.RedirectStandardOutput = true;
+		start.RedirectStandardError = true;
 		using var run = Process.Start(start)!;
 		var output = run.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
 		var errors = run.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
@@ -206,10 +210,141 @@ public sealed partial class ReleasePostTests
 		Assert.True(run.ExitCode == 0, $"markdownlint-cli2 exited {run.ExitCode}:\n{await output}{await errors}\n\n{post}");
 	}
 
-	static string? FindLinter(string name) =>
-			File.Exists(global::Repo.Path("node_modules", ".bin", name)) ? global::Repo.Path("node_modules", ".bin", name) : FindOnPath(name);
+	// FindLinter over fake layouts: a node_modules/.bin or npm global folder that holds only a .cmd shim, as on Windows, a global install's
+	// lib/node_modules, and a PATH with or without node.
+	string Touch(params string[] parts)
+	{
+		var file = Path.Join([tmp, .. parts]);
+		Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+		File.WriteAllText(file, "");
+		return file;
+	}
 
-	static string? FindOnPath(string name) =>
-			(Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Where(Path.IsPathFullyQualified)
-				.Select(dir => Path.Join(dir, name)).FirstOrDefault(File.Exists);
+	// A markdownlint-cli2 package under the node_modules folder, its package.json's "bin" written as given, and the script it names.
+	string Package(string modules, string bin = """{"markdownlint-cli2": "./markdownlint-cli2-bin.mjs"}""")
+	{
+		var package = Path.Join(tmp, modules, "markdownlint-cli2");
+		Directory.CreateDirectory(package);
+		File.WriteAllText(Path.Join(package, "package.json"), $$"""{"name": "markdownlint-cli2", "bin": {{bin}}}""");
+		return Touch(modules, "markdownlint-cli2", "markdownlint-cli2-bin.mjs");
+	}
+
+	static string PathOf(params string[] dirs) => string.Join(Path.PathSeparator, dirs);
+
+	[Fact]
+	public void FindLinter_RepoPackageWithACmdShim_RunsNodeOnItsBinScript()
+	{
+		Touch("repo", "node_modules", ".bin", "markdownlint-cli2.cmd");
+		var script = Package(Path.Join("repo", "node_modules"));
+		var node = Touch("node", "node");
+
+		Assert.Equal(new NodeCommand(node, script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "node")), null));
+	}
+
+	[Fact]
+	public void FindLinter_BinAsAString_RunsNodeOnThatScript()
+	{
+		var script = Package(Path.Join("repo", "node_modules"), "\"./markdownlint-cli2-bin.mjs\"");
+		var node = Touch("node", "node");
+
+		Assert.Equal(new NodeCommand(node, script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "node")), null));
+	}
+
+	[Fact]
+	public void FindLinter_WindowsGlobalInstall_RunsNodeExeOnTheScriptBesideTheCmdShim()
+	{
+		Directory.CreateDirectory(Path.Join(tmp, "repo"));
+		Touch("npm", "markdownlint-cli2");
+		Touch("npm", "markdownlint-cli2.cmd");
+		var script = Package(Path.Join("npm", "node_modules"));
+		var node = Touch("nodejs", "node.exe");
+
+		var linter = FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "nodejs"), Path.Join(tmp, "npm")), ".COM;.EXE;.BAT;.CMD");
+
+		Assert.Equal(new NodeCommand(node, script), linter);
+	}
+
+	[Fact]
+	public void FindLinter_UnixGlobalInstall_RunsNodeOnTheScriptInLibNodeModules()
+	{
+		Directory.CreateDirectory(Path.Join(tmp, "repo"));
+		Touch("usr", "bin", "markdownlint-cli2");
+		var node = Touch("usr", "bin", "node");
+		var script = Package(Path.Join("usr", "lib", "node_modules"));
+
+		Assert.Equal(new NodeCommand(node, script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "usr", "bin")), null));
+	}
+
+	[Fact]
+	public void FindLinter_RepoPackageAndAGlobalOne_PrefersTheRepos()
+	{
+		var script = Package(Path.Join("repo", "node_modules"));
+		Package(Path.Join("usr", "lib", "node_modules"));
+		Touch("usr", "bin", "markdownlint-cli2");
+		var node = Touch("usr", "bin", "node");
+
+		Assert.Equal(new NodeCommand(node, script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "usr", "bin")), null));
+	}
+
+	[Fact]
+	public void FindLinter_OnlyAnExecutableOnPath_RunsIt()
+	{
+		Directory.CreateDirectory(Path.Join(tmp, "repo"));
+		var linter = Touch("bin", "markdownlint-cli2");
+
+		Assert.Equal(new NodeCommand(linter, null), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "bin")), null));
+	}
+
+	[Theory]
+	[InlineData(null)]
+	[InlineData(".COM;.EXE;.BAT;.CMD")]
+	public void FindLinter_OnlyACmdShimOnWindows_IsNotFound(string? pathExt)
+	{
+		Directory.CreateDirectory(Path.Join(tmp, "repo"));
+		Touch("npm", "markdownlint-cli2.cmd");
+		if (pathExt is not null)
+			Touch("npm", "markdownlint-cli2");
+		Touch("nodejs", "node.exe");
+
+		Assert.Null(FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "nodejs"), Path.Join(tmp, "npm")), pathExt));
+	}
+
+	[Fact]
+	public void FindLinter_PackageButNoNode_IsNotFound()
+	{
+		Package(Path.Join("repo", "node_modules"));
+
+		Assert.Null(FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "empty")), null));
+	}
+
+	[Theory]
+	[InlineData("""{"other": "./markdownlint-cli2-bin.mjs"}""")]
+	[InlineData("""{"markdownlint-cli2": "./missing.mjs"}""")]
+	[InlineData("7")]
+	public void FindLinter_BinThatNamesNoScriptOfIt_IsNotFound(string bin)
+	{
+		Package(Path.Join("repo", "node_modules"), bin);
+		Touch("node", "node");
+
+		Assert.Null(FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "node")), null));
+	}
+
+	// How to run a Node package's command: node on the script its package.json "bin" names, or the command itself when only an executable
+	// stands for it. On Windows, npm and pnpm write a .cmd shim in node_modules/.bin and in a global install's folder, and Process.Start can't
+	// run a .cmd without the shell (#70), so the package's own script is read instead, and node on it works the same on every OS.
+	sealed record NodeCommand(string FileName, string? Script)
+	{
+		public ProcessStartInfo Start(params string[] arguments)
+		{
+			var start = new ProcessStartInfo(FileName);
+			if (Script is not null)
+				start.ArgumentList.Add(Script);
+			foreach (var argument in arguments)
+				start.ArgumentList.Add(argument);
+			return start;
+		}
+	}
+
+	// The command, from the repo's node_modules, else from PATH. Null when neither has it, or when its script is found but no node is.
+	static NodeCommand? FindLinter(string name, string root, string? path, string? pathExt) => null;
 }
