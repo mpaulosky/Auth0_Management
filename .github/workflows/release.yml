@@ -38,6 +38,7 @@ concurrency:
 
 jobs:
   plan:
+    name: Plan the release queue
     # Publishes tags, releases and a docs PR, so a manual run must come from
     # main, never from a branch's copy of this file. The concurrency group at
     # the top uses the same condition.
@@ -47,8 +48,8 @@ jobs:
       github.event.pull_request.base.ref == 'main')
     runs-on: ubuntu-latest
     permissions:
-      contents: read
-      pull-requests: read
+      contents: read # to check out main and read its tags
+      pull-requests: read # to read the merged PRs release_queue.cs queues
     outputs:
       prs: ${{ steps.queue.outputs.prs }}
     steps:
@@ -93,13 +94,13 @@ jobs:
           echo "prs=${PRS}" >> "$GITHUB_OUTPUT"
 
   release:
+    name: Release PR ${{ matrix.pr }}
     needs: plan
     if: needs.plan.outputs.prs != '' && needs.plan.outputs.prs != '[]'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      # "Resolve PR metadata" reads the PR.
-      pull-requests: read
+      contents: write # to create the GitHub Release, and push the tag when RELEASE_PR_PAT isn't set
+      pull-requests: read # "Resolve PR metadata" reads the PR
     # One PR at a time, oldest merge first. Not fail-fast, so one PR's failure
     # is reported without cancelling the rest; the ordering check in "Reserve
     # release tag" still stops any PR from overtaking one that wasn't
@@ -111,14 +112,14 @@ jobs:
         pr: ${{ fromJSON(needs.plan.outputs.prs) }}
     steps:
       - name: Checkout main
-        # zizmor: ignore[artipacked] this job pushes with the checkout's credential.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
-          # Persisted as the git credential that pushes the release tag. Same
-          # PAT-with-fallback as the docs job (see the comment there).
-          token: ${{ secrets.RELEASE_PR_PAT || secrets.GITHUB_TOKEN }}
+          # No credential is left in .git/config, so the steps after it
+          # (setup-dotnet, draft_release.cs) can't read one. Only "Reserve
+          # release tag" gets RELEASE_PR_PAT, for its git calls (#49).
+          persist-credentials: false
 
       - name: Resolve PR metadata
         id: pr
@@ -223,9 +224,25 @@ jobs:
           QUEUE_JSON: ${{ needs.plan.outputs.prs }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
+          # Pushes the release tag: a PAT, so the push may hold workflow
+          # files and the tag starts the workflows a tag push starts. Falls
+          # back to GITHUB_TOKEN when the secret isn't set. This is the only
+          # step of the job that gets the PAT (#49).
+          PUSH_TOKEN: ${{ secrets.RELEASE_PR_PAT || secrets.GITHUB_TOKEN }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          # The checkout kept no credential, so the token reaches each git
+          # call that talks to origin as an extraheader in GIT_CONFIG_*
+          # variables: never in .git/config, nor on the command line. Its
+          # base64 isn't masked on its own, so it's masked first.
+          AUTH=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          git_origin() {
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH" \
+              git "$@"
+          }
 
           # Versions follow merge order: every PR ahead of this one in the
           # queue must already have a published Release. A tag alone isn't
@@ -255,7 +272,7 @@ jobs:
 
           NEXT_TAG=""
           for attempt in 1 2 3 4 5; do
-            git fetch --quiet --force --tags origin
+            git_origin fetch --quiet --force --tags origin
 
             # A tag left by an earlier run that failed before its Release was
             # created is reused rather than orphaned.
@@ -283,7 +300,7 @@ jobs:
             esac
 
             git tag -a "$CANDIDATE" "$TARGET" -m "Release ${CANDIDATE} from PR #${PR_NUMBER}"
-            if PUSH_OUTPUT=$(git push origin "refs/tags/${CANDIDATE}" 2>&1); then
+            if PUSH_OUTPUT=$(git_origin push origin "refs/tags/${CANDIDATE}" 2>&1); then
               NEXT_TAG="$CANDIDATE"
               break
             fi
@@ -295,7 +312,7 @@ jobs:
             # time. A taken tag, or a transport failure that leaves it absent,
             # retries. ls-remote --exit-code returns 2 when the tag is absent.
             TAKEN=0
-            git ls-remote --exit-code --tags origin "refs/tags/${CANDIDATE}" > /dev/null || TAKEN=$?
+            git_origin ls-remote --exit-code --tags origin "refs/tags/${CANDIDATE}" > /dev/null || TAKEN=$?
             if [ "$TAKEN" -eq 2 ] && grep -qF '[remote rejected]' <<< "$PUSH_OUTPUT"; then
               echo "$PUSH_OUTPUT"
               echo "::error::GitHub rejected the push of ${CANDIDATE}, and no other release has it, so retrying can't help. If the message says the token lacks the workflow scope, give RELEASE_PR_PAT Workflows: Read and write (fine-grained) or the workflow scope (classic)."
@@ -395,32 +412,25 @@ jobs:
   # included again), rebuilds the tables once, and force-pushes the result to
   # one branch, so there's never more than one blog PR open.
   docs:
+    name: Blog posts and release tables
     needs: [plan, release]
     # Also after a failed or skipped release job: the Releases that did go out
     # still get their posts, and a manual run re-delivers a missing one.
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: write # to push the blog branch when RELEASE_PR_PAT isn't set
+      pull-requests: write # to look up, open, edit and label the blog PR
     steps:
       - name: Checkout main
-        # zizmor: ignore[artipacked] this job pushes with the checkout's credential.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-          # A PAT (not GITHUB_TOKEN) is required here: it's persisted as the
-          # git credential for this checkout, and later used by `git push` to
-          # publish the release-notes branch and by `gh pr create` to open
-          # the PR. GitHub treats PRs authored by github-actions[bot] (i.e.
-          # opened via GITHUB_TOKEN) as untrusted and gates every
-          # pull_request-triggered workflow behind a manual "Approve and run"
-          # click. Authoring as a real collaborator (via RELEASE_PR_PAT)
-          # avoids that approval requirement entirely, so the PR's
-          # pull_request checks (lint, CodeQL) start on their own. Falls back
-          # to GITHUB_TOKEN if the PAT secret isn't configured, in which case
-          # those checks wait for a manual "Approve and run".
-          token: ${{ secrets.RELEASE_PR_PAT || secrets.GITHUB_TOKEN }}
+          # No credential is left in .git/config, so the steps before the
+          # push (setup-dotnet, the repo's scripts, the markdownlint action)
+          # can't read one. Only "Open or update the blog PR" gets
+          # RELEASE_PR_PAT, for its one git push and its gh calls (#49).
+          persist-credentials: false
 
       # backfill_blog_posts.cs is a C# file-based app, built here and run with --no-build, as the plan job runs release_queue.cs. Its
       # build output is outside the checkout, so the git status below sees only the docs.
@@ -484,8 +494,12 @@ jobs:
       - name: Open or update the blog PR
         if: steps.docs.outputs.docs_changed == 'true'
         env:
-          # Same PAT-with-fallback as the checkout step; gh pr create authors
-          # the PR as whichever identity this token belongs to.
+          # A PAT (not GITHUB_TOKEN) pushes the branch and opens the PR:
+          # GitHub gates every pull_request workflow on a PR that
+          # github-actions[bot] authored behind a manual "Approve and run",
+          # and a PR a person authored doesn't wait. Falls back to
+          # GITHUB_TOKEN when the secret isn't set. This is the only step of
+          # the job that gets the PAT (#49).
           GH_TOKEN: ${{ secrets.RELEASE_PR_PAT || secrets.GITHUB_TOKEN }}
           # The PR lookups and the docs-only label need no PAT, so they use
           # GITHUB_TOKEN, whose rate limit is this repo's own rather than the
@@ -522,7 +536,14 @@ jobs:
           git commit -m "$TITLE"
           # Rebuilt from main on every run, so an open blog PR is updated in
           # place (and gains any newer posts) instead of conflicting.
-          git push --force origin "$BRANCH"
+          # The checkout kept no credential, so the token reaches this one
+          # git push as an extraheader in GIT_CONFIG_* variables: never in
+          # .git/config, nor on the command line. Its base64 isn't masked on
+          # its own, so it's masked first.
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH" \
+            git push --force origin "$BRANCH"
 
           if [ "$HAS_RELEASE_PR_PAT" != "true" ]; then
             echo "::notice::RELEASE_PR_PAT is not set, so $BRANCH is pushed and opened with GITHUB_TOKEN. Its pull_request workflow runs (lint, CodeQL) need a manual \"Approve and run\" before they start, and auto-merge waits on them. Set RELEASE_PR_PAT to avoid this."
