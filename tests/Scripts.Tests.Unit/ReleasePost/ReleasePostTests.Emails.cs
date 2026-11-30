@@ -159,6 +159,22 @@ public sealed partial class ReleasePostTests
 		Assert.DoesNotContain("someone", output);
 	}
 
+	// The excerpt reads one paragraph at a time, so a backtick in a quote it skips doesn't pair with one in the paragraph it takes, as it would
+	// in the summary read whole.
+	[Fact]
+	public void Run_SummaryHoldsAnAddressOnlyItsExcerptParagraphReads_LeavesNoAddressInTheIndex()
+	{
+		MakeRepo(tmp);
+		CopyEmailPin(tmp);
+		var address = "`someone@`mail" + "." + "example.co.uk";
+
+		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf($"> A note on `x\n\n{address} for access."));
+
+		Assert.DoesNotMatch(new Regex(PinEmailPattern()), Read(Path.Join(tmp, "docs", "index.html")));
+		Assert.DoesNotContain("## Summary", PostText(tmp));
+		Assert.Contains("::warning::The AI summary still holds an email address once sanitized; writing the post without it.", output);
+	}
+
 	[Fact]
 	public void Run_SummaryHoldsMarkupButNoAddress_KeepsItInThePostAndTheIndex()
 	{
