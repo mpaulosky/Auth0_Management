@@ -1,0 +1,1 @@
+[[{"number":1,"dependency":{"package":{"ecosystem":"npm","name":"a"},"manifest_path":"p.lock"},"security_advisory":{"ghsa_id":"GHSA-1","severity":"low"}}],[{"number":2,"dependency":{"package":{"ecosystem":"npm","name":"b"},"manifest_path":"p.lock"},"security_advisory":{"ghsa_id":"GHSA-2","severity":"high"}}]]

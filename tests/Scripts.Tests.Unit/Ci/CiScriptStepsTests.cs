@@ -4,7 +4,7 @@ using YamlDotNet.RepresentationModel;
 
 namespace Baseline.Tests;
 
-// This repo's ci.yml, release.yml and backfill-blog-posts.yml run each C# script the same way: built in an earlier step of its job, after the job's
+// This repo's ci.yml, release.yml, backfill-blog-posts.yml and security-audit.yml run each C# script the same way: built in an earlier step of its job, after the job's
 // setup-dotnet, then run with dotnet run --no-build, so the run's log (and a captured stdout, as release.yml's BODY) holds only what the
 // script prints. A build step never has TEST_ENV, the secret load_test_env.cs reads, in its environment, and no step runs a ported script's .py.
 public partial class CiScriptStepsTests
@@ -32,11 +32,12 @@ public partial class CiScriptStepsTests
 	}
 
 	// ci.yml runs detect_changes, discover_tests, load_test_env and check_central_pins; release.yml release_queue, draft_release and
-	// backfill_blog_posts; backfill-blog-posts.yml backfill_blog_posts.
+	// backfill_blog_posts; backfill-blog-posts.yml backfill_blog_posts; security-audit.yml security_audit, twice (--audit, then --track).
 	[Theory]
 	[InlineData("ci.yml", 4)]
 	[InlineData("release.yml", 3)]
 	[InlineData("backfill-blog-posts.yml", 1)]
+	[InlineData("security-audit.yml", 2)]
 	public void Workflow_EachScriptItRuns_IsBuiltFirstInAStepWithoutTestEnv(string workflow, int expected)
 	{
 		var runs = 0;
@@ -68,6 +69,7 @@ public partial class CiScriptStepsTests
 	[InlineData("release.yml", "release_queue")]
 	[InlineData("release.yml", "backfill_blog_posts")]
 	[InlineData("backfill-blog-posts.yml", "backfill_blog_posts")]
+	[InlineData("security-audit.yml", "security_audit")]
 	public void Workflow_PortedScript_RunsTheCsNotThePy(string workflow, string script)
 	{
 		var steps = Jobs(workflow).SelectMany(job => job.Steps).ToList();

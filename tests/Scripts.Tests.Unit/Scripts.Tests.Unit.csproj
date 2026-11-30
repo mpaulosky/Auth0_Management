@@ -33,14 +33,14 @@
 		<Using Include="Xunit" />
 	</ItemGroup>
 
-	<!-- Every script file an entry file pulls in with #:include. The eight entry files are left out: each holds
+	<!-- Every script file an entry file pulls in with #:include. The nine entry files are left out: each holds
 	     top-level statements, which a project with its own entry point can't compile. post_claude_review.cs is
 	     the exception, since BASELINE_TESTS removes its top-level statement (see above).
 	     These files are compiled into the test assembly, and Microsoft.Testing.Extensions.CodeCoverage leaves the
 	     test assembly out of its report, so the scripts stay out of the repo's coverage figure (D6). -->
 	<ItemGroup>
 		<Compile Include="../../.github/scripts/*.cs"
-			Exclude="../../.github/scripts/backfill_blog_posts.cs;../../.github/scripts/check_central_pins.cs;../../.github/scripts/detect_changes.cs;../../.github/scripts/discover_tests.cs;../../.github/scripts/draft_release.cs;../../.github/scripts/load_test_env.cs;../../.github/scripts/release_post.cs;../../.github/scripts/release_queue.cs"
+			Exclude="../../.github/scripts/backfill_blog_posts.cs;../../.github/scripts/check_central_pins.cs;../../.github/scripts/detect_changes.cs;../../.github/scripts/discover_tests.cs;../../.github/scripts/draft_release.cs;../../.github/scripts/load_test_env.cs;../../.github/scripts/release_post.cs;../../.github/scripts/release_queue.cs;../../.github/scripts/security_audit.cs"
 			Link="scripts/%(Filename)%(Extension)" />
 		<!-- The repository root, so a test finds the files it reads (the workflows, the scripts) beside the copy
 		     of the project it was built from. -->
