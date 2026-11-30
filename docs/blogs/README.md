@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-11-30 | [chore: Retarget to net11.0 with C# 15 by default](2026-11-30-pr-108-chore-retarget-to-net11-0-with-c-15-by-default.md) | release,automation |
 | 2026-11-30 | [ci: Run each job that reads a secret in the environment that holds it](2026-11-30-pr-81-ci-run-each-job-that-reads-a-secret-in-the-environment-that-holds-it.md) | release,automation |
 | 2026-11-30 | [fix(config-pins): Record a FAIL when a group can't make its scratch directory](2026-11-30-pr-104-fix-config-pins-record-a-fail-when-a-group-can-t-make-its-scratch-directory.md) | release,automation |
 | 2026-11-30 | [fix(config-pins): Drop evil.com from the email allowlist, and use the reserved evil.example](2026-11-30-pr-97-fix-config-pins-drop-evil-com-from-the-email-allowlist-and-use-the-reserved-evil-example.md) | release,automation |
