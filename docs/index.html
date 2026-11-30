@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.29">v0.0.29</a></td>
+                <td>2026-11-30</td>
+                <td>fix(security-audit): Add ci, release and review to the audit&#x27;s baseline</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-82-fix-security-audit-add-ci-release-and-review-to-the-audit-s-baseline.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.28">v0.0.28</a></td>
                 <td>2026-11-30</td>
                 <td>fix(release-post): Redact email addresses from the AI summary</td>
@@ -282,12 +288,6 @@
                 <td>chore: Remove the Dependabot Aspire major-update ignore now that Aspire 17 is in</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-34-chore-remove-the-dependabot-aspire-major-update-ignore-now-that-aspire-17-is-in.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.19">v0.0.19</a></td>
-                <td>2026-11-29</td>
-                <td>fix(ci): Run the slow shell suites in their own jobs</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-46-fix-ci-run-the-slow-shell-suites-in-their-own-jobs.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.29</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-82-fix-security-audit-add-ci-release-and-review-to-the-audit-s-baseline.md">fix(security-audit): Add ci, release and review to the audit&#x27;s baseline</a></h3>
+              <p class="post-excerpt">The owner set up three environments for #52 on 2026-11-30: ci, release and review. The audit&#x27;s baseline didn&#x27;t name them, so their secrets were findings (the 4 secrets behind #76&#x27;s 3 findings), and…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/82">PR #82</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.28</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-34-chore-remove-the-dependabot-aspire-major-update-ignore-now-that-aspire-17-is-in.md">chore: Remove the Dependabot Aspire major-update ignore now that Aspire 17 is in</a></h3>
               <p class="post-excerpt">Aspire 17 is in (#24), and ADR 0015 moves it ahead of the net11 retarget, so the Dependabot ignore that held Aspire majors back has to go. An ignore without update-types holds majors too, so the…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/34">PR #34</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-29">29 Nov 2026</time><span class="post-tag">v0.0.19</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-46-fix-ci-run-the-slow-shell-suites-in-their-own-jobs.md">fix(ci): Run the slow shell suites in their own jobs</a></h3>
-              <p class="post-excerpt">Hook tests ran every shell suite one after another, about 4 minutes against its timeout-minutes: 5. On #42 (run 46321796567) it was cancelled at 5m14s with no test failing. Two suites take most of…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/46">PR #46</a></p>
             </article>
           </li>
         </ul>
