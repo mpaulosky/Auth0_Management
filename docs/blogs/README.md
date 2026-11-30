@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-11-30 | [feat: Add a scheduled security audit workflow (#9)](2026-11-30-pr-56-feat-add-a-scheduled-security-audit-workflow-9.md) | release,automation |
 | 2026-11-30 | [fix(release): Write blog posts that pass markdownlint's whitespace and heading rules](2026-11-30-pr-54-fix-release-write-blog-posts-that-pass-markdownlint-s-whitespace-and-heading-rules.md) | release,automation |
 | 2026-11-30 | [docs(adr): Track fixes to Template-owned files for the port (ADR 0016)](2026-11-30-pr-63-docs-adr-track-fixes-to-template-owned-files-for-the-port-adr-0016.md) | release,automation |
 | 2026-11-30 | [feat(hooks): Run the Node test suites before a push, as CI does](2026-11-30-pr-61-feat-hooks-run-the-node-test-suites-before-a-push-as-ci-does.md) | release,automation |
