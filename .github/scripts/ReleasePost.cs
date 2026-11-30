@@ -1579,7 +1579,7 @@ static class ReleasePost
 			if (kind == InlineKind.Comment)
 				continue;
 			out_.Append(EscapeText(NeutralizeLinks(prose.ToString(), atLineStart), liquid));
-			out_.Append(CodeSpanRisk.IsMatch(content!) ? CodeHtml(SpanText(content!)) : text[start..end]);
+			out_.Append(CodeSpanRisk.IsMatch(content!) ? CodeHtml(SpanText(text, start, content!)) : text[start..end]);
 			prose.Clear();
 			atLineStart = false;
 		}
@@ -1589,12 +1589,88 @@ static class ReleasePost
 		return string.Join("\n", out_.ToString().Split('\n').Select(EscapeFenceMarker));
 	}
 
-	// A code span's content on one line, as CommonMark renders it. Each later line continues the span's paragraph, so whatever starts it
-	// before its text is quote markers and indentation: a ">" there that wasn't a marker would open a quote and end the paragraph.
-	static string SpanText(string content)
+	// A code span's content on one line, as CommonMark renders it, for the span that starts at text[start]. Each later line continues the
+	// span's paragraph, so it starts with that paragraph's quote markers (or, lazily, fewer of them), then indentation. Only those markers
+	// are stripped, each with its optional space, then the indentation; a ">" left after that is span text.
+	static string SpanText(string text, int start, string content)
 	{
+		var lineStart = start == 0 ? 0 : text.LastIndexOf('\n', start - 1) + 1;
+		var containers = Containers(text[lineStart..AfterContainers(text, lineStart)]);
 		var lines = content.Split('\n');
-		return string.Join(" ", lines.Take(1).Concat(lines.Skip(1).Select(line => line.TrimStart(' ', '\t', '>'))));
+		return string.Join(" ", lines.Take(1).Concat(lines.Skip(1).Select(line => From(line, AfterQuoteMarkers(line, containers)).TrimStart(' ', '\t'))));
+	}
+
+	// The container markers a line starts with, in order: for each, whether it's a quote marker, and for a list item marker the columns its
+	// content is indented by, past the end of the container before it.
+	static List<(bool Quote, int Width)> Containers(string prefix)
+	{
+		List<(bool Quote, int Width)> containers = [];
+		var pos = 0;
+		var column = 0;
+		while (Match(ContainerMarker, prefix, pos) is { } marker && marker.Index + marker.Length > pos)
+		{
+			var from = column;
+			pos = marker.Index + marker.Length;
+			column = Column(prefix, from, marker.Index, pos);
+			if (prefix[pos - 1] == '>')
+			{
+				// The marker's optional space is the quote's, not its content's.
+				if (pos < prefix.Length && prefix[pos] == ' ')
+				{
+					pos++;
+					column++;
+				}
+				containers.Add((true, 0));
+				continue;
+			}
+			// A list item's content starts after 1 to 4 spaces; with 5 or more, or none, after 1, and the rest is the content's indentation.
+			var gap = SpacesOrTabsEnd(prefix, pos);
+			var spaces = Column(prefix, column, pos, gap) - column;
+			var width = column - from + (spaces is >= 1 and <= 4 ? spaces : 1);
+			pos = spaces is >= 1 and <= 4 ? gap : Math.Min(pos + 1, prefix.Length);
+			column = from + width;
+			containers.Add((false, width));
+		}
+		return containers;
+	}
+
+	// The column text[to] is at, given that text[from] is at column: a tab advances to the next 4-column stop.
+	static int Column(string text, int column, int from, int to)
+	{
+		for (var pos = from; pos < to; pos++)
+			column = text[pos] == '\t' ? (column / 4 + 1) * 4 : column + 1;
+		return column;
+	}
+
+	// Where a later line of the paragraph starts once the paragraph's quote markers, and each one's optional space, are skipped. A quote
+	// marker may follow up to 3 columns of indentation, past the content columns of the list items before it; one further out, or a line
+	// without it (a lazy continuation), ends the markers there.
+	static int AfterQuoteMarkers(string line, List<(bool Quote, int Width)> containers)
+	{
+		var pos = 0;
+		var column = 0;
+		var allowed = 0;
+		foreach (var (quote, width) in containers)
+		{
+			if (!quote)
+			{
+				allowed += width;
+				continue;
+			}
+			var at = SpacesOrTabsEnd(line, pos);
+			var atColumn = Column(line, column, pos, at);
+			if (at == line.Length || line[at] != '>' || atColumn - column > allowed + 3)
+				break;
+			pos = at + 1;
+			column = atColumn + 1;
+			if (pos < line.Length && line[pos] == ' ')
+			{
+				pos++;
+				column++;
+			}
+			allowed = 0;
+		}
+		return pos;
 	}
 
 	// A single line of untrusted text, such as a PR title or commit subject, made safe to publish. It's rendered in a heading, table cell or
@@ -1786,7 +1862,7 @@ static class ReleasePost
 			if (Enumerable.Range(first, last - first + 1).Any(code.Contains))
 				continue;
 			var ticks = (end - start - content.Length) / 2;
-			out_.Append(markdown, done, start - done).Append(markdown, start, ticks).Append(SpanText(content)).Append(markdown, end - ticks, ticks);
+			out_.Append(markdown, done, start - done).Append(markdown, start, ticks).Append(SpanText(markdown, start, content)).Append(markdown, end - ticks, ticks);
 			done = end;
 			line = last;
 		}
