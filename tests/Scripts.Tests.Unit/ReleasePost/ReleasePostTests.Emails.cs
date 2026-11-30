@@ -117,6 +117,61 @@ public sealed partial class ReleasePostTests
 		Assert.DoesNotMatch(new Regex(PinEmailPattern()), PostText(tmp));
 	}
 
+	// docs/index.html's card excerpt reads the summary as plain text: PlainText drops links, code spans, emphasis and backslash escapes, and
+	// decodes entities. An address that only that reading puts together would land on the landing page, which check-blog-posts.sh doesn't read,
+	// and then fail pin_email on main. In each template LOCAL is the local part and DOMAIN the domain with its dots written as dot; FIRST and
+	// REST are the domain's first label and the rest of it. The address is only put together here, at run time.
+	[Theory]
+	[InlineData("LOCAL&#64;DOMAIN", ".")]
+	[InlineData("LOCAL&#x40;DOMAIN", ".")]
+	[InlineData("LOCAL&#0000064;DOMAIN", ".")]
+	[InlineData("LOCAL&commat;DOMAIN", ".")]
+	[InlineData("LOCAL@DOMAIN", "&#46;")]
+	[InlineData("LOCAL\\@DOMAIN", ".")]
+	[InlineData("LOCAL@DOMAIN", "\\.")]
+	[InlineData("**LOCAL**@DOMAIN", ".")]
+	[InlineData("LOCAL@**FIRST**.REST", ".")]
+	[InlineData("LOCAL@`FIRST`.REST", ".")]
+	[InlineData("LOCAL@_FIRST_.REST", ".")]
+	[InlineData("`LOCAL@`DOMAIN", ".")]
+	[InlineData("LOCAL`@DOMAIN`", ".")]
+	[InlineData("LOCAL*@*DOMAIN", ".")]
+	[InlineData("[LOCAL](y)@DOMAIN", ".")]
+	public void Run_SummaryHoldsAnAddressOnlyItsPlainTextReads_LeavesNoAddressInThePostOrTheIndex(string template, string dot)
+	{
+		MakeRepo(tmp);
+		CopyEmailPin(tmp);
+		string[] rest = ["example", "co", "uk"];
+		var summary = template
+				.Replace("DOMAIN", string.Join(dot, ["mail", .. rest]), StringComparison.Ordinal)
+				.Replace("FIRST", "mail", StringComparison.Ordinal)
+				.Replace("REST", string.Join(dot, rest), StringComparison.Ordinal)
+				.Replace("LOCAL", "someone", StringComparison.Ordinal);
+
+		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf($"Mail {summary} for access."));
+		var post = PostText(tmp);
+		var index = Read(Path.Join(tmp, "docs", "index.html"));
+
+		Assert.DoesNotMatch(new Regex(PinEmailPattern()), post);
+		Assert.DoesNotMatch(new Regex(PinEmailPattern()), index);
+		Assert.DoesNotContain("## Summary", post);
+		Assert.Contains("::warning::The AI summary still holds an email address once sanitized; writing the post without it.", output);
+		Assert.DoesNotContain("someone", output);
+	}
+
+	[Fact]
+	public void Run_SummaryHoldsMarkupButNoAddress_KeepsItInThePostAndTheIndex()
+	{
+		MakeRepo(tmp);
+		CopyEmailPin(tmp);
+
+		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf("Adds a **dark** `theme` &amp; [docs](x), for dev@example.com."));
+
+		Assert.Contains("## Summary", PostText(tmp));
+		Assert.Contains("<p class=\"post-excerpt\">Adds a dark theme &amp; docs, for dev@example.com.</p>", Read(Path.Join(tmp, "docs", "index.html")));
+		Assert.DoesNotContain("email address", output);
+	}
+
 	[Fact]
 	public void Run_NoPinSource_WritesThePostWithoutTheSummary()
 	{
