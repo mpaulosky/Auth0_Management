@@ -509,14 +509,81 @@ static class ReleasePost
 		return text;
 	}
 
+	// Email redaction (#57). check-blog-posts.sh runs config-pins' pin_email over every post before the blog branch is pushed, so one address its
+	// allowlist doesn't cover would stop every release. Nobody reviews the AI summary, so its addresses are removed here; the title, description
+	// and commit subjects are left as written, for the PR description check to fail while the PR is open.
+
+	// The shell script pin_email is defined in, under the run's root; its pattern is read from there, not copied, so the two can't drift.
 	public const string EmailPinFile = ".github/ci/tests/config-pins.test.sh";
 
-	public static Regex EmailPattern(string pinSource) => R("(?!)");
+	public const string RemovedEmail = "[email address removed]";
 
+	// pin_email's one line, `pin_email() { unmatched "$NAME" ...; }`, names the variable that holds its pattern.
+	static readonly Regex PinEmailDefinition = R(@"^pin_email\(\) \{ unmatched ""\$([A-Za-z_][A-Za-z0-9_]*)""", RegexOptions.Multiline);
+
+	// The characters an address's local part may hold, as pin_email's own pattern lists them.
+	static bool IsLocalPart(char c) => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '%' or '+' or '-';
+
+	// pin_email's pattern, from config-pins.test.sh's text: the single-quoted value of the one variable pin_email's one definition reads.
+	// Throws InvalidDataException when the source has no single definition or assignment, and ArgumentException when the pattern doesn't parse.
+	public static Regex EmailPattern(string pinSource)
+	{
+		var definitions = PinEmailDefinition.Matches(pinSource);
+		if (definitions.Count != 1)
+			throw new InvalidDataException($"expected one pin_email definition, found {definitions.Count}");
+		var name = definitions[0].Groups[1].Value;
+		var assignments = R($"^{name}='([^']*)'$", RegexOptions.Multiline).Matches(pinSource);
+		if (assignments.Count != 1)
+			throw new InvalidDataException($"expected one single-quoted {name} assignment, found {assignments.Count}");
+		return R(assignments[0].Groups[1].Value);
+	}
+
+	// The text with every match of the pattern replaced by RemovedEmail, and how many were. pin_email's pattern starts at the last character
+	// before the @, so each replacement reaches back over the rest of the local part, no further than the previous replacement.
 	public static string RedactEmails(string text, Regex pattern, out int count)
 	{
+		StringBuilder out_ = new();
+		var done = 0;
 		count = 0;
-		return text;
+		foreach (Match match in pattern.Matches(text))
+		{
+			var start = match.Index;
+			while (start > done && IsLocalPart(text[start - 1]))
+				start--;
+			out_.Append(text, done, start - done).Append(RemovedEmail);
+			done = match.Index + match.Length;
+			count++;
+		}
+		return out_.Append(text, done, text.Length - done).ToString();
+	}
+
+	// The AI summary with its addresses removed, logging only how many. Null, after a warning, when pin_email's pattern can't be read, or when
+	// an address is still there once the summary is sanitized as RenderPost sanitizes it: the post goes out without a summary rather than fail
+	// pin_email. Never throws.
+	public static string? RedactSummary(string? summary, string root, TextWriter log)
+	{
+		if (string.IsNullOrEmpty(summary))
+			return summary;
+		Regex pattern;
+		try
+		{
+			pattern = EmailPattern(ReadText(Path.Combine(root, EmailPinFile)));
+		}
+		catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException
+				or DecoderFallbackException)
+		{
+			Log(log, $"::warning::Could not read pin_email's pattern from {EmailPinFile} ({error.GetType().Name}); writing the post without the AI summary.");
+			return null;
+		}
+		var redacted = RedactEmails(summary, pattern, out var count);
+		if (pattern.IsMatch(NestHeadings(SanitizeMarkdown(redacted))))
+		{
+			Log(log, "::warning::The AI summary still holds an email address once sanitized; writing the post without it.");
+			return null;
+		}
+		if (count > 0)
+			Log(log, $"::notice::Replaced {count} email address{(count == 1 ? "" : "es")} in the AI summary.");
+		return redacted;
 	}
 
 	// Post file and blog index
@@ -2484,7 +2551,7 @@ static class ReleasePost
 		if (NoSummaryAuthors.Contains(author))
 			Log(log, $"::notice::PR #{prNumber} is by {author}; writing the post without an AI summary.");
 		else if (!string.IsNullOrEmpty(apiKey))
-			summary = RequestSummary(apiKey, model, BuildPrompt(pr, commits, BuildDiff(files)), urlopen, log);
+			summary = RedactSummary(RequestSummary(apiKey, model, BuildPrompt(pr, commits, BuildDiff(files)), urlopen, log), root, log);
 		else
 			Log(log, "::notice::ANTHROPIC_API_KEY is not set; writing the post without an AI summary.");
 
