@@ -224,6 +224,8 @@ public sealed class SecurityAuditTests : IDisposable
 	[InlineData("o/r)](https://elsewhere.example.test")]
 	[InlineData("o/r <b>")]
 	[InlineData("")]
+	// .NET's "$" also matches before a final line break, so only "\z" keeps one out of a link.
+	[InlineData("o/r\n")]
 	public void Audit_RepositoryNotAnOwnerAndName_MakesNoLink(string repository)
 	{
 		var responses = Clean();
@@ -567,6 +569,60 @@ public sealed class SecurityAuditTests : IDisposable
 		Assert.Equal(["No deploy keys.", "2 webhooks."], section.State);
 	}
 
+	// The baseline's allowlists: a bypass actor, deploy key or webhook it lists is counted in the state but is no finding. Each case holds two;
+	// with both allowed there's no finding, and with one allowed the finding counts only the other, so a count that ignores the allowlist
+	// reads 2.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void Audit_BypassActorTheBaselineAllows_IsNoFinding(bool allowBoth)
+	{
+		var responses = Clean();
+		responses["rulesets/28320511"].Body!["bypass_actors"] = JsonNode.Parse("""
+				[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"},{"actor_id":6,"actor_type":"Team","bypass_mode":"always"}]
+				""");
+		var baseline = Baseline();
+		baseline["rules"]!["bypassActors"] = allowBoth ? new JsonArray("RepositoryRole:5", "Team:6") : new JsonArray("RepositoryRole:5");
+
+		var sections = SecurityAudit.Audit(new FakeAudit(responses), baseline, Repository);
+
+		Assert.Equal(allowBoth ? [] : ["Ruleset `main-rules` has 1 bypass actor the baseline doesn't allow."], sections.SelectMany(s => s.Findings));
+		Assert.Contains("Ruleset `main-rules` (#28320511): `active`, 2 bypass actors.", sections.SelectMany(s => s.State));
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void Audit_DeployKeyTheBaselineAllows_IsNoFinding(bool allowBoth)
+	{
+		var responses = Clean();
+		responses["keys?per_page=100"] = Ok("""[{"id":9,"title":"ci box","read_only":true},{"id":10,"title":"other box","read_only":true}]""");
+		var baseline = Baseline();
+		baseline["deployKeys"] = allowBoth ? new JsonArray("ci box", "other box") : new JsonArray("ci box");
+
+		var sections = SecurityAudit.Audit(new FakeAudit(responses), baseline, Repository);
+
+		Assert.Equal(allowBoth ? [] : [$"1 deploy key isn't in the baseline: {Site}/settings/keys."], sections.SelectMany(s => s.Findings));
+		Assert.Equal(["2 deploy keys.", "No webhooks."], Assert.Single(sections, s => s.Title == "Deploy keys and webhooks").State);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void Audit_WebhookTheBaselineAllows_IsNoFinding(bool allowBoth)
+	{
+		var responses = Clean();
+		responses["hooks?per_page=100"] = Ok("""[{"id":11,"config":{"insecure_ssl":"0"}},{"id":12,"config":{"insecure_ssl":"0"}}]""");
+		var baseline = Baseline();
+		// Parsed, as .github/security-audit.json is: an id read from JSON is a long.
+		baseline["webhooks"] = JsonNode.Parse(allowBoth ? "[11, 12]" : "[11]");
+
+		var sections = SecurityAudit.Audit(new FakeAudit(responses), baseline, Repository);
+
+		Assert.Equal(allowBoth ? [] : [$"1 webhook isn't in the baseline: {Site}/settings/hooks."], sections.SelectMany(s => s.Findings));
+		Assert.Equal(["No deploy keys.", "2 webhooks."], Assert.Single(sections, s => s.Title == "Deploy keys and webhooks").State);
+	}
+
 	// A secret name in the baseline is public already, in .github/security-audit.json; one outside it can name a provider, so it's counted.
 	[Theory]
 	[InlineData("actions/secrets?per_page=100", "Actions")]
@@ -830,6 +886,40 @@ public sealed class SecurityAuditTests : IDisposable
 		Assert.DoesNotContain("\n::error::", report);
 	}
 
+	// A value from a response body, not only a gh error: a ruleset's name is set by whoever administers the repository.
+	[Fact]
+	public void Report_RulesetNameFromTheApi_IsACodeSpanThatCannotBreakOutOrMention()
+	{
+		var responses = Clean();
+		const string Name = "x` @mpaulosky\n::error::boom <b>";
+		responses["rulesets?includes_parents=true&per_page=100"].Body!.AsArray().Add(JsonNode.Parse("""{"id":77,"target":"branch","enforcement":"active"}"""));
+		responses["rulesets?includes_parents=true&per_page=100"].Body![1]!["name"] = Name;
+		responses["rulesets/77"] = Ok("""{"id":77,"target":"branch","enforcement":"active","bypass_actors":[{"actor_id":6,"actor_type":"Team"}]}""");
+
+		var report = SecurityAudit.Report(Repository, Audit(responses));
+
+		Assert.Contains("- Ruleset `x' @mpaulosky ::error::boom <b>` (#77): `active`, 1 bypass actor.\n", report);
+		Assert.Contains("- Ruleset `x' @mpaulosky ::error::boom <b>` has 1 bypass actor the baseline doesn't allow.\n", report);
+		Assert.DoesNotContain("\n::error::", report);
+	}
+
+	// A character that renders as nothing or reorders the text (a bidi override, a zero-width one, a tag) or breaks the line (U+2028, U+2029)
+	// would let a value look like something else, so it becomes a space too.
+	[Theory]
+	[InlineData("a\u202Eb")] // Format: right-to-left override
+	[InlineData("a\u2066b")] // Format: left-to-right isolate
+	[InlineData("a\u200Bb")] // Format: zero-width space
+	[InlineData("a\uFEFFb")] // Format: zero-width no-break space
+	[InlineData("a\U000E0041b")] // Format: tag latin capital letter A, outside the BMP
+	[InlineData("a\u2028b")] // LineSeparator
+	[InlineData("a\u2029b")] // ParagraphSeparator
+	public void Code_InvisibleOrLineBreakingCharacter_BecomesASpace(string value) => Assert.Equal("`a b`", SecurityAudit.Code(value));
+
+	[Theory]
+	[InlineData("é请の")]
+	[InlineData("a\U0001F600b")]
+	public void Code_OtherNonAsciiText_IsKept(string value) => Assert.Equal($"`{value}`", SecurityAudit.Code(value));
+
 	[Fact]
 	public void Report_CleanRun_SaysSoAndListsEverySection()
 	{
@@ -870,6 +960,19 @@ public sealed class SecurityAuditTests : IDisposable
 		Assert.True(report.Length < 65536, $"{report.Length} characters");
 		Assert.EndsWith($"... The report was cut here to fit an issue. Open alerts are on the Security tab, {Site}/security, and a run by hand prints the rest.\n", report);
 		Assert.DoesNotContain("results file", report);
+	}
+
+	[Fact]
+	public void Report_CutForARepositoryEndingInALineBreak_LinksNothing()
+	{
+		var sections = new List<AuditSection>();
+		for (var n = 0; n < 40; n++)
+			sections.Add(new($"Section {n}", [], [.. Enumerable.Range(0, 50).Select(i => $"Finding {i} of section {n}, with text to make it long enough to fill an issue body.")]));
+
+		var report = SecurityAudit.Report("o/r\n", sections);
+
+		Assert.EndsWith("... The report was cut here to fit an issue. Open alerts are on the repository's Security tab, and a run by hand prints the rest.\n", report);
+		Assert.DoesNotContain("https://", report);
 	}
 
 	// Track()
