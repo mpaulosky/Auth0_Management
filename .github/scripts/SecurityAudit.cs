@@ -5,6 +5,7 @@
 // can't end the span, mention anyone or start a line of its own. It never reads a field that can hold a secret: a webhook's config (its URL
 // and secret), a deploy key's key, or a secret's value, which the API doesn't return anyway. An endpoint it can't read is a finding,
 // never a pass.
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -72,29 +73,68 @@ sealed partial class GhAudit(string repository) : IAuditGitHub
 	}
 }
 
-// The tracking issue, through the gh CLI with the job's token in GH_TOKEN.
-sealed class GhIssues(string repository) : IIssueGitHub
+// The tracking issue, through the gh CLI with the job's token in GH_TOKEN. A body goes to gh as JSON on stdin (--input -), never in its
+// arguments, so a failed call's error, which names them, keeps the report out of the job's log: it says only the call and gh's HTTP status.
+sealed partial class GhIssues(string repository) : IIssueGitHub
 {
-	static JsonNode? Call(params string[] argv) => JsonNode.Parse(Encoding.UTF8.GetString(Script.CheckOutput(["gh", "api", .. argv])));
+	[GeneratedRegex(@"\(HTTP (?<status>\d{3})\)")]
+	private static partial Regex HttpStatus();
+
+	static JsonNode? Call(IReadOnlyList<string> argv, JsonObject? body = null)
+	{
+		List<string> command = ["gh", "api", .. argv];
+		if (body is not null)
+			command.AddRange(["--input", "-"]);
+		var start = new ProcessStartInfo(Script.Which("gh", Environment.GetEnvironmentVariable("PATH")))
+		{
+			RedirectStandardInput = true,
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+			UseShellExecute = false,
+		};
+		foreach (var arg in command.Skip(1))
+			start.ArgumentList.Add(arg);
+		using var run = Process.Start(start)!;
+		using MemoryStream output = new(), error = new();
+		var reads = Task.WhenAll(run.StandardOutput.BaseStream.CopyToAsync(output), run.StandardError.BaseStream.CopyToAsync(error));
+		try
+		{
+			run.StandardInput.BaseStream.Write(new UTF8Encoding(false).GetBytes(body?.ToJsonString() ?? ""));
+			run.StandardInput.Close();
+		}
+		catch (IOException)
+		{
+			// gh exited without reading its input; its exit code says why.
+		}
+		run.WaitForExit();
+		reads.GetAwaiter().GetResult();
+		if (run.ExitCode != 0)
+		{
+			var status = HttpStatus().Match(SurrogateEscape.Decode(error.ToArray()));
+			throw new CalledProcessError(command, run.ExitCode, status.Success ? $"HTTP {status.Groups["status"].Value}" : "");
+		}
+		return JsonNode.Parse(output.ToArray());
+	}
 
 	public long? FindOpenIssue(string title, string label, string creator)
 	{
-		var pages = Call($"repos/{repository}/issues?state=open&labels={Uri.EscapeDataString(label)}&creator={Uri.EscapeDataString(creator)}&per_page=100",
-				"--paginate", "--slurp");
+		var pages = Call([$"repos/{repository}/issues?state=open&labels={Uri.EscapeDataString(label)}&creator={Uri.EscapeDataString(creator)}&per_page=100",
+				"--paginate", "--slurp"]);
 		return (GhAudit.Pages(pages) as JsonArray ?? [])
 				.Where(issue => SecurityAudit.Text(issue, "title") == title && issue?["pull_request"] is null)
 				.Select(issue => SecurityAudit.Number(issue, "number")).Min();
 	}
 
 	public long CreateIssue(string title, string body, string label) =>
-			SecurityAudit.Number(Call("-X", "POST", $"repos/{repository}/issues", "-f", $"title={title}", "-f", $"body={body}", "-f", $"labels[]={label}"), "number")
+			SecurityAudit.Number(Call(["-X", "POST", $"repos/{repository}/issues"], new() { ["title"] = title, ["body"] = body, ["labels"] = new JsonArray(label) }), "number")
 			?? throw new InvalidOperationException("GitHub created the issue but didn't give its number");
 
-	public void EditIssue(long number, string body) => Call("-X", "PATCH", $"repos/{repository}/issues/{number}", "-f", $"body={body}");
+	public void EditIssue(long number, string body) => Call(["-X", "PATCH", $"repos/{repository}/issues/{number}"], new() { ["body"] = body });
 
-	public void Comment(long number, string body) => Call("-X", "POST", $"repos/{repository}/issues/{number}/comments", "-f", $"body={body}");
+	public void Comment(long number, string body) => Call(["-X", "POST", $"repos/{repository}/issues/{number}/comments"], new() { ["body"] = body });
 
-	public void CloseIssue(long number) => Call("-X", "PATCH", $"repos/{repository}/issues/{number}", "-f", "state=closed", "-f", "state_reason=completed");
+	public void CloseIssue(long number) =>
+			Call(["-X", "PATCH", $"repos/{repository}/issues/{number}"], new() { ["state"] = "closed", ["state_reason"] = "completed" });
 }
 
 static class SecurityAudit
@@ -116,6 +156,10 @@ static class SecurityAudit
 
 	// allowed_actions, loosest first.
 	static readonly string[] AllowedActions = ["all", "selected", "local_only"];
+
+	// A code_scanning tool's thresholds, loosest first: the lowest alert severity that blocks a merge.
+	static readonly string[] AlertsThresholds = ["none", "errors", "errors_and_warnings", "all"];
+	static readonly string[] SecurityAlertsThresholds = ["none", "critical", "high_or_higher", "medium_or_higher", "all"];
 
 	// JSON reading that never throws on a missing or mistyped field.
 
@@ -169,6 +213,8 @@ static class SecurityAudit
 	public static List<AuditSection> Audit(IAuditGitHub gh, JsonNode baseline)
 	{
 		var branch = Text(baseline, "branch") ?? "main";
+		// Read once: the environments' branch policies and their secrets' names both come from it.
+		var environments = gh.Get("environments?per_page=100");
 		return
 		[
 			Alerts(gh, "Dependabot alerts", "dependabot/alerts?state=open&per_page=100", "Dependabot alerts: read", alert =>
@@ -182,8 +228,9 @@ static class SecurityAudit
 			SecretScanning(gh, baseline),
 			Branch(gh, baseline, branch),
 			Actions(gh, Field(baseline, "actions")),
+			Environments(gh, environments, Field(baseline, "environments")),
 			KeysAndHooks(gh, baseline),
-			SecretNames(gh, Field(baseline, "secrets")),
+			SecretNames(gh, Field(baseline, "secrets"), environments),
 		];
 	}
 
@@ -253,7 +300,7 @@ static class SecurityAudit
 			var detail = gh.Get($"rulesets/{id}");
 			if (detail.Status != 200)
 			{
-				findings.Add(Unread($"ruleset {Code(name)}", detail, "Administration: read"));
+				findings.Add(Unread($"ruleset {Code(name)}", detail, "Metadata: read"));
 				continue;
 			}
 			var enforcement = Text(detail.Body, "enforcement") ?? "unknown";
@@ -289,8 +336,22 @@ static class SecurityAudit
 		{
 			var contexts = checks.SelectMany(rule => Items(Field(rule, "parameters", "required_status_checks")).Select(check => Text(check, "context"))).OfType<string>().ToHashSet();
 			state.Add($"Required status checks: {string.Join(", ", contexts.Order(StringComparer.Ordinal).Select(Code))}.");
-			foreach (var context in Strings(Field(want, "requiredStatusChecks")).Where(context => !contexts.Contains(context)))
+			var baselined = Strings(Field(want, "requiredStatusChecks"));
+			foreach (var context in baselined.Where(context => !contexts.Contains(context)))
 				findings.Add($"Required status check {Code(context)} is no longer required on {branch}.");
+			// Without an integration_id, or with another app's, a status of that name from anywhere satisfies the rule.
+			if (Number(want, "requiredStatusCheckIntegrationId") is { } app)
+			{
+				var required = checks.SelectMany(rule => Items(Field(rule, "parameters", "required_status_checks"))).ToList();
+				foreach (var context in baselined.Where(contexts.Contains))
+				{
+					var apps = required.Where(check => Text(check, "context") == context).Select(check => Number(check, "integration_id")).ToList();
+					if (!apps.Contains(app))
+						findings.Add($"Required status check {Code(context)} on {branch} isn't tied to integration_id {app} (GitHub Actions) but to " +
+								$"{string.Join(", ", apps.Select(id => id is null ? "any source" : Code(id.Value.ToString(CultureInfo.InvariantCulture))))}: " +
+								"a status of that name from elsewhere satisfies it.");
+				}
+			}
 			if (Flag(want, "strictRequiredStatusChecks") == true && !checks.Any(rule => Flag(Field(rule, "parameters"), "strict_required_status_checks_policy") == true))
 				findings.Add($"strict_required_status_checks_policy is off on {branch}: a PR can merge without being up to date with it.");
 		}
@@ -310,11 +371,38 @@ static class SecurityAudit
 		var scanning = Of("code_scanning");
 		if (scanning.Count > 0)
 		{
-			var tools = scanning.SelectMany(rule => Items(Field(rule, "parameters", "code_scanning_tools")).Select(tool => Text(tool, "tool"))).OfType<string>().ToHashSet();
-			state.Add($"Required code scanning tools: {(tools.Count == 0 ? "none" : string.Join(", ", tools.Order(StringComparer.Ordinal).Select(Code)))}.");
-			foreach (var tool in Strings(Field(want, "codeScanningTools")).Where(tool => !tools.Contains(tool)))
-				findings.Add($"Code scanning tool {Code(tool)} is no longer required on {branch}.");
+			var tools = scanning.SelectMany(rule => Items(Field(rule, "parameters", "code_scanning_tools"))).ToList();
+			state.Add(tools.Count == 0 ? "Required code scanning tools: none." : "Required code scanning tools: " + string.Join(", ", tools.Select(tool =>
+					$"{Code(Text(tool, "tool"))} (alerts_threshold {Code(Text(tool, "alerts_threshold") ?? "not shown")}, " +
+					$"security_alerts_threshold {Code(Text(tool, "security_alerts_threshold") ?? "not shown")})")) + ".");
+			foreach (var expected in Items(Field(want, "codeScanningTools")))
+			{
+				var name = Text(expected, "tool");
+				var found = tools.Where(tool => Text(tool, "tool") == name).ToList();
+				if (found.Count == 0)
+				{
+					findings.Add($"Code scanning tool {Code(name)} is no longer required on {branch}.");
+					continue;
+				}
+				Threshold(found, name, "alerts_threshold", AlertsThresholds, Text(expected, "alertsThreshold"), branch, findings);
+				Threshold(found, name, "security_alerts_threshold", SecurityAlertsThresholds, Text(expected, "securityAlertsThreshold"), branch, findings);
+			}
 		}
+	}
+
+	// The strictest of a tool's rules sets the threshold: a finding when it's looser than the baseline's, or one the audit doesn't know.
+	static void Threshold(List<JsonNode?> tools, string? name, string key, string[] ranks, string? wanted, string branch, List<string> findings)
+	{
+		var needed = Math.Max(0, Array.IndexOf(ranks, wanted ?? ranks[0]));
+		var values = tools.Select(tool => Text(tool, key)).ToList();
+		var rank = values.Max(value => Array.IndexOf(ranks, value));
+		if (rank >= needed)
+			return;
+		var shown = string.Join(", ", values.Select(value => Code(value ?? "not shown")));
+		findings.Add(rank < 0 && values.Any(value => value is not null)
+				? $"Code scanning tool {Code(name)}'s {key} on {branch} is {shown}, one the audit doesn't know."
+				: $"Code scanning tool {Code(name)}'s {key} on {branch} is {shown}, looser than the baseline's {Code(ranks[needed])}: " +
+						"alerts below it no longer block a merge.");
 	}
 
 	static AuditSection Actions(IAuditGitHub gh, JsonNode? want)
@@ -371,6 +459,59 @@ static class SecurityAudit
 		return new(title, state, findings);
 	}
 
+	// Each environment in the baseline must exist, limited to custom branch policies that are exactly the baseline's: security-audit's token
+	// reads the repository's settings, so a branch other than main mustn't be able to run a job in it.
+	static AuditSection Environments(IAuditGitHub gh, ApiResponse environments, JsonNode? want)
+	{
+		const string title = "Environments";
+		if (environments.Status != 200)
+			return new(title, [], [Unread("the environments", environments, "Actions: read")]);
+		List<string> state = [], findings = [];
+		var listed = Items(Field(environments.Body, "environments"));
+		var expected = want as JsonObject ?? [];
+		foreach (var environment in listed)
+		{
+			var name = Text(environment, "name") ?? "";
+			var policy = Field(environment, "deployment_branch_policy") as JsonObject;
+			var limited = policy is null ? "any branch" : Flag(policy, "custom_branch_policies") == true ? "its branch policies" : "any protected branch";
+			state.Add($"Environment {Code(name)}: {limited} may deploy to it{(expected.ContainsKey(name) ? "" : " (not in the baseline)")}.");
+		}
+		foreach (var (name, policies) in expected)
+		{
+			var environment = listed.FirstOrDefault(environment => Text(environment, "name") == name);
+			if (environment is null)
+			{
+				findings.Add($"Environment {Code(name)} doesn't exist. A workflow run that names it creates it with no branch policy, so any branch could run a job in it.");
+				continue;
+			}
+			var policy = Field(environment, "deployment_branch_policy") as JsonObject;
+			if (policy is null)
+			{
+				findings.Add($"Environment {Code(name)} has no deployment branch policy: any branch can run a job in it and read its secrets.");
+				continue;
+			}
+			if (Flag(policy, "custom_branch_policies") != true || Flag(policy, "protected_branches") == true)
+			{
+				findings.Add($"Environment {Code(name)} lets any protected branch run a job in it, not only its branch policies.");
+				continue;
+			}
+			var read = gh.Get($"environments/{Uri.EscapeDataString(name)}/deployment-branch-policies?per_page=100");
+			if (read.Status != 200)
+			{
+				findings.Add(Unread($"environment {Code(name)}'s deployment branch policies", read, "Actions: read"));
+				continue;
+			}
+			var have = Items(Field(read.Body, "branch_policies")).Select(item => $"{Text(item, "type") ?? "branch"}:{Text(item, "name")}").ToList();
+			var need = Strings(policies);
+			state.Add($"Environment {Code(name)}'s branch policies: {(have.Count == 0 ? "none" : string.Join(", ", have.Select(Code)))}.");
+			foreach (var extra in have.Where(item => !need.Contains(item)))
+				findings.Add($"Environment {Code(name)} lets {Code(extra)} run a job in it, which the baseline doesn't name.");
+			foreach (var missing in need.Where(item => !have.Contains(item)))
+				findings.Add($"Environment {Code(name)} has no {Code(missing)} branch policy, which the baseline names.");
+		}
+		return new(title, state, findings);
+	}
+
 	static AuditSection KeysAndHooks(IAuditGitHub gh, JsonNode baseline)
 	{
 		const string title = "Deploy keys and webhooks";
@@ -421,7 +562,7 @@ static class SecurityAudit
 		return new(title, state, findings);
 	}
 
-	static AuditSection SecretNames(IAuditGitHub gh, JsonNode? want)
+	static AuditSection SecretNames(IAuditGitHub gh, JsonNode? want, ApiResponse environments)
 	{
 		const string title = "Secret names";
 		List<string> state = [], findings = [];
@@ -447,10 +588,10 @@ static class SecurityAudit
 		Scope("Dependabot", "dependabot/secrets?per_page=100", "Dependabot secrets: read", Strings(Field(want, "dependabot")));
 
 		var expectedEnvironments = Field(want, "environments") as JsonObject ?? [];
-		var environments = gh.Get("environments?per_page=100");
 		if (environments.Status != 200)
 		{
-			findings.Add(Unread("the environments", environments, "Actions: read"));
+			// The Environments section reports it as a finding.
+			state.Add("Environment secrets: not read, as the environments couldn't be (see Environments).");
 			return new(title, state, findings);
 		}
 		var names = Items(Field(environments.Body, "environments")).Select(environment => Text(environment, "name")).OfType<string>().ToList();

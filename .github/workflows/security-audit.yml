@@ -42,7 +42,10 @@ jobs:
     name: Security audit
     runs-on: ubuntu-latest
     # The environment holds SECURITY_AUDIT_TOKEN, so only a run its branch
-    # policy allows (main) gets the token.
+    # policy allows (main) gets the token. Set it up before this workflow
+    # first runs: a run that names a missing environment creates it with no
+    # branch policy. The audit's Environments section is a finding unless it
+    # allows exactly main.
     environment: security-audit
     timeout-minutes: 15
     permissions:
