@@ -1824,7 +1824,9 @@ static class ReleasePost
 		foreach (var (start, end, _, _) in CodeSpans(markdown))
 			Array.Fill(inSpan, true, start, end - start);
 		var lines = markdown.Split('\n');
-		var code = CodeLines(lines);
+		HashSet<int> code = [];
+		Dictionary<int, int> prefixes = [];
+		ScanBlocks([.. lines], [], code, prefixes: prefixes);
 		var next = 0; // where the line after lines[i] starts in markdown
 		for (var i = 0; i < lines.Length; i++)
 		{
@@ -1833,12 +1835,14 @@ static class ReleasePost
 			if (code.Contains(i))
 				continue;
 			var line = lines[i];
-			var indent = SpacesOrTabsEnd(line, AfterContainers(line, 0));
+			// A paragraph line's container prefix is the one the block parser matched, so a ">" or list marker that continues the paragraph
+			// is text, and the spaces after it can be a hard break. Any other line's is every container marker it starts with.
+			var indent = SpacesOrTabsEnd(line, prefixes.TryGetValue(i, out var prefix) ? prefix : AfterContainers(line, 0));
 			// The indentation is never span text, so expanding it shifts the span offsets of the rest by a known amount.
 			var expanded = ExpandTabs(line[..indent]);
 			var shift = expanded.Length - indent;
 			line = expanded + line[indent..];
-			indent = SpacesOrTabsEnd(line, AfterContainers(line, 0));
+			indent = expanded.Length;
 
 			var content = line.TrimEnd(' ', '\t');
 			var hardBreak = content.Length > indent && line.EndsWith("  ", StringComparison.Ordinal);
