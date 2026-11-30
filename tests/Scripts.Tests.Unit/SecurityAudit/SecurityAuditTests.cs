@@ -86,6 +86,8 @@ public sealed class SecurityAuditTests : IDisposable
 					"""),
 			["dependabot/alerts?state=open&per_page=100"] = Ok("[]"),
 			["code-scanning/alerts?state=open&per_page=100"] = Ok("[]"),
+			[DismissedDependabot] = Ok(DependabotAlertOne),
+			[DismissedCodeScanning] = Ok("[]"),
 			["branches/main/protection"] = Status(404, "Branch not protected"),
 			["rules/branches/main?per_page=100"] = new(200, rules, ""),
 			["rulesets?includes_parents=true&per_page=100"] = Ok("""[{"id":28320511,"name":"main-rules","target":"branch","source_type":"Repository","enforcement":"active"}]"""),
@@ -116,6 +118,16 @@ public sealed class SecurityAuditTests : IDisposable
 			["environments/review/secrets?per_page=100"] = SecretsNamed("CLAUDE_CODE_OAUTH_TOKEN"),
 		};
 	}
+
+	// The dismissed alerts' reads: Dependabot's, dismissed by hand or by an auto-triage rule, and code scanning's.
+	const string DismissedDependabot = "dependabot/alerts?state=auto_dismissed,dismissed&per_page=100";
+	const string DismissedCodeScanning = "code-scanning/alerts?state=dismissed&per_page=100";
+
+	// Origin's one dismissed alert: katex, low, dismissed as not_used after #10's analysis.
+	const string DependabotAlertOne = """
+			[{"number":1,"state":"dismissed","dismissed_reason":"not_used","dismissed_comment":"Not used, see #10.",
+			  "dependency":{"package":{"ecosystem":"npm","name":"katex"}},"security_advisory":{"severity":"low"}}]
+			""";
 
 	sealed class FakeAudit(Dictionary<string, ApiResponse> responses) : IAuditGitHub
 	{
@@ -206,10 +218,10 @@ public sealed class SecurityAuditTests : IDisposable
 				""");
 
 		var finding = OnlyFinding(responses, "Dependabot alerts");
-		var state = Assert.Single(Assert.Single(Audit(responses), s => s.Title == "Dependabot alerts").State);
+		var state = Assert.Single(Audit(responses), s => s.Title == "Dependabot alerts").State;
 
 		Assert.Equal($"Open alert 3: {Site}/security/dependabot/3.", finding);
-		Assert.Equal($"1 open alert: {Site}/security.", state);
+		Assert.Equal($"1 open alert: {Site}/security.", state[0]);
 	}
 
 	[Fact]
@@ -249,7 +261,78 @@ public sealed class SecurityAuditTests : IDisposable
 		var section = Assert.Single(SecurityAudit.Audit(new FakeAudit(responses), Baseline(), repository), s => s.Title == "Dependabot alerts");
 
 		Assert.Equal("Open alert 3, on the repository's Security tab.", Assert.Single(section.Findings));
-		Assert.Equal("1 open alert, on the repository's Security tab.", Assert.Single(section.State));
+		Assert.Equal("1 open alert, on the repository's Security tab.", section.State[0]);
+	}
+
+	// A dismissed alert leaves the open list, so the audit reads the dismissed ones too (#78). Each is counted by its reason, and one the
+	// baseline doesn't list is a finding, by its number and link only, as an open alert is. GitHub's reasons are a fixed set; any other is
+	// counted as another reason, never printed.
+	[Fact]
+	public void Audit_DismissedAlertTheBaselineLists_IsCountedByItsReasonNotAFinding()
+	{
+		var section = Assert.Single(Audit(Clean()), s => s.Title == "Dependabot alerts");
+
+		Assert.Empty(section.Findings);
+		Assert.Equal(["No open alerts.", "1 dismissed alert: 1 `not_used`."], section.State);
+		Assert.Equal(["No open alerts.", "No dismissed alerts."], Assert.Single(Audit(Clean()), s => s.Title == "Code scanning alerts").State);
+	}
+
+	[Theory]
+	[InlineData(DismissedDependabot, "Dependabot alerts", "dependabot", """{"number":7,"state":"dismissed","dismissed_reason":"tolerable_risk"}""", "1 `tolerable_risk`")]
+	[InlineData(DismissedDependabot, "Dependabot alerts", "dependabot", """{"number":7,"state":"auto_dismissed","dismissed_reason":null}""", "1 auto-dismissed")]
+	[InlineData(DismissedCodeScanning, "Code scanning alerts", "code-scanning", """{"number":7,"state":"dismissed","dismissed_reason":"won't fix"}""", "1 `won't fix`")]
+	public void Audit_DismissedAlertTheBaselineDoesNotList_IsAFindingLinkingOnlyItsNumber(string path, string title, string kind, string alert, string counted)
+	{
+		var responses = Clean();
+		responses[path].Body!.AsArray().Add(JsonNode.Parse(alert));
+
+		var finding = OnlyFinding(responses, title);
+		var state = Assert.Single(Audit(responses), s => s.Title == title).State;
+
+		Assert.Equal($"Dismissed alert 7, which the baseline doesn't list: {Site}/security/{kind}/7.", finding);
+		Assert.Contains(counted, state[1]);
+	}
+
+	[Fact]
+	public void Audit_DismissedAlertWithoutANumber_IsAFindingLinkingTheSecurityTab()
+	{
+		var responses = Clean();
+		responses[DismissedCodeScanning] = Ok("""[{"state":"dismissed","dismissed_reason":"false positive"}]""");
+
+		Assert.Equal($"A dismissed alert with no number: {Site}/security/code-scanning.", OnlyFinding(responses, "Code scanning alerts"));
+	}
+
+	[Fact]
+	public void Audit_DismissedAlertWithAReasonGitHubDoesNotGive_CountsItAsAnotherReason()
+	{
+		var responses = Clean();
+		responses[DismissedDependabot] = Ok("""[{"number":1,"state":"dismissed","dismissed_reason":"`x` [link](https://elsewhere.example.test) ::error::"}]""");
+
+		var section = Assert.Single(Audit(responses), s => s.Title == "Dependabot alerts");
+
+		Assert.Empty(section.Findings);
+		Assert.Equal("1 dismissed alert: 1 for another reason.", section.State[1]);
+	}
+
+	[Fact]
+	public void Audit_AlertTheBaselineListsNoLongerDismissed_IsNoFinding()
+	{
+		var responses = Clean();
+		responses[DismissedDependabot] = Ok("[]");
+
+		var section = Assert.Single(Audit(responses), s => s.Title == "Dependabot alerts");
+
+		Assert.Empty(section.Findings);
+		Assert.Equal("No dismissed alerts.", section.State[1]);
+	}
+
+	[Fact]
+	public void Baseline_DismissedAlerts_AreTheOneOriginHas()
+	{
+		var dismissed = Baseline()["dismissedAlerts"]!;
+
+		Assert.Equal([1L], dismissed["dependabot"]!.AsArray().Select(n => (long)n!));
+		Assert.Empty(dismissed["codeScanning"]!.AsArray());
 	}
 
 	[Theory]
@@ -700,6 +783,8 @@ public sealed class SecurityAuditTests : IDisposable
 	[InlineData("", "Secret scanning and push protection", "Metadata: read")]
 	[InlineData("dependabot/alerts?state=open&per_page=100", "Dependabot alerts", "Dependabot alerts: read")]
 	[InlineData("code-scanning/alerts?state=open&per_page=100", "Code scanning alerts", "Code scanning alerts: read")]
+	[InlineData(DismissedDependabot, "Dependabot alerts", "Dependabot alerts: read")]
+	[InlineData(DismissedCodeScanning, "Code scanning alerts", "Code scanning alerts: read")]
 	[InlineData("branches/main/protection", "Branch protection and rulesets on main", "Administration: read")]
 	[InlineData("rules/branches/main?per_page=100", "Branch protection and rulesets on main", "Metadata: read")]
 	[InlineData("rulesets?includes_parents=true&per_page=100", "Branch protection and rulesets on main", "Metadata: read")]
@@ -904,7 +989,8 @@ public sealed class SecurityAuditTests : IDisposable
 		[
 			"sentinel-package", "GHSA-sent-inel-0001", "sentinel/manifest.lock", "sentinel/rule-id", "SentinelTool", "sentinel/alert-path.yml", "48613",
 			"https://sentinel.example.test/alert", "SentinelActorType", "97531", "sentinel_mode", "sentinel key title", "24680", "2031-02-03T04:05:06Z",
-			"sentinel-hook", "13579", "sentinel_event", "SENTINEL_SECRET_NAME",
+			"sentinel-hook", "13579", "sentinel_event", "SENTINEL_SECRET_NAME", "sentinel-dismissed-package", "sentinel dismissal comment",
+			"sentinel_reason", "sentinel/dismissed-rule",
 		];
 		var responses = Clean();
 		responses["dependabot/alerts?state=open&per_page=100"] = Ok("""
@@ -915,6 +1001,11 @@ public sealed class SecurityAuditTests : IDisposable
 				[{"number":5,"html_url":"https://sentinel.example.test/alert","rule":{"id":"sentinel/rule-id","severity":"error"},"tool":{"name":"SentinelTool"},
 				  "most_recent_instance":{"location":{"path":"sentinel/alert-path.yml","start_line":48613}}}]
 				""");
+		responses[DismissedDependabot] = Ok("""
+				[{"number":1,"state":"dismissed","dismissed_reason":"sentinel_reason","dismissed_comment":"sentinel dismissal comment",
+				  "dependency":{"package":{"ecosystem":"npm","name":"sentinel-dismissed-package"}}}]
+				""");
+		responses[DismissedCodeScanning] = Ok("""[{"number":9,"state":"dismissed","dismissed_comment":"sentinel dismissal comment","rule":{"id":"sentinel/dismissed-rule"}}]""");
 		responses["rulesets/28320511"].Body!["bypass_actors"] = JsonNode.Parse("""[{"actor_id":97531,"actor_type":"SentinelActorType","bypass_mode":"sentinel_mode"}]""");
 		responses["keys?per_page=100"] = Ok("""[{"id":24680,"title":"sentinel key title","read_only":false,"created_at":"2031-02-03T04:05:06Z"}]""");
 		responses["hooks?per_page=100"] = Ok("""[{"id":13579,"name":"sentinel-hook","active":true,"events":["sentinel_event"],"config":{"insecure_ssl":"1"}}]""");
