@@ -9,7 +9,8 @@
 # expose-dnx.test.sh came first: before #105, a failed mktemp -d there could leave WORK as the current folder, as a plain cd ""
 # succeeds before bash 5.3, and its EXIT trap deleted it. This suite lists itself; its nested runs stop right after the trap with
 # exit 3, so its own guards are held to the same checks. Run at the top level with SCRATCH_DIRS_NESTED inherited, it fails, and a
-# case checks that. The suites run under this script's own bash.
+# case checks that. A run three deep (SCRATCH_DIRS_DEPTH) exits 4 before its guards, so losing that stop can't recurse without
+# end, and a case checks that too. The suites run under this script's own bash.
 # Usage: bash .github/ci/tests/scratch-dirs.test.sh
 set -uo pipefail
 
@@ -22,6 +23,14 @@ SUITES=(
   .github/ci/tests/expose-dnx.test.sh
   .github/ci/tests/scratch-dirs.test.sh
 )
+# A bound that doesn't depend on the stop after the trap: a run is at most two deep (the top level and the runs it starts).
+# Without that stop, the inherited case's run would start another without end, so the third level exits 4 and the parents fail.
+SCRATCH_DIRS_DEPTH=$((${SCRATCH_DIRS_DEPTH:-0} + 1))
+export SCRATCH_DIRS_DEPTH
+((SCRATCH_DIRS_DEPTH <= 2)) || {
+  echo "${DEEP}$SCRATCH_DIRS_DEPTH deep, so the stop after the trap is gone"
+  exit 4
+}
 
 tmp="$(mktemp -d)" || {
   echo "$MESSAGE"
