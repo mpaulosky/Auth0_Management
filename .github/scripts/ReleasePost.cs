@@ -560,7 +560,7 @@ static class ReleasePost
 	// The AI summary with its addresses removed, logging only how many. Null, after a warning, when pin_email's pattern can't be read, or when
 	// an address is still there in any reading of the summary once RenderPost sanitizes it (SummaryReadings): the post goes out without a
 	// summary rather than fail pin_email. Never throws.
-	public static string? RedactSummary(string? summary, string root, TextWriter log)
+	public static string? RedactSummary(string? summary, string root, TextWriter log, string? repoUrl = null)
 	{
 		if (string.IsNullOrEmpty(summary))
 			return summary;
@@ -623,7 +623,7 @@ static class ReleasePost
 	// WriteBody runs TidyLines over the whole body, and TidyLines can change what the section renders: a tab it writes as "&#9;" beside a "*"
 	// lets the "*" open emphasis. So the section alone isn't what the post or its card holds. The section after it starts with a heading after
 	// a blank line, which ends every block the summary can leave open, so TidyLines reads the summary's lines here as it does in the post.
-	internal static string SummaryAsWritten(string summary) => WriteBody(["# Summary\n", SummarySection(summary)]);
+	internal static string SummaryAsWritten(string summary, string? root = null, string? repoUrl = null) => WriteBody(["# Summary\n", SummarySection(summary)]);
 
 	// The post's "## Summary" section for the AI summary, before WriteBody.
 	static string SummarySection(string summary) => $"## Summary\n\n{NestHeadings(SanitizeMarkdown(summary))}\n";
