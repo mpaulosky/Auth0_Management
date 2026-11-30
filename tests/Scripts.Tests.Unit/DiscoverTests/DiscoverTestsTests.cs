@@ -279,16 +279,15 @@ public sealed class DiscoverTestsTests : IDisposable
 		Assert.False(UsesTestEnvByName(tmp)["App.Tests"]);
 	}
 
-	// The projects that read TEST_ENV's names (Auth0__*), judged by the names their code reads, never by the values. AppHost.Tests.Integration's
-	// AppHostTests and UI.Tests.E2E's WebAppFixture take Auth0:Domain, ClientId and ClientSecret from the environment when it has them.
-	// UI.Tests.Integration hosts the real Program, which reads the Auth0 section from the environment; its factory overrides three keys, but
-	// it keeps the secret while that's unproven. The unit, architecture and script projects read none of the names.
+	// The owner's rule for #118: TEST_ENV goes only to the test projects that run against the UI project, and no other project gets it.
+	// Those are UI.Tests.Integration, which hosts the UI's Program, and UI.Tests.E2E, which starts the UI through the AppHost. Adding
+	// UsesTestEnv to any other project, or dropping it from one of these, fails here. Judged by project and variable names, never values.
 	[Fact]
-	public void Repo_TestProjectsUsingTestEnv_AreTheOnesThatReadIt()
+	public void Repo_TestProjectsUsingTestEnv_AreTheOnesThatRunAgainstTheUi()
 	{
 		var uses = UsesTestEnvByName(Repo.Root);
 
-		Assert.Equal(["AppHost.Tests.Integration", "UI.Tests.E2E", "UI.Tests.Integration"],
+		Assert.Equal(["UI.Tests.E2E", "UI.Tests.Integration"],
 				uses.Where(entry => entry.Value).Select(entry => entry.Key).Order(StringComparer.Ordinal));
 	}
 
