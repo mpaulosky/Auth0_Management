@@ -1,0 +1,3 @@
+rest.repos_o_r_issues?state=open&labels=squad%3Ariver&creator=github-actions%5Bbot%5D&per_page=100 gh api "repos/o/r/issues?state=open&labels=squad%3Ariver&creator=github-actions%5Bbot%5D&per_page=100" --paginate --slurp
+rest.POST.repos_o_r_issues_42_comments gh api -X POST repos/o/r/issues/42/comments --input - <<< "{\"body\":\"The scheduled security audit ([the run](https://run.example.test/9)) found nothing, so this issue is closed.\"}"
+rest.PATCH.repos_o_r_issues_42 gh api -X PATCH repos/o/r/issues/42 --input - <<< "{\"state\":\"closed\",\"state_reason\":\"completed\"}"

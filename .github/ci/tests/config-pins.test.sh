@@ -121,8 +121,14 @@ SANDCASTLE_DIR_EXEMPT=(
 pin_sandcastle_dir() { unnamed .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"; }
 # No tracked file holds an email address outside GitHub's, a bot's or a reserved example domain's, so the maintainer's
 # personal address, removed in phase 2, can't come back (Mal's review, #10). The allowlist names no personal domain, so
-# this file doesn't publish the one it keeps out; any other provider fails the same way.
-EMAIL_OUTSIDE_ALLOWLIST='(?i)[a-z0-9._%+-]@(?!(?:[a-z0-9-]+\.)*(?:github\.com|anthropic\.com|evil\.com|example\.(?:com|org|net)|[a-z0-9-]+\.(?:test|example|invalid|localhost))(?![a-z0-9-]|\.[a-z0-9]))[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b'
+# this file doesn't publish the one it keeps out; any other provider fails the same way. The address ends at the first
+# character that isn't an ASCII letter, digit or "_", not at a \b: git grep -P makes \b Unicode-aware in a UTF-8 locale,
+# and .NET's always is, so an address followed by a letter such as é would go unmatched. The letters are spelled in
+# both cases rather than matched caselessly: a caseless match folds the long s (U+017F) and the Kelvin sign (U+212A) into
+# ASCII letters, git grep -P only in a UTF-8 locale and .NET only the Kelvin sign, so the engines and locales disagreed
+# on text holding either (River's R1). Spelled this way, every class is ASCII in each of them. ReleasePost.EmailPattern
+# reads this pattern too.
+EMAIL_OUTSIDE_ALLOWLIST='[A-Za-z0-9._%+-]@(?!(?:[A-Za-z0-9-]+\.)*(?:[Gg][Ii][Tt][Hh][Uu][Bb]\.[Cc][Oo][Mm]|[Aa][Nn][Tt][Hh][Rr][Oo][Pp][Ii][Cc]\.[Cc][Oo][Mm]|[Ee][Vv][Ii][Ll]\.[Cc][Oo][Mm]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]\.(?:[Cc][Oo][Mm]|[Oo][Rr][Gg]|[Nn][Ee][Tt])|[A-Za-z0-9-]+\.(?:[Tt][Ee][Ss][Tt]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]|[Ii][Nn][Vv][Aa][Ll][Ii][Dd]|[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]))(?![A-Za-z0-9-]|\.[A-Za-z0-9]))[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9_])'
 pin_email() { unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.test.sh; }
 
 # The forbidden-term pins: what no tracked file may name, but the files each one exempts.
@@ -261,10 +267,10 @@ shebanged() {
       count=$((count + 1))
     fi
   done
-  [[ $count == 8 ]]
+  [[ $count == 9 ]]
 }
 shebanged
-result "the other 8 entry scripts open with #!/usr/bin/env dotnet" $?
+result "the other 9 entry scripts open with #!/usr/bin/env dotnet" $?
 gone GitVersion.yml
 result "no GitVersion.yml: release.yml computes the version from the semver: labels" $?
 [[ -f "$ROOT/docs/.nojekyll" && -f "$ROOT/docs/blogs/README.md" ]]
@@ -431,9 +437,76 @@ emails() {
     planted "$scratch/${address//[@.+]/-}" pin_email docs/notes.md "Contact $address."
     result "pin_email passes on $address" $?
   done
+  # An address that ends where a non-ASCII letter starts fails in every locale: under a UTF-8 one git grep -P turns on
+  # Unicode word characters, so a \b after the domain wouldn't end it there. The letters are written as their UTF-8 bytes
+  # (请, é, の), so the locale doesn't change what's planted. The ASCII endings behave as they did with \b.
+  local locale ending name
+  for locale in C C.UTF-8; do
+    for ending in $'\xe8\xaf\xb7' $'\xc3\xa9' $'\xe3\x81\xae' -x " x"; do
+      name="$locale-$(printf '%s' "$ending" | od -An -tx1 | tr -d ' \n')"
+      LC_ALL="$locale" planted "$scratch/$name" pin_email docs/notes.md "Contact someone@gmail.com${ending}."
+      result "pin_email fails on an address followed by \"$ending\" under LC_ALL=$locale" "$((! $?))"
+    done
+    for ending in _x 1; do
+      LC_ALL="$locale" planted "$scratch/$locale-$ending" pin_email docs/notes.md "Contact someone@gmail.com${ending}."
+      result "pin_email passes on an address followed by \"$ending\" under LC_ALL=$locale" $?
+    done
+  done
+  # The long s (U+017F, ſ) and the Kelvin sign (U+212A, K) are the two characters a caseless match folds into an ASCII letter, and git
+  # grep -P folds both only in a UTF-8 locale, so pin_email spells its letters in both cases instead (River's R1). Each ends an address and
+  # breaks a domain the same way in every locale, as any other non-ASCII letter does.
+  local text
+  for locale in C C.UTF-8; do
+    for text in "someone@gmail.com"$'\xc5\xbf' "someone@gmail.com"$'\xe2\x84\xaa'"1" "someone@gmail.co"$'\xc5\xbf'"_x" \
+      "someone@gmail.co"$'\xe2\x84\xaa'"_x"; do
+      name="$locale-$(printf '%s' "$text" | od -An -tx1 | tr -d ' \n')"
+      LC_ALL="$locale" planted "$scratch/$name" pin_email docs/notes.md "Contact ${text}."
+      result "pin_email fails on \"$text\" under LC_ALL=$locale" "$((! $?))"
+    done
+    for text in "dev@example.com"$'\xc5\xbf' "x@github.com"$'\xe2\x84\xaa' "x@gma"$'\xc5\xbf'"l.com" "x@gmai"$'\xe2\x84\xaa'".com" \
+      "x@GitHub.COM" "x@Mail.Example.Test"; do
+      name="$locale-$(printf '%s' "$text" | od -An -tx1 | tr -d ' \n')"
+      LC_ALL="$locale" planted "$scratch/$name" pin_email docs/notes.md "Contact ${text}."
+      result "pin_email passes on \"$text\" under LC_ALL=$locale" $?
+    done
+  done
   rm -rf "$scratch"
 }
 emails
+
+# Without a C.UTF-8 locale, git grep falls back to C and every UTF-8 leg above passes without testing anything. CI has one,
+# so there a missing one fails; a machine without one (macOS, Alpine, Git Bash) skips with a note, so the pre-push hook
+# still lets it push. The listing is read whole before grep, as a pipe under pipefail can report a locale -a that grep -q
+# closed early (SIGPIPE) as no locale; no locale command lists nothing.
+# utf8_result <locale -a listing> <CI>: the check on that listing.
+utf8_result() {
+  if grep -qixE 'c\.utf-?8' <<< "$1"; then
+    result "the C.UTF-8 locale the UTF-8 legs run under is installed" 0
+  elif [[ -n "$2" ]]; then
+    result "the C.UTF-8 locale the UTF-8 legs run under is installed, as CI's is" 1
+  else
+    echo "skip - C.UTF-8 is not installed, so the UTF-8 legs ran under C"
+  fi
+}
+# utf8_case <name> <listing> <CI> <prefix> <failures>: utf8_result's line starts with <prefix> and adds <failures> to FAILED.
+utf8_case() {
+  local out
+  out="$(
+    utf8_result "$2" "$3"
+    echo "failed=$FAILED"
+  )"
+  [[ "$out" == "$4"* && "${out##*failed=}" == "$((FAILED + $5))" ]]
+  result "$1" $?
+}
+utf8_case "the C.UTF-8 check passes when the locale is installed" $'C\nC.utf8\nPOSIX' "" "ok   - " 0
+utf8_case "the C.UTF-8 check fails in CI when the locale is missing" $'C\nPOSIX\nen_US.UTF-8' true "FAIL - " 1
+utf8_case "the C.UTF-8 check skips locally when the locale is missing, and counts no failure" $'C\nPOSIX\nen_US.UTF-8' "" "skip - " 0
+utf8_case "the C.UTF-8 check skips locally when there's no locale command, and counts no failure" "" "" "skip - " 0
+# utf8_check: the check on this machine's locales.
+utf8_check() {
+  utf8_result "$(locale -a 2> /dev/null)" "${CI:-}"
+}
+utf8_check
 
 echo
 echo "config pins: $PASSED passed, $FAILED failed"
