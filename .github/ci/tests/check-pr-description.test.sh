@@ -20,8 +20,8 @@
 #   - ADR links in code: RepoLinks leaves code as written, and AdrLinkTests.MarkdownFiles_RelativeAdrLinks_
 #     ResolveFromTheLinkingFile reads the post with its code, so a relative link to an adr/ record (its pattern) inside
 #     a code span, one that wraps over lines, a fence or indented code must resolve from docs/blogs/ as written. Code is
-#     what check-blog-posts.sh --prose drops, and any line indented 4 or more columns once its quote markers are
-#     stripped, which CommonMark can read as code after a heading or in a quote.
+#     what check-blog-posts.sh --prose drops, and any line indented 4 or more columns once its quote and list markers
+#     are stripped, which CommonMark can read as code after a heading, in a quote or in a list item.
 #   - No PR is exempt, Dependabot's and the release workflow's included.
 #   - Exit 0 when all of it passes, 1 when a part fails, 2 when PR_NUMBER isn't a number.
 #
@@ -151,6 +151,22 @@ expect_fail "a repo-relative ADR link in indented code in a nested quote fails" 
   "$TITLE" "$(printf '> > Quote\n> >\n> >     [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
 expect_fail "a repo-relative ADR link on a 4-column line that continues a paragraph fails too" \
   "$TITLE" "$(printf 'Before\n    [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
+# A list item whose content opens 5 or more columns past its marker holds indented code, which the post fences too, so
+# the check strips list markers as well as quote markers before it measures the indent.
+expect_fail "a repo-relative ADR link in indented code in a - list item fails" \
+  "$TITLE" "$(printf -- '-     [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
+expect_fail "a repo-relative ADR link in indented code in a 1. list item fails" \
+  "$TITLE" "$(printf '1.     [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
+expect_fail "a repo-relative ADR link in indented code after a tab past the list marker fails" \
+  "$TITLE" "$(printf -- '-\t\t[ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
+expect_fail "a repo-relative ADR link in indented code in a nested list item fails" \
+  "$TITLE" "$(printf -- '- Item\n  -     [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
+expect_fail "a repo-relative ADR link in indented code in a list item in a quote fails" \
+  "$TITLE" "$(printf '> -     [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
+expect_pass "a repo-relative ADR link in a list item's prose passes, which RepoLinks rewrites in the post" \
+  "$TITLE" "$(printf -- '- See [ADR](docs/adr/0004-a-record.md).\n1. And [ADR](docs/adr/0004-a-record.md).\n')" ""
+expect_pass "a repo-relative ADR link 4 columns past a list marker passes, as that is the item's prose" \
+  "$TITLE" "$(printf -- '-    [ADR](docs/adr/0004-a-record.md)\n')" ""
 expect_pass "an ADR link in indented code after a heading that resolves from docs/blogs/ passes" \
   "$TITLE" "$(printf '# Heading\n    [ADR](../adr/0004-a-record.md)\n')" ""
 # Text either side of a dropped code span isn't joined, so it makes no link that would even out the count.
