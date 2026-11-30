@@ -574,18 +574,19 @@ pin_email_definition() {
   result "the pin_email definition check fails when it reads another variable" "$((! $?))"
   assigned_once "${BASH_SOURCE[0]}"
   result "config-pins.test.sh assigns EMAIL_OUTSIDE_ALLOWLIST once" $?
-  twice="$(mktemp)" || {
-    result "the assignment check fails on a second assignment" 1
-    return
-  }
-  {
-    cat "${BASH_SOURCE[0]}"
-    # Written in two parts, so this line isn't an assignment the check counts in this file.
-    printf '%s+=%s\n' EMAIL_OUTSIDE_ALLOWLIST "'|[Gg][Mm][Aa][Ii][Ll]'"
-  } > "$twice"
-  assigned_once "$twice"
-  result "the assignment check fails on a second assignment" "$((! $?))"
-  rm -f "$twice"
+  # Without its scratch file, the second-assignment case fails and the readonly checks below still run.
+  if twice="$(mktemp)"; then
+    {
+      cat "${BASH_SOURCE[0]}"
+      # Written in two parts, so this line isn't an assignment the check counts in this file.
+      printf '%s+=%s\n' EMAIL_OUTSIDE_ALLOWLIST "'|[Gg][Mm][Aa][Ii][Ll]'"
+    } > "$twice"
+    assigned_once "$twice"
+    result "the assignment check fails on a second assignment" "$((! $?))"
+    rm -f "$twice"
+  else
+    result "pin_email_definition could not make its scratch file" 1
+  fi
   # Both are readonly from their definition, so no later line can change what pin_email reads, in either mode.
   local status=0
   [[ "$(declare -p EMAIL_OUTSIDE_ALLOWLIST)" == "declare -r "* ]] || status=1
@@ -612,12 +613,16 @@ pin_email_definition
 # A group that can't make its scratch directory or file records a FAIL, so its cases can't drop out while the suite passes
 # (#102). Each group is called again in a subshell, with its own counts and a TMPDIR under this file, which can't exist,
 # and must count exactly one failure and name itself in it. Nothing switches this off: no variable or argument skips it.
+# zero_counts: set the counts to 0, in the subshell that calls it, so a group's failures are counted alone.
+zero_counts() {
+  PASSED=0
+  FAILED=0
+}
 scratch_failures() {
   local group out status line check
   for group in exemptions widened emails pin_email_definition; do
     out="$(
-      # shellcheck disable=SC2030 # the subshell's own counts are the point: the suite's aren't touched
-      PASSED=0 FAILED=0
+      zero_counts
       TMPDIR="${BASH_SOURCE[0]}/no-such-dir" "$group" 2>&1
       echo "failed=$FAILED"
     )"
