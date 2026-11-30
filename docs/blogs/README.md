@@ -4,6 +4,8 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-11-30 | [fix(security-audit): Report dismissed alerts, and find any the baseline doesn't list](2026-11-30-pr-88-fix-security-audit-report-dismissed-alerts-and-find-any-the-baseline-doesn-t-list.md) | release,automation |
+| 2026-11-30 | [fix(release-post): Run the lint test's markdownlint-cli2 through node, so it runs on Windows (#70)](2026-11-30-pr-75-fix-release-post-run-the-lint-test-s-markdownlint-cli2-through-node-so-it-runs-on-windows-70.md) | release,automation |
 | 2026-11-30 | [fix(security-audit): Add ci, release and review to the audit's baseline](2026-11-30-pr-82-fix-security-audit-add-ci-release-and-review-to-the-audit-s-baseline.md) | release,automation |
 | 2026-11-30 | [fix(release-post): Redact email addresses from the AI summary](2026-11-30-pr-64-fix-release-post-redact-email-addresses-from-the-ai-summary.md) | release,automation |
 | 2026-11-30 | [feat: Add a scheduled security audit workflow (#9)](2026-11-30-pr-56-feat-add-a-scheduled-security-audit-workflow-9.md) | release,automation |
