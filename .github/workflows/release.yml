@@ -98,6 +98,9 @@ jobs:
     needs: plan
     if: needs.plan.outputs.prs != '' && needs.plan.outputs.prs != '[]'
     runs-on: ubuntu-latest
+    # RELEASE_PR_PAT lives in the release environment, which only main can
+    # deploy to. A merged PR's closed run has GITHUB_REF refs/heads/main.
+    environment: release
     permissions:
       contents: write # to create the GitHub Release, and push the tag when RELEASE_PR_PAT isn't set
       pull-requests: read # "Resolve PR metadata" reads the PR
@@ -418,6 +421,8 @@ jobs:
     # still get their posts, and a manual run re-delivers a missing one.
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-latest
+    # For RELEASE_PR_PAT, as the release job.
+    environment: release
     permissions:
       contents: write # to push the blog branch when RELEASE_PR_PAT isn't set
       pull-requests: write # to look up, open, edit and label the blog PR
