@@ -206,6 +206,10 @@ public sealed class BackfillBlogPostsTests : IDisposable
 	public void Run_DependabotRelease_WritesItsPostWithoutASummary()
 	{
 		MakeRepo(tmp);
+		// The summary's email redaction reads pin_email's pattern from the repo's config-pins.test.sh, under the run's root.
+		var pin = Path.Join(tmp, ReleasePost.EmailPinFile);
+		Directory.CreateDirectory(Path.GetDirectoryName(pin)!);
+		File.Copy(global::Repo.Path(ReleasePost.EmailPinFile), pin);
 
 		static byte[] Urlopen(SummaryRequest request, int timeout) => Encoding.UTF8.GetBytes("""{"content": [{"type": "text", "text": "A summary."}]}""");
 
