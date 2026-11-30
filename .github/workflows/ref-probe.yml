@@ -1,0 +1,20 @@
+---
+# Throwaway probe for #81: is a merged PR's closed run admitted to an
+# environment limited to its base branch? Deleted after one run.
+name: Ref probe
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [chore/ref-probe-base]
+
+permissions: {}
+
+jobs:
+  probe:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    environment: ref-probe
+    steps:
+      - name: Print the run's ref
+        run: echo "GITHUB_REF=$GITHUB_REF"
