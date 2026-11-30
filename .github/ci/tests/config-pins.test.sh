@@ -575,6 +575,26 @@ pin_email_definition() {
   assigned_once "$twice"
   result "the assignment check fails on a second assignment" "$((! $?))"
   rm -f "$twice"
+  # Both are readonly from their definition, so no later line can change what pin_email reads, in either mode.
+  local status=0
+  [[ "$(declare -p EMAIL_OUTSIDE_ALLOWLIST)" == "declare -r "* ]] || status=1
+  result "EMAIL_OUTSIDE_ALLOWLIST is readonly" "$status"
+  status=0
+  grep -qxF "declare -fr pin_email" <<< "$(readonly -f)" || status=1
+  result "pin_email is readonly" "$status"
+  status=0
+  (
+    printf -v EMAIL_OUTSIDE_ALLOWLIST '%s' x 2> /dev/null
+    [[ "$EMAIL_OUTSIDE_ALLOWLIST" == "$EMAIL_PREFIX$(encase "$ALLOWED_DOMAINS")$EMAIL_SUFFIX" ]]
+  ) || status=1
+  result "a later printf -v leaves EMAIL_OUTSIDE_ALLOWLIST the reviewed pattern" "$status"
+  status=0
+  (
+    # shellcheck disable=SC2329 # never called: the point is that defining it fails
+    pin_email() { :; }
+    reads_allowlist "$(declare -f pin_email)"
+  ) 2> /dev/null || status=1
+  result "a second pin_email definition leaves the first in place" "$status"
 }
 pin_email_definition
 
