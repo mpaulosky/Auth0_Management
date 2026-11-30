@@ -1,7 +1,7 @@
 {
   "$comment": "The least the scheduled security audit (.github/workflows/security-audit.yml, .github/scripts/security_audit.cs) accepts on origin. It matches origin on 2026-11-29: River's audit of that day, with the 13 checks main-rules requires (#46 added three, and the owner Auto-merge tests), sha_pinning_required on as #10 asked, and the security-audit environment as the owner's setup in PR #56 makes it. Anything weaker is a finding, anything stronger isn't. Tighten a value here in the PR that hardens the setting (#10's approval_policy, for example), and add a secret, deploy key, webhook, bypass actor, environment or branch policy here only after River has reviewed it.",
   "branch": "main",
-  "$dismissedAlerts": "The alerts, by number, that may stay dismissed (#78). Any other dismissed alert, or Dependabot alert dismissed by an auto-triage rule, is a finding. Dependabot alert 1 (katex, low) was dismissed as not_used after the analysis in #10. Add an alert here only after River has reviewed its dismissal.",
+  "$dismissedAlerts": "The alerts, by number, that may stay dismissed (#78). Any dismissed alert not listed here, including a Dependabot alert an auto-triage rule dismissed, is a finding. Dependabot alert 1 (katex, low) was dismissed as not_used after the analysis in #10. Add an alert here only after River has reviewed its dismissal.",
   "dismissedAlerts": {
     "dependabot": [1],
     "codeScanning": []

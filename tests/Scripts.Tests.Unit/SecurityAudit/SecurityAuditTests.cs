@@ -335,6 +335,98 @@ public sealed class SecurityAuditTests : IDisposable
 		Assert.Empty(dismissed["codeScanning"]!.AsArray());
 	}
 
+	// Each of GitHub's dismissed_reason values, for the kind that gives it, is counted as itself (Mal's REJECT 8be98327, R1): a reason the
+	// audit doesn't know would read "for another reason".
+	[Theory]
+	[InlineData(DismissedDependabot, "Dependabot alerts", "fix_started")]
+	[InlineData(DismissedDependabot, "Dependabot alerts", "inaccurate")]
+	[InlineData(DismissedDependabot, "Dependabot alerts", "no_bandwidth")]
+	[InlineData(DismissedDependabot, "Dependabot alerts", "not_used")]
+	[InlineData(DismissedDependabot, "Dependabot alerts", "tolerable_risk")]
+	[InlineData(DismissedCodeScanning, "Code scanning alerts", "false positive")]
+	[InlineData(DismissedCodeScanning, "Code scanning alerts", "won't fix")]
+	[InlineData(DismissedCodeScanning, "Code scanning alerts", "used in tests")]
+	public void Audit_DismissedAlertForEachReasonGitHubGives_IsCountedAsThatReason(string path, string title, string reason)
+	{
+		var responses = Clean();
+		responses[path] = Ok(new JsonArray(new JsonObject { ["number"] = 1, ["state"] = "dismissed", ["dismissed_reason"] = reason }).ToJsonString());
+
+		Assert.Equal($"1 dismissed alert: 1 `{reason}`.", Assert.Single(Audit(responses), s => s.Title == title).State[1]);
+	}
+
+	// The state line counts each reason, in ordinal order (a backtick before "a"), and each alert the baseline doesn't list is a finding (R2).
+	[Fact]
+	public void Audit_DismissedAlertsForSeveralReasons_AreCountedByReasonAndEachIsAFinding()
+	{
+		var responses = Clean();
+		responses[DismissedDependabot] = Ok("""
+				[{"number":21,"state":"auto_dismissed","dismissed_reason":null},{"number":22,"state":"dismissed","dismissed_reason":"tolerable_risk"},
+				 {"number":23,"state":"dismissed","dismissed_reason":"not_used"},{"number":24,"state":"dismissed","dismissed_reason":"not_used"}]
+				""");
+
+		var section = Assert.Single(Audit(responses), s => s.Title == "Dependabot alerts");
+
+		Assert.Equal("4 dismissed alerts: 2 `not_used`, 1 `tolerable_risk`, 1 auto-dismissed.", section.State[1]);
+		Assert.Equal([.. new[] { 21, 22, 23, 24 }.Select(n => $"Dismissed alert {n}, which the baseline doesn't list: {Site}/security/dependabot/{n}.")],
+				section.Findings);
+	}
+
+	// Each kind reads its own list (R3): Dependabot's 1 doesn't allow code scanning's 1, and a code-scanning number the baseline lists is no
+	// finding.
+	[Fact]
+	public void Audit_DismissedCodeScanningAlertWithTheNumberDependabotLists_IsAFinding()
+	{
+		var responses = Clean();
+		responses[DismissedCodeScanning] = Ok("""[{"number":1,"state":"dismissed","dismissed_reason":"false positive"}]""");
+
+		Assert.Equal($"Dismissed alert 1, which the baseline doesn't list: {Site}/security/code-scanning/1.", OnlyFinding(responses, "Code scanning alerts"));
+	}
+
+	[Fact]
+	public void Audit_DismissedCodeScanningAlertTheBaselineLists_IsNoFinding()
+	{
+		var responses = Clean();
+		responses[DismissedCodeScanning] = Ok("""[{"number":5,"state":"dismissed","dismissed_reason":"used in tests"}]""");
+		var baseline = Baseline();
+		baseline["dismissedAlerts"]!["codeScanning"] = JsonNode.Parse("[5]");
+
+		var sections = SecurityAudit.Audit(new FakeAudit(responses), baseline, Repository);
+
+		Assert.Empty(sections.SelectMany(s => s.Findings));
+		Assert.Equal("1 dismissed alert: 1 `used in tests`.", Assert.Single(sections, s => s.Title == "Code scanning alerts").State[1]);
+	}
+
+	// The open and dismissed reads fail separately (R4): one that fails leaves the other's findings.
+	[Fact]
+	public void Audit_OpenAlertAndAFailingDismissedRead_GivesBothFindings()
+	{
+		var responses = Clean();
+		responses["dependabot/alerts?state=open&per_page=100"] = Ok("""[{"number":31,"state":"open"}]""");
+		responses[DismissedDependabot] = Status(403, "Resource not accessible by personal access token");
+
+		var section = Assert.Single(Audit(responses), s => s.Title == "Dependabot alerts");
+
+		Assert.Equal(2, section.Findings.Count);
+		Assert.Equal($"Open alert 31: {Site}/security/dependabot/31.", section.Findings[0]);
+		Assert.StartsWith("Couldn't read the dismissed dependabot alerts: HTTP 403", section.Findings[1]);
+		Assert.Equal(["1 open alert: " + Site + "/security."], section.State);
+	}
+
+	[Fact]
+	public void Audit_FailingOpenReadAndAnUnlistedDismissedAlert_GivesBothFindings()
+	{
+		var responses = Clean();
+		responses["dependabot/alerts?state=open&per_page=100"] = Status(403, "Resource not accessible by personal access token");
+		responses[DismissedDependabot] = Ok("""[{"number":32,"state":"dismissed","dismissed_reason":"inaccurate"}]""");
+
+		var section = Assert.Single(Audit(responses), s => s.Title == "Dependabot alerts");
+
+		Assert.Equal(2, section.Findings.Count);
+		Assert.StartsWith("Couldn't read the open dependabot alerts: HTTP 403", section.Findings[0]);
+		Assert.Equal($"Dismissed alert 32, which the baseline doesn't list: {Site}/security/dependabot/32.", section.Findings[1]);
+		Assert.Equal(["1 dismissed alert: 1 `inaccurate`."], section.State);
+	}
+
 	[Theory]
 	[InlineData("secret_scanning")]
 	[InlineData("secret_scanning_push_protection")]
