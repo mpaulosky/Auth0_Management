@@ -4,6 +4,8 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-11-30 | [docs(adr): Track fixes to Template-owned files for the port (ADR 0016)](2026-11-30-pr-63-docs-adr-track-fixes-to-template-owned-files-for-the-port-adr-0016.md) | release,automation |
+| 2026-11-30 | [feat(hooks): Run the Node test suites before a push, as CI does](2026-11-30-pr-61-feat-hooks-run-the-node-test-suites-before-a-push-as-ci-does.md) | release,automation |
 | 2026-11-30 | [fix(ci): Give RELEASE_PR_PAT only to the step that pushes (#49)](2026-11-30-pr-59-fix-ci-give-release-pr-pat-only-to-the-step-that-pushes-49.md) | release,automation |
 | 2026-11-30 | [fix(ci): Harden the workflows, pins and .gitignore from River's audit](2026-11-30-pr-50-fix-ci-harden-the-workflows-pins-and-gitignore-from-river-s-audit.md) | release,automation |
 | 2026-11-30 | [fix(ci): Run Lint Markdown's markdownlint check before the blog push](2026-11-30-pr-47-fix-ci-run-lint-markdown-s-markdownlint-check-before-the-blog-push.md) | release,automation |
