@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -292,9 +293,27 @@ public sealed partial class ReleasePostTests
 		return run.ExitCode == 0;
 	}
 
+	// Whether locale -a lists C.UTF-8, as config-pins.test.sh reads it. Without it git grep falls back to C, so a UTF-8 leg tests nothing.
+	// No locale command (Windows) means no C.UTF-8.
+	static bool HasCUtf8()
+	{
+		try
+		{
+			using var run = Process.Start(new ProcessStartInfo("locale", ["-a"]) { RedirectStandardOutput = true })!;
+			var listing = run.StandardOutput.ReadToEnd();
+			run.WaitForExit();
+			return Regex.IsMatch(listing, @"^c\.utf-?8\r?$", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+		}
+		catch (Win32Exception)
+		{
+			return false;
+		}
+	}
+
 	// The long s (U+017F) and the Kelvin sign (U+212A) are the two characters a caseless match folds into an ASCII letter, and .NET and git
 	// grep -P under C and under C.UTF-8 each folded them differently while pin_email's pattern was caseless (River's R1). Next to an address or
-	// inside a domain, the post and its card must hold nothing pin_email finds in any of them, and no personal address.
+	// inside a domain, the post and its card must hold nothing pin_email finds in any of them, and no personal address. Without a C.UTF-8
+	// locale the other checks still run; then CI, which has one, fails, and a machine without one (macOS, Alpine) skips.
 	[Theory]
 	[InlineData("Mail ADDRſ now.")]
 	[InlineData("Mail ADDRK1 now.")]
@@ -315,13 +334,21 @@ public sealed partial class ReleasePostTests
 		File.WriteAllText(Path.Join(scan, "post.md"), PostText(tmp));
 		File.WriteAllText(Path.Join(scan, "index.html"), Read(Path.Join(tmp, "docs", "index.html")));
 
+		var utf8 = HasCUtf8();
+		string[] locales = utf8 ? ["C", "C.UTF-8"] : ["C"];
 		foreach (var file in new[] { "post.md", "index.html" })
 		{
 			var text = File.ReadAllText(Path.Join(scan, file));
 			Assert.DoesNotContain("someone", text);
 			Assert.DoesNotMatch(new Regex(pattern), text);
-			foreach (var locale in new[] { "C", "C.UTF-8" })
+			foreach (var locale in locales)
 				Assert.False(GitGrepFinds(pattern, Path.Join(scan, file), locale), $"git grep -P finds an address in {file} under LC_ALL={locale}");
+		}
+		if (!utf8)
+		{
+			if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")))
+				Assert.Fail("locale -a lists no C.UTF-8, and CI has one, so git grep's UTF-8 leg didn't run");
+			Assert.Skip("C.UTF-8 is not installed, so git grep's UTF-8 leg didn't run");
 		}
 	}
 

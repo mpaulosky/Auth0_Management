@@ -474,16 +474,27 @@ emails() {
 }
 emails
 
-# Without a C.UTF-8 locale, git grep falls back to C and every UTF-8 leg above passes without testing anything.
+# Without a C.UTF-8 locale, git grep falls back to C and every UTF-8 leg above passes without testing anything. CI has one,
+# so there a missing one fails; a machine without one (macOS, Alpine, Git Bash) skips with a note, so the pre-push hook
+# still lets it push. The listing is read whole before grep, as a pipe under pipefail can report a locale -a that grep -q
+# closed early (SIGPIPE) as no locale; no locale command lists nothing.
 # utf8_result <locale -a listing> <CI>: the check on that listing.
 utf8_result() {
-  grep -qixE 'c\.utf-?8' <<< "$1"
-  result "the C.UTF-8 locale the UTF-8 legs run under is installed" $?
+  if grep -qixE 'c\.utf-?8' <<< "$1"; then
+    result "the C.UTF-8 locale the UTF-8 legs run under is installed" 0
+  elif [[ -n "$2" ]]; then
+    result "the C.UTF-8 locale the UTF-8 legs run under is installed, as CI's is" 1
+  else
+    echo "skip - C.UTF-8 is not installed, so the UTF-8 legs ran under C"
+  fi
 }
 # utf8_case <name> <listing> <CI> <prefix> <failures>: utf8_result's line starts with <prefix> and adds <failures> to FAILED.
 utf8_case() {
   local out
-  out="$(utf8_result "$2" "$3"; echo "failed=$FAILED")"
+  out="$(
+    utf8_result "$2" "$3"
+    echo "failed=$FAILED"
+  )"
   [[ "$out" == "$4"* && "${out##*failed=}" == "$((FAILED + $5))" ]]
   result "$1" $?
 }
@@ -491,7 +502,11 @@ utf8_case "the C.UTF-8 check passes when the locale is installed" $'C\nC.utf8\nP
 utf8_case "the C.UTF-8 check fails in CI when the locale is missing" $'C\nPOSIX\nen_US.UTF-8' true "FAIL - " 1
 utf8_case "the C.UTF-8 check skips locally when the locale is missing, and counts no failure" $'C\nPOSIX\nen_US.UTF-8' "" "skip - " 0
 utf8_case "the C.UTF-8 check skips locally when there's no locale command, and counts no failure" "" "" "skip - " 0
-utf8_result "$(locale -a 2> /dev/null)" "${CI:-}"
+# utf8_check: the check on this machine's locales.
+utf8_check() {
+  utf8_result "$(locale -a 2> /dev/null)" "${CI:-}"
+}
+utf8_check
 
 echo
 echo "config pins: $PASSED passed, $FAILED failed"
