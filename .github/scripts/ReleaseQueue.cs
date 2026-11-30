@@ -198,7 +198,45 @@ static class ReleaseQueue
 	// The PR merged into main whose merge commit is sha, read up to ShaReads times, ShaWait apart, since GitHub can link the two a little
 	// after the push. Null when there's none (a direct push), more than one, or the read keeps failing: each is said on stderr as a workflow
 	// command, and the run goes on as a plain sweep of what's owed. The sweep still releases a PR whose own pending run another replaced.
-	public static BigInteger? TriggerOf(IQueueGitHub github, string sha, TextWriter stderr, Action<TimeSpan> wait) => null;
+	public static BigInteger? TriggerOf(IQueueGitHub github, string sha, TextWriter stderr, Action<TimeSpan> wait)
+	{
+		Exception? failed = null;
+		for (var read = 1; read <= ShaReads; read++)
+		{
+			if (read > 1)
+				wait(ShaWait);
+			List<JsonNode?> linked;
+			try
+			{
+				linked = github.CommitPulls(sha);
+				failed = null;
+			}
+			catch (Exception error) when (error is CalledProcessError or System.Text.Json.JsonException)
+			{
+				failed = error;
+				continue;
+			}
+			var merged = linked.Where(pr => ReleasePost.Text(ReleasePost.Get(pr, "merged_at")) is { Length: > 0 }
+					&& ReleasePost.Text(ReleasePost.Get(ReleasePost.Get(pr, "base"), "ref")) == "main"
+					&& ReleasePost.Text(ReleasePost.Get(pr, "merge_commit_sha")) == sha).Select(Number).Order().ToList();
+			if (merged.Count == 1)
+			{
+				stderr.Write($"Merge commit {sha} is PR #{merged[0]}.\n");
+				return merged[0];
+			}
+			if (merged.Count > 1)
+			{
+				var named = string.Join(", ", merged.SkipLast(1).Select(n => $"#{n}")) + $" and #{merged[^1]}";
+				stderr.Write($"::notice::PRs {named} have merge commit {sha}, so none is taken as this run's trigger; releasing what's owed.\n");
+				return null;
+			}
+		}
+		if (failed is not null)
+			stderr.Write($"::warning::Couldn't read the PRs of merge commit {sha}: {OneLine(failed.Message)} Releasing what's owed, with no trigger.\n");
+		else
+			stderr.Write($"::notice::No PR merged into main has merge commit {sha} (a direct push, or one GitHub hasn't linked yet); releasing what's owed.\n");
+		return null;
+	}
 
 	// A workflow command is one line.
 	static string OneLine(string text) => string.Join(" ", Py.SplitLines(text).Select(Py.Strip).Where(line => line.Length > 0));
@@ -217,6 +255,10 @@ static class ReleaseQueue
 				.Option("--sha", "the commit pushed to main that triggered this run; its PR is found from it");
 		if (parser.Parse(args, stdout, stderr) is int exit)
 			return exit;
+		if (parser.Has("--sha") && parser.Has("--pr"))
+			return parser.Error("argument --sha: not allowed with argument --pr", stderr);
+		if (parser.Has("--sha") && !IsSha(parser.Value("--sha", "")))
+			return parser.Error($"argument --sha: not a 40-character lowercase hex commit sha: {Py.Repr(parser.Value("--sha", ""))}", stderr);
 		contains ??= TagContains;
 		BigInteger? trigger = parser.Has("--pr") ? parser.IntValue("--pr", 0) : null;
 

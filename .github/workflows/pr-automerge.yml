@@ -211,7 +211,12 @@ jobs:
       (github.event.action != 'labeled' || github.event.label.name == 'review:claude') }}
     runs-on: ubuntu-latest
     # RELEASE_PR_PAT lives in the release environment, which only main can
-    # deploy to. Every trigger above runs with GITHUB_REF refs/heads/main.
+    # deploy to. push, schedule and a dispatch run on refs/heads/main;
+    # GitHub checks pull_request_target against the default branch (its
+    # changelog of 2025-11-07), and documents workflow_run as the default
+    # branch too. A refused run here fails this check on the PR's head, which
+    # blocks the PR (the sweeps merge only a clean one), so the recovery is
+    # to take this line off until #83 moves the PAT to a job of its own.
     environment: release
     steps:
       - name: Squash-merge when ready
@@ -219,7 +224,7 @@ jobs:
         env:
           HAS_RELEASE_PR_PAT: ${{ secrets.RELEASE_PR_PAT != '' }}
           # patClient's token. A merge made with GITHUB_TOKEN starts no
-          # workflows, so release.yml (on: pull_request closed) would never
+          # workflows, so release.yml (on: push to main) would never
           # run for it. Merge with the PAT when it's set, the same fallback
           # the release workflow uses. The same goes for update-branch, whose
           # merge from main must start CI, for adding review:claude, which
