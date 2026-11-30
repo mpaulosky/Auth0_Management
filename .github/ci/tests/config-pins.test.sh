@@ -609,20 +609,39 @@ pin_email_definition() {
 }
 pin_email_definition
 
-# A group that can't make its scratch directory records a FAIL, so its cases can't drop out while the suite passes (#102).
-# The suite runs itself once with an unusable TMPDIR; CONFIG_PINS_SCRATCH_RUN keeps that run from starting another.
+# A group that can't make its scratch directory or file records a FAIL, so its cases can't drop out while the suite passes
+# (#102). Each group is called again in a subshell, with its own counts and a TMPDIR under this file, which can't exist,
+# and must count exactly one failure and name itself in it. Nothing switches this off: no variable or argument skips it.
 scratch_failures() {
-  local out status=0 group
-  out="$(CONFIG_PINS_SCRATCH_RUN=1 TMPDIR=/nonexistent bash "${BASH_SOURCE[0]}" 2>&1)" && status=1
-  for group in exemptions widened emails; do
-    grep -qxF "FAIL - $group could not make its scratch directory" <<< "$out" || {
-      echo "     no FAIL line for $group"
-      status=1
-    }
+  local group out status line check
+  for group in exemptions widened emails pin_email_definition; do
+    out="$(
+      # shellcheck disable=SC2030 # the subshell's own counts are the point: the suite's aren't touched
+      PASSED=0 FAILED=0
+      TMPDIR="${BASH_SOURCE[0]}/no-such-dir" "$group" 2>&1
+      echo "failed=$FAILED"
+    )"
+    line="FAIL - $group could not make its scratch directory"
+    [[ $group != pin_email_definition ]] || line="FAIL - $group could not make its scratch file"
+    status=0
+    [[ "${out##*failed=}" == 1 ]] || status=1
+    grep -qxF "$line" <<< "$out" || status=1
+    # pin_email_definition's readonly checks don't use the file, so they still run without it.
+    if [[ $group == pin_email_definition ]]; then
+      for check in "EMAIL_OUTSIDE_ALLOWLIST is readonly" "pin_email is readonly" \
+        "a later printf -v leaves EMAIL_OUTSIDE_ALLOWLIST the reviewed pattern" \
+        "a second pin_email definition leaves the first in place"; do
+        grep -qxF "ok   - $check" <<< "$out" || status=1
+      done
+    fi
+    result "$group, without its scratch directory or file, counts one failure and names itself" "$status"
   done
-  result "a group that can't make its scratch directory fails the suite, and says which" "$status"
 }
-[[ -n "${CONFIG_PINS_SCRATCH_RUN:-}" ]] || scratch_failures
+scratch_failures
+# The variable that once switched scratch_failures off doesn't come back. Its name is written in two parts, so this file
+# doesn't hold it either.
+unnamed "CONFIG_PINS_SCRATCH""_RUN"
+result "no tracked file names the variable that switched the scratch check off" $?
 
 # Without a C.UTF-8 locale, git grep falls back to C and every UTF-8 leg above passes without testing anything. CI has one,
 # so there a missing one fails; a machine without one (macOS, Alpine, Git Bash) skips with a note, so the pre-push hook
