@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.35">v0.0.35</a></td>
+                <td>2026-11-30</td>
+                <td>ci: Run each job that reads a secret in the environment that holds it</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-81-ci-run-each-job-that-reads-a-secret-in-the-environment-that-holds-it.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.34">v0.0.34</a></td>
                 <td>2026-11-30</td>
                 <td>fix(config-pins): Record a FAIL when a group can&#x27;t make its scratch directory</td>
@@ -282,12 +288,6 @@
                 <td>fix(release): Write blog posts that pass markdownlint&#x27;s whitespace and heading rules</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-54-fix-release-write-blog-posts-that-pass-markdownlint-s-whitespace-and-heading-rules.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.25">v0.0.25</a></td>
-                <td>2026-11-30</td>
-                <td>docs(adr): Track fixes to Template-owned files for the port (ADR 0016)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-63-docs-adr-track-fixes-to-template-owned-files-for-the-port-adr-0016.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.35</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-81-ci-run-each-job-that-reads-a-secret-in-the-environment-that-holds-it.md">ci: Run each job that reads a secret in the environment that holds it</a></h3>
+              <p class="post-excerpt">PR A of #52&#x27;s plan: each job that reads a secret now names the environment that holds it, code-metrics is split so its third-party action never shares a job with the PAT, and a structure test pins…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/81">PR #81</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.34</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-54-fix-release-write-blog-posts-that-pass-markdownlint-s-whitespace-and-heading-rules.md">fix(release): Write blog posts that pass markdownlint&#x27;s whitespace and heading rules</a></h3>
               <p class="post-excerpt">Issue #48: lint the release blog posts with markdownlint, the way every other Markdown file is linted, in CI and in the local gates. This PR is the first part: the generator writes posts that pass…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/54">PR #54</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.25</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-63-docs-adr-track-fixes-to-template-owned-files-for-the-port-adr-0016.md">docs(adr): Track fixes to Template-owned files for the port (ADR 0016)</a></h3>
-              <p class="post-excerpt">ADR 0014 says &quot;No Template issue is filed&quot;. On 2026-11-29 the owner decided (Q36 B) that fixes to Template-owned files are still made and merged here first, and that one issue in the Template&#x27;s…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/63">PR #63</a></p>
             </article>
           </li>
         </ul>
