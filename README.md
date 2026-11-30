@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.26](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.26) | 2026-11-30 | fix(release): Write blog posts that pass markdownlint's whitespace and heading rules | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-54-fix-release-write-blog-posts-that-pass-markdownlint-s-whitespace-and-heading-rules.md) |
 | [v0.0.25](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.25) | 2026-11-30 | docs(adr): Track fixes to Template-owned files for the port (ADR 0016) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-63-docs-adr-track-fixes-to-template-owned-files-for-the-port-adr-0016.md) |
 | [v0.0.24](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.24) | 2026-11-30 | feat(hooks): Run the Node test suites before a push, as CI does | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-61-feat-hooks-run-the-node-test-suites-before-a-push-as-ci-does.md) |
 | [v0.0.23](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.23) | 2026-11-30 | fix(ci): Give RELEASE_PR_PAT only to the step that pushes (#49) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-59-fix-ci-give-release-pr-pat-only-to-the-step-that-pushes-49.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.19](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.19) | 2026-11-29 | fix(ci): Run the slow shell suites in their own jobs | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-46-fix-ci-run-the-slow-shell-suites-in-their-own-jobs.md) |
 | [v0.0.18](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.18) | 2026-11-29 | fix(ci): Hold Dependabot's PR without auto-merge armed for a person | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-35-fix-ci-hold-dependabot-s-pr-without-auto-merge-armed-for-a-person.md) |
 | [v0.0.17](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.17) | 2026-11-29 | fix(ci): Check the release blog posts before pushing them | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-42-fix-ci-check-the-release-blog-posts-before-pushing-them.md) |
-| [v0.0.16](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.16) | 2026-11-29 | fix(ci): Run every .github/ci shell suite in CI | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-44-fix-ci-run-every-github-ci-shell-suite-in-ci.md) |
 
 <!-- RELEASES_END -->
 
