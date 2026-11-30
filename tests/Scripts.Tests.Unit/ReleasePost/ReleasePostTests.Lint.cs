@@ -322,16 +322,30 @@ public sealed partial class ReleasePostTests
 	}
 
 	// Two files whose names differ only in case can sit side by side only where case counts (Linux). Windows would have run either, so
-	// FindLinter takes the first in ordinal order, "node.EXE" before "node.exe", the same on every run.
+	// FindLinter takes the first in ordinal order, "node.EXE" before "node.exe", the same on every run. node.EXE is made first, so a file
+	// system that lists the newest first (tmpfs) gives node.exe first and a missing sort fails; one that lists by hash (ext4) can't be made to.
 	[Fact]
 	public void FindLinter_TwoNodesThatDifferOnlyInCase_RunsTheFirstInOrdinalOrder()
 	{
 		var script = Package(Path.Join("repo", "node_modules"));
-		Touch("nodejs", "node.exe");
 		var upper = Touch("nodejs", "node.EXE");
+		Touch("nodejs", "node.exe");
 		Assert.SkipWhen(Directory.GetFiles(Path.Join(tmp, "nodejs")).Length < 2, "this file system doesn't tell case apart");
 
 		Assert.Equal(new NodeCommand(upper, script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "nodejs")), ".EXE"));
+	}
+
+	// Windows tries PATHEXT's extensions in its order, so with node.cmd and node.exe side by side, ".COM;.EXE;.BAT;.CMD" runs node.exe,
+	// not node.cmd, which can't start without a shell (#70); and ".CMD;.EXE" runs node.cmd. Neither is the files' name order.
+	[Theory]
+	[InlineData(".COM;.EXE;.BAT;.CMD", "node.exe")]
+	[InlineData(".CMD;.EXE", "node.cmd")]
+	public void FindLinter_NodeCmdBesideNodeExe_RunsTheFirstInPathExtsOrder(string pathExt, string runs)
+	{
+		var script = Package(Path.Join("repo", "node_modules"));
+		var nodes = new Dictionary<string, string> { ["node.cmd"] = Touch("nodejs", "node.cmd"), ["node.exe"] = Touch("nodejs", "node.exe") };
+
+		Assert.Equal(new NodeCommand(nodes[runs], script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "nodejs")), pathExt));
 	}
 
 	// A PATH folder that's missing, or that can't be read, holds no node to run, so the search goes on to the next one.
