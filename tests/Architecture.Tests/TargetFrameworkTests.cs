@@ -8,6 +8,7 @@
 // =============================================
 
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 using Architecture.Tests.Rules;
@@ -16,13 +17,17 @@ namespace Architecture.Tests;
 
 /// <summary>
 ///   Pins the framework (issue #107): every project targets <c>net11.0</c>, set once in Directory.Build.props, and no
-///   build file sets <c>LangVersion</c>, so C# 15, the default for <c>net11.0</c>, is the language.
+///   build file sets <c>LangVersion</c>, so C# 15, the default for <c>net11.0</c>, is the language. The file-based apps in
+///   <c>.github/scripts</c> don't import the root props: they get the SDK's default framework, which the global.json test
+///   pins to <c>net11.0</c>, and the build-file and <c>#:property</c> tests stop them overriding it.
 /// </summary>
 public class TargetFrameworkTests
 {
 	private const string ExpectedTargetFramework = "net11.0";
 
-	private static readonly string[] _buildFilePatterns = ["*.csproj", "*.props", "*.targets"];
+	private static readonly string _scriptsFolder = Path.Combine(".github", "scripts");
+
+	private static readonly string[] _buildFilePatterns = ["*.*proj", "*.props", "*.targets"];
 
 	private static readonly string[] _skippedFolders = ["bin", "obj", "node_modules"];
 
@@ -33,9 +38,13 @@ public class TargetFrameworkTests
 		string propsPath = Path.Combine(ProjectReferenceRule.FindRepositoryRoot(), "Directory.Build.props");
 
 		// Act
-		List<XElement> targetFrameworks = XDocument.Load(propsPath).Descendants("TargetFramework").ToList();
+		XDocument props = XDocument.Load(propsPath);
+		List<XElement> targetFrameworks = props.Descendants().Where(e => e.Name.LocalName == "TargetFramework").ToList();
+		List<XElement> multiTargets = props.Descendants().Where(e => e.Name.LocalName == "TargetFrameworks").ToList();
 
 		// Assert
+		multiTargets.Should().BeEmpty(
+			"a TargetFrameworks beside TargetFramework makes the build depend on which one the SDK and NuGet restore choose");
 		targetFrameworks.Should().ContainSingle("Directory.Build.props sets the one TargetFramework every project builds for");
 		targetFrameworks[0].AncestorsAndSelf().Should().NotContain(e => e.Attribute("Condition") != null,
 			"a Condition on TargetFramework or its PropertyGroup could leave some projects on another framework");
@@ -81,6 +90,29 @@ public class TargetFrameworkTests
 	}
 
 	[Fact]
+	public void FileBasedApps_FrameworkAndLangVersion_AreNotSet()
+	{
+		// Arrange
+		string repositoryRoot = ProjectReferenceRule.FindRepositoryRoot();
+		string scriptsFolder = Path.Combine(repositoryRoot, _scriptsFolder);
+		Regex propertyDirective = new(@"^\s*#:property\s+(TargetFrameworks?|LangVersion)\s*=",
+			RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+		// Act
+		string[] directives = Directory.EnumerateFiles(scriptsFolder, "*.cs", SearchOption.TopDirectoryOnly)
+			.Order(StringComparer.Ordinal)
+			.SelectMany(path => File.ReadLines(path)
+				.Select((line, index) => (line, number: index + 1))
+				.Where(entry => propertyDirective.IsMatch(entry.line))
+				.Select(entry => $"{Path.GetRelativePath(repositoryRoot, path)}:{entry.number}: {entry.line.Trim()}"))
+			.ToArray();
+
+		// Assert
+		directives.Should().BeEmpty(
+			"a script gets the SDK's default framework (net11.0 for the SDK global.json pins) and its default language, and a #:property directive would move it off them");
+	}
+
+	[Fact]
 	public void GlobalJson_SdkMajor_MatchesTargetFramework()
 	{
 		// Arrange
@@ -120,6 +152,11 @@ public class TargetFrameworkTests
 				.Split(Path.DirectorySeparatorChar)
 				.Any(segment => _skippedFolders.Contains(segment, StringComparer.Ordinal)));
 
-		return rootFiles.Concat(projectFiles).Order(StringComparer.Ordinal);
+		// Top level only: the parity/** fixture trees under .github/scripts hold build files that are test data.
+		IEnumerable<string> scriptFiles = _buildFilePatterns
+			.SelectMany(pattern => Directory.EnumerateFiles(Path.Combine(repositoryRoot, _scriptsFolder), pattern,
+				SearchOption.TopDirectoryOnly));
+
+		return rootFiles.Concat(projectFiles).Concat(scriptFiles).Order(StringComparer.Ordinal);
 	}
 }
