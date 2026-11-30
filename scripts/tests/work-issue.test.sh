@@ -364,8 +364,8 @@ for loc in C C.utf8 en_US.utf8; do
       check "$script [$loc]: slug_of reads ${pair%%|*} as ${pair##*|}" "[[ \"\$(slug_of_run '${pair%%|*}')\" == '${pair##*|}' ]]"
     done
     check "$script [$loc]: slug_of exits 0 on a URL it does not read (the scripts run under set -e)" "slug_of_run https://gitlab.com/acme/r >/dev/null"
-    for bad in "https://evil.com#@github.com/acme/r" "https://evil.com?@github.com/acme/r" "evil.com:x@github.com:acme/r" "x:@github.com:acme/r" "https://github.com:/acme/r" "https://github.com/foo/acme/r" "https://github.com/acme/r/extra" "https://github.com/acme/r?x=1" \
-      "https://github.com/" "https://ssh.github.com.evil.com/acme/r" "https://evil.com/github.com/acme/r" "file:///github.com/acme/r" "https://[::1]/acme/r" "git@github.com:/acme/r" "git@github.com:acme" "https://github.com/acme /r" "https://github.com/acme/r x" "https://github.com:22x/acme/r" "https://gitlab.com/acme/r" "/srv/acme/r" "https://gİthub.com/acme/r" "https://github.com/acmé/r" ""; do
+    for bad in "https://evil.example#@github.com/acme/r" "https://evil.example?@github.com/acme/r" "evil.example:x@github.com:acme/r" "x:@github.com:acme/r" "https://github.com:/acme/r" "https://github.com/foo/acme/r" "https://github.com/acme/r/extra" "https://github.com/acme/r?x=1" \
+      "https://github.com/" "https://ssh.github.com.evil.example/acme/r" "https://evil.example/github.com/acme/r" "file:///github.com/acme/r" "https://[::1]/acme/r" "git@github.com:/acme/r" "git@github.com:acme" "https://github.com/acme /r" "https://github.com/acme/r x" "https://github.com:22x/acme/r" "https://gitlab.com/acme/r" "/srv/acme/r" "https://gİthub.com/acme/r" "https://github.com/acmé/r" ""; do
       check "$script [$loc]: slug_of reads nothing from '$bad'" "[[ -z \"\$(slug_of_run '$bad')\" ]]"
     done
   done

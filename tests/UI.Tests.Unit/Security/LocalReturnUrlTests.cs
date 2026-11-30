@@ -36,7 +36,7 @@ public class LocalReturnUrlTests
 	[InlineData("https://evil.example")]
 	[InlineData("//evil.example")]
 	[InlineData("/\\evil.example")]
-	[InlineData("evil.com")]
+	[InlineData("evil.example")]
 	[InlineData("javascript:alert(1)")]
 	[InlineData("/.//evil.example")]
 	public void OrRoot_NonLocalPath_ReturnsRoot(string? returnUrl)
