@@ -182,26 +182,28 @@ name: PR Auto-Merge
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
-# GITHUB_TOKEN makes every read: issues: read for a
-# PR's label events and comments, actions: read for the workflow runs for a
-# head (Claude Review's among them), and checks: read and statuses: read for
-# the head's check runs and commit statuses in the GraphQL read. pull-requests:
-# write also lets it take review:claude off a PR. contents: write and
-# pull-requests: write let it merge and update a PR when RELEASE_PR_PAT isn't
-# set. The PAT makes only the calls that must start a workflow or come from a
-# person, so it needs no read access beyond those, but it still adds
-# review:claude, which takes Pull requests (or Issues) write.
-permissions:
-  contents: write
-  issues: read
-  pull-requests: write
-  actions: read
-  checks: read
-  statuses: read
+# No scope for the workflow: the one job asks for its own (#10).
+permissions: {}
 
 jobs:
   merge-when-ready:
     name: Merge same-repo PRs when ready
+    # GITHUB_TOKEN makes every read: issues: read for a
+    # PR's label events and comments, actions: read for the workflow runs for a
+    # head (Claude Review's among them), and checks: read and statuses: read for
+    # the head's check runs and commit statuses in the GraphQL read. pull-requests:
+    # write also lets it take review:claude off a PR. contents: write and
+    # pull-requests: write let it merge and update a PR when RELEASE_PR_PAT isn't
+    # set. The PAT makes only the calls that must start a workflow or come from a
+    # person, so it needs no read access beyond those, but it still adds
+    # review:claude, which takes Pull requests (or Issues) write.
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: write
+      actions: read
+      checks: read
+      statuses: read
     # A manual sweep can merge every ready PR, so it runs only from main. Of
     # the labels, only review:claude is worth a run (see the trigger).
     if: >-
