@@ -55,16 +55,21 @@ done
 # ResolveFromTheLinkingFile reads the post with its code, so each relative link to an adr/ record (its
 # RelativeAdrLinkPattern) a part writes in code must resolve from docs/blogs/ as written. Code is what
 # check-blog-posts.sh --prose drops, as it reads the post: a code span, one that wraps over lines, a fence or indented
-# code. A link is in code when a part writes it more often than its prose does.
+# code. A link is in code when a part writes it more often than its prose does, or when it sits on a line indented 4 or
+# more columns (a tab is 4) once its quote markers are stripped. prose() reads such a line as prose when it follows a
+# heading, or a quote line with text, but CommonMark can read it as indented code there, which the post fences. So any
+# such line fails, which fails some prose too (a 4-column line that continues a paragraph): ../adr/ passes in both.
 link='\]\(\K(?:[A-Za-z0-9._-]+/)*\d{4}-[A-Za-z0-9.-]+?\.md(?=[)#])'
 for part in "$scratch"/docs/blogs/*.md; do
   prose="$(bash "$HERE/check-blog-posts.sh" --prose "$part")" || exit 1
+  indented="$(perl -ne 's/^(?: {0,3}> ?)+//; print if /^(?: {4}| {0,3}\t)/' -- "$part")"
   while IFS= read -r target; do
     [[ "$target" == adr/* || "$target" == */adr/* ]] || continue
     [[ -f "$(realpath -m -- "$ROOT/docs/blogs/$target")" ]] && continue
     written="$(grep -oP "$link" -- "$part" | grep -cxF -- "$target")"
     read_as_prose="$(grep -oP "$link" <<< "$prose" | grep -cxF -- "$target")"
-    if ((written > read_as_prose)); then
+    on_indented_line="$(grep -oP "$link" <<< "$indented" | grep -cxF -- "$target")"
+    if ((written > read_as_prose || on_indented_line > 0)); then
       echo "${part#"$scratch"/}: the link ($target) is in code, which the post keeps as written, and doesn't resolve from docs/blogs/"
       failed=1
     fi

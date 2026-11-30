@@ -19,11 +19,14 @@ set -uo pipefail
 # link. Indented code is a line indented 4 or more columns (a tab is 4) where no paragraph is open: after a blank line,
 # a fence, other indented code or the start. A 4-column line that continues a paragraph is prose. ReleasePost.RepoLinks
 # leaves indented code as written, as it reads it by CommonMark, which also finds it in a quote or after a heading with
-# no blank line; a post holds none of those, because ReleasePost fences every code block in the PR text.
+# no blank line, and this reads those as prose. A post holds neither, because ReleasePost fences every code block in the
+# PR text, but a PR description can: check-pr-description.sh fails a relative ADR link on any line indented 4 or more
+# columns, so this reading doesn't have to find them. A dropped span leaves a space, so the text either side of it
+# can't join into a link that isn't there (x]`y`(z.md)).
 prose() {
   perl -ne '
     sub flush {
-      $para =~ s/\\[\\`]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/defined $1 ? "" : $&/ge;
+      $para =~ s/\\[\\`]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/defined $1 ? " " : $&/ge;
       print $para;
       $para = "";
     }

@@ -20,7 +20,8 @@
 #   - ADR links in code: RepoLinks leaves code as written, and AdrLinkTests.MarkdownFiles_RelativeAdrLinks_
 #     ResolveFromTheLinkingFile reads the post with its code, so a relative link to an adr/ record (its pattern) inside
 #     a code span, one that wraps over lines, a fence or indented code must resolve from docs/blogs/ as written. Code is
-#     what check-blog-posts.sh --prose drops.
+#     what check-blog-posts.sh --prose drops, and any line indented 4 or more columns once its quote markers are
+#     stripped, which CommonMark can read as code after a heading or in a quote.
 #   - No PR is exempt, Dependabot's and the release workflow's included.
 #   - Exit 0 when all of it passes, 1 when a part fails, 2 when PR_NUMBER isn't a number.
 #
