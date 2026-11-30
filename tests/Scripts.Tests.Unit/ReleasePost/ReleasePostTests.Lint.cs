@@ -482,15 +482,37 @@ public sealed partial class ReleasePostTests
 		}
 		if (script is null)
 			return null;
-		var node = dirs.SelectMany(dir => Executables(pathExt).Select(extension => Path.Join(dir, "node" + extension))).FirstOrDefault(File.Exists);
+		var node = dirs.Select(dir => NodeIn(dir, pathExt)).FirstOrDefault(found => found is not null);
 		return node is null ? null : new(node, script);
 	}
 
-	// The names a command can have: as written where PATHEXT isn't set, else with each of its extensions, as written and in lower case.
-	static IEnumerable<string> Executables(string? pathExt) =>
-			string.IsNullOrEmpty(pathExt)
-				? [""]
-				: pathExt.Split(';', StringSplitOptions.RemoveEmptyEntries).SelectMany(extension => new[] { extension, extension.ToLowerInvariant() }).Distinct();
+	// The path of node in the folder, as the file is named on disk. Without PATHEXT, the file named exactly "node". With it, as Windows does:
+	// "node" with one of its extensions, in PATHEXT's order, matched against the folder's files without regard to case. Where the file system
+	// tells case apart and holds two such names, such as "node.EXE" and "node.exe", the first in ordinal order wins, so every run picks the same.
+	// A folder that's missing or can't be read holds no node to run, so it's skipped.
+	static string? NodeIn(string dir, string? pathExt)
+	{
+		if (string.IsNullOrEmpty(pathExt))
+			return File.Exists(Path.Join(dir, "node")) ? Path.Join(dir, "node") : null;
+		if (!Directory.Exists(dir))
+			return null;
+		List<string> files;
+		try
+		{
+			files = [.. Directory.EnumerateFiles(dir).Order(StringComparer.Ordinal)];
+		}
+		catch (UnauthorizedAccessException)
+		{
+			return null;
+		}
+		return Executables(pathExt)
+				.Select(extension => files.FirstOrDefault(file => string.Equals(Path.GetFileName(file), "node" + extension, StringComparison.OrdinalIgnoreCase)))
+				.FirstOrDefault(file => file is not null);
+	}
+
+	// PATHEXT's extensions in its order, each once whatever its case.
+	static IEnumerable<string> Executables(string pathExt) =>
+			pathExt.Split(';', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase);
 
 	// The full path of the script the package's package.json "bin" names for the command (a string, or a map from command to script), if
 	// that script is there.
