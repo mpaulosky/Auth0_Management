@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Checks a PR's title, description and commit subjects, which the release workflow copies into the PR's blog post, while
+# the PR is open: that they name nothing config-pins.test.sh forbids, and that each docs/adr/ path they name is a
+# record. A post that fails those checks fails its blog PR after the PR has merged, when its text can't be fixed in
+# review (#51). The relative links aren't checked here: ReleasePost.RepoLinks rewrites them so they resolve from
+# docs/blogs/. The PR Description workflow's "PR description" job runs this on every PR; no PR is exempt.
+# Usage: PR_NUMBER=<n> PR_TITLE=<title> PR_BODY=<description> PR_COMMITS=<subjects, one per line> \
+#          bash .github/ci/check-pr-description.sh [<root>]
+# <root> holds the docs/adr records (default: this repo). Exit 0 when all of it passes, 1 when a part fails, 2 when
+# PR_NUMBER isn't a number.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "${1:-$HERE/../..}" 2> /dev/null && pwd)" || ROOT="${1:-}"
+NUMBER="${PR_NUMBER:-}"
+if [[ ! "$NUMBER" =~ ^[0-9]+$ ]]; then
+  echo "::error::PR_NUMBER (${NUMBER}) isn't a PR number."
+  exit 2
+fi
+
+failed=0
+
+# The parts, each at docs/blogs/pr-<n>-<part>.md in a scratch repo, where a post would be, so config-pins reads them
+# as it reads a post, and each hit names the part that holds it.
+scratch="$(mktemp -d)" || exit 1
+trap 'rm -rf "$scratch"' EXIT
+mkdir -p "$scratch/docs/blogs"
+printf '%s\n' "${PR_TITLE:-}" > "$scratch/docs/blogs/pr-$NUMBER-title.md"
+printf '%s\n' "${PR_BODY:-}" > "$scratch/docs/blogs/pr-$NUMBER-description.md"
+printf '%s\n' "${PR_COMMITS:-}" > "$scratch/docs/blogs/pr-$NUMBER-commits.md"
+git -C "$scratch" init -q && git -C "$scratch" add -A || exit 1
+
+# The forbidden terms: config-pins' own pins, with its list rather than a copy of it.
+if ! terms="$(bash "$HERE/tests/config-pins.test.sh" --terms-only "$scratch")"; then
+  echo "The PR names a term the config pins forbid, which its blog post would copy:"
+  # A pin prints its hits before its result line, so each hit is held and printed under the FAIL it belongs to.
+  awk '/^     (named|matched) in: / { held = held $0 "\n"; next }
+    /^FAIL - / { printf "%s\n%s", $0, held } { held = "" }' <<< "$terms"
+  failed=1
+fi
+
+# The ADR paths: each docs/adr/NNNN-*.md a part names, linked or not, must be a record, as
+# AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of the post. Same pattern as check-blog-posts.sh.
+for part in "$scratch"/docs/blogs/*.md; do
+  while IFS= read -r record; do
+    if [[ ! -f "$ROOT/docs/adr/$record" ]]; then
+      echo "${part#"$scratch"/}: docs/adr/$record names no record in docs/adr"
+      failed=1
+    fi
+  done < <(grep -oP 'docs/adr/\K\d{4}-[A-Za-z0-9.-]+?\.md' -- "$part" | sort -u)
+done
+
+if ((failed)); then
+  echo "::error::The PR's text fails the checks above, and its release blog post would copy it. Reword the title, the description or the commit, or name the ADR record in full."
+  exit 1
+fi
+echo "✅ The PR's title, description and commit subjects pass the config pins and name only ADR records that exist."

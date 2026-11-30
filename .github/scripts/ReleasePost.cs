@@ -1699,64 +1699,59 @@ static class ReleasePost
 	}
 
 	// check-blog-posts.sh's reading of a post, which RepoLinks mirrors so what it writes passes that check: a relative link target is "](" then
-	// no ")" or space, read outside code; its prose() drops each code span (a backtick run, closed by one as long on the same line) and keeps
-	// each backslash escape of a backtick or backslash.
+	// no ")" or space, read outside code. Its prose() drops each code span (a backtick run, closed by one as long within the paragraph) and
+	// keeps each backslash escape of a backtick or backslash.
 	static readonly Regex PostLinkTarget = R(@"\]\(([^)\s]+)");
-	static readonly Regex PostCodeSpanOrEscape = R(@"\\[\\`]|(`+)(?!`).*?(?<!`)\1(?!`)");
-	// AdrLinkTests' AdrPathPattern and RelativeAdrLinkPattern, which every tracked file, a post included, must pass, code and all.
-	static readonly Regex AdrPath = R(@"docs/adr/(\d{4}-[A-Za-z0-9.-]+?\.md)");
-	static readonly Regex RelativeAdrLink = R(@"\]\(((?:[A-Za-z0-9._-]+/)*\d{4}-[A-Za-z0-9.-]+?\.md)[)#]");
+	static readonly Regex PostCodeSpanOrEscape = R(@"\\[\\`]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)");
 	static readonly Regex UrlScheme = R("^[A-Za-z][A-Za-z0-9+.-]*:");
 	static readonly Regex PullUrl = R(@"^(https://github\.com/[^/\s]+/[^/\s]+)/pull/[0-9]+$");
 
 	// The repository's GitHub URL, from a PR's html_url; null when it isn't one.
 	public static string? RepoUrlOf(JsonNode? pr) => Text(Get(pr, "html_url")) is { } url && Match(PullUrl, url) is { } m ? m.Groups[1].Value : null;
 
-	// A post's text with the links and ADR paths its PR text wrote from the repo root made to resolve from docs/blogs/ (issue #51).
+	// A post's text with the links its PR text wrote from the repo root made to resolve from docs/blogs/ (issue #51).
 	//
-	// Outside fenced code and code spans, as check-blog-posts.sh reads them:
-	// - A relative link target that doesn't resolve from docs/blogs/ is read from the repo root, or from docs/blogs/ when it starts with
-	//   "../". A file under docs/ is then linked relative to docs/blogs/, which GitHub and the Pages site both resolve; anything else is the
-	//   file on GitHub (repoUrl), or relative to docs/blogs/ when there's no repoUrl.
-	// - A docs/adr/NNNN-*.md path that names no record (an elided "0004-...md", say) gets &#47; for its slashes, which renders the same.
-	// A code span that names such a path, or links an ADR that doesn't resolve, is written as <code>, which renders the same text.
-	// Fenced code is left as written.
+	// A relative link target outside code that doesn't resolve from docs/blogs/ is read from the repo root, or from docs/blogs/ when it
+	// starts with "../". A file under docs/ is then linked relative to docs/blogs/, which GitHub and the Pages site both resolve; anything
+	// else is the file on GitHub's main branch (repoUrl), or relative to docs/blogs/ when there's no repoUrl. Code is left as written:
+	// fenced code and raw HTML (CodeLines), and each code span, which can wrap onto the next lines of its paragraph. A paragraph ends at a
+	// blank line or code, so a backtick still open there opens no span. An ADR path that names no record is the PR description check's to
+	// stop, before the merge.
 	public static string RepoLinks(string markdown, string root, string? repoUrl)
 	{
 		var lines = markdown.Split('\n');
 		var code = CodeLines(lines);
-		for (var i = 0; i < lines.Length; i++)
+		List<string> written = [];
+		for (var i = 0; i < lines.Length;)
 		{
-			if (code.Contains(i))
-				continue;
-			var line = lines[i];
-			StringBuilder out_ = new();
-			var done = 0;
-			foreach (Match span in PostCodeSpanOrEscape.Matches(line))
+			var end = i;
+			while (end < lines.Length && !code.Contains(end) && lines[end].Trim().Length > 0)
+				end++;
+			if (end == i)
 			{
-				out_.Append(RepoLinksInProse(line[done..span.Index], root, repoUrl));
-				var fence = span.Groups[1].Length;
-				var content = fence > 0 ? span.Value[fence..^fence] : "";
-				out_.Append(fence > 0 && FailsAdrChecks(content, root) ? CodeHtml(content) : span.Value);
-				done = span.Index + span.Length;
+				written.Add(lines[i++]);
+				continue;
 			}
-			lines[i] = out_.Append(RepoLinksInProse(line[done..], root, repoUrl)).ToString();
+			written.Add(RelinkParagraph(string.Join("\n", lines[i..end]), root, repoUrl));
+			i = end;
 		}
-		return string.Join("\n", lines);
+		return string.Join("\n", written);
 	}
 
-	static string RepoLinksInProse(string prose, string root, string? repoUrl)
+	static string RelinkParagraph(string paragraph, string root, string? repoUrl)
 	{
-		var linked = PostLinkTarget.Replace(prose, m => "](" + Relink(m.Groups[1].Value, root, repoUrl));
-		return AdrPath.Replace(linked, m => IsAdrRecord(root, m.Groups[1].Value) ? m.Value : m.Value.Replace("/", "&#47;", StringComparison.Ordinal));
+		StringBuilder written = new();
+		var done = 0;
+		foreach (Match span in PostCodeSpanOrEscape.Matches(paragraph))
+		{
+			written.Append(RelinkProse(paragraph[done..span.Index], root, repoUrl)).Append(span.Value);
+			done = span.Index + span.Length;
+		}
+		return written.Append(RelinkProse(paragraph[done..], root, repoUrl)).ToString();
 	}
 
-	static bool IsAdrRecord(string root, string name) => File.Exists(Path.Combine(root, "docs", "adr", name));
-
-	static bool FailsAdrChecks(string text, string root) =>
-			AdrPath.Matches(text).Any(m => !IsAdrRecord(root, m.Groups[1].Value))
-			|| RelativeAdrLink.Matches(text).Any(m => m.Groups[1].Value.Contains("adr/", StringComparison.Ordinal)
-					&& !File.Exists(Path.GetFullPath(Path.Combine(root, "docs", "blogs", m.Groups[1].Value))));
+	static string RelinkProse(string prose, string root, string? repoUrl) =>
+			PostLinkTarget.Replace(prose, m => "](" + Relink(m.Groups[1].Value, root, repoUrl));
 
 	static string Relink(string target, string root, string? repoUrl)
 	{

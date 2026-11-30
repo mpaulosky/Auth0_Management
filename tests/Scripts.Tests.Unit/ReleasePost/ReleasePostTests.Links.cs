@@ -99,7 +99,7 @@ public sealed partial class ReleasePostTests
 		var text = Read(post);
 		Assert.Contains("[ADR 0015](../adr/0015-aspire-17.md)", text);
 		Assert.Contains($"[the code](https://github.com/{Repo}/blob/main/src/A.cs)", text);
-		Assert.Contains("`handlers[i](args) for each\nhandler`", text);
+		Assert.DoesNotContain("blob/main/args", text);
 		Assert.Empty(MissingAdrRecords(text, root));
 		Assert.Empty(UnresolvedAdrLinks(text, root));
 		Assert.Empty(UnresolvedLinks(text, Path.Join(root, "docs", "blogs")));
