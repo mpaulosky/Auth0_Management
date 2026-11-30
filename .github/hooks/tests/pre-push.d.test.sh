@@ -7,7 +7,7 @@
 # only stub tools and a sandbox of system utilities (bash, git, jq, coreutils and the like), so a tool that isn't stubbed
 # isn't there at all.
 #
-# The stubs (dotnet, pnpm, yamllint, actionlint, zizmor, shellcheck, shfmt, ruff) log each call's argv and working folder to $STUB_LOG and exit 1
+# The stubs (dotnet, pnpm, yamllint, actionlint, zizmor, shellcheck, shfmt, ruff, node) log each call's argv and working folder to $STUB_LOG and exit 1
 # when "<tool> <args>" matches one of the newline-separated globs in STUB_FAIL. The dotnet stub also plays the parts the
 # steps lean on: `dotnet run ... discover_tests.cs ... --list` prints the projects in $STUB_TEST_LIST, `dotnet test` writes
 # its TRX and Cobertura files where the switches say, and `dotnet tool run reportgenerator` expands -reports: and writes a
@@ -33,6 +33,8 @@
 #   74-shfmt       shfmt -d over the same files but those under .squad/, whose style .editorconfig leaves to Squad
 #   76-ruff        ruff check --isolated --no-cache --select F,B --target-version py312 -- .github/scripts, as the
 #                  python-tests job runs it
+#   77-node-tests  node --test over every .github/scripts/tests/*.test.mjs, sorted, as CI's Auto-merge tests job runs
+#                  them; none at all skips (exit 78); a missing node exits 1 with a hint
 #   78-pytest      .venv-tests/bin/python -m pytest .github/scripts/tests -q -p no:cacheprovider, in a git-ignored venv
 #                  built with CI's pip install from .github/scripts/requirements-tests.txt and rebuilt only when the
 #                  stamp written in the venv last (the file's sha256 and python3's cache_tag and hexversion) changes, is
@@ -210,7 +212,7 @@ exit 99'
 
 printf '%s\n%s\n' "$STUB_HEAD" "$DOTNET_BODY" > "$STUBS/dotnet"
 printf '%s\n%s\n' "$STUB_HEAD" "$PNPM_BODY" > "$STUBS/pnpm"
-for tool in yamllint actionlint zizmor shellcheck shfmt ruff; do
+for tool in yamllint actionlint zizmor shellcheck shfmt ruff node; do
   printf '%s\nexit 0\n' "$STUB_HEAD" > "$STUBS/$tool"
 done
 for tool in npx npm uvx uv pipx pip pip3 docker curl wget corepack; do
@@ -268,6 +270,10 @@ printf '%s\n' '#!/usr/bin/env bash' 'printf "copilot-sync\t%s\t%s\n" "$PWD" "$*"
 printf '#!/usr/bin/env bash\n' | tee "$BASE/scripts/tool" "$BASE/scripts/lib/nested" "$BASE/.github/hooks/pre-commit" \
   "$BASE/.github/hooks/commit-msg" "$BASE/tools/run.sh" "$BASE/.squad/templates/sync.sh" > /dev/null
 printf 'print(1)\n' > "$BASE/.github/scripts/x.py"
+# Two Node suites and a helper module that isn't one, for 77-node-tests.
+mkdir -p "$BASE/.github/scripts/tests"
+printf 'export {};\n' | tee "$BASE/.github/scripts/tests/b.test.mjs" "$BASE/.github/scripts/tests/a.test.mjs" \
+  "$BASE/.github/scripts/tests/helper.mjs" > /dev/null
 printf 'x\n' > "$BASE/scripts/notes.txt"
 printf '# Fixture\n' > "$BASE/README.md"
 printf '# Doc\n' > "$BASE/docs/doc.md"
@@ -282,7 +288,7 @@ git -C "$BASE" -c user.name=test -c user.email=test@example.com commit -q -m fix
 
 # ── Running a step ─────────────────────────────────────────────────────────
 STEP_FILES=(10-repo-tests.sh 12-central-pins.sh 14-copilot-sync.sh 20-prepare.sh 30-format.sh 40-build.sh 50-test.sh
-  60-coverage.sh 70-markdownlint.sh 72-shellcheck.sh 74-shfmt.sh 76-ruff.sh 78-pytest.sh 80-yamllint.sh 85-actionlint.sh 86-zizmor.sh)
+  60-coverage.sh 70-markdownlint.sh 72-shellcheck.sh 74-shfmt.sh 76-ruff.sh 77-node-tests.sh 78-pytest.sh 80-yamllint.sh 85-actionlint.sh 86-zizmor.sh)
 
 # step_file <NN>: the step's file name.
 step_file() {
@@ -784,6 +790,30 @@ expect_status "76-ruff fails when ruff finds problems" nonzero
 MISSING=ruff
 run_steps 76
 expect_status "76-ruff without ruff exits 1" 1 && check "with an install hint naming ruff" say 'install.*ruff|ruff.*install'
+
+# ── 77-node-tests ──────────────────────────────────────────────────────────
+run_steps 77
+expect_status "77-node-tests passes when the Node suites pass" 0 \
+  && check "77-node-tests runs node --test over every .github/scripts/tests/*.test.mjs, sorted, and not helper.mjs" \
+    test "$(calls node)" = $'--test\t.github/scripts/tests/a.test.mjs\t.github/scripts/tests/b.test.mjs'
+
+CASE_ENV=(STUB_FAIL='node*')
+run_steps 77
+expect_status "77-node-tests fails when a Node suite fails" nonzero
+
+MISSING=node
+run_steps 77
+expect_status "77-node-tests without node exits 1" 1 && check "with an install hint naming Node.js" say 'install.*node|node.*install'
+
+no_node_suites() { git -C "$1" rm -q --cached -- .github/scripts/tests/a.test.mjs .github/scripts/tests/b.test.mjs && rm -f -- "$1"/.github/scripts/tests/*.test.mjs; }
+PREP=no_node_suites
+run_steps 77
+expect_status "77-node-tests with no Node suites skips (exit 78)" 78 && check "it doesn't run node then" no_calls node
+
+# CI runs the same suites, so a suite added here runs in both.
+OUTPUT=""
+check "CI's Auto-merge tests job runs node --test over every .github/scripts/tests/*.test.mjs, as 77-node-tests does" \
+  grep -qxF '        run: node --test .github/scripts/tests/*.test.mjs' "$REPO_ROOT/.github/workflows/ci.yml"
 
 # ── 78-pytest ──────────────────────────────────────────────────────────────
 REQ=.github/scripts/requirements-tests.txt
