@@ -48,16 +48,36 @@ public partial class EnvironmentSecretsTests
 
 	// docs/SECRETS.md's table is the owner's copy of the map, and the exceptions are stated there too.
 	[Fact]
-	public void SecretsDoc_TableAndExceptions_MatchTheTests()
+	public void SecretsDoc_TableAndExceptions_MatchTheTests() => Assert.Empty(DocFailures(File.ReadAllText(Repo.Path("docs", "SECRETS.md"))));
+
+	// The doc with its exception paragraph changed: each change must fail, though the readers list above it still names the same jobs.
+	[Theory]
+	[InlineData(" and backfill-blog-posts.yml's `backfill` job still read", " job still reads")]
+	[InlineData("release.yml's `docs` job and ", "")]
+	[InlineData("still read `ANTHROPIC_API_KEY`.", "still read the key.")]
+	public void DocFailures_ExceptionParagraphMissingAnException_Fails(string stated, string replacement)
 	{
 		var doc = File.ReadAllText(Repo.Path("docs", "SECRETS.md"));
-		var rows = doc.Split('\n').Where(line => line.StartsWith("| `", StringComparison.Ordinal)).Select(line => line.Split('|'))
-				.ToDictionary(cells => Code().Match(cells[1]).Groups["text"].Value, cells => Code().Matches(cells[3]).Select(match => match.Groups["text"].Value).Order());
+		var changed = doc.Replace(stated, replacement, StringComparison.Ordinal);
 
-		Assert.Equal(Environments.Keys.Order(), rows.Keys.Order());
-		Assert.All(Environments, environment => Assert.Equal(environment.Value.Order(), rows[environment.Key]));
-		Assert.All(Exceptions, exception => Assert.Contains($"{exception.Workflow}'s `{exception.Job}` job", doc, StringComparison.Ordinal));
-		Assert.All(Exceptions, exception => Assert.Contains($"`{exception.Secret}`", doc, StringComparison.Ordinal));
+		Assert.NotEqual(doc, changed);
+		Assert.NotEmpty(DocFailures(changed));
+	}
+
+	// How the doc differs from the tests: a table row that doesn't match the map, or an exception the doc's exception paragraph doesn't state.
+	static List<string> DocFailures(string doc)
+	{
+		var rows = doc.Split('\n').Where(line => line.StartsWith("| `", StringComparison.Ordinal)).Select(line => line.Split('|'))
+				.ToDictionary(cells => Code().Match(cells[1]).Groups["text"].Value, cells => Code().Matches(cells[3]).Select(match => match.Groups["text"].Value).Order().ToList());
+		var failures = new List<string>();
+		if (!Environments.Keys.Order().SequenceEqual(rows.Keys.Order()))
+			failures.Add($"environments: {string.Join(", ", rows.Keys.Order())}");
+		failures.AddRange(Environments.Where(environment => !rows.TryGetValue(environment.Key, out var named) || !environment.Value.Order().SequenceEqual(named))
+				.Select(environment => $"{environment.Key}'s secrets"));
+		var stated = doc;
+		failures.AddRange(Exceptions.Where(exception => !stated.Contains($"{exception.Workflow}'s `{exception.Job}` job", StringComparison.Ordinal)
+				|| !stated.Contains($"`{exception.Secret}`", StringComparison.Ordinal)).Select(exception => $"{exception.Workflow} {exception.Job}: {exception.Secret}"));
+		return failures;
 	}
 
 	[GeneratedRegex("`(?<text>[^`]+)`")]
