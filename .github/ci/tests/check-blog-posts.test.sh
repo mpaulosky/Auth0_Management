@@ -161,6 +161,29 @@ expect_pass "a reference definition that resolves passes, with or without a titl
 expect_pass "a footnote's text and a definition-shaped line with no title aren't link targets" \
   "$(site definition-text $'See this.[^1]\n\n[^1]: Read src/A.cs first.\n\n[x]: hello world')"
 expect_pass "a reference definition inside a fenced block isn't read" "$(site definition-fence $'```text\n[r]: src/A.cs\n```')"
+# A definition's destination can sit on the next line of its paragraph, in a quote too, as CommonMark reads it. A "[r]:" line with a
+# blank line after it is text, so the next paragraph's first line isn't read as its destination.
+expect_fail "a reference definition with its destination on the next line fails" \
+  "$(site definition-next-line $'See [A][r].\n\n[r]:\nsrc/A.cs')" "(src/A.cs)"
+expect_fail "a reference definition in a quote with its destination on the next line fails" \
+  "$(site definition-next-line-quote $'> See [A][q].\n>\n> [q]:\n> src/A.cs')" "(src/A.cs)"
+expect_pass "a reference definition with its destination on the next line that resolves passes" \
+  "$(site definition-next-line-ok $'See [ADR 0004][r].\n\n[r]:\n  ../adr/0004-a-record.md \'t\'')"
+expect_pass "a \"[r]:\" line followed by a blank line reads no destination" \
+  "$(site definition-next-paragraph $'See [A][r].\n\n[r]:\n\nsrc/A.cs is text.')"
+
+# A reported target is printed with anything but letters, digits and ._/#- masked, so it can't move the cursor, colour the log or
+# write over a line: the PR text it came from is anyone's.
+run "$(site masked $'See [x](a\e[2K\e[1G::error::spoof%0Ab).')"
+if [[ $STATUS -ne 1 ]]; then
+  fail "a reported target is masked" "exit $STATUS, want 1"
+elif [[ "$OUTPUT" == *$'\e'* ]]; then
+  fail "a reported target is masked" "the output holds an escape character"
+elif ! grep -qF -- "the link (a??2K??1G??error??spoof?0Ab) doesn't resolve" <<< "$OUTPUT"; then
+  fail "a reported target is masked" "the output doesn't name the masked target"
+else
+  pass "a reported target is masked"
+fi
 
 # An escaped "]" closes no link, so the text after it is no target; after an escaped backslash (an even run), the "]" is real.
 expect_pass "an escaped bracket makes no link" "$(site escaped-bracket '\[x\](src/A.cs) is text.')"

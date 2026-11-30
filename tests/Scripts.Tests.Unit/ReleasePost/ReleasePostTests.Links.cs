@@ -131,7 +131,6 @@ public sealed partial class ReleasePostTests
 		Assert.DoesNotContain("blob/main/args", text);
 		Assert.Empty(MissingAdrRecords(text, root));
 		Assert.Empty(UnresolvedAdrLinks(text, root));
-		Assert.Empty(UnresolvedLinks(text, Path.Join(root, "docs", "blogs")));
 	}
 
 	[Fact]
@@ -183,6 +182,15 @@ public sealed partial class ReleasePostTests
 	[InlineData("See [A][u].\n\n[u]: <src/A.cs>", "[u]: https://github.com/REPO/blob/main/src/A.cs")]
 	[InlineData("See [ADR][d].\n\n[d]: " + Adr + "0015-aspire-17.md", "[d]: ../adr/0015-aspire-17.md")]
 	[InlineData("> See [A][q].\n>\n> [q]: src/A.cs", "> [q]: https://github.com/REPO/blob/main/src/A.cs")]
+	// A definition's destination can be on the line after its label, in a quote too.
+	[InlineData("See [A][n].\n\n[n]:\nsrc/A.cs", "[n]:\nhttps://github.com/REPO/blob/main/src/A.cs")]
+	[InlineData("See [A][n].\n\n[n]:\n  src/A.cs \"t\"", "[n]:\n  https://github.com/REPO/blob/main/src/A.cs \"t\"")]
+	[InlineData("> See [A][m].\n>\n> [m]:\n> src/A.cs", "> [m]:\n> https://github.com/REPO/blob/main/src/A.cs")]
+	// A reference image's definition is the image file itself (raw), as an inline image's target is; so is any definition to an image file.
+	[InlineData("See ![i][g].\n\n[g]: src/a.png", "[g]: https://github.com/REPO/raw/main/src/a.png")]
+	[InlineData("See ![i][g].\n\n[g]: src/a.SVG \"t\"", "[g]: https://github.com/REPO/raw/main/src/a.SVG \"t\"")]
+	[InlineData("See ![i][g].\n\n[g]:\nsrc/a.webp", "[g]:\nhttps://github.com/REPO/raw/main/src/a.webp")]
+	[InlineData("See [A][p].\n\n[p]: src/A.cs#L3", "[p]: https://github.com/REPO/blob/main/src/A.cs#L3")]
 	// A footnote's text and a line that only looks like a definition aren't destinations, and stay as written.
 	[InlineData("See this.[^1]\n\n[^1]: Read src/A.cs first.", "[^1]: Read src/A.cs first.")]
 	[InlineData("[x]: hello world", "[x]: hello world")]
@@ -227,6 +235,41 @@ public sealed partial class ReleasePostTests
 	public void RepoLinks_DestinationItCantReadAsAPath_IsLeftAsWritten(string text) =>
 			Assert.Equal(text, ReleasePost.RepoLinks(text, LinkRepo(), RepoUrl));
 
+	// A NUL survives SanitizeMarkdown, and Path.GetFullPath throws on it, which would end the release post run: it's left as written.
+	[Theory]
+	[InlineData("[x](src/A\0.cs)")]
+	[InlineData("[r]: src/A\0.cs")]
+	[InlineData("![i](docs/a\0.png)")]
+	public void RepoLinks_DestinationWithANul_IsLeftAsWritten(string text) =>
+			Assert.Equal(text, ReleasePost.RepoLinks(text, LinkRepo(), RepoUrl));
+
+	// A file or folder in docs/blogs/ named like a scheme ("javascript:x") would relink to a bare scheme link, one SanitizeMarkdown had
+	// neutralized and check-blog-posts.sh skips, and the Pages site would write it as the href. A "./" keeps it a relative path.
+	[Theory]
+	[InlineData("[x](docs/blogs/javascript:x)", "[x](./javascript:x)")]
+	[InlineData("[x](/docs/blogs/javascript:x#a)", "[x](./javascript:x#a)")]
+	[InlineData("[a]: docs/blogs/javascript:x", "[a]: ./javascript:x")]
+	[InlineData("![i](docs/blogs/javascript:x)", "![i](./javascript:x)")]
+	[InlineData("[d](docs/blogs/data:text/a.md)", "[d](./data:text/a.md)")]
+	public void RepoLinks_BlogFileNamedLikeAScheme_IsLinkedAsARelativePath(string text, string expected)
+	{
+		var root = LinkRepo();
+		Write(Path.Join(root, "docs", "blogs", "javascript:x"), "x\n");
+		Write(Path.Join(root, "docs", "blogs", "data:text", "a.md"), "x\n");
+
+		Assert.Equal(expected, ReleasePost.RepoLinks(text, root, RepoUrl));
+		Assert.Equal(expected, ReleasePost.RepoLinks(text, root, null));
+	}
+
+	[Theory]
+	// The line after "[r]:" is its destination, in a quote too; a blank line ends the paragraph, so the next one's text isn't.
+	[InlineData("[r]:\nsrc/A.cs", "[r]:\nhttps://github.com/o/r/blob/main/src/A.cs")]
+	[InlineData("> [r]:\n> src/A.cs", "> [r]:\n> https://github.com/o/r/blob/main/src/A.cs")]
+	[InlineData("[r]:\n\nsrc/A.cs", "[r]:\n\nsrc/A.cs")]
+	[InlineData("[r]:\nsrc/A.cs is text", "[r]:\nsrc/A.cs is text")]
+	public void RepoLinks_DefinitionWithItsDestinationOnTheNextLine_IsRelinked(string text, string expected) =>
+			Assert.Equal(expected, ReleasePost.RepoLinks(text, LinkRepo(), RepoUrl));
+
 	// AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord: each docs/adr/NNNN-*.md named anywhere must be a record.
 	static List<string> MissingAdrRecords(string text, string root) =>
 			[.. Regex.Matches(text, @"docs/adr/(?<file>\d{4}-[A-Za-z0-9.-]+?\.md)").Select(m => m.Groups["file"].Value)
@@ -236,11 +279,4 @@ public sealed partial class ReleasePostTests
 	static List<string> UnresolvedAdrLinks(string text, string root) =>
 			[.. Regex.Matches(text, @"\]\((?<target>(?:[A-Za-z0-9._-]+/)*\d{4}-[A-Za-z0-9.-]+?\.md)[)#]").Select(m => m.Groups["target"].Value)
 				.Where(target => target.Contains("adr/", StringComparison.Ordinal) && !File.Exists(Path.GetFullPath(Path.Join(root, "docs", "blogs", target))))];
-
-	// check-blog-posts.sh's link check, outside code: each relative target must be a file read from docs/blogs/.
-	static List<string> UnresolvedLinks(string text, string blogs) =>
-			[.. Regex.Matches(Regex.Replace(text, @"\\[\\`]|(`+)(?!`).*?(?<!`)\1(?!`)", m => m.Groups[1].Success ? "" : m.Value), @"\]\(([^)\s]+)")
-				.Select(m => m.Groups[1].Value.Split('#')[0])
-				.Where(path => path.Length > 0 && !Regex.IsMatch(path, "^[A-Za-z][A-Za-z0-9+.-]*:")
-					&& (path.StartsWith('/') || !File.Exists(Path.Join(blogs, path))))];
 }
