@@ -265,8 +265,8 @@ static class SecurityAudit
 		var tab = site is null ? ", on the repository's Security tab" : $": {site}/security";
 		string Describe(JsonNode? alert) => (Number(alert, "number"), site) switch
 		{
-			({ } number, { }) => $"Open alert #{number}: {site}/security/{kind}/{number}.",
-			({ } number, null) => $"Open alert #{number}, on the repository's Security tab.",
+			({ } number, { }) => $"Open alert {number}: {site}/security/{kind}/{number}.",
+			({ } number, null) => $"Open alert {number}, on the repository's Security tab.",
 			(null, { }) => $"An open alert with no number: {site}/security/{kind}.",
 			(null, null) => "An open alert with no number, on the repository's Security tab.",
 		};
@@ -338,11 +338,11 @@ static class SecurityAudit
 				findings.Add($"Ruleset {Code(name)} is {Code(enforcement)}, not active.");
 			if (Field(detail.Body, "bypass_actors") is not JsonArray actors)
 			{
-				state.Add($"Ruleset {Code(name)} (#{id}): {Code(enforcement)}.");
+				state.Add($"Ruleset {Code(name)} (ID {Code(id?.ToString(CultureInfo.InvariantCulture))}): {Code(enforcement)}.");
 				findings.Add($"GitHub didn't show ruleset {Code(name)}'s bypass actors. The audit token needs Administration: read.");
 				continue;
 			}
-			state.Add($"Ruleset {Code(name)} (#{id}): {Code(enforcement)}, {Count(actors.Count, "bypass actor", "bypass actors")}.");
+			state.Add($"Ruleset {Code(name)} (ID {Code(id?.ToString(CultureInfo.InvariantCulture))}): {Code(enforcement)}, {Count(actors.Count, "bypass actor", "bypass actors")}.");
 			// Who may bypass a ruleset is admin-only, and names the account to go after: only how many the baseline doesn't allow is reported.
 			var unlisted = actors.Count(actor => !allowed.Contains($"{Text(actor, "actor_type")}:{Number(actor, "actor_id")}"));
 			if (unlisted > 0)

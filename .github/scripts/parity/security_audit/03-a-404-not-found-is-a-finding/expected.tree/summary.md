@@ -35,7 +35,7 @@ State:
 - Required status checks: `Auto-merge tests`, `Branch name`, `Build Solution`, `Cleanup script tests`, `Hook tests`, `PR title`, `PR watcher script tests`, `Test Suite`, `actionlint`, `markdownlint`, `shellcheck`, `yamllint`, `zizmor`.
 - Required approvals: 0.
 - Required code scanning tools: `CodeQL` (alerts_threshold `errors`, security_alerts_threshold `high_or_higher`).
-- Ruleset `main-rules` (#7): `active`, 0 bypass actors.
+- Ruleset `main-rules` (ID `7`): `active`, 0 bypass actors.
 
 ## Actions permissions
 
