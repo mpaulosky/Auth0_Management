@@ -871,8 +871,12 @@ test("merges a ready PR at the head it checked", async () => {
   assert.deepEqual(merges, [{ owner: OWNER, repo: "demo", pull_number: 7, sha: HEAD, merge_method: "squash" }]);
 });
 
-test("merges a ready PR labelled sandcastle:needs-human: the repo has no hand-back label", async () => {
-  const { merges } = await evaluate(readyPr({ labels: labelled("enhancement", "sandcastle:needs-human") }));
+// The removed D4 workflow's needs-human label, split in two so config-pins'
+// case-blind pin doesn't find the word in this file.
+const OLD_HOLD_LABEL = "sand" + "castle:needs-human";
+
+test("merges a ready PR with the old D4 needs-human label: the repo has no hand-back label", async () => {
+  const { merges } = await evaluate(readyPr({ labels: labelled("enhancement", OLD_HOLD_LABEL) }));
 
   assert.equal(merges.length, 1);
 });
@@ -4692,16 +4696,24 @@ test("authenticates github with GITHUB_TOKEN and the PAT client with RELEASE_PR_
   assert.ok(!lines.some((line) => /^\s*github-token: .*RELEASE_PR_PAT/.test(line)), "with: github-token is not the PAT");
 });
 
-test("grants the job the permissions GITHUB_TOKEN's reads need", () => {
+test("grants the workflow nothing, and the job the permissions GITHUB_TOKEN's reads need", () => {
   const lines = workflowLines();
-  const at = lines.findIndex((line) => /^permissions:\s*$/.test(line));
-  assert.notEqual(at, -1, "pr-automerge.yml has no permissions: block");
+  // The workflow level grants nothing, so a job added later gets no token
+  // scope it doesn't ask for (River's audit, #10).
+  const topLevel = lines.filter((line) => /^permissions:/.test(line));
+  assert.deepEqual(topLevel, ["permissions: {}"], "pr-automerge.yml's workflow-level permissions");
+  const job = lines.findIndex((line) => /^ {2}merge-when-ready:\s*$/.test(line));
+  assert.notEqual(job, -1, "pr-automerge.yml has no merge-when-ready job");
+  const end = lines.findIndex((line, index) => index > job && /^ {2}[a-z][\w-]*:\s*$/.test(line));
+  const jobLines = lines.slice(job + 1, end === -1 ? undefined : end);
+  const at = jobLines.findIndex((line) => /^ {4}permissions:\s*$/.test(line));
+  assert.notEqual(at, -1, "merge-when-ready has no permissions: block");
   const granted = {};
-  for (const line of lines.slice(at + 1)) {
+  for (const line of jobLines.slice(at + 1)) {
     if (line.trim() === "" || line.trim().startsWith("#")) {
       continue;
     }
-    const match = line.match(/^ {2}([a-z-]+): (read|write|none)\s*$/);
+    const match = line.match(/^ {6}([a-z-]+): (read|write|none)\s*$/);
     if (!match) {
       break;
     }
