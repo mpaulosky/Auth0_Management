@@ -24,8 +24,13 @@
 #   - ADR paths: every docs/adr/NNNN-*.md a post names, linked or not, must be a record in <root>/docs/adr, as
 #     AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file (#30's post named an elided
 #     docs/adr/0004-...md).
-#   - Exit 0 when every post passes. Exit 1 when one fails, naming the post and the term's pin or the link, or when
-#     <root>/docs/blogs doesn't exist, or when perl or grep fails reading a post's links or ADR paths.
+#   - Exit 0 when every post passes, or when <root>/docs/blogs holds none. Exit 1 when:
+#     - a post fails, naming the post and the term's pin or the link;
+#     - perl, grep or sort fails reading a post, or config-pins.test.sh can't run;
+#     - the posts can't be listed (find or sort fails);
+#     - a post's name has a character outside [A-Za-z0-9._-], reported without the name;
+#     - <root>/docs/blogs doesn't exist.
+#     A tool failure closes with an error that says to rerun the job, not "Reword it".
 #
 # Each case writes fixture posts in a temp folder, so nothing in the repo is read or changed, except the last cases,
 # which check the repo's own posts and Lint Markdown's workflow.
@@ -280,8 +285,10 @@ SHIMMED="$(site shimmed 'See [ADR 0004](../adr/0004-a-record.md) and docs/adr/00
 run_shimmed() {
   local tool="$1" glob="$2" status="$3" shim="$TMP/shim-$1"
   rm -rf "$shim" && mkdir -p "$shim"
+  # The shebang names the real bash, resolved before the shim folder goes on PATH: a shim named bash that ran through
+  # env would find itself and loop.
   # shellcheck disable=SC2016 # the shim's own $arg and $@, written as they are
-  printf '#!/usr/bin/env bash\nfor arg; do [[ "$arg" == %s ]] && exit %d; done\nexec %q "$@"\n' "$glob" "$status" \
+  printf '#!%s\nfor arg; do [[ "$arg" == %s ]] && exit %d; done\nexec %q "$@"\n' "$(type -P bash)" "$glob" "$status" \
     "$(type -P "$tool")" > "$shim/$tool"
   chmod +x "$shim/$tool"
   OUTPUT="$(cd "$TMP" && PATH="$shim:$PATH" bash "$SCRIPT" "$SHIMMED" 2>&1)"
@@ -305,25 +312,52 @@ expect_shim_fail "a perl that fails reading a post's prose fails the post" perl 
 expect_shim_fail "a grep that fails reading a post's ADR paths fails the post" grep '*"docs/adr/\K"*' \
   "grep failed reading its ADR paths"
 expect_shim_fail "a sort that fails reading a post's ADR paths fails the post" sort -u "sort failed reading its ADR paths"
-# A find that fails ends the run before any post is read, as there's no list to read them from.
-run_shimmed find '*' 1
-if [[ $STATUS -eq 1 && "$OUTPUT" == *"Couldn't list the posts"* ]]; then
-  pass "a find that fails listing the posts fails the check"
+# config-pins.test.sh that can't run (an exit other than 0, or 1 with no FAIL line) is a tool failure, not a term hit.
+expect_shim_fail "a config-pins run that fails leaves the terms unchecked and fails the check" bash '*config-pins.test.sh' \
+  "terms weren't checked"
+if [[ "$OUTPUT" == *"names a term the config pins forbid"* ]]; then
+  fail "a config-pins run that fails isn't reported as a term hit" "the output says a post names a forbidden term"
 else
-  fail "a find that fails listing the posts fails the check" "exit $STATUS, want 1 and the output naming Couldn't list the posts"
+  pass "a config-pins run that fails isn't reported as a term hit"
+fi
+# A find or sort that fails listing the posts ends the run before any post is read, as there's no list to read.
+# expect_list_fail <name> <tool> <glob> <status>
+expect_list_fail() {
+  run_shimmed "$2" "$3" "$4"
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"Couldn't list the posts"* ]]; then
+    pass "$1"
+  else
+    fail "$1" "exit $STATUS, want 1 and the output naming Couldn't list the posts"
+  fi
+}
+expect_list_fail "a find that fails listing the posts fails the check" find '*' 1
+expect_list_fail "a sort that fails sorting the post list fails the check" sort -z 2
+
+# A docs/blogs with no posts passes, and says so.
+mkdir -p "$TMP/empty/docs/blogs"
+expect_pass "a docs/blogs with no posts passes" "$TMP/empty"
+if [[ "$OUTPUT" == *"0 blog post(s)"* ]]; then
+  pass "a docs/blogs with no posts reports 0 posts"
+else
+  fail "a docs/blogs with no posts reports 0 posts" "the output doesn't name 0 blog post(s)"
 fi
 
-# A post's name is read whole, even with a line break in it, so its bad link is reported once, under its own name.
-NEWLINE_SITE="$(site newline-name 'A clean post.')"
-printf '# A post\n\nSee [x](missing.md).\n' > "$NEWLINE_SITE/docs/blogs/2026-01-02-pr-2-a"$'\n'"b.md"
-run "$NEWLINE_SITE"
-unresolved="$(grep -c "doesn't resolve" <<< "$OUTPUT")"
-if [[ $STATUS -eq 1 && $unresolved -eq 1 ]]; then
-  pass "a post with a line break in its name has its bad link reported once"
+# A post's name is printed in the log, so a name with anything but letters, digits, '.', '_' or '-' fails the run
+# before any post is read, and the error doesn't print it: a line break in one could start a workflow command.
+REJECTED="has a name with a character other than"
+INJECTED_SITE="$(site injected-name 'A clean post.')"
+printf '# A post\n\nSee [x](missing.md).\n' > "$INJECTED_SITE/docs/blogs/2026-01-02-pr-2-a"$'\n'"::warning::injected.md"
+run "$INJECTED_SITE"
+warnings="$(grep -c '^::warning::' <<< "$OUTPUT")"
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"$REJECTED"* && $warnings -eq 0 && "$OUTPUT" != *injected* ]]; then
+  pass "a post named with a line break and a workflow command is rejected without printing its name"
 else
-  fail "a post with a line break in its name has its bad link reported once" \
-    "exit $STATUS and $unresolved doesn't-resolve lines, want 1 and 1"
+  fail "a post named with a line break and a workflow command is rejected without printing its name" \
+    "exit $STATUS and $warnings ::warning:: lines, want 1, the rejection, 0 and no 'injected'"
 fi
+NEWLINE_SITE="$(site newline-name 'A clean post.')"
+printf '# A post\n\nA clean post.\n' > "$NEWLINE_SITE/docs/blogs/2026-01-02-pr-2-a"$'\n'"b.md"
+expect_fail "a post named with a line break, read whole, is rejected" "$NEWLINE_SITE" "$REJECTED"
 
 # The repo itself: its own posts pass, and the required markdownlint job runs the check.
 run "$ROOT"
