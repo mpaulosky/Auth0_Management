@@ -55,10 +55,13 @@
     "canApprovePullRequestReviews": false,
     "forkPrApprovalPolicy": "first_time_contributors"
   },
-  "$environments": "Each environment must exist with custom_branch_policies on and exactly these branch policies, as type:name. security-audit's token reads the repository's settings, so only main may run it.",
+  "$environments": "Each environment must exist with custom_branch_policies on and exactly these branch policies, as type:name. security-audit's token reads the repository's settings, so only main may run it. #52's ci, release and review hold the jobs' secrets, as the owner set them up on 2026-11-30 (#71): release runs from main, review from a PR's merge ref, and ci from both. River reviewed review's and ci's refs/pull/*/merge: any same-repo PR can read their secrets, as it could before, and forks and Dependabot get none. secrets.actions still lists the repository-level CLAUDE_CODE_OAUTH_TOKEN, RELEASE_PR_PAT and TEST_ENV, the exposure from before the environments (#52): a workflow on any branch can read them. They're accepted only until the owner deletes them after #81 merges; then #85 drops them from secrets.actions, so a copy added back is a finding.",
   "environments": {
     "github-pages": ["branch:main"],
-    "security-audit": ["branch:main"]
+    "security-audit": ["branch:main"],
+    "ci": ["branch:main", "branch:refs/pull/*/merge"],
+    "release": ["branch:main"],
+    "review": ["branch:refs/pull/*/merge"]
   },
   "deployKeys": [],
   "webhooks": [],
@@ -70,7 +73,10 @@
     ],
     "dependabot": [],
     "environments": {
-      "security-audit": ["SECURITY_AUDIT_TOKEN"]
+      "security-audit": ["SECURITY_AUDIT_TOKEN"],
+      "ci": ["TEST_ENV"],
+      "release": ["CLAUDE_CODE_OAUTH_TOKEN", "RELEASE_PR_PAT"],
+      "review": ["CLAUDE_CODE_OAUTH_TOKEN"]
     }
   }
 }
