@@ -26,7 +26,8 @@
 #   - Exempt, with a notice: a PR by dependabot[bot] (PR_AUTHOR) or whose title holds [skip-release], matched
 #     case-sensitively, as ReleaseQueue.Owed matches them, since neither gets a post. Every other PR is checked, and the
 #     job has no if:, so the required check reports on every PR.
-#   - Exit 0 when all of it passes, 1 when a part fails, 2 when PR_NUMBER isn't a number.
+#   - Exit 0 when all of it passes; 1 when a part fails, when grep or sort fails reading one, or when the scratch repo
+#     can't be made; 2 when PR_NUMBER isn't a number.
 #
 # Each case runs the script with fixture text and a fixture root, so nothing in the repo is read or changed, except the
 # last cases, which check the script and the workflow that runs it.
