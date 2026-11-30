@@ -181,35 +181,370 @@ public sealed partial class ReleasePostTests
 	[Fact]
 	public async Task RenderPost_LintBreakingPrText_PassesMarkdownlint()
 	{
-		// The real linter: the repo's own, which .github/ci/prepare.sh and the pre-push hook's prepare step install in node_modules/.bin, which
-		// isn't on PATH, else one on PATH. CI installs it, so there a missing linter fails the test rather than skipping the only end-to-end lint
-		// of a post; a machine without it skips.
-		var linter = FindLinter("markdownlint-cli2");
-		if (linter is null)
-		{
-			if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")))
-				Assert.Fail("markdownlint-cli2 is in neither node_modules/.bin nor PATH, and CI installs it, so the post isn't linted");
-			Assert.Skip("markdownlint-cli2 is not installed, so the post isn't linted");
-		}
+		var linter = RequireLinter();
 		var commits = Many("""[{"sha": "abc1234def", "commit": {"message": "#20 a subject with a\ttab "}}]""");
 		var files = Many("""[{"filename": "src/A.cs", "additions": 1, "deletions": 0}]""");
 		var pr = new JsonObject { ["number"] = 7, ["html_url"] = "https://github.com/o/r/pull/7", ["body"] = LintBreakingBody };
 		var post = ReleasePost.RenderPost(pr, "fix: A title", "v1.2.3", "2026-09-26", commits, files, "##  Gist ##\n\nShort. ", "m");
-		File.Copy(global::Repo.Path(".markdownlint-cli2.jsonc"), Path.Join(tmp, ".markdownlint-cli2.jsonc"));
+
+		var (exit, output) = await Lint(linter, post);
+
+		Assert.True(exit == 0, $"markdownlint-cli2 exited {exit}:\n{output}\n\n{post}");
+	}
+
+	// The negative control for the test above: markdownlint-cli2 given no file to lint exits 0, so that test passes only if the post reaches
+	// it. The same command on a post that breaks MD009 has to fail (Mal's REJECT 3eb564cf).
+	[Fact]
+	public async Task Lint_PostWithATrailingSpace_FailsMarkdownlint()
+	{
+		var linter = RequireLinter();
+
+		var (exit, output) = await Lint(linter, "# Title\n\nA line with a trailing space \nand the next.\n");
+
+		Assert.True(exit != 0, $"markdownlint-cli2 exited 0 on a post with a trailing space:\n{output}");
+		Assert.Contains("MD009", output);
+	}
+
+	// The real linter: the repo's own (.github/ci/prepare.sh and the pre-push hook's prepare step install the package in the repo's
+	// node_modules, which isn't on PATH), else a global install beside a PATH folder, else an executable on PATH. CI installs it, so there a
+	// missing linter fails the test rather than skipping the only end-to-end lint of a post; a machine without it skips. A package runs as
+	// node on its script, so a Windows checkout runs it too (#70).
+	static NodeCommand RequireLinter()
+	{
+		var linter = FindLinter("markdownlint-cli2", global::Repo.Root, Environment.GetEnvironmentVariable("PATH"),
+				Environment.GetEnvironmentVariable("PATHEXT"));
+		if (linter is not null)
+			return linter;
+		const string missing = "markdownlint-cli2 wasn't found: neither its package (a package.json in the repo's node_modules, or in a global "
+				+ "node_modules beside a PATH folder) with node on PATH, nor a markdownlint-cli2 executable on PATH";
+		if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")))
+			Assert.Fail($"{missing}. CI installs it, so the post isn't linted");
+		Assert.Skip($"{missing}, so the post isn't linted");
+		return null!;
+	}
+
+	// Lints text as post.md under the repo's markdownlint config, in tmp: the exit code, and stdout then stderr.
+	async Task<(int Exit, string Output)> Lint(NodeCommand linter, string post)
+	{
+		File.Copy(global::Repo.Path(".markdownlint-cli2.jsonc"), Path.Join(tmp, ".markdownlint-cli2.jsonc"), overwrite: true);
 		Write(Path.Join(tmp, "post.md"), post);
 
-		var start = new ProcessStartInfo(linter, ":post.md") { WorkingDirectory = tmp, RedirectStandardOutput = true, RedirectStandardError = true };
+		var start = linter.Start(":post.md");
+		start.WorkingDirectory = tmp;
+		start.RedirectStandardOutput = true;
+		start.RedirectStandardError = true;
 		using var run = Process.Start(start)!;
 		var output = run.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
 		var errors = run.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
 		await run.WaitForExitAsync(TestContext.Current.CancellationToken);
-		Assert.True(run.ExitCode == 0, $"markdownlint-cli2 exited {run.ExitCode}:\n{await output}{await errors}\n\n{post}");
+		return (run.ExitCode, await output + await errors);
 	}
 
-	static string? FindLinter(string name) =>
-			File.Exists(global::Repo.Path("node_modules", ".bin", name)) ? global::Repo.Path("node_modules", ".bin", name) : FindOnPath(name);
+	// Start passes the arguments after the script, or alone when the command runs itself.
+	[Theory]
+	[InlineData("node", "/m/bin.mjs", new[] { "/m/bin.mjs", ":post.md", "--x" })]
+	[InlineData("/bin/markdownlint-cli2", null, new[] { ":post.md", "--x" })]
+	public void NodeCommand_Start_PassesTheScriptThenTheArguments(string fileName, string? script, string[] expected)
+	{
+		var start = new NodeCommand(fileName, script).Start(":post.md", "--x");
 
-	static string? FindOnPath(string name) =>
-			(Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Where(Path.IsPathFullyQualified)
-				.Select(dir => Path.Join(dir, name)).FirstOrDefault(File.Exists);
+		Assert.Equal(fileName, start.FileName);
+		Assert.Equal(expected, start.ArgumentList);
+	}
+
+	// FindLinter over fake layouts: a node_modules/.bin or npm global folder that holds only a .cmd shim, as on Windows, a global install's
+	// lib/node_modules, and a PATH with or without node.
+	string Touch(params string[] parts)
+	{
+		var file = Path.Join([tmp, .. parts]);
+		Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+		File.WriteAllText(file, "");
+		return file;
+	}
+
+	// A markdownlint-cli2 package under the node_modules folder, its package.json's "bin" written as given, and the script it names.
+	string Package(string modules, string bin = """{"markdownlint-cli2": "./markdownlint-cli2-bin.mjs"}""")
+	{
+		var package = Path.Join(tmp, modules, "markdownlint-cli2");
+		Directory.CreateDirectory(package);
+		File.WriteAllText(Path.Join(package, "package.json"), $$"""{"name": "markdownlint-cli2", "bin": {{bin}}}""");
+		return Touch(modules, "markdownlint-cli2", "markdownlint-cli2-bin.mjs");
+	}
+
+	static string PathOf(params string[] dirs) => string.Join(Path.PathSeparator, dirs);
+
+	[Fact]
+	public void FindLinter_RepoPackageWithACmdShim_RunsNodeOnItsBinScript()
+	{
+		Touch("repo", "node_modules", ".bin", "markdownlint-cli2.cmd");
+		var script = Package(Path.Join("repo", "node_modules"));
+		var node = Touch("node", "node");
+
+		Assert.Equal(new NodeCommand(node, script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "node")), null));
+	}
+
+	[Fact]
+	public void FindLinter_BinAsAString_RunsNodeOnThatScript()
+	{
+		var script = Package(Path.Join("repo", "node_modules"), "\"./markdownlint-cli2-bin.mjs\"");
+		var node = Touch("node", "node");
+
+		Assert.Equal(new NodeCommand(node, script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "node")), null));
+	}
+
+	[Fact]
+	public void FindLinter_WindowsGlobalInstall_RunsNodeExeOnTheScriptBesideTheCmdShim()
+	{
+		Directory.CreateDirectory(Path.Join(tmp, "repo"));
+		Touch("npm", "markdownlint-cli2");
+		Touch("npm", "markdownlint-cli2.cmd");
+		var script = Package(Path.Join("npm", "node_modules"));
+		var node = Touch("nodejs", "node.exe");
+
+		var linter = FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "nodejs"), Path.Join(tmp, "npm")), ".COM;.EXE;.BAT;.CMD");
+
+		Assert.Equal(new NodeCommand(node, script), linter);
+	}
+
+	// Windows matches PATHEXT's extensions in any case, and FindLinter returns the file as it's named on disk, not the name it built. Each
+	// row's case differs between the file and PATHEXT, so on Linux, whose file system tells case apart, a lookup of the built name finds none.
+	[Theory]
+	[InlineData("node.exe", ".EXE")]
+	[InlineData("node.exe", ".Exe")]
+	[InlineData("node.EXE", ".exe")]
+	[InlineData("Node.Exe", ".COM;.EXE")]
+	public void FindLinter_PathExtInAnotherCaseThanTheFile_RunsTheNodeOnDisk(string file, string pathExt)
+	{
+		var script = Package(Path.Join("repo", "node_modules"));
+		var node = Touch("nodejs", file);
+
+		Assert.Equal(new NodeCommand(node, script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "nodejs")), pathExt));
+	}
+
+	// Two files whose names differ only in case can sit side by side only where case counts (Linux). Windows would have run either, so
+	// FindLinter takes the first in ordinal order, "node.EXE" before "node.exe", the same on every run. node.EXE is made first, so a file
+	// system that lists the newest first (tmpfs) gives node.exe first and a missing sort fails; one that lists by hash (ext4) can't be made to.
+	[Fact]
+	public void FindLinter_TwoNodesThatDifferOnlyInCase_RunsTheFirstInOrdinalOrder()
+	{
+		var script = Package(Path.Join("repo", "node_modules"));
+		var upper = Touch("nodejs", "node.EXE");
+		Touch("nodejs", "node.exe");
+		Assert.SkipWhen(Directory.GetFiles(Path.Join(tmp, "nodejs")).Length < 2, "this file system doesn't tell case apart");
+
+		Assert.Equal(new NodeCommand(upper, script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "nodejs")), ".EXE"));
+	}
+
+	// Windows tries PATHEXT's extensions in its order, so with node.cmd and node.exe side by side, ".COM;.EXE;.BAT;.CMD" runs node.exe,
+	// not node.cmd, which can't start without a shell (#70); and ".CMD;.EXE" runs node.cmd. Neither is the files' name order.
+	[Theory]
+	[InlineData(".COM;.EXE;.BAT;.CMD", "node.exe")]
+	[InlineData(".CMD;.EXE", "node.cmd")]
+	public void FindLinter_NodeCmdBesideNodeExe_RunsTheFirstInPathExtsOrder(string pathExt, string runs)
+	{
+		var script = Package(Path.Join("repo", "node_modules"));
+		var nodes = new Dictionary<string, string> { ["node.cmd"] = Touch("nodejs", "node.cmd"), ["node.exe"] = Touch("nodejs", "node.exe") };
+
+		Assert.Equal(new NodeCommand(nodes[runs], script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "nodejs")), pathExt));
+	}
+
+	// A PATH folder that's missing, or that can't be read, holds no node to run, so the search goes on to the next one.
+	[Fact]
+	public void FindLinter_MissingPathFolderUnderPathExt_IsSkipped()
+	{
+		var script = Package(Path.Join("repo", "node_modules"));
+		var node = Touch("nodejs", "node.exe");
+
+		Assert.Equal(new NodeCommand(node, script),
+				FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "missing"), Path.Join(tmp, "nodejs")), ".EXE"));
+	}
+
+	[Fact]
+	public void FindLinter_UnreadablePathFolderUnderPathExt_IsSkipped()
+	{
+		if (OperatingSystem.IsWindows())
+		{
+			Assert.Skip("the folder is made unreadable with Unix permissions");
+			return;
+		}
+		var script = Package(Path.Join("repo", "node_modules"));
+		var node = Touch("nodejs", "node.exe");
+		var locked = Path.Join(tmp, "locked");
+		Directory.CreateDirectory(locked);
+		File.SetUnixFileMode(locked, UnixFileMode.None);
+		try
+		{
+			Assert.Equal(new NodeCommand(node, script),
+					FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(locked, Path.Join(tmp, "nodejs")), ".EXE"));
+		}
+		finally
+		{
+			File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		}
+	}
+
+	[Fact]
+	public void FindLinter_UnixGlobalInstall_RunsNodeOnTheScriptInLibNodeModules()
+	{
+		Directory.CreateDirectory(Path.Join(tmp, "repo"));
+		Touch("usr", "bin", "markdownlint-cli2");
+		var node = Touch("usr", "bin", "node");
+		var script = Package(Path.Join("usr", "lib", "node_modules"));
+
+		Assert.Equal(new NodeCommand(node, script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "usr", "bin")), null));
+	}
+
+	[Fact]
+	public void FindLinter_RepoPackageAndAGlobalOne_PrefersTheRepos()
+	{
+		var script = Package(Path.Join("repo", "node_modules"));
+		Package(Path.Join("usr", "lib", "node_modules"));
+		Touch("usr", "bin", "markdownlint-cli2");
+		var node = Touch("usr", "bin", "node");
+
+		Assert.Equal(new NodeCommand(node, script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "usr", "bin")), null));
+	}
+
+	[Fact]
+	public void FindLinter_OnlyAnExecutableOnPath_RunsIt()
+	{
+		Directory.CreateDirectory(Path.Join(tmp, "repo"));
+		var linter = Touch("bin", "markdownlint-cli2");
+
+		Assert.Equal(new NodeCommand(linter, null), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "bin")), null));
+	}
+
+	// PATH order, as FindLinter's comment says: a bare executable in an earlier folder wins over a package beside a later one.
+	[Fact]
+	public void FindLinter_ExecutableInAnEarlierPathFolderAndALaterPackage_RunsTheExecutable()
+	{
+		Directory.CreateDirectory(Path.Join(tmp, "repo"));
+		var linter = Touch("bin", "markdownlint-cli2");
+		Package(Path.Join("usr", "lib", "node_modules"));
+		Touch("usr", "bin", "node");
+
+		Assert.Equal(new NodeCommand(linter, null),
+				FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "bin"), Path.Join(tmp, "usr", "bin")), null));
+	}
+
+	[Theory]
+	[InlineData(null)]
+	[InlineData(".COM;.EXE;.BAT;.CMD")]
+	public void FindLinter_OnlyACmdShimOnWindows_IsNotFound(string? pathExt)
+	{
+		Directory.CreateDirectory(Path.Join(tmp, "repo"));
+		Touch("npm", "markdownlint-cli2.cmd");
+		if (pathExt is not null)
+			Touch("npm", "markdownlint-cli2");
+		Touch("nodejs", "node.exe");
+
+		Assert.Null(FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "nodejs"), Path.Join(tmp, "npm")), pathExt));
+	}
+
+	[Fact]
+	public void FindLinter_PackageButNoNode_IsNotFound()
+	{
+		Package(Path.Join("repo", "node_modules"));
+
+		Assert.Null(FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "empty")), null));
+	}
+
+	[Theory]
+	[InlineData("""{"other": "./markdownlint-cli2-bin.mjs"}""")]
+	[InlineData("""{"markdownlint-cli2": "./missing.mjs"}""")]
+	[InlineData("7")]
+	public void FindLinter_BinThatNamesNoScriptOfIt_IsNotFound(string bin)
+	{
+		Package(Path.Join("repo", "node_modules"), bin);
+		Touch("node", "node");
+
+		Assert.Null(FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "node")), null));
+	}
+
+	// How to run a Node package's command: node on the script its package.json "bin" names, or the command itself when only an executable
+	// stands for it. On Windows, npm and pnpm write a .cmd shim in node_modules/.bin and in a global install's folder, and Process.Start can't
+	// run a .cmd without the shell (#70), so the package's own script is read instead, and node on it works the same on every OS.
+	sealed record NodeCommand(string FileName, string? Script)
+	{
+		public ProcessStartInfo Start(params string[] arguments)
+		{
+			var start = new ProcessStartInfo(FileName);
+			if (Script is not null)
+				start.ArgumentList.Add(Script);
+			foreach (var argument in arguments)
+				start.ArgumentList.Add(argument);
+			return start;
+		}
+	}
+
+	// The command, from the repo's node_modules, else from PATH. Null when neither has it, or when its script is found but no node is.
+	// With PATHEXT set, as on Windows, a command on PATH runs only through its package's script: the shims npm writes there, a .cmd and an
+	// extensionless shell script, can't be started without a shell. PATH is read in order, one folder at a time, as a shell reads it: without
+	// PATHEXT, a bare executable in an earlier folder wins over a package found beside a later one. The repo's package wins over both.
+	static NodeCommand? FindLinter(string name, string root, string? path, string? pathExt)
+	{
+		var dirs = (path ?? "").Split(Path.PathSeparator).Where(Path.IsPathFullyQualified).ToList();
+		var script = BinScript(Path.Join(root, "node_modules", name), name);
+		foreach (var dir in dirs)
+		{
+			if (script is not null)
+				break;
+			// npm's global folder on Windows holds the package beside its shims; elsewhere it's in the prefix's lib/node_modules.
+			script = BinScript(Path.Join(dir, "node_modules", name), name) ?? BinScript(Path.Join(dir, "..", "lib", "node_modules", name), name);
+			if (script is null && string.IsNullOrEmpty(pathExt) && File.Exists(Path.Join(dir, name)))
+				return new(Path.Join(dir, name), null);
+		}
+		if (script is null)
+			return null;
+		var node = dirs.Select(dir => NodeIn(dir, pathExt)).FirstOrDefault(found => found is not null);
+		return node is null ? null : new(node, script);
+	}
+
+	// The path of node in the folder, as the file is named on disk. Without PATHEXT, the file named exactly "node". With it, as Windows does:
+	// "node" with one of its extensions, in PATHEXT's order, matched against the folder's files without regard to case. Where the file system
+	// tells case apart and holds two such names, such as "node.EXE" and "node.exe", the first in ordinal order wins, so every run picks the same.
+	// A folder that's missing or can't be read holds no node to run, so it's skipped.
+	static string? NodeIn(string dir, string? pathExt)
+	{
+		if (string.IsNullOrEmpty(pathExt))
+			return File.Exists(Path.Join(dir, "node")) ? Path.Join(dir, "node") : null;
+		if (!Directory.Exists(dir))
+			return null;
+		List<string> files;
+		try
+		{
+			files = [.. Directory.EnumerateFiles(dir).Order(StringComparer.Ordinal)];
+		}
+		catch (UnauthorizedAccessException)
+		{
+			return null;
+		}
+		return Executables(pathExt)
+				.Select(extension => files.FirstOrDefault(file => string.Equals(Path.GetFileName(file), "node" + extension, StringComparison.OrdinalIgnoreCase)))
+				.FirstOrDefault(file => file is not null);
+	}
+
+	// PATHEXT's extensions in its order, each once whatever its case.
+	static IEnumerable<string> Executables(string pathExt) =>
+			pathExt.Split(';', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase);
+
+	// The full path of the script the package's package.json "bin" names for the command (a string, or a map from command to script), if
+	// that script is there.
+	static string? BinScript(string package, string name)
+	{
+		var manifest = Path.Join(package, "package.json");
+		if (!File.Exists(manifest))
+			return null;
+		var bin = JsonNode.Parse(File.ReadAllText(manifest))?["bin"];
+		var relative = bin switch
+		{
+			JsonValue value when value.TryGetValue<string>(out var text) => text,
+			JsonObject map when map[name] is JsonValue value && value.TryGetValue<string>(out var text) => text,
+			_ => null,
+		};
+		if (relative is null)
+			return null;
+		var script = Path.GetFullPath(Path.Join(package, relative));
+		return File.Exists(script) ? script : null;
+	}
 }
