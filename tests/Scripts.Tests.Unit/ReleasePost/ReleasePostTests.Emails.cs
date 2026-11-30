@@ -175,6 +175,32 @@ public sealed partial class ReleasePostTests
 		Assert.Contains("::warning::The AI summary still holds an email address once sanitized; writing the post without it.", output);
 	}
 
+	// The card's excerpt is Shorten's cut of that paragraph, and with no space in its first 199 characters Shorten cuts mid-word. An allowed
+	// address cut inside its domain's last label reads as one pin_email fails, since the pattern backtracks to a shorter top-level domain:
+	// "b.github.c" leaves "b.github". The summary is a URL long enough that the cut lands there; kept is the part of the domain the cut keeps.
+	[Theory]
+	[InlineData("a", "b.github.com", "b.github.c")]
+	[InlineData("dev", "mail.example.com", "mail.example.c")]
+	[InlineData("x", "foo.test", "foo.te")]
+	public void Run_SummaryHoldsAnAllowedAddressItsShortenedExcerptCuts_LeavesNoAddressInTheIndex(string local, string domain, string kept)
+	{
+		MakeRepo(tmp);
+		CopyEmailPin(tmp);
+		var address = local + "@" + domain;
+		const string Start = "https://h/";
+		var padding = new string('A', ReleasePost.ExcerptLength - 1 - Start.Length - 1 - local.Length - 1 - kept.Length);
+		var summary = $"{Start}{padding}/{address}/ZZZZZZZZZZ";
+		var pattern = new Regex(PinEmailPattern());
+		Assert.DoesNotMatch(pattern, summary);
+		Assert.Matches(pattern, ReleasePost.Shorten(summary));
+
+		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf(summary));
+
+		Assert.DoesNotMatch(pattern, Read(Path.Join(tmp, "docs", "index.html")));
+		Assert.DoesNotContain("## Summary", PostText(tmp));
+		Assert.Contains("::warning::The AI summary still holds an email address once sanitized; writing the post without it.", output);
+	}
+
 	[Fact]
 	public void Run_SummaryHoldsMarkupButNoAddress_KeepsItInThePostAndTheIndex()
 	{
