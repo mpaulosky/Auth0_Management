@@ -44,17 +44,25 @@ public sealed class SecurityAuditTests : IDisposable
 
 	const string CodeQl = """[{"alerts_threshold":"errors","security_alerts_threshold":"high_or_higher","tool":"CodeQL"}]""";
 
-	// The environments on origin once the owner has set up security-audit: each limited to the branch policies the baseline names.
+	// The environments on origin once the owner has set up security-audit and #52's ci, release and review (#71): each limited to the
+	// branch policies the baseline names.
 	const string Environments = """
-			{"total_count":2,"environments":[
+			{"total_count":5,"environments":[
 			 {"id":1,"name":"github-pages","deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}},
-			 {"id":2,"name":"security-audit","deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}]}
+			 {"id":2,"name":"security-audit","deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}},
+			 {"id":3,"name":"ci","deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}},
+			 {"id":4,"name":"release","deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}},
+			 {"id":5,"name":"review","deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}]}
 			""";
 
 	static ApiResponse BranchPolicies(params string[] policies) =>
 			Ok($$"""{"total_count":{{policies.Length}},"branch_policies":[{{string.Join(",", policies)}}]}""");
 
 	const string MainPolicy = """{"id":68778096,"name":"main","type":"branch"}""";
+	const string PullMergePolicy = """{"id":68778097,"name":"refs/pull/*/merge","type":"branch"}""";
+
+	static ApiResponse SecretsNamed(params string[] names) =>
+			Ok($$"""{"total_count":{{names.Length}},"secrets":[{{string.Join(",", names.Select(name => $$$"""{"name":"{{{name}}}","created_at":"2026-11-30T00:00:00Z"}"""))}}]}""");
 
 	static string Rules(string pullRequest = """{"allowed_merge_methods":["squash"],"dismiss_stale_reviews_on_push":true,"require_code_owner_review":false,"require_last_push_approval":false,"required_approving_review_count":0,"required_review_thread_resolution":false}""",
 			string statusChecks = StatusChecks, bool strict = true, string tools = CodeQl) => $$$"""
@@ -100,6 +108,12 @@ public sealed class SecurityAuditTests : IDisposable
 			["environments/security-audit/deployment-branch-policies?per_page=100"] = BranchPolicies(MainPolicy),
 			["environments/github-pages/secrets?per_page=100"] = Ok("""{"total_count":0,"secrets":[]}"""),
 			["environments/security-audit/secrets?per_page=100"] = Ok("""{"total_count":1,"secrets":[{"name":"SECURITY_AUDIT_TOKEN","created_at":"2026-11-30T00:00:00Z"}]}"""),
+			["environments/ci/deployment-branch-policies?per_page=100"] = BranchPolicies(MainPolicy, PullMergePolicy),
+			["environments/release/deployment-branch-policies?per_page=100"] = BranchPolicies(MainPolicy),
+			["environments/review/deployment-branch-policies?per_page=100"] = BranchPolicies(PullMergePolicy),
+			["environments/ci/secrets?per_page=100"] = SecretsNamed("TEST_ENV"),
+			["environments/release/secrets?per_page=100"] = SecretsNamed("CLAUDE_CODE_OAUTH_TOKEN", "RELEASE_PR_PAT"),
+			["environments/review/secrets?per_page=100"] = SecretsNamed("CLAUDE_CODE_OAUTH_TOKEN"),
 		};
 	}
 
@@ -629,6 +643,9 @@ public sealed class SecurityAuditTests : IDisposable
 	[InlineData("actions/secrets?per_page=100", "Actions")]
 	[InlineData("dependabot/secrets?per_page=100", "Dependabot")]
 	[InlineData("environments/security-audit/secrets?per_page=100", "Environment `security-audit`")]
+	[InlineData("environments/ci/secrets?per_page=100", "Environment `ci`")]
+	[InlineData("environments/release/secrets?per_page=100", "Environment `release`")]
+	[InlineData("environments/review/secrets?per_page=100", "Environment `review`")]
 	public void Audit_SecretNameOutsideTheBaseline_IsAFindingCountingIt(string path, string label)
 	{
 		var responses = Clean();
@@ -649,6 +666,9 @@ public sealed class SecurityAuditTests : IDisposable
 
 		Assert.Contains("Actions secrets: `CLAUDE_CODE_OAUTH_TOKEN`, `RELEASE_PR_PAT`, `TEST_ENV`.", section.State);
 		Assert.Contains("Environment `security-audit` secrets: `SECURITY_AUDIT_TOKEN`.", section.State);
+		Assert.Contains("Environment `ci` secrets: `TEST_ENV`.", section.State);
+		Assert.Contains("Environment `release` secrets: `CLAUDE_CODE_OAUTH_TOKEN`, `RELEASE_PR_PAT`.", section.State);
+		Assert.Contains("Environment `review` secrets: `CLAUDE_CODE_OAUTH_TOKEN`.", section.State);
 	}
 
 	[Fact]
@@ -690,12 +710,18 @@ public sealed class SecurityAuditTests : IDisposable
 	[InlineData("environments?per_page=100", "Environments", "Actions: read")]
 	[InlineData("environments/github-pages/deployment-branch-policies?per_page=100", "Environments", "Actions: read")]
 	[InlineData("environments/security-audit/deployment-branch-policies?per_page=100", "Environments", "Actions: read")]
+	[InlineData("environments/ci/deployment-branch-policies?per_page=100", "Environments", "Actions: read")]
+	[InlineData("environments/release/deployment-branch-policies?per_page=100", "Environments", "Actions: read")]
+	[InlineData("environments/review/deployment-branch-policies?per_page=100", "Environments", "Actions: read")]
 	[InlineData("keys?per_page=100", "Deploy keys and webhooks", "Administration: read")]
 	[InlineData("hooks?per_page=100", "Deploy keys and webhooks", "Webhooks: read")]
 	[InlineData("actions/secrets?per_page=100", "Secret names", "Secrets: read")]
 	[InlineData("dependabot/secrets?per_page=100", "Secret names", "Dependabot secrets: read")]
 	[InlineData("environments/github-pages/secrets?per_page=100", "Secret names", "Environments: read")]
 	[InlineData("environments/security-audit/secrets?per_page=100", "Secret names", "Environments: read")]
+	[InlineData("environments/ci/secrets?per_page=100", "Secret names", "Environments: read")]
+	[InlineData("environments/release/secrets?per_page=100", "Secret names", "Environments: read")]
+	[InlineData("environments/review/secrets?per_page=100", "Secret names", "Environments: read")]
 	public void Audit_EndpointItCannotRead_IsAFindingNotAPass(string path, string section, string permission)
 	{
 		var responses = Clean();
@@ -740,11 +766,39 @@ public sealed class SecurityAuditTests : IDisposable
 		Assert.Contains("404", OnlyFinding(responses, "Code scanning alerts"));
 	}
 
-	// The environments: security-audit holds the audit's token, and github-pages publishes the site; each is limited to main.
+	// The environments: security-audit holds the audit's token, and github-pages publishes the site; each is limited to main. #52's ci,
+	// release and review hold the jobs' secrets (#71): release runs from main, review from a PR's merge ref, and ci from both.
+
+	[Fact]
+	public void Baseline_Environments_AreTheBranchPoliciesAndSecretsOriginHas()
+	{
+		var baseline = Baseline();
+		var environments = baseline["environments"]!.AsObject().ToDictionary(e => e.Key, e => string.Join(",", e.Value!.AsArray().Select(p => (string)p!)));
+		var secrets = baseline["secrets"]!["environments"]!.AsObject().ToDictionary(e => e.Key, e => string.Join(",", e.Value!.AsArray().Select(p => (string)p!)));
+
+		Assert.Equal(new Dictionary<string, string>
+		{
+			["github-pages"] = "branch:main",
+			["security-audit"] = "branch:main",
+			["ci"] = "branch:main,branch:refs/pull/*/merge",
+			["release"] = "branch:main",
+			["review"] = "branch:refs/pull/*/merge",
+		}, environments);
+		Assert.Equal(new Dictionary<string, string>
+		{
+			["security-audit"] = "SECURITY_AUDIT_TOKEN",
+			["ci"] = "TEST_ENV",
+			["release"] = "CLAUDE_CODE_OAUTH_TOKEN,RELEASE_PR_PAT",
+			["review"] = "CLAUDE_CODE_OAUTH_TOKEN",
+		}, secrets);
+	}
 
 	[Theory]
 	[InlineData("security-audit")]
 	[InlineData("github-pages")]
+	[InlineData("ci")]
+	[InlineData("release")]
+	[InlineData("review")]
 	public void Audit_BaselineEnvironmentGone_IsAFinding(string name)
 	{
 		// A workflow run that names a missing environment creates it, with no branch policy.
@@ -781,6 +835,22 @@ public sealed class SecurityAuditTests : IDisposable
 
 		Assert.Contains("security-audit", finding);
 		Assert.Contains(named, finding);
+	}
+
+	// A "*" policy lets any branch run a job in the environment and read its secrets.
+	[Theory]
+	[InlineData("ci", new[] { MainPolicy, PullMergePolicy })]
+	[InlineData("release", new[] { MainPolicy })]
+	[InlineData("review", new[] { PullMergePolicy })]
+	public void Audit_EnvironmentPolicyWidenedToAnyBranch_IsAFindingNamingIt(string name, string[] policies)
+	{
+		var responses = Clean();
+		responses[$"environments/{name}/deployment-branch-policies?per_page=100"] = BranchPolicies([.. policies, """{"id":9,"name":"*","type":"branch"}"""]);
+
+		var finding = OnlyFinding(responses, "Environments");
+
+		Assert.Contains($"`{name}`", finding);
+		Assert.Contains("`branch:*`", finding);
 	}
 
 	[Fact]
