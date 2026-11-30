@@ -1031,8 +1031,9 @@ public sealed class SecurityAuditTests : IDisposable
 			foreach (var sentinel in sentinels)
 				Assert.False(text.Contains(sentinel, StringComparison.Ordinal), $"{where} holds {sentinel}");
 		// The findings are still there, counted and linked.
-		Assert.Contains("8 findings", created.Body);
+		Assert.Contains("9 findings", created.Body);
 		Assert.Contains($"{Site}/security/dependabot/3", created.Body);
+		Assert.Contains($"{Site}/security/code-scanning/9", created.Body);
 		Assert.Contains($"{Site}/security/code-scanning/5", edited.Body);
 	}
 
