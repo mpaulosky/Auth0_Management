@@ -331,12 +331,13 @@ public sealed class SecurityAuditTests : IDisposable
 	[Theory]
 	[InlineData("ANTHROPIC_API_KEY")]
 	[InlineData("COPILOT_ASSIGN_TOKEN")]
-	public void Audit_ActionsSecretOriginDoesNotHave_IsAFinding(string name)
+	public void Audit_ActionsSecretOriginDoesNotHave_IsACountedFinding(string name)
 	{
 		var responses = Clean();
 		responses["actions/secrets?per_page=100"].Body!["secrets"]!.AsArray().Add(new JsonObject { ["name"] = name });
 
-		Assert.Contains(name, OnlyFinding(responses, "Secret names"));
+		Assert.Equal("1 Actions secret isn't in the baseline.", OnlyFinding(responses, "Secret names"));
+		Assert.DoesNotContain(name, SecurityAudit.Report(Repository, Audit(responses)));
 	}
 
 	[Fact]
