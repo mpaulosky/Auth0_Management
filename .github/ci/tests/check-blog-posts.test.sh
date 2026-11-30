@@ -146,6 +146,24 @@ expect_fail "a post with a ../adr/ link to a missing record fails" \
   "$(site missing 'See [ADR 0099](../adr/0099-missing.md#context).')" ../adr/0099-missing.md
 expect_fail "a post with a broken image link fails" "$(site image '![a chart](images/chart.png)')" images/chart.png
 
+# A reference definition's destination is a link target too, so it must resolve from docs/blogs/ as an inline one does. ReleasePost's
+# RepoLinks relinks the same definitions, so the two read the same links. A footnote's text and a line that only looks like a definition
+# (no title in quotes or parentheses after the destination) are text.
+expect_fail "a reference definition to a repo-root path fails, naming the target" \
+  "$(site definition $'See [ADR 0004][r].\n\n[r]: docs/adr/0004-a-record.md')" "(docs/adr/0004-a-record.md)"
+expect_fail "a reference definition with a title fails on its destination" \
+  "$(site definition-title $'See [A][s].\n\n[s]: src/A.cs "t"')" "(src/A.cs)"
+expect_fail "a reference definition in a quote fails" "$(site definition-quote $'> See [A][q].\n>\n> [q]: src/A.cs')" "(src/A.cs)"
+expect_pass "a reference definition that resolves passes, with or without a title" \
+  "$(site definition-ok $'See [ADR 0004][r] and [it][s].\n\n[r]: ../adr/0004-a-record.md\n[s]: ../adr/0004-a-record.md \'t\'')"
+expect_pass "a footnote's text and a definition-shaped line with no title aren't link targets" \
+  "$(site definition-text $'See this.[^1]\n\n[^1]: Read src/A.cs first.\n\n[x]: hello world')"
+expect_pass "a reference definition inside a fenced block isn't read" "$(site definition-fence $'```text\n[r]: src/A.cs\n```')"
+
+# An escaped "]" closes no link, so the text after it is no target; after an escaped backslash (an even run), the "]" is real.
+expect_pass "an escaped bracket makes no link" "$(site escaped-bracket '\[x\](src/A.cs) is text.')"
+expect_fail "a link after an escaped backslash still fails" "$(site escaped-backslash '[x\\](src/A.cs)')" "(src/A.cs)"
+
 # The ADR path fixtures: #30's elided path, and a full one.
 expect_pass "a post naming a docs/adr/ record that exists passes" \
   "$(site adr-path 'Changed: docs/adr/0004-a-record.md (+1 / -1).')"

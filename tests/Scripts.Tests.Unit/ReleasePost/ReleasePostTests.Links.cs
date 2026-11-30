@@ -155,6 +155,91 @@ public sealed partial class ReleasePostTests
 		Assert.True(run.ExitCode == 0, $"check-blog-posts.sh exited {run.ExitCode}:\n{await output}{await errors}");
 	}
 
+	// The post WritePost writes for a description, and what the real check-blog-posts.sh says of it: RepoLinks runs on SanitizeMarkdown's
+	// output, so only the whole path shows what a post holds.
+	async Task<(string Post, int Exit, string Output)> WriteAndCheckPost(string body)
+	{
+		var root = LinkRepo();
+		File.Delete(Path.Join(root, "docs", "blogs", "2026-01-01-pr-1-older.md"));
+		var gh = new FakeGitHub();
+		gh.Pulls[42]["body"] = body;
+		ReleasePost.WritePost(gh, 42, "v1.2.3", root);
+		var post = Read(Directory.GetFiles(Path.Join(root, "docs", "blogs"), "*-pr-42-*.md").Single());
+
+		var start = new ProcessStartInfo("bash", [global::Repo.Path(".github", "ci", "check-blog-posts.sh"), root])
+		{
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+		};
+		using var run = Process.Start(start)!;
+		var output = run.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+		var errors = run.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+		await run.WaitForExitAsync(TestContext.Current.CancellationToken);
+		return (post, run.ExitCode, await output + await errors);
+	}
+
+	// Each kind of link a description can write, through WritePost, then check-blog-posts.sh: the post holds a link that resolves, and the
+	// check passes. REPO is the repository's path on GitHub.
+	[Theory]
+	// An image is the file itself (raw), not GitHub's page for it (blob), which an <img> can't show. The alt text can hold brackets or code.
+	[InlineData("![img](src/a.png)", "![img](https://github.com/REPO/raw/main/src/a.png)")]
+	[InlineData("![a [b] c](src/a.png)", "![a [b] c](https://github.com/REPO/raw/main/src/a.png)")]
+	[InlineData("![`x`](src/a.png)", "![`x`](https://github.com/REPO/raw/main/src/a.png)")]
+	// An escaped "!" makes it a link, not an image.
+	[InlineData("\\![img](src/a.png)", "\\![img](https://github.com/REPO/blob/main/src/a.png)")]
+	// An angle-bracket destination: SanitizeMarkdown writes it bare, with a space as %20, before RepoLinks reads it.
+	[InlineData("[A](<src/A.cs>)", "[A](https://github.com/REPO/blob/main/src/A.cs)")]
+	[InlineData("[B](<src/my file.md>)", "[B](https://github.com/REPO/blob/main/src/my%20file.md)")]
+	// A reference definition's destination, with or without a title, in angle brackets, under docs/ or in a quote.
+	[InlineData("See [A][r].\n\n[r]: src/A.cs", "[r]: https://github.com/REPO/blob/main/src/A.cs")]
+	[InlineData("See [A][s].\n\n[s]: src/A.cs \"t\"", "[s]: https://github.com/REPO/blob/main/src/A.cs \"t\"")]
+	[InlineData("See [A][u].\n\n[u]: <src/A.cs>", "[u]: https://github.com/REPO/blob/main/src/A.cs")]
+	[InlineData("See [ADR][d].\n\n[d]: " + Adr + "0015-aspire-17.md", "[d]: ../adr/0015-aspire-17.md")]
+	[InlineData("> See [A][q].\n>\n> [q]: src/A.cs", "> [q]: https://github.com/REPO/blob/main/src/A.cs")]
+	// A footnote's text and a line that only looks like a definition aren't destinations, and stay as written.
+	[InlineData("See this.[^1]\n\n[^1]: Read src/A.cs first.", "[^1]: Read src/A.cs first.")]
+	[InlineData("[x]: hello world", "[x]: hello world")]
+	// An escaped "]" closes no link, so the text stays as written; after an escaped backslash, the "]" is real.
+	[InlineData("\\[x\\](src/A.cs)", "\\[x\\](src/A.cs)")]
+	[InlineData("[x\\\\](src/A.cs)", "[x\\\\](https://github.com/REPO/blob/main/src/A.cs)")]
+	// Titles, nested brackets, parentheses in the path, a query and an anchor, a table cell and a quote: relinked as before.
+	[InlineData("[A](src/A.cs \"t\")", "[A](https://github.com/REPO/blob/main/src/A.cs \"t\")")]
+	[InlineData("[a [b] c](src/A.cs)", "[a [b] c](https://github.com/REPO/blob/main/src/A.cs)")]
+	[InlineData("[f](src/f(1).cs)", "[f](https://github.com/REPO/blob/main/src/f(1).cs)")]
+	[InlineData("[q](src/A.cs?plain=1#L3 \"t\")", "[q](https://github.com/REPO/blob/main/src/A.cs?plain=1#L3 \"t\")")]
+	[InlineData("| a |\n| - |\n| [A](src/A.cs) |", "| [A](https://github.com/REPO/blob/main/src/A.cs) |")]
+	[InlineData("> [A](src/A.cs)", "> [A](https://github.com/REPO/blob/main/src/A.cs)")]
+	public async Task WritePost_LinkKind_ResolvesAndPassesCheckBlogPostsSh(string body, string expected)
+	{
+		var (post, exit, output) = await WriteAndCheckPost(body);
+
+		Assert.Contains(expected.Replace("REPO", Repo, StringComparison.Ordinal), post);
+		Assert.True(exit == 0, $"check-blog-posts.sh exited {exit}:\n{output}");
+	}
+
+	// A backslash escape in a destination stands for the character after it, so the path isn't the one written. It's left as written, and
+	// the check fails it loudly, rather than RepoLinks reading the backslash as a separator and linking another file.
+	[Fact]
+	public async Task WritePost_DestinationWithABackslashEscape_IsLeftForTheCheckToFail()
+	{
+		var (post, exit, output) = await WriteAndCheckPost("[esc](src\\_A.cs)");
+
+		Assert.DoesNotContain("blob/main/src/_A.cs", post);
+		Assert.Contains("[esc](src\\_A.cs)", post);
+		Assert.Equal(1, exit);
+		Assert.Contains("the link (src\\_A.cs) doesn't resolve from docs/blogs/", output);
+	}
+
+	// Called on its own, RepoLinks leaves an angle-bracket or backslash destination as written, so the check fails it, whatever order the
+	// calls run in.
+	[Theory]
+	[InlineData("[A](<src/A.cs>)")]
+	[InlineData("[r]: <src/A.cs>")]
+	[InlineData("[esc](src\\_A.cs)")]
+	[InlineData("[r]: src\\_A.cs")]
+	public void RepoLinks_DestinationItCantReadAsAPath_IsLeftAsWritten(string text) =>
+			Assert.Equal(text, ReleasePost.RepoLinks(text, LinkRepo(), RepoUrl));
+
 	// AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord: each docs/adr/NNNN-*.md named anywhere must be a record.
 	static List<string> MissingAdrRecords(string text, string root) =>
 			[.. Regex.Matches(text, @"docs/adr/(?<file>\d{4}-[A-Za-z0-9.-]+?\.md)").Select(m => m.Groups["file"].Value)
