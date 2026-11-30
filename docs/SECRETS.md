@@ -38,8 +38,8 @@ together.
   set, so a `squad:copilot` assignment fails with a message saying so.
 - **`TEST_ENV`** (`ci`): ci.yml's `test` job, which `load_test_env.cs` reads. The job loads it only for a test project that opts in with
   `<UsesTestEnv>true</UsesTestEnv>` in its `.csproj` (`discover_tests.cs` emits the flag as `uses_test_env`, #118):
-  `AppHost.Tests.Integration`, `UI.Tests.E2E` and `UI.Tests.Integration`. Every other project's job, such as `Workflows.Tests`, never
-  has it in its environment.
+  only the projects that run against the UI project, `UI.Tests.E2E` and `UI.Tests.Integration`. Every other project's job, such as
+  `Workflows.Tests`, never has it in its environment. A test pins that set.
 - **`SECURITY_AUDIT_TOKEN`** (`security-audit`): security-audit.yml's `audit` job (#9).
 
 **The one exception:** release.yml's `docs` job and backfill-blog-posts.yml's `backfill` job still read `ANTHROPIC_API_KEY`. No environment

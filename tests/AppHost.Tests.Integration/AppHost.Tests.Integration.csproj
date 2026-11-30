@@ -1,11 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-	<!-- CI loads the TEST_ENV secret into this project's job (discover_tests.cs, #118): AppHostTests takes the Auth0 settings from
-	     the environment when it has them, and falls back to placeholders when it doesn't. -->
-	<PropertyGroup>
-		<UsesTestEnv>true</UsesTestEnv>
-	</PropertyGroup>
-
 	<ItemGroup>
 		<PackageReference Include="Aspire.Hosting.Testing" />
 		<PackageReference Include="FluentAssertions" />

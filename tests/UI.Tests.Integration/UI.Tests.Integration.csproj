@@ -6,9 +6,8 @@
 		<NoWarn>$(NoWarn);CA1515</NoWarn>
 	</PropertyGroup>
 
-	<!-- CI loads the TEST_ENV secret into this project's job (discover_tests.cs, #118). The app under test reads the Auth0 section
-	     from the environment. UiWebApplicationFactory overrides Domain, ClientId and ClientSecret with placeholders, but the
-	     project hosts the real Program, so it keeps the secret until a test shows it needs none. -->
+	<!-- CI loads the TEST_ENV secret into this project's job (discover_tests.cs, #118): it runs against the UI project, hosting its
+	     Program, which reads the Auth0 section from the environment. Only the UI's test projects get the secret. -->
 	<PropertyGroup>
 		<UsesTestEnv>true</UsesTestEnv>
 	</PropertyGroup>
