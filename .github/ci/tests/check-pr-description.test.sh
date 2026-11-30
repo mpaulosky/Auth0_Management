@@ -139,6 +139,23 @@ expect_fail "a repo-relative ADR link in a fence fails" \
   "(docs/adr/0004-a-record.md)" "$IN_CODE"
 expect_fail "a repo-relative ADR link in indented code fails" \
   "$TITLE" "$(printf 'Before.\n\n    [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
+# CommonMark reads indented code right after a heading, and in a quote once its markers are stripped, and ReleasePost
+# fences it in the post. The check fails any relative ADR link on a line indented 4 or more columns after its quote
+# markers, which fails some prose too (a 4-column line that continues a paragraph): the author writes ../adr/ there.
+expect_fail "a repo-relative ADR link in indented code right after a heading fails" \
+  "$TITLE" "$(printf '# Heading\n    [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
+expect_fail "a repo-relative ADR link in indented code in a quote fails" \
+  "$TITLE" "$(printf '> Quote\n>\n>     [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
+expect_fail "a repo-relative ADR link in indented code in a nested quote fails" \
+  "$TITLE" "$(printf '> > Quote\n> >\n> >     [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
+expect_fail "a repo-relative ADR link on a 4-column line that continues a paragraph fails too" \
+  "$TITLE" "$(printf 'Before\n    [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
+expect_pass "an ADR link in indented code after a heading that resolves from docs/blogs/ passes" \
+  "$TITLE" "$(printf '# Heading\n    [ADR](../adr/0004-a-record.md)\n')" ""
+# Text either side of a dropped code span isn't joined, so it makes no link that would even out the count.
+expect_fail "a code span between a ] and a ( makes no link that hides an ADR link in a fence" \
+  "$TITLE" "$(printf 'x]%sy%s(docs/adr/0004-a-record.md)\n\n%stext\n[ADR](docs/adr/0004-a-record.md)\n%s\n' "$TICK" "$TICK" "$FENCE" "$FENCE")" "" \
+  "(docs/adr/0004-a-record.md)" "$IN_CODE"
 expect_fail "an adr/ link in a code span fails" \
   "$TITLE" "See ${TICK}[ADR](adr/0004-a-record.md)${TICK}." "" "(adr/0004-a-record.md)" "$IN_CODE"
 expect_pass "a numbered link outside an adr/ folder passes in code, as AdrLinkTests reads only adr/ links" \

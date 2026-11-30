@@ -215,6 +215,9 @@ expect_fail "a link on a 4-column line that continues a paragraph still fails" \
   "$(site indented-continues "$(printf 'Before\n    [y](missing.md)')")" "the link (missing.md)"
 expect_fail "a link on the line after indented code still fails" \
   "$(site after-indented "$(printf 'Before.\n\n    code\n[y](missing.md)')")" "the link (missing.md)"
+# A dropped code span leaves a space, so the text either side of it doesn't join into a link that isn't in the post.
+expect_pass "a code span between a ] and a ( makes no link" \
+  "$(site span-between "$(printf 'x]%sy%s(missing.md)' "$TICK" "$TICK")")"
 printf 'Run %s[A](a.md)%s, then:\n\n    [B](b.md)\n\n%s\n[C](c.md)\n%s\nSee [D](d.md).\n' "$TICK" "$TICK" "$FENCE" "$FENCE" > "$TMP/prose.md"
 OUTPUT="$(cd "$TMP" && bash "$SCRIPT" --prose "$TMP/prose.md" 2>&1)"
 STATUS=$?
