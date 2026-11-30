@@ -181,22 +181,52 @@ public sealed partial class ReleasePostTests
 	[Fact]
 	public async Task RenderPost_LintBreakingPrText_PassesMarkdownlint()
 	{
-		// The real linter: the repo's own, which .github/ci/prepare.sh and the pre-push hook's prepare step install in node_modules/.bin, which
-		// isn't on PATH, else one on PATH. CI installs it, so there a missing linter fails the test rather than skipping the only end-to-end lint
-		// of a post; a machine without it skips. It runs as node on the package's script, so a Windows checkout runs it too (#70).
-		var linter = FindLinter("markdownlint-cli2", global::Repo.Root, Environment.GetEnvironmentVariable("PATH"),
-				Environment.GetEnvironmentVariable("PATHEXT"));
-		if (linter is null)
-		{
-			if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")))
-				Assert.Fail("markdownlint-cli2 is in neither node_modules/.bin nor PATH, and CI installs it, so the post isn't linted");
-			Assert.Skip("markdownlint-cli2 is not installed, so the post isn't linted");
-		}
+		var linter = RequireLinter();
 		var commits = Many("""[{"sha": "abc1234def", "commit": {"message": "#20 a subject with a\ttab "}}]""");
 		var files = Many("""[{"filename": "src/A.cs", "additions": 1, "deletions": 0}]""");
 		var pr = new JsonObject { ["number"] = 7, ["html_url"] = "https://github.com/o/r/pull/7", ["body"] = LintBreakingBody };
 		var post = ReleasePost.RenderPost(pr, "fix: A title", "v1.2.3", "2026-09-26", commits, files, "##  Gist ##\n\nShort. ", "m");
-		File.Copy(global::Repo.Path(".markdownlint-cli2.jsonc"), Path.Join(tmp, ".markdownlint-cli2.jsonc"));
+
+		var (exit, output) = await Lint(linter, post);
+
+		Assert.True(exit == 0, $"markdownlint-cli2 exited {exit}:\n{output}\n\n{post}");
+	}
+
+	// The negative control for the test above: markdownlint-cli2 given no file to lint exits 0, so that test passes only if the post reaches
+	// it. The same command on a post that breaks MD009 has to fail (Mal's REJECT 3eb564cf).
+	[Fact]
+	public async Task Lint_PostWithATrailingSpace_FailsMarkdownlint()
+	{
+		var linter = RequireLinter();
+
+		var (exit, output) = await Lint(linter, "# Title\n\nA line with a trailing space \nand the next.\n");
+
+		Assert.True(exit != 0, $"markdownlint-cli2 exited 0 on a post with a trailing space:\n{output}");
+		Assert.Contains("MD009", output);
+	}
+
+	// The real linter: the repo's own (.github/ci/prepare.sh and the pre-push hook's prepare step install the package in the repo's
+	// node_modules, which isn't on PATH), else a global install beside a PATH folder, else an executable on PATH. CI installs it, so there a
+	// missing linter fails the test rather than skipping the only end-to-end lint of a post; a machine without it skips. A package runs as
+	// node on its script, so a Windows checkout runs it too (#70).
+	static NodeCommand RequireLinter()
+	{
+		var linter = FindLinter("markdownlint-cli2", global::Repo.Root, Environment.GetEnvironmentVariable("PATH"),
+				Environment.GetEnvironmentVariable("PATHEXT"));
+		if (linter is not null)
+			return linter;
+		const string missing = "markdownlint-cli2 wasn't found: neither its package (a package.json in the repo's node_modules, or in a global "
+				+ "node_modules beside a PATH folder) with node on PATH, nor a markdownlint-cli2 executable on PATH";
+		if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")))
+			Assert.Fail($"{missing}. CI installs it, so the post isn't linted");
+		Assert.Skip($"{missing}, so the post isn't linted");
+		return null!;
+	}
+
+	// Lints text as post.md under the repo's markdownlint config, in tmp: the exit code, and stdout then stderr.
+	async Task<(int Exit, string Output)> Lint(NodeCommand linter, string post)
+	{
+		File.Copy(global::Repo.Path(".markdownlint-cli2.jsonc"), Path.Join(tmp, ".markdownlint-cli2.jsonc"), overwrite: true);
 		Write(Path.Join(tmp, "post.md"), post);
 
 		var start = linter.Start(":post.md");
@@ -207,7 +237,19 @@ public sealed partial class ReleasePostTests
 		var output = run.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
 		var errors = run.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
 		await run.WaitForExitAsync(TestContext.Current.CancellationToken);
-		Assert.True(run.ExitCode == 0, $"markdownlint-cli2 exited {run.ExitCode}:\n{await output}{await errors}\n\n{post}");
+		return (run.ExitCode, await output + await errors);
+	}
+
+	// Start passes the arguments after the script, or alone when the command runs itself.
+	[Theory]
+	[InlineData("node", "/m/bin.mjs", new[] { "/m/bin.mjs", ":post.md", "--x" })]
+	[InlineData("/bin/markdownlint-cli2", null, new[] { ":post.md", "--x" })]
+	public void NodeCommand_Start_PassesTheScriptThenTheArguments(string fileName, string? script, string[] expected)
+	{
+		var start = new NodeCommand(fileName, script).Start(":post.md", "--x");
+
+		Assert.Equal(fileName, start.FileName);
+		Assert.Equal(expected, start.ArgumentList);
 	}
 
 	// FindLinter over fake layouts: a node_modules/.bin or npm global folder that holds only a .cmd shim, as on Windows, a global install's
@@ -295,6 +337,19 @@ public sealed partial class ReleasePostTests
 		Assert.Equal(new NodeCommand(linter, null), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "bin")), null));
 	}
 
+	// PATH order, as FindLinter's comment says: a bare executable in an earlier folder wins over a package beside a later one.
+	[Fact]
+	public void FindLinter_ExecutableInAnEarlierPathFolderAndALaterPackage_RunsTheExecutable()
+	{
+		Directory.CreateDirectory(Path.Join(tmp, "repo"));
+		var linter = Touch("bin", "markdownlint-cli2");
+		Package(Path.Join("usr", "lib", "node_modules"));
+		Touch("usr", "bin", "node");
+
+		Assert.Equal(new NodeCommand(linter, null),
+				FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "bin"), Path.Join(tmp, "usr", "bin")), null));
+	}
+
 	[Theory]
 	[InlineData(null)]
 	[InlineData(".COM;.EXE;.BAT;.CMD")]
@@ -347,7 +402,8 @@ public sealed partial class ReleasePostTests
 
 	// The command, from the repo's node_modules, else from PATH. Null when neither has it, or when its script is found but no node is.
 	// With PATHEXT set, as on Windows, a command on PATH runs only through its package's script: the shims npm writes there, a .cmd and an
-	// extensionless shell script, can't be started without a shell.
+	// extensionless shell script, can't be started without a shell. PATH is read in order, one folder at a time, as a shell reads it: without
+	// PATHEXT, a bare executable in an earlier folder wins over a package found beside a later one. The repo's package wins over both.
 	static NodeCommand? FindLinter(string name, string root, string? path, string? pathExt)
 	{
 		var dirs = (path ?? "").Split(Path.PathSeparator).Where(Path.IsPathFullyQualified).ToList();
