@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Baseline.Tests;
 
@@ -193,7 +194,7 @@ public sealed class SecurityAuditTests : IDisposable
 		var finding = OnlyFinding(responses, "Dependabot alerts");
 		var state = Assert.Single(Assert.Single(Audit(responses), s => s.Title == "Dependabot alerts").State);
 
-		Assert.Equal($"Open alert #3: {Site}/security/dependabot/3.", finding);
+		Assert.Equal($"Open alert 3: {Site}/security/dependabot/3.", finding);
 		Assert.Equal($"1 open alert: {Site}/security.", state);
 	}
 
@@ -208,7 +209,7 @@ public sealed class SecurityAuditTests : IDisposable
 
 		var finding = OnlyFinding(responses, "Code scanning alerts");
 
-		Assert.Equal($"Open alert #5: {Site}/security/code-scanning/5.", finding);
+		Assert.Equal($"Open alert 5: {Site}/security/code-scanning/5.", finding);
 	}
 
 	[Fact]
@@ -233,7 +234,7 @@ public sealed class SecurityAuditTests : IDisposable
 
 		var section = Assert.Single(SecurityAudit.Audit(new FakeAudit(responses), Baseline(), repository), s => s.Title == "Dependabot alerts");
 
-		Assert.Equal("Open alert #3, on the repository's Security tab.", Assert.Single(section.Findings));
+		Assert.Equal("Open alert 3, on the repository's Security tab.", Assert.Single(section.Findings));
 		Assert.Equal("1 open alert, on the repository's Security tab.", Assert.Single(section.State));
 	}
 
@@ -587,7 +588,7 @@ public sealed class SecurityAuditTests : IDisposable
 		var sections = SecurityAudit.Audit(new FakeAudit(responses), baseline, Repository);
 
 		Assert.Equal(allowBoth ? [] : ["Ruleset `main-rules` has 1 bypass actor the baseline doesn't allow."], sections.SelectMany(s => s.Findings));
-		Assert.Contains("Ruleset `main-rules` (#28320511): `active`, 2 bypass actors.", sections.SelectMany(s => s.State));
+		Assert.Contains("Ruleset `main-rules` (ID `28320511`): `active`, 2 bypass actors.", sections.SelectMany(s => s.State));
 	}
 
 	[Theory]
@@ -898,7 +899,7 @@ public sealed class SecurityAuditTests : IDisposable
 
 		var report = SecurityAudit.Report(Repository, Audit(responses));
 
-		Assert.Contains("- Ruleset `x' @mpaulosky ::error::boom <b>` (#77): `active`, 1 bypass actor.\n", report);
+		Assert.Contains("- Ruleset `x' @mpaulosky ::error::boom <b>` (ID `77`): `active`, 1 bypass actor.\n", report);
 		Assert.Contains("- Ruleset `x' @mpaulosky ::error::boom <b>` has 1 bypass actor the baseline doesn't allow.\n", report);
 		Assert.DoesNotContain("\n::error::", report);
 	}
@@ -973,6 +974,33 @@ public sealed class SecurityAuditTests : IDisposable
 
 		Assert.EndsWith("... The report was cut here to fit an issue. Open alerts are on the repository's Security tab, and a run by hand prints the rest.\n", report);
 		Assert.DoesNotContain("https://", report);
+	}
+
+	// The tracking issue is public, and GitHub renders it: outside a code span, "#3" links issue or PR 3 and adds a "mentioned this" event to
+	// its timeline, and "@name" mentions an account (Mal's ruling on thread PRRT_kwDOV_wei869Xrjd). Alerts with and without a link, rulesets
+	// and a report cut to fit hold neither.
+	[Theory]
+	[InlineData(Repository, false)]
+	[InlineData("o/r\n", false)]
+	[InlineData(Repository, true)]
+	[InlineData("o/r\n", true)]
+	public void Report_AnyRun_ReferencesNoIssueAndMentionsNoOneOutsideACodeSpan(string repository, bool cut)
+	{
+		var responses = Clean();
+		responses["dependabot/alerts?state=open&per_page=100"] = Ok("""[{"number":3,"dependency":{"package":{"ecosystem":"npm","name":"p"}}},{"number":12}]""");
+		responses["code-scanning/alerts?state=open&per_page=100"] = Ok("""[{"number":5,"rule":{"id":"r"}},{"rule":{"id":"s"}}]""");
+		var sections = SecurityAudit.Audit(new FakeAudit(responses), Baseline(), repository);
+		if (cut)
+			for (var n = 0; n < 40; n++)
+				sections.Add(new($"Section {n}", [], [.. Enumerable.Range(0, 50).Select(i => $"Finding {i} of section {n}, with text to make it long enough to fill an issue body.")]));
+
+		var report = SecurityAudit.Report(repository, sections);
+
+		Assert.Contains("Ruleset `main-rules`", report);
+		Assert.Contains("Open alert", report);
+		Assert.Equal(cut, report.Contains("The report was cut here", StringComparison.Ordinal));
+		var lines = report.Split('\n').Select(line => Regex.Replace(line, "`[^`]*`", "")).ToList();
+		Assert.DoesNotContain(lines, line => Regex.IsMatch(line, @"#\d|(^|\s)@\w"));
 	}
 
 	// Track()
