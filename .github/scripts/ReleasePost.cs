@@ -576,7 +576,7 @@ static class ReleasePost
 			return null;
 		}
 		var redacted = RedactEmails(summary, pattern, out var count);
-		if (SummaryReadings(NestHeadings(SanitizeMarkdown(redacted))).Any(pattern.IsMatch))
+		if (SummaryReadings(SummaryAsWritten(redacted)).Any(pattern.IsMatch))
 		{
 			Log(log, "::warning::The AI summary still holds an email address once sanitized; writing the post without it.");
 			return null;
@@ -592,18 +592,26 @@ static class ReleasePost
 	// paragraph, as PostExcerpt's FirstParagraph reads it for the card in docs/index.html. Plain text decodes entities, drops backslash
 	// escapes and strips code spans, emphasis and links, so it can put an address together that the written text doesn't hold;
 	// check-blog-posts.sh reads only the post, so nothing else would catch it. Last, the card's excerpt itself: PostExcerpt of a post holding
-	// only this section, so the two can't drift. Shorten can cut mid-word, and an allowed address
+	// only this section (SummaryAsWritten), so the two can't drift. Shorten can cut mid-word, and an allowed address
 	// cut inside its domain can read as one pin_email fails. Html.Escape, which the card adds, writes only entities that start with "&" and end
 	// with ";", and pin_email's pattern takes neither as part of an address, so escaping can't put one together.
-	static IEnumerable<string> SummaryReadings(string section)
+	static IEnumerable<string> SummaryReadings(string post)
 	{
+		var section = Section(post, "Summary");
 		yield return section;
 		yield return SafeUnescape(section);
 		yield return PlainText(section);
 		foreach (var block in BlankLineSplit.Split(BlankCode(section)))
 			yield return PlainText(string.Join(" ", Py.SplitLines(Py.Strip(block)).Select(Py.Strip).Select(line => ListItemStart.Replace(line, "", 1))));
-		yield return PostExcerpt($"# Summary\n\n## Summary\n\n{section}\n");
+		yield return PostExcerpt(post);
 	}
+
+	// A post holding only the summary's section, written as RenderPost writes it. RenderPost runs TidyLines and BreakLiquidRaw over the whole
+	// post after the sections are put together, and TidyLines can change what the section renders: a tab it writes as "&#9;" beside a "*"
+	// lets the "*" open emphasis. So the section alone isn't what the post or its card holds. The section after it starts with a heading after
+	// a blank line, which ends every block the summary can leave open, so TidyLines reads the summary's lines here as it does in the post.
+	static string SummaryAsWritten(string summary) =>
+			BreakLiquidRaw(TidyLines($"# Summary\n\n## Summary\n\n{NestHeadings(SanitizeMarkdown(summary))}\n"));
 
 	// Post file and blog index
 
