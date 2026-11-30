@@ -74,10 +74,21 @@ public partial class EnvironmentSecretsTests
 			failures.Add($"environments: {string.Join(", ", rows.Keys.Order())}");
 		failures.AddRange(Environments.Where(environment => !rows.TryGetValue(environment.Key, out var named) || !environment.Value.Order().SequenceEqual(named))
 				.Select(environment => $"{environment.Key}'s secrets"));
-		var stated = doc;
+		var stated = ExceptionParagraph(doc);
 		failures.AddRange(Exceptions.Where(exception => !stated.Contains($"{exception.Workflow}'s `{exception.Job}` job", StringComparison.Ordinal)
 				|| !stated.Contains($"`{exception.Secret}`", StringComparison.Ordinal)).Select(exception => $"{exception.Workflow} {exception.Job}: {exception.Secret}"));
 		return failures;
+	}
+
+	// The doc's paragraph that starts "**The one exception:**", up to the blank line or heading after it. Empty when there's none.
+	static string ExceptionParagraph(string doc)
+	{
+		const string Marker = "**The one exception:**";
+		var start = doc.IndexOf(Marker, StringComparison.Ordinal);
+		if (start < 0)
+			return "";
+		var lines = doc[start..].Split('\n');
+		return string.Join("\n", lines.TakeWhile((line, index) => index == 0 || (line.Trim().Length > 0 && !line.StartsWith('#'))));
 	}
 
 	[GeneratedRegex("`(?<text>[^`]+)`")]
