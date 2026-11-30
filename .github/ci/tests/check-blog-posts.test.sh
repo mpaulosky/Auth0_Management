@@ -15,7 +15,8 @@
 #     exists when read from the post's own folder, after dropping its #anchor. A repo-root path (docs/adr/...) or an
 #     absolute one (/docs/...) fails; ../adr/... passes when the record exists. Links inside code spans and fenced
 #     blocks (``` with no other ` after it on the line, or ~~~) aren't read; links inside <code> elements are. A
-#     backslash-escaped backtick (\`) doesn't open a code span.
+#     backslash-escaped backtick (\`) doesn't open a code span. A code span can wrap onto the next lines of its
+#     paragraph; a blank line or a fence ends the paragraph, and a backtick still open there opens no span.
 #   - ADR paths: every docs/adr/NNNN-*.md a post names, linked or not, must be a record in <root>/docs/adr, as
 #     AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file (#30's post named an elided
 #     docs/adr/0004-...md).
@@ -186,6 +187,19 @@ expect_fail "a link after a span that ends in a backslash still fails" \
   "$(site span-backslash "${TICK}a\\${TICK}[y](missing.md)${TICK}")" "the link (missing.md)"
 expect_pass "a link-shaped text in a span after an escaped backslash isn't a link" \
   "$(site escaped-backslash "\\\\${TICK}[y](missing.md)${TICK}")"
+# A code span can wrap onto the next lines of its paragraph, as a PR description's prose does, so the text inside is
+# code there too. A blank line or a fence ends the paragraph, so a backtick left open before one opens no span (#51).
+expect_pass "a link-shaped call in a code span that wraps onto the next line isn't a link" \
+  "$(site span-wraps "$(printf 'Calls %shandlers[i](args)\nfor each%s in turn.' "$TICK" "$TICK")")"
+expect_pass "a link-shaped call on a code span's later line isn't a link" \
+  "$(site span-later-line "$(printf 'Calls %sx\ny\nhandlers[i](args)%s too.' "$TICK" "$TICK")")"
+expect_fail "a link after a code span that wrapped still fails" \
+  "$(site after-wrapped "$(printf 'Calls %sx\ny%s then [y](missing.md).' "$TICK" "$TICK")")" "the link (missing.md)"
+expect_fail "a backtick a blank line leaves open opens no span, so the link after it still fails" \
+  "$(site blank-ends-span "$(printf 'Calls %sx\n\nThen [y](missing.md)%s.' "$TICK" "$TICK")")" "the link (missing.md)"
+expect_fail "a backtick a fence leaves open opens no span, so the link after the fence still fails" \
+  "$(site fence-ends-span "$(printf 'Calls %sx\n%s\ncode\n%s\nThen [y](missing.md)%s.' "$TICK" "$FENCE" "$FENCE" "$TICK")")" \
+  "the link (missing.md)"
 
 # Substrings aren't the term: a post lists every file its PR changed, so a path that only holds an old script's name
 # inside a longer word passes (#31's review). The old names themselves still fail.

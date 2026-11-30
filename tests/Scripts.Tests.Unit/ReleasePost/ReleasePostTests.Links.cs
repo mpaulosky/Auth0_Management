@@ -5,8 +5,8 @@ using System.Text.RegularExpressions;
 namespace Baseline.Tests;
 
 // A post sits in docs/blogs/, but the PR text it copies writes paths from the repo root (issue #51). RepoLinks rewrites each relative link
-// check-blog-posts.sh reads, outside code, so it resolves from docs/blogs/, and keeps a docs/adr/NNNN-*.md path that names no record from
-// matching AdrLinkTests' pattern, without changing what renders.
+// outside code so it resolves from docs/blogs/. Code, a code span that wraps over lines included, is left as written. An ADR path that names
+// no record is the PR description check's to stop, while the PR is open.
 public sealed partial class ReleasePostTests
 {
 	const string RepoUrl = "https://github.com/o/r";
@@ -52,38 +52,44 @@ public sealed partial class ReleasePostTests
 			Assert.Equal("[A](../../src/A.cs)", ReleasePost.RepoLinks("[A](src/A.cs)", LinkRepo(), null));
 
 	[Theory]
-	// A path that names a record is left alone.
-	[InlineData("See " + Adr + "0015-aspire-17.md.", "See " + Adr + "0015-aspire-17.md.")]
-	// One that names none (an elided name, say) keeps its text, with entities for its slashes, which render the same.
-	[InlineData("See " + Adr + "0004-...md.", "See docs&#47;adr&#47;0004-...md.")]
-	public void RepoLinks_AdrPathInProse_MatchesNoMissingRecord(string text, string expected) =>
-			Assert.Equal(expected, ReleasePost.RepoLinks(text, LinkRepo(), RepoUrl));
+	// A code span can wrap onto the next line of its paragraph; the link-shaped text in it is code, and stays as written.
+	[InlineData("Run `[A](src/A.cs)\nnow` here.")]
+	[InlineData("Run `x\n[A](src/A.cs)` here.")]
+	[InlineData("- Run ``a ` b\n  [A](src/A.cs)`` here.")]
+	[InlineData("Run `x\ny\n[A](src/A.cs) z` here.")]
+	public void RepoLinks_LinkInACodeSpanOverLines_IsLeftAsWritten(string text) =>
+			Assert.Equal(text, ReleasePost.RepoLinks(text, LinkRepo(), RepoUrl));
 
 	[Theory]
-	[InlineData("Run `" + Adr + "0004-...md` now.")]
-	[InlineData("Run `[ADR](" + Adr + "0015-aspire-17.md)` now.")]
-	[InlineData("[x](" + Adr + "9999-missing.md)")]
-	public void RepoLinks_AdrPathOrLinkThatWouldFail_PassesAdrLinkTestsPatterns(string text)
-	{
-		var root = LinkRepo();
-		var linked = ReleasePost.RepoLinks(text, root, RepoUrl);
-		Assert.Empty(MissingAdrRecords(linked, root));
-		Assert.Empty(UnresolvedAdrLinks(linked, root));
-	}
+	// A span closes within its paragraph, so a backtick a blank line or a fence ends is literal, and the link after it is prose.
+	[InlineData("Run `x\n\n[A](src/A.cs) now.", "Run `x\n\n[A](https://github.com/o/r/blob/main/src/A.cs) now.")]
+	[InlineData("Run `x\n```\ny\n```\n[A](src/A.cs)`", "Run `x\n```\ny\n```\n[A](https://github.com/o/r/blob/main/src/A.cs)`")]
+	// A link after a span that wrapped is prose.
+	[InlineData("Run `x\ny` and [A](src/A.cs).", "Run `x\ny` and [A](https://github.com/o/r/blob/main/src/A.cs).")]
+	// An escaped backtick opens no span.
+	[InlineData("A \\` and [A](src/A.cs) `x`", "A \\` and [A](https://github.com/o/r/blob/main/src/A.cs) `x`")]
+	public void RepoLinks_LinkOutsideACodeSpan_IsRelinked(string text, string expected) =>
+			Assert.Equal(expected, ReleasePost.RepoLinks(text, LinkRepo(), RepoUrl));
 
+	// A link to an ADR that isn't a record links where it would be on GitHub; the PR description check stops the name before the merge.
 	[Fact]
-	public void RepoLinks_CodeSpanThatWouldFail_RendersItsTextAsCodeHtml()
-	{
-		var linked = ReleasePost.RepoLinks("Run `" + Adr + "0004-...md` now.", LinkRepo(), RepoUrl);
-		Assert.Equal($"Run {ReleasePost.CodeHtml("" + Adr + "0004-...md")} now.", linked);
-	}
+	public void RepoLinks_LinkToAMissingAdr_LinksTheFileOnGitHub() =>
+			Assert.Equal("[x](https://github.com/o/r/blob/main/" + Adr + "9999-missing.md)",
+					ReleasePost.RepoLinks("[x](" + Adr + "9999-missing.md)", LinkRepo(), RepoUrl));
 
-	// What #31's and #40's descriptions held, which failed check-blog-posts.sh.
+	// ADR paths outside links are the PR text's own words, left as written.
+	[Theory]
+	[InlineData("See " + Adr + "0015-aspire-17.md.")]
+	[InlineData("Run `" + Adr + "0004-target-net-11.md` now.")]
+	public void RepoLinks_AdrPathOutsideALink_IsLeftAsWritten(string text) =>
+			Assert.Equal(text, ReleasePost.RepoLinks(text, LinkRepo(), RepoUrl));
+
+	// What #40's description held, which failed check-blog-posts.sh, with a link to code that wraps over two lines.
 	const string BrokenLinksBody = "[ADR 0015](" + Adr + "0015-aspire-17.md) says so, and [the code](src/A.cs) does it.\n\n"
-			+ "#30 merged a post that names an elided `" + Adr + "0004-...md`, and " + Adr + "0004-...md in prose too.";
+			+ "It runs `handlers[i](args) for each\nhandler`, as " + Adr + "0004-target-net-11.md says.";
 
 	[Fact]
-	public void WritePost_RepoRelativeLinksAndElidedAdrPaths_PassesTheBlogPostCheck()
+	public void WritePost_RepoRelativeLinks_PassesTheBlogPostCheck()
 	{
 		var root = LinkRepo();
 		var gh = new FakeGitHub();
@@ -92,13 +98,15 @@ public sealed partial class ReleasePostTests
 		var post = Directory.GetFiles(Path.Join(root, "docs", "blogs"), "*-pr-42-*.md").Single();
 		var text = Read(post);
 		Assert.Contains("[ADR 0015](../adr/0015-aspire-17.md)", text);
+		Assert.Contains($"[the code](https://github.com/{Repo}/blob/main/src/A.cs)", text);
+		Assert.Contains("`handlers[i](args) for each\nhandler`", text);
 		Assert.Empty(MissingAdrRecords(text, root));
 		Assert.Empty(UnresolvedAdrLinks(text, root));
 		Assert.Empty(UnresolvedLinks(text, Path.Join(root, "docs", "blogs")));
 	}
 
 	[Fact]
-	public async Task WritePost_RepoRelativeLinksAndElidedAdrPaths_PassesCheckBlogPostsSh()
+	public async Task WritePost_RepoRelativeLinks_PassesCheckBlogPostsSh()
 	{
 		var root = LinkRepo();
 		File.Delete(Path.Join(root, "docs", "blogs", "2026-01-01-pr-1-older.md"));
