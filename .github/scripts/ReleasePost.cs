@@ -1607,13 +1607,17 @@ static class ReleasePost
 	// text[paragraph]. Each later line continues that paragraph, so it starts with the quote markers of the paragraph's first line (or,
 	// lazily, fewer of them), then indentation. The span's own first line can be a lazy one, without the markers, so they're read from the
 	// paragraph's first line. Only those markers are stripped, each with its optional space, then the indentation; a ">" left after that is
-	// span text.
+	// span text. A lazy line, one without all of the paragraph's containers, keeps its indentation, as GitHub renders it.
 	static string SpanText(string text, int paragraph, string content)
 	{
 		var lineStart = paragraph == 0 ? 0 : text.LastIndexOf('\n', paragraph - 1) + 1;
 		var containers = Containers(text[lineStart..AfterContainers(text, lineStart)]);
 		var lines = content.Split('\n');
-		return string.Join(" ", lines.Take(1).Concat(lines.Skip(1).Select(line => From(line, AfterQuoteMarkers(line, containers)).TrimStart(' ', '\t'))));
+		return string.Join(" ", lines.Take(1).Concat(lines.Skip(1).Select(line =>
+		{
+			var (pos, lazy) = AfterQuoteMarkers(line, containers);
+			return lazy ? From(line, pos) : From(line, pos).TrimStart(' ', '\t');
+		})));
 	}
 
 	// The container markers a line starts with, in order: for each, whether it's a quote marker, and for a list item marker the columns its
@@ -1660,8 +1664,9 @@ static class ReleasePost
 
 	// Where a later line of the paragraph starts once the paragraph's quote markers, and each one's optional space, are skipped. A quote
 	// marker may follow up to 3 columns of indentation, past the content columns of the list items before it; one further out, or a line
-	// without it (a lazy continuation), ends the markers there.
-	static int AfterQuoteMarkers(string line, List<(bool Quote, int Width)> containers)
+	// without it (a lazy continuation), ends the markers there. Lazy is true when the line lacks a quote marker, or the indentation the list
+	// items after the last one it has need.
+	static (int Pos, bool Lazy) AfterQuoteMarkers(string line, List<(bool Quote, int Width)> containers)
 	{
 		var pos = 0;
 		var column = 0;
@@ -1676,7 +1681,7 @@ static class ReleasePost
 			var at = SpacesOrTabsEnd(line, pos);
 			var atColumn = Column(line, column, pos, at);
 			if (at == line.Length || line[at] != '>' || atColumn - column > allowed + 3)
-				break;
+				return (pos, true);
 			pos = at + 1;
 			column = atColumn + 1;
 			if (pos < line.Length && line[pos] == ' ')
@@ -1686,7 +1691,7 @@ static class ReleasePost
 			}
 			allowed = 0;
 		}
-		return pos;
+		return (pos, Column(line, column, pos, SpacesOrTabsEnd(line, pos)) - column < allowed);
 	}
 
 	// A single line of untrusted text, such as a PR title or commit subject, made safe to publish. It's rendered in a heading, table cell or
