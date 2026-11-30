@@ -51,10 +51,14 @@ jobs:
           echo "Reason: $REASON"
       - name: .NET code metrics
         id: dotnet-code-metrics
-        # Pinned to a commit, but the pin doesn't fix what runs: the action is
-        # a Dockerfile built FROM mcr.microsoft.com/dotnet/sdk:6.0, a floating
-        # tag. build is safe to run it because it holds no secret and keeps no
-        # credential, not because of the pin.
+        # Pinned to a commit, but the pin doesn't fix what runs: the action's
+        # Dockerfile builds FROM mcr.microsoft.com/dotnet/sdk:6.0, a floating
+        # tag. build holds no repository secret, but as a Docker action it
+        # still gets the job's Actions runtime token (it can save cache entries
+        # and upload artifacts) and the runner's docker socket. That's why
+        # build exports only updated, publish checks the artifact, and
+        # RELEASE_PR_PAT is in a separate job. The remaining cache-poisoning
+        # exposure is #96.
         uses: dotnet/samples/github-actions/DotNet.GitHubAction@acb39ceb13f910ae0f8f6298059c59102b749c41  # main as of 2026-09-26
         env:
           GREETINGS: "Hello, .NET developers!"
@@ -133,8 +137,9 @@ jobs:
           # [skip-release]: a metrics refresh isn't a release. A fixed title in
           # the commit format, which the required PR title check enforces, and
           # a fixed body that links this run: the PAT opens the PR, so none of
-          # the third-party action's text goes into it. The run's log and
-          # CODE_METRICS.md in the diff show the metrics.
+          # the third-party action's text goes into its title or body.
+          # CODE_METRICS.md, the PR's diff, is the action's output: the checks
+          # of its shape and size above are what limit it.
           title: "docs: Update code metrics [skip-release]"
           body: "Updates CODE_METRICS.md from a run of the .NET code metrics workflow: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           commit-message: "docs: Update code metrics"
