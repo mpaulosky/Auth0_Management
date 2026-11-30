@@ -23,6 +23,44 @@ public partial class EnvironmentSecretsTests
 		["security-audit"] = ["SECURITY_AUDIT_TOKEN"],
 	};
 
+	// The reads no environment holds a secret for, each a stated exception (#52). ANTHROPIC_API_KEY isn't set anywhere: the blog posts still
+	// read it until #52's PR B moves the summary to CLAUDE_CODE_OAUTH_TOKEN, deletes these reads and this list's rows.
+	static readonly (string Workflow, string Job, string Secret)[] Exceptions =
+	[
+		("release.yml", "docs", "ANTHROPIC_API_KEY"),
+		("backfill-blog-posts.yml", "backfill", "ANTHROPIC_API_KEY"),
+	];
+
+	public static TheoryData<string, string, string> Excepted => [.. Exceptions];
+
+	// An exception is for a secret the job still reads and its environment doesn't hold, so once PR B deletes the read, its row has to go too.
+	[Theory]
+	[MemberData(nameof(Excepted))]
+	public void Exception_IsReadByItsJob_AndHeldByNoEnvironment(string workflow, string job, string secret)
+	{
+		var body = Assert.Single(Jobs(workflow), each => each.Id == job).Body;
+
+		Assert.Contains(secret, Secrets(body));
+		Assert.DoesNotContain(Environments, environment => environment.Value.Contains(secret));
+	}
+
+	// docs/SECRETS.md's table is the owner's copy of the map, and the exceptions are stated there too.
+	[Fact]
+	public void SecretsDoc_TableAndExceptions_MatchTheTests()
+	{
+		var doc = File.ReadAllText(Repo.Path("docs", "SECRETS.md"));
+		var rows = doc.Split('\n').Where(line => line.StartsWith("| `", StringComparison.Ordinal)).Select(line => line.Split('|'))
+				.ToDictionary(cells => Code().Match(cells[1]).Groups["text"].Value, cells => Code().Matches(cells[3]).Select(match => match.Groups["text"].Value).Order());
+
+		Assert.Equal(Environments.Keys.Order(), rows.Keys.Order());
+		Assert.All(Environments, environment => Assert.Equal(environment.Value.Order(), rows[environment.Key]));
+		Assert.All(Exceptions, exception => Assert.Contains($"{exception.Workflow}'s `{exception.Job}` job", doc, StringComparison.Ordinal));
+		Assert.All(Exceptions, exception => Assert.Contains($"`{exception.Secret}`", doc, StringComparison.Ordinal));
+	}
+
+	[GeneratedRegex("`(?<text>[^`]+)`")]
+	private static partial Regex Code();
+
 	[GeneratedRegex(@"secrets\.(?<name>[A-Za-z_][A-Za-z0-9_]*)")]
 	private static partial Regex SecretReference();
 
@@ -33,12 +71,17 @@ public partial class EnvironmentSecretsTests
 	[GeneratedRegex(@"\bsecrets\b(?!\.[A-Za-z_])")]
 	private static partial Regex OtherSecretsRead();
 
-	static IEnumerable<string> Workflows => Directory.GetFiles(Repo.Path(".github", "workflows"), "*.yml").Select(Path.GetFileName).Order()!;
+	static IEnumerable<string> Workflows => WorkflowsIn(Repo.Path(".github", "workflows"));
 
-	static YamlMappingNode Root(string workflow)
+	// The workflow files in the folder, by name.
+	static IEnumerable<string> WorkflowsIn(string folder) => Directory.GetFiles(folder, "*.yml").Select(Path.GetFileName).Order()!;
+
+	static YamlMappingNode Root(string workflow) => Parse(Repo.Workflow(workflow));
+
+	static YamlMappingNode Parse(string text)
 	{
 		var yaml = new YamlStream();
-		yaml.Load(new StringReader(Repo.Workflow(workflow)));
+		yaml.Load(new StringReader(text));
 		return (YamlMappingNode)yaml.Documents[0].RootNode;
 	}
 
@@ -54,8 +97,10 @@ public partial class EnvironmentSecretsTests
 		_ => [],
 	};
 
-	static IEnumerable<(string Id, YamlMappingNode Body)> Jobs(string workflow) =>
-			Child(Root(workflow), "jobs") is YamlMappingNode jobs
+	static IEnumerable<(string Id, YamlMappingNode Body)> Jobs(string workflow) => Jobs(Root(workflow));
+
+	static IEnumerable<(string Id, YamlMappingNode Body)> Jobs(YamlMappingNode root) =>
+			Child(root, "jobs") is YamlMappingNode jobs
 					? jobs.Children.Select(job => (((YamlScalarNode)job.Key).Value!, (YamlMappingNode)job.Value))
 					: [];
 
@@ -73,34 +118,30 @@ public partial class EnvironmentSecretsTests
 	};
 
 	[Fact]
-	public void EverySecretAJobNames_IsHeldByTheJobsEnvironment()
+	public void EverySecretAJobNames_IsHeldByTheJobsEnvironment() => Assert.Empty(Workflows.SelectMany(workflow => HeldFailures(workflow, Root(workflow))));
+
+	// Each secret the workflow reads that its job's environment doesn't hold, or that it reads outside any job.
+	static IEnumerable<string> HeldFailures(string workflow, YamlMappingNode root)
 	{
-		var failures = new List<string>();
-		foreach (var workflow in Workflows)
+		// Outside the jobs (the workflow's env, its on: block), no environment applies at all.
+		var outside = Secrets(new YamlMappingNode(root.Children.Where(pair => ((YamlScalarNode)pair.Key).Value != "jobs")));
+		foreach (var secret in outside)
+			yield return $"{workflow}: {secret} is read outside any job";
+
+		foreach (var (id, job) in Jobs(root))
 		{
-			// Outside the jobs (the workflow's env, its on: block), no environment applies at all.
-			var root = Root(workflow);
-			var outside = Secrets(new YamlMappingNode(root.Children.Where(pair => ((YamlScalarNode)pair.Key).Value != "jobs")));
-			failures.AddRange(outside.Select(secret => $"{workflow}: {secret} is read outside any job"));
-
-			foreach (var (id, job) in Jobs(workflow))
+			var secrets = Secrets(job);
+			if (secrets.Count == 0)
+				continue;
+			var environment = EnvironmentOf(job);
+			if (environment is null || !Environments.TryGetValue(environment, out var held))
 			{
-				var secrets = Secrets(job);
-				if (secrets.Count == 0)
-				{
-					continue;
-				}
-				var environment = EnvironmentOf(job);
-				if (environment is null || !Environments.TryGetValue(environment, out var held))
-				{
-					failures.Add($"{workflow} {id}: reads {string.Join(", ", secrets)} in environment '{environment ?? "(none)"}'");
-					continue;
-				}
-				failures.AddRange(secrets.Where(secret => !held.Contains(secret)).Select(secret => $"{workflow} {id}: {environment} doesn't hold {secret}"));
+				yield return $"{workflow} {id}: reads {string.Join(", ", secrets)} in environment '{environment ?? "(none)"}'";
+				continue;
 			}
+			foreach (var secret in secrets.Where(secret => !held.Contains(secret)))
+				yield return $"{workflow} {id}: {environment} doesn't hold {secret}";
 		}
-
-		Assert.Empty(failures);
 	}
 
 	[Fact]
@@ -125,17 +166,69 @@ public partial class EnvironmentSecretsTests
 	// A secret reached only through secrets.NAME is one the tests above can see. secrets['NAME'], toJSON(secrets) or a reusable workflow's
 	// `secrets: inherit` would hand a job secrets no line names.
 	[Fact]
-	public void EverySecret_IsReadAsSecretsDotName()
-	{
-		var failures = new List<string>();
-		foreach (var workflow in Workflows)
-		{
-			var expressions = Scalars(Root(workflow)).SelectMany(value => Expression().Matches(value)).Select(match => match.Groups["body"].Value);
-			failures.AddRange(expressions.Where(body => OtherSecretsRead().IsMatch(body)).Select(body => $"{workflow}: ${{{{{body}}}}}"));
-			failures.AddRange(Jobs(workflow).Where(job => Child(job.Body, "secrets") is not null).Select(job => $"{workflow} {job.Id}: passes secrets on"));
-		}
+	public void EverySecret_IsReadAsSecretsDotName() => Assert.Empty(Workflows.SelectMany(workflow => ReadFailures(workflow, Root(workflow))));
 
-		Assert.Empty(failures);
+	// Each read of the secrets context the tests above can't see.
+	static IEnumerable<string> ReadFailures(string workflow, YamlMappingNode root)
+	{
+		var expressions = Scalars(root).SelectMany(value => Expression().Matches(value)).Select(match => match.Groups["body"].Value);
+		return expressions.Where(body => OtherSecretsRead().IsMatch(body)).Select(body => $"{workflow}: ${{{{{body}}}}}")
+				.Concat(Jobs(root).Where(job => Child(job.Body, "secrets") is not null).Select(job => $"{workflow} {job.Id}: passes secrets on"));
+	}
+
+	// Expression contexts and property names are case-insensitive, so GitHub reads SECRETS.RELEASE_PR_PAT and secrets.release_pr_pat as
+	// secrets.RELEASE_PR_PAT (Mal's and River's reviews of #81). A planted workflow shows the checks above see each form.
+	static string Planted(string environment, string expression) => $$$"""
+			on: push
+			jobs:
+			  j:
+			    runs-on: ubuntu-latest{{{(environment == "" ? "" : $"\n    environment: {environment}")}}}
+			    steps:
+			      - run: echo "$X"
+			        env:
+			          X: ${{ {{{expression}}} }}
+			""";
+
+	[Theory]
+	[InlineData("", "SECRETS.RELEASE_PR_PAT")]
+	[InlineData("", "Secrets.TEST_ENV")]
+	[InlineData("review", "secrets.Release_Pr_Pat")]
+	[InlineData("ci", "SECRETS.CLAUDE_CODE_OAUTH_TOKEN")]
+	public void HeldFailures_SecretNamedInAnyCase_IsSeen(string environment, string expression) =>
+			Assert.NotEmpty(HeldFailures("planted.yml", Parse(Planted(environment, expression))));
+
+	[Theory]
+	[InlineData("", "secrets.github_token")]
+	[InlineData("", "SECRETS.GITHUB_TOKEN")]
+	[InlineData("release", "secrets.release_pr_pat")]
+	[InlineData("ci", "Secrets.Test_Env")]
+	public void HeldFailures_SecretItsEnvironmentHoldsInAnyCase_PassesAsGitHubReadsIt(string environment, string expression) =>
+			Assert.Empty(HeldFailures("planted.yml", Parse(Planted(environment, expression))));
+
+	[Theory]
+	[InlineData("SECRETS['TEST_ENV']")]
+	[InlineData("toJSON(Secrets)")]
+	[InlineData("SECRETS")]
+	public void ReadFailures_SecretsContextReadOtherwiseInAnyCase_IsSeen(string expression) =>
+			Assert.NotEmpty(ReadFailures("planted.yml", Parse(Planted("ci", expression))));
+
+	// GitHub runs a workflow file ending in .yaml as it does one ending in .yml.
+	[Fact]
+	public void WorkflowsIn_AFolderWithBothEndings_ListsBoth()
+	{
+		var folder = Directory.CreateTempSubdirectory("environment-secrets.").FullName;
+		try
+		{
+			File.WriteAllText(Path.Join(folder, "a.yml"), "");
+			File.WriteAllText(Path.Join(folder, "b.yaml"), "");
+			File.WriteAllText(Path.Join(folder, "c.txt"), "");
+
+			Assert.Equal(["a.yml", "b.yaml"], WorkflowsIn(folder));
+		}
+		finally
+		{
+			Directory.Delete(folder, true);
+		}
 	}
 
 	// The jobs that hold a secret, each in its environment. A job that stops reading its secret, or a new job that starts, shows up here too.
