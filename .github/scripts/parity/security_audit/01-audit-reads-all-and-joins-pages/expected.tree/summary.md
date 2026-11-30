@@ -7,12 +7,12 @@
 
 Findings:
 
-- Open alert #1: `low` `npm/a` (`GHSA-1`) in `p.lock`.
-- Open alert #2: `high` `npm/b` (`GHSA-2`) in `p.lock`.
+- Open alert #1: https://github.com/o/r/security/dependabot/1.
+- Open alert #2: https://github.com/o/r/security/dependabot/2.
 
 State:
 
-- 2 open alerts.
+- 2 open alerts: https://github.com/o/r/security.
 
 ## Code scanning alerts
 

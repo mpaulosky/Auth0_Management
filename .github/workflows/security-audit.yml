@@ -23,7 +23,11 @@ name: Security audit
 # The audit never reads a field that can hold a secret (a webhook's URL and
 # secret, a deploy key's key) and lists secrets by name only. Its step log
 # holds counts and section titles; the report is in the run's summary and
-# the issue.
+# the issue, which are public on this public repository: anyone can read the
+# issue, and anyone signed in the summary. So the report holds the settings
+# findings and counts, never an alert's details or the admin-only inventory:
+# an open alert is its number and a link to it, and bypass actors, deploy
+# keys, webhooks and secret names outside the baseline are counted.
 
 "on":
   schedule:

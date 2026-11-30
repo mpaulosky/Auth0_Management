@@ -5,6 +5,11 @@
 // can't end the span, mention anyone or start a line of its own. It never reads a field that can hold a secret: a webhook's config (its URL
 // and secret), a deploy key's key, or a secret's value, which the API doesn't return anyway. An endpoint it can't read is a finding,
 // never a pass.
+//
+// The report is public on a public repository: anyone can read the tracking issue, and anyone signed in to GitHub the run's summary, which
+// GitHub can't redact short of deleting the run. results.json, the summary and the issue all hold the same lines, so the lines hold only the
+// settings findings, the endpoints it couldn't read, and counts: an open alert is its number and a link to it built from --repo, and bypass
+// actors, deploy keys, webhooks and secret names outside the baseline are counted. GitHub shows the details to those with access.
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
@@ -203,45 +208,64 @@ static class SecurityAudit
 
 	static string Count(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
 
+	// An owner and a repository name as GitHub allows them, so a link built from them points at the repository and can't hold Markdown.
+	static readonly Regex OwnerAndName = new(@"^[A-Za-z0-9-]+/(?!\.+$)[A-Za-z0-9._-]+$");
+
+	// The repository's page, built from --repo, or null when that isn't an owner and a name. A link in the report is only ever built from this,
+	// never taken from the API.
+	static string? Site(string repository) => OwnerAndName.IsMatch(repository) ? $"https://github.com/{repository}" : null;
+
+	// ": {page}" for a page of the repository, or "" when there's no link to build.
+	static string Link(string? site, string page) => site is null ? "" : $": {site}{page}";
+
 	// The audit, when there's no token to make it with: the missing secret is the one finding.
 	public static List<AuditSection> NoToken() =>
 	[
 		new("Audit token", [], ["GH_TOKEN is empty, so nothing was read. Set the SECURITY_AUDIT_TOKEN secret in the security-audit environment (see .github/workflows/security-audit.yml)."]),
 	];
 
-	// Each section's state and findings: the origin read through gh, against baseline (.github/security-audit.json's JSON).
+	// Each section's state and findings: the origin read through gh, against baseline (.github/security-audit.json's JSON). repository is
+	// --repo, which the report's links are built from.
+	//
+	// The lines are the report, and the report is public on a public repository: anyone can read the tracking issue, and anyone signed in the
+	// run's summary. So they hold the settings, which are what the audit is for, and counts, never what GitHub shows only to those with access:
+	// an alert's package, advisory, rule or place, a bypass actor, a deploy key or webhook, or a secret name the baseline doesn't list.
 	public static List<AuditSection> Audit(IAuditGitHub gh, JsonNode baseline, string repository)
 	{
-		_ = repository;
+		var site = Site(repository);
 		var branch = Text(baseline, "branch") ?? "main";
 		// Read once: the environments' branch policies and their secrets' names both come from it.
 		var environments = gh.Get("environments?per_page=100");
 		return
 		[
-			Alerts(gh, "Dependabot alerts", "dependabot/alerts?state=open&per_page=100", "Dependabot alerts: read", alert =>
-					$"Open alert #{Number(alert, "number")}: {Code(Text(Field(alert, "security_advisory"), "severity") ?? "unknown")} " +
-					$"{Code($"{Text(Field(alert, "dependency", "package"), "ecosystem")}/{Text(Field(alert, "dependency", "package"), "name")}")} " +
-					$"({Code(Text(Field(alert, "security_advisory"), "ghsa_id"))}) in {Code(Text(Field(alert, "dependency"), "manifest_path"))}."),
-			Alerts(gh, "Code scanning alerts", "code-scanning/alerts?state=open&per_page=100", "Code scanning alerts: read", alert =>
-					$"Open alert #{Number(alert, "number")}: {Code(Text(Field(alert, "rule"), "security_severity_level") ?? Text(Field(alert, "rule"), "severity") ?? "unknown")} " +
-					$"{Code(Text(Field(alert, "rule"), "id"))} from {Code(Text(Field(alert, "tool"), "name"))} at " +
-					$"{Code($"{Text(Field(alert, "most_recent_instance", "location"), "path")}:{Number(Field(alert, "most_recent_instance", "location"), "start_line")}")}."),
+			Alerts(gh, "Dependabot alerts", "dependabot/alerts?state=open&per_page=100", "Dependabot alerts: read", "dependabot", site),
+			Alerts(gh, "Code scanning alerts", "code-scanning/alerts?state=open&per_page=100", "Code scanning alerts: read", "code-scanning", site),
 			SecretScanning(gh, baseline),
 			Branch(gh, baseline, branch),
 			Actions(gh, Field(baseline, "actions")),
 			Environments(gh, environments, Field(baseline, "environments")),
-			KeysAndHooks(gh, baseline),
+			KeysAndHooks(gh, baseline, site),
 			SecretNames(gh, Field(baseline, "secrets"), environments),
 		];
 	}
 
-	static AuditSection Alerts(IAuditGitHub gh, string title, string path, string permission, Func<JsonNode?, string> describe)
+	// Each open alert is its number and a link to it on the Security tab (security/{kind}/{number}), built from the repository, not read from
+	// html_url. GitHub shows the alert itself only to those who may see it.
+	static AuditSection Alerts(IAuditGitHub gh, string title, string path, string permission, string kind, string? site)
 	{
 		var response = gh.Get(path, list: true);
 		if (response.Status != 200)
 			return new(title, [], [Unread($"the open {title.ToLowerInvariant()}", response, permission)]);
 		var alerts = Items(response.Body);
-		return new(title, [alerts.Count == 0 ? "No open alerts." : $"{Count(alerts.Count, "open alert", "open alerts")}."], [.. alerts.Select(describe)]);
+		var tab = site is null ? ", on the repository's Security tab" : $": {site}/security";
+		string Describe(JsonNode? alert) => (Number(alert, "number"), site) switch
+		{
+			({ } number, { }) => $"Open alert #{number}: {site}/security/{kind}/{number}.",
+			({ } number, null) => $"Open alert #{number}, on the repository's Security tab.",
+			(null, { }) => $"An open alert with no number: {site}/security/{kind}.",
+			(null, null) => "An open alert with no number, on the repository's Security tab.",
+		};
+		return new(title, [alerts.Count == 0 ? "No open alerts." : $"{Count(alerts.Count, "open alert", "open alerts")}{tab}."], [.. alerts.Select(Describe)]);
 	}
 
 	static AuditSection SecretScanning(IAuditGitHub gh, JsonNode baseline)
@@ -314,12 +338,10 @@ static class SecurityAudit
 				continue;
 			}
 			state.Add($"Ruleset {Code(name)} (#{id}): {Code(enforcement)}, {Count(actors.Count, "bypass actor", "bypass actors")}.");
-			foreach (var actor in actors)
-			{
-				var key = $"{Text(actor, "actor_type")}:{Number(actor, "actor_id")}";
-				if (!allowed.Contains(key))
-					findings.Add($"Ruleset {Code(name)} lets {Code(key)} bypass it ({Code(Text(actor, "bypass_mode") ?? "unknown mode")}).");
-			}
+			// Who may bypass a ruleset is admin-only, and names the account to go after: only how many the baseline doesn't allow is reported.
+			var unlisted = actors.Count(actor => !allowed.Contains($"{Text(actor, "actor_type")}:{Number(actor, "actor_id")}"));
+			if (unlisted > 0)
+				findings.Add($"Ruleset {Code(name)} has {Count(unlisted, "bypass actor", "bypass actors")} the baseline doesn't allow.");
 		}
 		return new(title, state, findings);
 	}
@@ -513,7 +535,9 @@ static class SecurityAudit
 		return new(title, state, findings);
 	}
 
-	static AuditSection KeysAndHooks(IAuditGitHub gh, JsonNode baseline)
+	// Deploy keys and webhooks are admin-only, and their titles, ids, dates, names and events tell which outside systems the repository
+	// trusts. They are counted, with a link to the settings page that lists them.
+	static AuditSection KeysAndHooks(IAuditGitHub gh, JsonNode baseline, string? site)
 	{
 		const string title = "Deploy keys and webhooks";
 		List<string> state = [], findings = [];
@@ -527,17 +551,12 @@ static class SecurityAudit
 			var listed = Items(keys.Body);
 			state.Add(listed.Count == 0 ? "No deploy keys." : $"{Count(listed.Count, "deploy key", "deploy keys")}.");
 			// The key itself is never read.
-			foreach (var key in listed)
-			{
-				var name = Text(key, "title");
-				var readOnly = Flag(key, "read_only") == true;
-				var described = $"Deploy key {Code(name)} (#{Number(key, "id")}, {(readOnly ? "read-only" : "read and write")}, added {Code(Text(key, "created_at") ?? "unknown")})";
-				state.Add($"{described}.");
-				if (!allowed.Contains(name ?? ""))
-					findings.Add($"{described} isn't in the baseline.");
-				if (!readOnly)
-					findings.Add($"Deploy key {Code(name)} (#{Number(key, "id")}) can write to the repository.");
-			}
+			var unlisted = listed.Count(key => !allowed.Contains(Text(key, "title") ?? ""));
+			var writable = listed.Count(key => Flag(key, "read_only") != true);
+			if (unlisted > 0)
+				findings.Add($"{Count(unlisted, "deploy key isn't", "deploy keys aren't")} in the baseline{Link(site, "/settings/keys")}.");
+			if (writable > 0)
+				findings.Add($"{Count(writable, "deploy key", "deploy keys")} can write to the repository{Link(site, "/settings/keys")}.");
 		}
 
 		var hooks = gh.Get("hooks?per_page=100", list: true);
@@ -549,16 +568,12 @@ static class SecurityAudit
 			var listed = Items(hooks.Body);
 			state.Add(listed.Count == 0 ? "No webhooks." : $"{Count(listed.Count, "webhook", "webhooks")}.");
 			// Only config.insecure_ssl is read: config's url and secret can hold a credential.
-			foreach (var hook in listed)
-			{
-				var id = Number(hook, "id");
-				var described = $"Webhook #{id} ({Code(Text(hook, "name"))}, {(Flag(hook, "active") == true ? "active" : "inactive")}, events {Code(string.Join(", ", Strings(Field(hook, "events"))))})";
-				state.Add($"{described}.");
-				if (id is not { } known || !allowed.Contains(known))
-					findings.Add($"{described} isn't in the baseline.");
-				if (Text(Field(hook, "config"), "insecure_ssl") == "1")
-					findings.Add($"Webhook #{id} skips TLS certificate checks (insecure_ssl is 1).");
-			}
+			var unlisted = listed.Count(hook => Number(hook, "id") is not { } id || !allowed.Contains(id));
+			var insecure = listed.Count(hook => Text(Field(hook, "config"), "insecure_ssl") == "1");
+			if (unlisted > 0)
+				findings.Add($"{Count(unlisted, "webhook isn't", "webhooks aren't")} in the baseline{Link(site, "/settings/hooks")}.");
+			if (insecure > 0)
+				findings.Add($"{Count(insecure, "webhook skips", "webhooks skip")} TLS certificate checks (insecure_ssl is 1){Link(site, "/settings/hooks")}.");
 		}
 		return new(title, state, findings);
 	}
@@ -576,11 +591,16 @@ static class SecurityAudit
 				findings.Add(Unread($"the {label} secrets' names", response, permission));
 				return;
 			}
-			// Only each secret's name is read.
+			// Only each secret's name is read. A name in the baseline is public already, in .github/security-audit.json and the workflows; one
+			// outside it can name a provider or an integration, so it is only counted.
 			var names = Items(Field(response.Body, "secrets")).Select(secret => Text(secret, "name")).OfType<string>().ToList();
-			state.Add($"{label} secrets: {(names.Count == 0 ? "none" : string.Join(", ", names.Select(Code)))}.");
-			foreach (var name in names.Where(name => !expected.Contains(name)))
-				findings.Add($"{label} secret {Code(name)} isn't in the baseline.");
+			var unlisted = names.Count(name => !expected.Contains(name));
+			List<string> shown = [.. names.Where(expected.Contains).Select(Code)];
+			if (unlisted > 0)
+				shown.Add($"{Count(unlisted, "other", "others")}, not in the baseline");
+			state.Add($"{label} secrets: {(shown.Count == 0 ? "none" : string.Join(", ", shown))}.");
+			if (unlisted > 0)
+				findings.Add($"{Count(unlisted, $"{label} secret isn't", $"{label} secrets aren't")} in the baseline.");
 			if (expected.Where(name => !names.Contains(name)).ToList() is { Count: > 0 } unset)
 				state.Add($"{label} secrets in the baseline but not set: {string.Join(", ", unset.Select(Code))}.");
 		}
@@ -631,7 +651,9 @@ static class SecurityAudit
 		if (text.Length <= MaxBody)
 			return text.ToString();
 		var cut = text.ToString(0, MaxBody).LastIndexOf('\n');
-		return text.ToString(0, cut + 1) + "\n... The report was cut here to fit an issue. The run's results file holds all of it.\n";
+		// The run's results file isn't uploaded, so the rest is where those who may see it can look.
+		var tab = Site(repository) is { } site ? $"on the Security tab, {site}/security," : "on the repository's Security tab,";
+		return text.ToString(0, cut + 1) + $"\n... The report was cut here to fit an issue. Open alerts are {tab} and a run by hand prints the rest.\n";
 	}
 
 	static void Lines(StringBuilder text, List<string> lines)

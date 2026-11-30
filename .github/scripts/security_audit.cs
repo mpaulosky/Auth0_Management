@@ -18,6 +18,10 @@
 // Markdown report to --report, and prints only counts and section titles. An endpoint it can't read is a finding. GH_TOKEN set but empty
 // (the secret isn't set) is one finding that names the secret; GH_TOKEN unset uses gh's own login, for a run by hand.
 //
+// The report is public on a public repository: anyone can read the issue, and anyone signed in to GitHub the run's summary. So it holds the
+// settings findings and counts, never an alert's details, a bypass actor, a deploy key, a webhook or a secret name outside the baseline:
+// an open alert is its number and a link to it, built from --repo.
+//
 // --track reads RESULTS, with the job's GITHUB_TOKEN in GH_TOKEN, and opens or updates the one open issue titled "Security audit: findings"
 // that github-actions[bot] opened with the squad:river label when there are findings, or comments on it and closes it when there are none.
 //
