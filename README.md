@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.22](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.22) | 2026-11-30 | fix(ci): Harden the workflows, pins and .gitignore from River's audit | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-50-fix-ci-harden-the-workflows-pins-and-gitignore-from-river-s-audit.md) |
 | [v0.0.21](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.21) | 2026-11-30 | fix(ci): Run Lint Markdown's markdownlint check before the blog push | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-47-fix-ci-run-lint-markdown-s-markdownlint-check-before-the-blog-push.md) |
 | [v0.0.20](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.20) | 2026-11-29 | chore: Remove the Dependabot Aspire major-update ignore now that Aspire 17 is in | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-34-chore-remove-the-dependabot-aspire-major-update-ignore-now-that-aspire-17-is-in.md) |
 | [v0.0.19](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.19) | 2026-11-29 | fix(ci): Run the slow shell suites in their own jobs | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-46-fix-ci-run-the-slow-shell-suites-in-their-own-jobs.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.15](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.15) | 2026-11-29 | fix: Make every tracked path checkable-out on Windows | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-39-fix-make-every-tracked-path-checkable-out-on-windows.md) |
 | [v0.0.14](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.14) | 2026-11-29 | fix: Don't let an escaped backtick open a code span in the blog check | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-41-fix-don-t-let-an-escaped-backtick-open-a-code-span-in-the-blog-check.md) |
 | [v0.0.13](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.13) | 2026-11-29 | fix: Stop the blog-post check flagging code and substrings | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-38-fix-stop-the-blog-post-check-flagging-code-and-substrings.md) |
-| [v0.0.12](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.12) | 2026-11-29 | fix: Build the AppHost with the pinned Aspire CLI through dnx | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-40-fix-build-the-apphost-with-the-pinned-aspire-cli-through-dnx.md) |
 
 <!-- RELEASES_END -->
 
