@@ -449,9 +449,31 @@ emails() {
       result "pin_email passes on an address followed by \"$ending\" under LC_ALL=$locale" $?
     done
   done
+  # The long s (U+017F, ſ) and the Kelvin sign (U+212A, K) are the two characters a caseless match folds into an ASCII letter, and git
+  # grep -P folds both only in a UTF-8 locale, so pin_email spells its letters in both cases instead (River's R1). Each ends an address and
+  # breaks a domain the same way in every locale, as any other non-ASCII letter does.
+  local text
+  for locale in C C.UTF-8; do
+    for text in "someone@gmail.com"$'\xc5\xbf' "someone@gmail.com"$'\xe2\x84\xaa'"1" "someone@gmail.co"$'\xc5\xbf'"_x" \
+      "someone@gmail.co"$'\xe2\x84\xaa'"_x"; do
+      name="$locale-$(printf '%s' "$text" | od -An -tx1 | tr -d ' \n')"
+      LC_ALL="$locale" planted "$scratch/$name" pin_email docs/notes.md "Contact ${text}."
+      result "pin_email fails on \"$text\" under LC_ALL=$locale" "$((! $?))"
+    done
+    for text in "dev@example.com"$'\xc5\xbf' "x@github.com"$'\xe2\x84\xaa' "x@gma"$'\xc5\xbf'"l.com" "x@gmai"$'\xe2\x84\xaa'".com" \
+      "x@GitHub.COM" "x@Mail.Example.Test"; do
+      name="$locale-$(printf '%s' "$text" | od -An -tx1 | tr -d ' \n')"
+      LC_ALL="$locale" planted "$scratch/$name" pin_email docs/notes.md "Contact ${text}."
+      result "pin_email passes on \"$text\" under LC_ALL=$locale" $?
+    done
+  done
   rm -rf "$scratch"
 }
 emails
+
+# Without a C.UTF-8 locale, git grep falls back to C and every UTF-8 leg above passes without testing anything.
+locale -a 2> /dev/null | grep -qixE 'c\.utf-?8'
+result "the C.UTF-8 locale the UTF-8 legs run under is installed" $?
 
 echo
 echo "config pins: $PASSED passed, $FAILED failed"

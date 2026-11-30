@@ -610,7 +610,7 @@ static class ReleasePost
 	// post after the sections are put together, and TidyLines can change what the section renders: a tab it writes as "&#9;" beside a "*"
 	// lets the "*" open emphasis. So the section alone isn't what the post or its card holds. The section after it starts with a heading after
 	// a blank line, which ends every block the summary can leave open, so TidyLines reads the summary's lines here as it does in the post.
-	static string SummaryAsWritten(string summary) =>
+	internal static string SummaryAsWritten(string summary) =>
 			BreakLiquidRaw(TidyLines($"# Summary\n\n## Summary\n\n{NestHeadings(SanitizeMarkdown(summary))}\n"));
 
 	// Post file and blog index

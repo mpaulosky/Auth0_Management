@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -269,6 +270,108 @@ public sealed partial class ReleasePostTests
 			var post = ReleasePost.RenderPost(pr, "T", "v1.2.3", "2026-09-26", [], [], kept, "m");
 			if (pattern.IsMatch(post) || pattern.IsMatch(Html.Escape(ReleasePost.PostExcerpt(post))))
 				failures.Add(summary);
+		}
+		Assert.Empty(failures);
+	}
+
+	static readonly string Personal = "someone" + "@" + "gmail.com";
+
+	// Whether git grep -P, as pin_email runs it, finds the pattern in the file under the locale.
+	static bool GitGrepFinds(string pattern, string file, string locale)
+	{
+		var start = new ProcessStartInfo("git", ["grep", "--no-index", "-qIP", "-e", pattern, "--", Path.GetFileName(file)])
+		{
+			WorkingDirectory = Path.GetDirectoryName(file),
+			RedirectStandardError = true,
+		};
+		start.Environment["LC_ALL"] = locale;
+		using var run = Process.Start(start)!;
+		var errors = run.StandardError.ReadToEnd();
+		run.WaitForExit();
+		Assert.True(run.ExitCode is 0 or 1, $"git grep exited {run.ExitCode}: {errors}");
+		return run.ExitCode == 0;
+	}
+
+	// The long s (U+017F) and the Kelvin sign (U+212A) are the two characters a caseless match folds into an ASCII letter, and .NET and git
+	// grep -P under C and under C.UTF-8 each folded them differently while pin_email's pattern was caseless (River's R1). Next to an address or
+	// inside a domain, the post and its card must hold nothing pin_email finds in any of them, and no personal address.
+	[Theory]
+	[InlineData("Mail ADDRſ now.")]
+	[InlineData("Mail ADDRK1 now.")]
+	[InlineData("Mail ADDRK now.")]
+	[InlineData("Mail dev@example.comſ now.")]
+	[InlineData("Mail x@github.comK now.")]
+	[InlineData("Mail x@gmaſl.com now.")]
+	[InlineData("Mail x@gmaiK.com now.")]
+	public void Run_SummaryHoldsACaseFoldingLetter_LeavesNoAddressPinEmailFindsInAnyLocale(string template)
+	{
+		MakeRepo(tmp);
+		CopyEmailPin(tmp);
+		var pattern = PinEmailPattern();
+
+		Run(tmp, apiKey: "sk-test", urlopen: SummaryOf(template.Replace("ADDR", Personal, StringComparison.Ordinal)));
+		var scan = Path.Join(tmp, "scan");
+		Directory.CreateDirectory(scan);
+		File.WriteAllText(Path.Join(scan, "post.md"), PostText(tmp));
+		File.WriteAllText(Path.Join(scan, "index.html"), Read(Path.Join(tmp, "docs", "index.html")));
+
+		foreach (var file in new[] { "post.md", "index.html" })
+		{
+			var text = File.ReadAllText(Path.Join(scan, file));
+			Assert.DoesNotContain("someone", text);
+			Assert.DoesNotMatch(new Regex(pattern), text);
+			foreach (var locale in new[] { "C", "C.UTF-8" })
+				Assert.False(GitGrepFinds(pattern, Path.Join(scan, file), locale), $"git grep -P finds an address in {file} under LC_ALL={locale}");
+		}
+	}
+
+	// A pattern that folds case, as a Template copy of pin_email might still be, reads a long s as an "s". Read that way, the summary holds an
+	// address, so it's dropped rather than left for such a pattern to find.
+	[Fact]
+	public void RedactSummary_SummaryThatReadsAsAnAddressWithTheLongSAsAnS_DropsIt()
+	{
+		StringWriter log = new();
+
+		var kept = ReleasePost.RedactSummary("Mail x@gmaſl.com now.", global::Repo.Root, log);
+
+		Assert.Null(kept);
+		Assert.Contains("::warning::The AI summary still holds an email address once sanitized; writing the post without it.", log.ToString());
+	}
+
+	// RedactSummary checks the summary as SummaryAsWritten writes it, so that has to be what RenderPost writes: the same ## Summary section, and
+	// the same card when the summary has a paragraph for it (Mal's review). The PR text around it holds what TidyLines and the sanitizer read
+	// across lines: an open backtick, a tab beside "*" and a reference definition.
+	[Fact]
+	public void SummaryAsWritten_AnyPrText_WritesTheSummaryAsRenderPostDoes()
+	{
+		string[] summaries =
+		[
+			"Adds a dark theme.", "Write *\tto dev@example.com*s inbox.", "Write **\tto x**s inbox.\n\nMore.", "Open `tick\n\nNext `one`.",
+			"[x]: https://example.com/a \"t\"\n\nSee [x].", "# Heading\n\nText\twith a tab.", "- item\t*\n- two", "{% raw %} and {{ x }}", "```\nfence",
+			"<!-- open\n\nText.", "Tabs\t\tend\t",
+		];
+		string[] bodies = ["Body.", "Open `tick", "*\tstar", "[ref]: https://example.com/r \"t\"", "```\nopen fence", "<!-- open", ""];
+		string[] titles = ["T", "fix: open `tick", "T *\tx", "[r]: x"];
+		string[] subjects = ["a subject", "open `tick", "*\ttab", "[d]: https://example.com/d"];
+		List<string> failures = [];
+		foreach (var summary in summaries)
+		{
+			var written = ReleasePost.SummaryAsWritten(summary);
+			var paragraph = ReleasePost.FirstParagraph(ReleasePost.Section(written, "Summary")).Length > 0;
+			for (var i = 0; i < bodies.Length; i++)
+			{
+				var pr = new JsonObject { ["number"] = 7, ["body"] = bodies[i] };
+				var commits = Many(new JsonArray(subjects.Select(subject => (JsonNode?)new JsonObject
+				{
+					["sha"] = "abc1234def",
+					["commit"] = new JsonObject { ["message"] = $"{subject} {i}" },
+				}).ToArray()).ToJsonString());
+				var post = ReleasePost.RenderPost(pr, titles[i % titles.Length], "v1.2.3", "2026-09-26", commits, [], summary, "m");
+				if (ReleasePost.Section(post, "Summary").TrimEnd() != ReleasePost.Section(written, "Summary").TrimEnd())
+					failures.Add($"section: {summary} / {bodies[i]}");
+				if (paragraph && ReleasePost.PostExcerpt(post) != ReleasePost.PostExcerpt(written))
+					failures.Add($"excerpt: {summary} / {bodies[i]}");
+			}
 		}
 		Assert.Empty(failures);
 	}
