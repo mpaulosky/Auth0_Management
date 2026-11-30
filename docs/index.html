@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.30">v0.0.30</a></td>
+                <td>2026-11-30</td>
+                <td>fix(release-post): Run the lint test&#x27;s markdownlint-cli2 through node, so it runs on Windows (#70)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-75-fix-release-post-run-the-lint-test-s-markdownlint-cli2-through-node-so-it-runs-on-windows-70.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.29">v0.0.29</a></td>
                 <td>2026-11-30</td>
                 <td>fix(security-audit): Add ci, release and review to the audit&#x27;s baseline</td>
@@ -282,12 +288,6 @@
                 <td>fix(ci): Run Lint Markdown&#x27;s markdownlint check before the blog push</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-47-fix-ci-run-lint-markdown-s-markdownlint-check-before-the-blog-push.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.20">v0.0.20</a></td>
-                <td>2026-11-29</td>
-                <td>chore: Remove the Dependabot Aspire major-update ignore now that Aspire 17 is in</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-34-chore-remove-the-dependabot-aspire-major-update-ignore-now-that-aspire-17-is-in.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.30</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-75-fix-release-post-run-the-lint-test-s-markdownlint-cli2-through-node-so-it-runs-on-windows-70.md">fix(release-post): Run the lint test&#x27;s markdownlint-cli2 through node, so it runs on Windows (#70)</a></h3>
+              <p class="post-excerpt">RenderPost_LintBreakingPrText_PassesMarkdownlint in tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Lint.cs ran markdownlint-cli2 with Process.Start and no shell. On Windows, node_modules/.bin…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/75">PR #75</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.29</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-47-fix-ci-run-lint-markdown-s-markdownlint-check-before-the-blog-push.md">fix(ci): Run Lint Markdown&#x27;s markdownlint check before the blog push</a></h3>
               <p class="post-excerpt">#42 made the release docs job and the backfill job run check-blog-posts.sh before they force-push. Lint Markdown&#x27;s required markdownlint job also runs markdownlint-cli2 over */.md. Those jobs write…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/47">PR #47</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-29">29 Nov 2026</time><span class="post-tag">v0.0.20</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-34-chore-remove-the-dependabot-aspire-major-update-ignore-now-that-aspire-17-is-in.md">chore: Remove the Dependabot Aspire major-update ignore now that Aspire 17 is in</a></h3>
-              <p class="post-excerpt">Aspire 17 is in (#24), and ADR 0015 moves it ahead of the net11 retarget, so the Dependabot ignore that held Aspire majors back has to go. An ignore without update-types holds majors too, so the…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/34">PR #34</a></p>
             </article>
           </li>
         </ul>
