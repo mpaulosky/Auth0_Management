@@ -6,7 +6,17 @@ set -uo pipefail
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/expose-dnx.sh"
 # Resolved, since the script writes resolved folders to GITHUB_PATH (mktemp's folder is behind a symlink on macOS).
-WORK="$(cd "$(mktemp -d)" && pwd -P)"
+# Two steps, each checked, and the trap set only after both (#105): before bash 5.3, cd "" succeeds, so with
+# `cd "$(mktemp -d)"` a failed mktemp left WORK as the current folder, and the EXIT trap deleted it.
+tmp="$(mktemp -d)" || {
+  echo "::error::could not make a scratch directory"
+  exit 1
+}
+WORK="$(cd -P -- "$tmp" && pwd -P)" || {
+  echo "::error::could not enter the scratch directory $tmp"
+  rm -rf "$tmp"
+  exit 1
+}
 trap 'rm -rf "$WORK"' EXIT
 
 PASSED=0

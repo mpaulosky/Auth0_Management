@@ -29,7 +29,8 @@ PASSED=0
 FAILED=0
 
 # Canonical: the script logs pwd -P paths, and on macOS mktemp returns /var/..., a symlink to /private/var/....
-# Two steps, each checked: with `cd -P -- "$(mktemp -d)"` a failed mktemp would leave WORK as the current directory.
+# Two steps, each checked: in one step, `cd -P -- "$(mktemp -d)"`, a failed mktemp leaves WORK empty, because cd -P "" fails on
+# bash 3.2, 5.1, 5.2 and 5.3, so every "$WORK/..." path would be under /.
 tmp="$(mktemp -d)" || {
   echo "lint-edited-file.test.sh: mktemp -d failed" >&2
   exit 1
