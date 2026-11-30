@@ -49,6 +49,15 @@ jobs:
           REASON: ${{ github.event.inputs.reason }}
         run: |
           echo "Reason: $REASON"
+
+      # The action measures every *.csproj and *.vbproj under dir, and has no
+      # input to skip any. The parity fixtures hold deliberately invalid ones,
+      # which crash it (#111), and nothing in this job reads them. So only the
+      # solution's projects are left: CodeMetricsTests checks that.
+      - name: Remove the parity fixtures
+        run: |
+          set -euo pipefail
+          rm -rf -- .github/scripts/parity
       - name: .NET code metrics
         id: dotnet-code-metrics
         # Pinned to a commit, but the pin doesn't fix what runs: the action's
