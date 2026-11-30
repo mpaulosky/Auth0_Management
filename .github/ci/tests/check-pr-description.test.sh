@@ -254,6 +254,38 @@ else
   fail "a sort that fails fails the check" "exit $STATUS, want 1 and the output naming the failed sort"
 fi
 
+# config-pins that can't run is a tool failure, not a term hit, and no rewording fixes it (#94). A git first on PATH
+# whose grep exits 128, as a git without PCRE does on grep -P, makes config-pins exit 2.
+mkdir -p "$TMP/git-shim"
+# shellcheck disable=SC2016 # the shim's own $3 and $@, written as they are
+printf '#!%s\n[[ "${3:-}" == grep ]] && exit 128\nexec %q "$@"\n' "$(type -P bash)" "$(type -P git)" > "$TMP/git-shim/git"
+chmod +x "$TMP/git-shim/git"
+OUTPUT="$(cd "$TMP" && PATH="$TMP/git-shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$CLEAN" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"couldn't run (exit 2)"* && "$OUTPUT" == *"git grep"*"failed (exit 128)"* &&
+  "$OUTPUT" != *"names a term"* && "$OUTPUT" != *"Reword"* ]]; then
+  pass "a git grep that fails in config-pins is a tool failure, not a term hit"
+else
+  fail "a git grep that fails in config-pins is a tool failure, not a term hit" \
+    "exit $STATUS, want 1, config-pins' exit 2 and its git grep error, and no names a term or Reword"
+fi
+# Exit 1 is a term hit only with a FAIL line: a bash that exits 1 running config-pins, printing nothing, is a tool
+# failure. The check itself runs on the real bash, so only its config-pins call reaches the shim.
+mkdir -p "$TMP/bash-shim"
+# shellcheck disable=SC2016 # the shim's own $1 and $@, written as they are
+printf '#!%s\n[[ "${1:-}" == *config-pins.test.sh ]] && exit 1\nexec %q "$@"\n' "$(type -P bash)" "$(type -P bash)" \
+  > "$TMP/bash-shim/bash"
+chmod +x "$TMP/bash-shim/bash"
+OUTPUT="$(cd "$TMP" && PATH="$TMP/bash-shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$CLEAN" PR_COMMITS="" \
+  "$(type -P bash)" "$SCRIPT" "$SITE" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"couldn't run (exit 1)"* && "$OUTPUT" != *"names a term"* && "$OUTPUT" != *"Reword"* ]]; then
+  pass "a config-pins exit 1 with no FAIL line is a tool failure, not a term hit"
+else
+  fail "a config-pins exit 1 with no FAIL line is a tool failure, not a term hit" \
+    "exit $STATUS, want 1, config-pins' exit 1, and no names a term or Reword"
+fi
+
 # ReleaseQueue.Owed writes no post for a Dependabot PR or a PR whose title holds [skip-release], so the check passes
 # their text with a notice, matched as Owed matches them: the exact login, and the marker case-sensitively.
 FORBIDDEN="Bumps a changelog that names docs/adr/0004-a-record.md and scripts/$GATE_SH."

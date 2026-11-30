@@ -553,6 +553,32 @@ emails() {
   rm -rf "$scratch"
 }
 emails
+# A pin whose git grep fails fails every planted case, the ones that expect a hit included, so a grep failure can't
+# read as a hit either (#94). Each group runs again in a subshell with its own counts and a git first on PATH whose
+# grep exits 128. zero_counts isn't defined yet here, so the subshell sets the counts itself.
+grep_failed_groups() {
+  local scratch group out ok
+  scratch="$(mktemp -d)" || {
+    result "grep_failed_groups could not make its scratch directory" 1
+    return 1
+  }
+  mkdir "$scratch/shim"
+  # shellcheck disable=SC2016 # the shim's own $3 and $@, written as they are
+  printf '#!%s\n[[ "${3:-}" == grep ]] && exit 128\nexec %q "$@"\n' "$(type -P bash)" "$(type -P git)" > "$scratch/shim/git"
+  chmod +x "$scratch/shim/git"
+  for group in exemptions widened emails; do
+    out="$(
+      PASSED=0 FAILED=0
+      PATH="$scratch/shim:$PATH" "$group" > /dev/null 2>&1
+      echo "passed=$PASSED failed=$FAILED"
+    )"
+    ok=0
+    [[ $out =~ ^passed=0\ failed=[1-9][0-9]*$ ]] || ok=1
+    result "every $group case fails when git grep exits 128 ($out)" "$ok"
+  done
+  rm -rf "$scratch"
+}
+grep_failed_groups
 # The allowlist is GitHub's and Anthropic's domains and the reserved example names (RFC 2606, RFC 6761) and nothing else, so a
 # registrable domain such as evil.com, which anyone can own, can't be added to it unseen (#74). The whole pattern is checked,
 # not just the allowlist's group, as an edit anywhere in it changes which addresses pass: it must be EMAIL_PREFIX, the reviewed
@@ -687,7 +713,7 @@ zero_counts() {
 }
 scratch_failures() {
   local group out status line check
-  for group in grep_failures exemptions widened emails pin_email_definition; do
+  for group in grep_failures grep_failed_groups exemptions widened emails pin_email_definition; do
     out="$(
       zero_counts
       TMPDIR="${BASH_SOURCE[0]}/no-such-dir" "$group" 2>&1
