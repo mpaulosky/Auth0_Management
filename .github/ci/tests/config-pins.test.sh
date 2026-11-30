@@ -121,8 +121,11 @@ SANDCASTLE_DIR_EXEMPT=(
 pin_sandcastle_dir() { unnamed .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"; }
 # No tracked file holds an email address outside GitHub's, a bot's or a reserved example domain's, so the maintainer's
 # personal address, removed in phase 2, can't come back (Mal's review, #10). The allowlist names no personal domain, so
-# this file doesn't publish the one it keeps out; any other provider fails the same way.
-EMAIL_OUTSIDE_ALLOWLIST='(?i)[a-z0-9._%+-]@(?!(?:[a-z0-9-]+\.)*(?:github\.com|anthropic\.com|evil\.com|example\.(?:com|org|net)|[a-z0-9-]+\.(?:test|example|invalid|localhost))(?![a-z0-9-]|\.[a-z0-9]))[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b'
+# this file doesn't publish the one it keeps out; any other provider fails the same way. The address ends at the first
+# character that isn't an ASCII letter, digit or "_", not at a \b: git grep -P makes \b Unicode-aware in a UTF-8 locale,
+# and .NET's always is, so an address followed by a letter such as é would go unmatched. ReleasePost.EmailPattern
+# reads this pattern too.
+EMAIL_OUTSIDE_ALLOWLIST='(?i)[a-z0-9._%+-]@(?!(?:[a-z0-9-]+\.)*(?:github\.com|anthropic\.com|evil\.com|example\.(?:com|org|net)|[a-z0-9-]+\.(?:test|example|invalid|localhost))(?![a-z0-9-]|\.[a-z0-9]))[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?![a-z0-9_])'
 pin_email() { unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.test.sh; }
 
 # The forbidden-term pins: what no tracked file may name, but the files each one exempts.
