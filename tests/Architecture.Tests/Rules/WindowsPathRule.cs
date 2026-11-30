@@ -103,7 +103,7 @@ internal static class WindowsPathRule
 				yield return $"{path}: '{name}' holds {Describe(name[forbidden])}, which Windows forbids in a name";
 			}
 
-			if (name.EndsWith('.') || name.EndsWith(' '))
+			if (name.EndsWith('.', StringComparison.Ordinal) || name.EndsWith(' ', StringComparison.Ordinal))
 			{
 				yield return $"{path}: '{name}' ends in a dot or a space, which Windows drops";
 			}
