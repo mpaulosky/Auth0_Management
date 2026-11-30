@@ -16,8 +16,18 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 MESSAGE="::error::could not make a scratch directory"
 ENTER="::error::could not enter the scratch directory"
 SUITES=(
+  .github/ci/tests/check-blog-posts.test.sh
+  .github/ci/tests/check-coverage.test.sh
+  .github/ci/tests/check-pr-description.test.sh
   .github/ci/tests/expose-dnx.test.sh
+  .github/ci/tests/prepare.test.sh
   .github/ci/tests/scratch-dirs.test.sh
+  .github/hooks/tests/pre-commit.test.sh
+  .github/hooks/tests/pre-push.d.test.sh
+  .github/hooks/tests/pre-push.test.sh
+  scripts/tests/check-git-hooks.test.sh
+  scripts/tests/sync-copilot-review.test.sh
+  scripts/tests/watch-pr.test.sh
 )
 
 tmp="$(mktemp -d)" || {
