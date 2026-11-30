@@ -153,7 +153,9 @@ public sealed class SecurityAuditTests : IDisposable
 		}
 	}
 
-	static List<AuditSection> Audit(Dictionary<string, ApiResponse> responses) => SecurityAudit.Audit(new FakeAudit(responses), Baseline());
+	static List<AuditSection> Audit(Dictionary<string, ApiResponse> responses) => SecurityAudit.Audit(new FakeAudit(responses), Baseline(), Repository);
+
+	const string Site = $"https://github.com/{Repository}";
 
 	static List<string> Findings(Dictionary<string, ApiResponse> responses) => [.. Audit(responses).SelectMany(section => section.Findings)];
 
@@ -177,39 +179,60 @@ public sealed class SecurityAuditTests : IDisposable
 		Assert.All(sections, s => Assert.NotEmpty(s.State));
 	}
 
+	// The repo is public, and so are the tracking issue and the run's summary: an open alert is counted and linked by its number, and the
+	// link is built from the repository, never taken from the alert's html_url. GitHub shows its details only to those who may see them.
 	[Fact]
-	public void Audit_OpenDependabotAlert_IsAFindingNamingItsAdvisoryAndPackage()
+	public void Audit_OpenDependabotAlert_IsAFindingLinkingOnlyItsNumber()
 	{
 		var responses = Clean();
 		responses["dependabot/alerts?state=open&per_page=100"] = Ok("""
-				[{"number":3,"state":"open","dependency":{"package":{"ecosystem":"npm","name":"re2js"},"manifest_path":"src/UI/pnpm-lock.yaml"},
-				  "security_advisory":{"ghsa_id":"GHSA-xxxx-yyyy-zzzz","severity":"high","summary":"ReDoS"}}]
+				[{"number":3,"state":"open","html_url":"https://elsewhere.example.test/a","dependency":{"package":{"ecosystem":"npm","name":"re2js"},
+				  "manifest_path":"src/UI/pnpm-lock.yaml"},"security_advisory":{"ghsa_id":"GHSA-xxxx-yyyy-zzzz","severity":"high","summary":"ReDoS"}}]
 				""");
 
 		var finding = OnlyFinding(responses, "Dependabot alerts");
+		var state = Assert.Single(Assert.Single(Audit(responses), s => s.Title == "Dependabot alerts").State);
 
-		Assert.Contains("#3", finding);
-		Assert.Contains("high", finding);
-		Assert.Contains("re2js", finding);
-		Assert.Contains("GHSA-xxxx-yyyy-zzzz", finding);
-		Assert.Contains("src/UI/pnpm-lock.yaml", finding);
+		Assert.Equal($"Open alert #3: {Site}/security/dependabot/3.", finding);
+		Assert.Equal($"1 open alert: {Site}/security.", state);
 	}
 
 	[Fact]
-	public void Audit_OpenCodeScanningAlert_IsAFindingNamingItsRuleAndPlace()
+	public void Audit_OpenCodeScanningAlert_IsAFindingLinkingOnlyItsNumber()
 	{
 		var responses = Clean();
 		responses["code-scanning/alerts?state=open&per_page=100"] = Ok("""
-				[{"number":5,"state":"open","rule":{"id":"actions/untrusted-checkout","severity":"error","security_severity_level":"critical"},"tool":{"name":"CodeQL"},
-				  "most_recent_instance":{"location":{"path":".github/workflows/x.yml","start_line":12}}}]
+				[{"number":5,"state":"open","html_url":"https://elsewhere.example.test/c","rule":{"id":"actions/untrusted-checkout","severity":"error",
+				  "security_severity_level":"critical"},"tool":{"name":"CodeQL"},"most_recent_instance":{"location":{"path":".github/workflows/x.yml","start_line":12}}}]
 				""");
 
 		var finding = OnlyFinding(responses, "Code scanning alerts");
 
-		Assert.Contains("#5", finding);
-		Assert.Contains("actions/untrusted-checkout", finding);
-		Assert.Contains("critical", finding);
-		Assert.Contains(".github/workflows/x.yml:12", finding);
+		Assert.Equal($"Open alert #5: {Site}/security/code-scanning/5.", finding);
+	}
+
+	[Fact]
+	public void Audit_OpenAlertWithoutANumber_IsAFindingLinkingTheSecurityTab()
+	{
+		var responses = Clean();
+		responses["code-scanning/alerts?state=open&per_page=100"] = Ok("""[{"state":"open","rule":{"id":"r"}}]""");
+
+		Assert.Equal($"An open alert with no number: {Site}/security/code-scanning.", OnlyFinding(responses, "Code scanning alerts"));
+	}
+
+	[Theory]
+	[InlineData("o/r)](https://elsewhere.example.test")]
+	[InlineData("o/r <b>")]
+	[InlineData("")]
+	public void Audit_RepositoryNotAnOwnerAndName_MakesNoLink(string repository)
+	{
+		var responses = Clean();
+		responses["dependabot/alerts?state=open&per_page=100"] = Ok("""[{"number":3}]""");
+
+		var section = Assert.Single(SecurityAudit.Audit(new FakeAudit(responses), Baseline(), repository), s => s.Title == "Dependabot alerts");
+
+		Assert.Equal("Open alert #3, on the repository's Security tab.", Assert.Single(section.Findings));
+		Assert.Equal("1 open alert, on the repository's Security tab.", Assert.Single(section.State));
 	}
 
 	[Theory]
@@ -397,15 +420,17 @@ public sealed class SecurityAuditTests : IDisposable
 	}
 
 	[Fact]
-	public void Audit_RulesetGainsABypassActor_IsAFindingNamingIt()
+	public void Audit_RulesetGainsABypassActor_IsAFindingCountingIt()
 	{
 		var responses = Clean();
-		responses["rulesets/28320511"].Body!["bypass_actors"] = JsonNode.Parse("""[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]""");
+		responses["rulesets/28320511"].Body!["bypass_actors"] = JsonNode.Parse("""
+				[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"},{"actor_id":6,"actor_type":"Team","bypass_mode":"pull_request"}]
+				""");
 
 		var finding = OnlyFinding(responses, "Branch protection and rulesets on main");
 
-		Assert.Contains("main-rules", finding);
-		Assert.Contains("RepositoryRole:5", finding);
+		// Who may bypass a ruleset is admin-only on GitHub, and names the account to go after.
+		Assert.Equal("Ruleset `main-rules` has 2 bypass actors the baseline doesn't allow.", finding);
 	}
 
 	[Fact]
@@ -510,48 +535,62 @@ public sealed class SecurityAuditTests : IDisposable
 		Assert.Contains("something_new", OnlyFinding(responses, "Actions permissions"));
 	}
 
+	// Deploy keys and webhooks are admin-only on GitHub, and their titles, names and events tell which outside systems the repo trusts: the
+	// report counts them and links the settings page.
 	[Fact]
-	public void Audit_DeployKeyAdded_IsAFindingAndAWritableOneIsTwo()
+	public void Audit_DeployKeyAdded_IsACountedFindingAndAWritableOneIsTwo()
 	{
 		var responses = Clean();
 		responses["keys?per_page=100"] = Ok($$$"""[{"id":9,"title":"ci box","read_only":false,"key":"ssh-ed25519 {{{Planted}}}","created_at":"2026-11-30T00:00:00Z"}]""");
 
-		var findings = Assert.Single(Audit(responses), s => s.Title == "Deploy keys and webhooks").Findings;
+		var section = Assert.Single(Audit(responses), s => s.Title == "Deploy keys and webhooks");
 
-		Assert.Equal(2, findings.Count);
-		Assert.All(findings, finding => Assert.Contains("ci box", finding));
-		Assert.Contains(findings, finding => finding.Contains("write", StringComparison.Ordinal));
+		Assert.Equal([$"1 deploy key isn't in the baseline: {Site}/settings/keys.", $"1 deploy key can write to the repository: {Site}/settings/keys."], section.Findings);
+		Assert.Equal(["1 deploy key.", "No webhooks."], section.State);
 	}
 
 	[Fact]
-	public void Audit_WebhookAdded_IsAFindingAndOneWithoutTlsChecksIsTwo()
+	public void Audit_WebhookAdded_IsACountedFindingAndOneWithoutTlsChecksIsTwo()
 	{
 		var responses = Clean();
 		responses["hooks?per_page=100"] = Ok($$$"""
 				[{"id":11,"name":"web","active":true,"events":["push","pull_request"],
-				  "config":{"url":"https://hooks.example.test/?token={{{Planted}}}","secret":"{{{Planted}}}","insecure_ssl":"1","content_type":"json"}}]
+				  "config":{"url":"https://hooks.example.test/?token={{{Planted}}}","secret":"{{{Planted}}}","insecure_ssl":"1","content_type":"json"}},
+				 {"id":12,"name":"web","active":false,"events":["push"],"config":{"insecure_ssl":"1"}}]
 				""");
 
-		var findings = Assert.Single(Audit(responses), s => s.Title == "Deploy keys and webhooks").Findings;
+		var section = Assert.Single(Audit(responses), s => s.Title == "Deploy keys and webhooks");
 
-		Assert.Equal(2, findings.Count);
-		Assert.All(findings, finding => Assert.Contains("11", finding));
-		Assert.Contains(findings, finding => finding.Contains("TLS", StringComparison.Ordinal));
+		Assert.Equal([$"2 webhooks aren't in the baseline: {Site}/settings/hooks.", $"2 webhooks skip TLS certificate checks (insecure_ssl is 1): {Site}/settings/hooks."],
+				section.Findings);
+		Assert.Equal(["No deploy keys.", "2 webhooks."], section.State);
 	}
 
+	// A secret name in the baseline is public already, in .github/security-audit.json; one outside it can name a provider, so it's counted.
 	[Theory]
-	[InlineData("actions/secrets?per_page=100", "secrets")]
-	[InlineData("dependabot/secrets?per_page=100", "secrets")]
-	[InlineData("environments/security-audit/secrets?per_page=100", "secrets")]
-	public void Audit_SecretNameOutsideTheBaseline_IsAFindingNamingOnlyTheName(string path, string key)
+	[InlineData("actions/secrets?per_page=100", "Actions")]
+	[InlineData("dependabot/secrets?per_page=100", "Dependabot")]
+	[InlineData("environments/security-audit/secrets?per_page=100", "Environment `security-audit`")]
+	public void Audit_SecretNameOutsideTheBaseline_IsAFindingCountingIt(string path, string label)
 	{
 		var responses = Clean();
-		responses[path].Body![key]!.AsArray().Add(new JsonObject { ["name"] = "NEW_DEPLOY_TOKEN", ["value"] = Planted });
+		responses[path].Body!["secrets"]!.AsArray().Add(new JsonObject { ["name"] = "NEW_DEPLOY_TOKEN", ["value"] = Planted });
 
 		var finding = OnlyFinding(responses, "Secret names");
+		var section = Assert.Single(Audit(responses), s => s.Title == "Secret names");
 
-		Assert.Contains("NEW_DEPLOY_TOKEN", finding);
-		Assert.DoesNotContain(Planted, finding);
+		Assert.Equal($"1 {label} secret isn't in the baseline.", finding);
+		Assert.Contains(section.State, line => line.StartsWith($"{label} secrets: ", StringComparison.Ordinal) && line.EndsWith("1 other, not in the baseline.", StringComparison.Ordinal));
+		Assert.DoesNotContain(section.State, line => line.Contains("NEW_DEPLOY_TOKEN", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void Audit_BaselineSecretNames_AreStillListed()
+	{
+		var section = Assert.Single(Audit(Clean()), s => s.Title == "Secret names");
+
+		Assert.Contains("Actions secrets: `CLAUDE_CODE_OAUTH_TOKEN`, `RELEASE_PR_PAT`, `TEST_ENV`.", section.State);
+		Assert.Contains("Environment `security-audit` secrets: `SECURITY_AUDIT_TOKEN`.", section.State);
 	}
 
 	[Fact]
@@ -563,8 +602,7 @@ public sealed class SecurityAuditTests : IDisposable
 
 		var finding = OnlyFinding(responses, "Secret names");
 
-		Assert.Contains("release env", finding);
-		Assert.Contains("RELEASE_PR_PAT", finding);
+		Assert.Equal("1 Environment `release env` secret isn't in the baseline.", finding);
 	}
 
 	[Fact]
@@ -617,7 +655,7 @@ public sealed class SecurityAuditTests : IDisposable
 	public void Audit_EveryReadItMakes_IsInTheUnreadableTheory()
 	{
 		var fake = new FakeAudit(Clean());
-		SecurityAudit.Audit(fake, Baseline());
+		SecurityAudit.Audit(fake, Baseline(), Repository);
 		var rows = typeof(SecurityAuditTests).GetMethod(nameof(Audit_EndpointItCannotRead_IsAFindingNotAPass))!
 				.GetCustomAttributes(typeof(InlineDataAttribute), false).Cast<InlineDataAttribute>().Select(row => (string)row.Data[0]!);
 
@@ -725,14 +763,65 @@ public sealed class SecurityAuditTests : IDisposable
 		var report = SecurityAudit.Report(Repository, Audit(responses));
 
 		Assert.DoesNotContain(Planted, report);
-		Assert.Contains("box", report);
+		Assert.Contains("1 deploy key.", report);
+		Assert.Contains("1 webhook.", report);
+	}
+
+	// The repo is public, so its tracking issue is readable by anyone, and its run summary by anyone signed in. Each detail GitHub keeps from
+	// them, planted here as a value no line may hold, must stay out of everything the two steps write or print.
+	[Fact]
+	public void Report_AlertAndInventoryDetails_NeverAppearInResultsSummaryOrIssue()
+	{
+		string[] sentinels =
+		[
+			"sentinel-package", "GHSA-sent-inel-0001", "sentinel/manifest.lock", "sentinel/rule-id", "SentinelTool", "sentinel/alert-path.yml", "48613",
+			"https://sentinel.example.test/alert", "SentinelActorType", "97531", "sentinel_mode", "sentinel key title", "24680", "2031-02-03T04:05:06Z",
+			"sentinel-hook", "13579", "sentinel_event", "SENTINEL_SECRET_NAME",
+		];
+		var responses = Clean();
+		responses["dependabot/alerts?state=open&per_page=100"] = Ok("""
+				[{"number":3,"html_url":"https://sentinel.example.test/alert","dependency":{"package":{"ecosystem":"npm","name":"sentinel-package"},
+				  "manifest_path":"sentinel/manifest.lock"},"security_advisory":{"ghsa_id":"GHSA-sent-inel-0001","severity":"high"}}]
+				""");
+		responses["code-scanning/alerts?state=open&per_page=100"] = Ok("""
+				[{"number":5,"html_url":"https://sentinel.example.test/alert","rule":{"id":"sentinel/rule-id","severity":"error"},"tool":{"name":"SentinelTool"},
+				  "most_recent_instance":{"location":{"path":"sentinel/alert-path.yml","start_line":48613}}}]
+				""");
+		responses["rulesets/28320511"].Body!["bypass_actors"] = JsonNode.Parse("""[{"actor_id":97531,"actor_type":"SentinelActorType","bypass_mode":"sentinel_mode"}]""");
+		responses["keys?per_page=100"] = Ok("""[{"id":24680,"title":"sentinel key title","read_only":false,"created_at":"2031-02-03T04:05:06Z"}]""");
+		responses["hooks?per_page=100"] = Ok("""[{"id":13579,"name":"sentinel-hook","active":true,"events":["sentinel_event"],"config":{"insecure_ssl":"1"}}]""");
+		responses["actions/secrets?per_page=100"].Body!["secrets"]!.AsArray().Add(new JsonObject { ["name"] = "SENTINEL_SECRET_NAME" });
+		FakeIssues created = new(), edited = new(open: 41);
+
+		var audit = Run(AuditArgs(), responses);
+		var create = Run(TrackArgs(), issues: created);
+		var edit = Run(TrackArgs(), issues: edited);
+
+		Assert.Equal((0, 0, 0), (audit.Code, create.Code, edit.Code));
+		Assert.Equal(["edit #41"], edited.Calls);
+		var written = new Dictionary<string, string>
+		{
+			["results.json"] = File.ReadAllText(Path.Join(tmp, "results.json")),
+			["summary.md"] = File.ReadAllText(Path.Join(tmp, "summary.md")),
+			["the created issue"] = created.Body,
+			["the edited issue"] = edited.Body,
+			["stdout"] = audit.Stdout + create.Stdout + edit.Stdout,
+			["stderr"] = audit.Stderr + create.Stderr + edit.Stderr,
+		};
+		foreach (var (where, text) in written)
+			foreach (var sentinel in sentinels)
+				Assert.False(text.Contains(sentinel, StringComparison.Ordinal), $"{where} holds {sentinel}");
+		// The findings are still there, counted and linked.
+		Assert.Contains("8 findings", created.Body);
+		Assert.Contains($"{Site}/security/dependabot/3", created.Body);
+		Assert.Contains($"{Site}/security/code-scanning/5", edited.Body);
 	}
 
 	[Fact]
 	public void Report_ValueFromTheApi_IsACodeSpanThatCannotBreakOutOrMention()
 	{
 		var responses = Clean();
-		responses["keys?per_page=100"] = Ok("""[{"id":9,"title":"x` @mpaulosky\n::error::boom <b>","read_only":true}]""");
+		responses["keys?per_page=100"] = Status(403, "x` @mpaulosky\n::error::boom <b>");
 
 		var report = SecurityAudit.Report(Repository, Audit(responses));
 
@@ -767,6 +856,21 @@ public sealed class SecurityAuditTests : IDisposable
 		Assert.Contains("more", report);
 	}
 
+	[Fact]
+	public void Report_CutToFitAnIssue_PointsAtTheSecurityTab()
+	{
+		var sections = new List<AuditSection>();
+		for (var n = 0; n < 40; n++)
+			sections.Add(new($"Section {n}", [], [.. Enumerable.Range(0, 50).Select(i => $"Finding {i} of section {n}, with text to make it long enough to fill an issue body.")]));
+
+		var report = SecurityAudit.Report(Repository, sections);
+
+		// GitHub refuses an issue body over 65,536 characters.
+		Assert.True(report.Length < 65536, $"{report.Length} characters");
+		Assert.EndsWith($"... The report was cut here to fit an issue. Open alerts are on the Security tab, {Site}/security, and a run by hand prints the rest.\n", report);
+		Assert.DoesNotContain("results file", report);
+	}
+
 	// Track()
 
 	[Fact]
@@ -794,7 +898,8 @@ public sealed class SecurityAuditTests : IDisposable
 		SecurityAudit.Track(issues, Repository, Audit(responses), "");
 
 		Assert.Equal(["edit #41"], issues.Calls);
-		Assert.Contains("box", issues.Body);
+		Assert.Contains("1 deploy key isn't in the baseline", issues.Body);
+		Assert.DoesNotContain("box", issues.Body);
 	}
 
 	[Fact]

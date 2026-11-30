@@ -210,8 +210,9 @@ static class SecurityAudit
 	];
 
 	// Each section's state and findings: the origin read through gh, against baseline (.github/security-audit.json's JSON).
-	public static List<AuditSection> Audit(IAuditGitHub gh, JsonNode baseline)
+	public static List<AuditSection> Audit(IAuditGitHub gh, JsonNode baseline, string repository)
 	{
+		_ = repository;
 		var branch = Text(baseline, "branch") ?? "main";
 		// Read once: the environments' branch policies and their secrets' names both come from it.
 		var environments = gh.Get("environments?per_page=100");
@@ -718,7 +719,7 @@ static class SecurityAudit
 			// GH_TOKEN set but empty is the workflow's unset SECURITY_AUDIT_TOKEN; unset, gh uses its own login (a run by hand).
 			var audited = (environ ?? Environment.GetEnvironmentVariable)("GH_TOKEN") is ""
 					? NoToken()
-					: Audit((audit ?? (name => new GhAudit(name)))(repository), JsonNode.Parse(File.ReadAllText(parser.Value("--baseline", "")))!);
+					: Audit((audit ?? (name => new GhAudit(name)))(repository), JsonNode.Parse(File.ReadAllText(parser.Value("--baseline", "")))!, repository);
 			File.WriteAllText(results, Results(repository, audited).ToJsonString());
 			if (parser.Has("--report"))
 				File.AppendAllText(parser.Value("--report", ""), Report(repository, audited));
