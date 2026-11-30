@@ -1,14 +1,17 @@
-using System.Diagnostics;
-
 namespace Workflows.Tests.Support;
 
-// RunStep runs a step as the workflow does: a whole block with bash -e -o pipefail -c, a lone Python heredoc with python3 -I -,
-// in an environment of PATH and the test's env only, killed with every child at its deadline.
+// RunStep runs a step as the workflow does: a whole block with bash -e -o pipefail -c, a lone Python heredoc with python3 -I -. It
+// runs outside the checkout, in a temp folder of its own with a temp HOME, git's hooks off, no remote transport for git and every proxy
+// pointed at a closed port. The test host's environment isn't inherited. (A child running as the same user could still read it from
+// /proc, so this keeps mistakes out; it isn't a sandbox.)
 public class StepsTests
 {
 	static WorkflowStep Step(string run) => new("test.yml", "test", "Test step", run, new Dictionary<string, string>());
 
 	static readonly Dictionary<string, string> NoEnv = [];
+
+	static bool IsUnder(string path, string folder) =>
+		path == folder || path.StartsWith(folder.TrimEnd('/') + "/", StringComparison.Ordinal);
 
 	[Fact]
 	public void RunStep_BashBlock_StopsAtTheFirstFailingCommand()
@@ -42,9 +45,94 @@ public class StepsTests
 	{
 		Environment.SetEnvironmentVariable("WORKFLOWS_TESTS_NOT_INHERITED", "leaked");
 
-		var result = Steps.RunStep(Step("echo \"${WORKFLOWS_TESTS_NOT_INHERITED:-unset} ${HOME:-no-home}\"\n"), NoEnv);
+		var result = Steps.RunStep(Step("echo \"${WORKFLOWS_TESTS_NOT_INHERITED:-unset}\"\necho \"$HOME\"\n"), NoEnv);
 
-		Assert.Equal("unset no-home\n", result.Stdout);
+		var lines = result.Stdout.Split('\n');
+		Assert.Equal("unset", lines[0]);
+		Assert.NotEqual(Environment.GetEnvironmentVariable("HOME"), lines[1]);
+	}
+
+	[Fact]
+	public void RunStep_ByDefault_HasATempHomeAndConfig()
+	{
+		var run = "for d in \"$HOME\" \"$XDG_CONFIG_HOME\" \"$GH_CONFIG_DIR\"; do [ -d \"$d\" ] && echo \"$d\"; done\necho \"prompt=$GIT_TERMINAL_PROMPT\"\n";
+
+		var result = Steps.RunStep(Step(run), NoEnv);
+
+		var lines = result.Stdout.TrimEnd('\n').Split('\n');
+		Assert.Equal(4, lines.Length);
+		Assert.All(lines[..3], folder =>
+		{
+			Assert.False(IsUnder(folder, Repo.Root), $"{folder} is in the checkout");
+			Assert.True(IsUnder(folder, lines[0]), $"{folder} isn't under HOME, {lines[0]}");
+		});
+		Assert.Contains("workflows-tests-", lines[0], StringComparison.Ordinal);
+		Assert.Equal("prompt=0", lines[3]);
+	}
+
+	[Fact]
+	public void RunStep_NoWorkingDirectory_RunsOutsideTheRepo()
+	{
+		var result = Steps.RunStep(Step("pwd -P\nif git rev-parse --show-toplevel > /dev/null 2>&1; then echo in-repo; else echo no-repo; fi\n"), NoEnv);
+
+		var lines = result.Stdout.TrimEnd('\n').Split('\n');
+		Assert.False(IsUnder(lines[0], Repo.Root), $"it ran in {lines[0]}, in the checkout");
+		Assert.Equal("no-repo", lines[1]);
+	}
+
+	[Fact]
+	public void RunStep_AWorkingDirectoryInTheRepo_IsRejected() =>
+		Assert.Throws<ArgumentException>(() => Steps.RunStep(Step("true\n"), NoEnv, workingDirectory: Repo.Root));
+
+	[Fact]
+	public void RunStep_AWorkingDirectoryUnderARepo_DoesNotFindIt()
+	{
+		using var folder = new TempFolder();
+		var repo = folder.Folder("repo");
+		Assert.Equal(0, Processes.Run("git", ["init", "-q"], GitEnvironment.Isolated(folder.Folder("home")), workingDirectory: repo).ExitCode);
+		var child = folder.Folder("repo/child");
+
+		var result = Steps.RunStep(Step("git rev-parse --show-toplevel\n"), NoEnv, workingDirectory: child);
+
+		Assert.NotEqual(0, result.ExitCode);
+	}
+
+	[Fact]
+	public void RunStep_GitInAStep_RunsNoHooks()
+	{
+		using var folder = new TempFolder();
+		var repo = folder.Folder("repo");
+		Assert.Equal(0, Processes.Run("git", ["init", "-q"], GitEnvironment.Isolated(folder.Folder("home")), workingDirectory: repo).ExitCode);
+		var hook = System.IO.Path.Combine(repo, ".git", "hooks", "pre-commit");
+		File.WriteAllText(hook, "#!/bin/sh\necho HOOK RAN >&2\nexit 1\n");
+		File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+		var result = Steps.RunStep(Step("git commit -q --allow-empty -m test\n"), NoEnv, workingDirectory: repo);
+
+		Assert.True(result.ExitCode == 0, result.Stderr);
+		Assert.DoesNotContain("HOOK RAN", result.Stderr, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("GIT_CONFIG_COUNT")]
+	[InlineData("GIT_CONFIG_KEY_0")]
+	[InlineData("GIT_CONFIG_VALUE_0")]
+	[InlineData("GIT_CONFIG_PARAMETERS")]
+	[InlineData("NO_PROXY")]
+	[InlineData("no_proxy")]
+	public void RunStep_ATestEnvThatWouldUndoTheIsolation_IsRejected(string name) =>
+		Assert.Throws<ArgumentException>(() => Steps.RunStep(Step("true\n"), new Dictionary<string, string> { [name] = "1" }));
+
+	[Fact]
+	public void RunStep_TheNetwork_IsOffByDefault()
+	{
+		var run = "python3 -I -c \"import urllib.request; urllib.request.urlopen('https://api.github.com/zen', timeout=10)\"\n";
+
+		var result = Steps.RunStep(Step(run), NoEnv);
+
+		Assert.NotEqual(0, result.ExitCode);
+		// Refused by the proxy's closed port. A machine that is merely offline would say the name couldn't be resolved instead.
+		Assert.Contains("Connection refused", result.Stderr, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -79,39 +167,14 @@ public class StepsTests
 	}
 
 	[Fact]
-	public void RunStep_PastItsDeadline_FailsAndKillsTheStepAndItsChildren()
+	public void RunStep_TwoHeredocsWithBashBetween_RunsWithBash()
 	{
-		var folder = Directory.CreateTempSubdirectory("workflows-tests-");
-		try
-		{
-			var pidFile = System.IO.Path.Combine(folder.FullName, "child.pid");
-			var env = new Dictionary<string, string> { ["PID_FILE"] = pidFile };
-			var watch = Stopwatch.StartNew();
+		// Starts and ends like a lone heredoc, but the first PY closes it: python given the rest would hit a SyntaxError.
+		var run = "python3 -I - <<'PY'\nprint(1)\nPY\necho after\npython3 -I - <<'PY'\nprint(2)\nPY\n";
 
-			var failure = Record.Exception(() => Steps.RunStep(Step("sleep 300 &\necho $! > \"$PID_FILE\"\nwait\n"), env, deadline: TimeSpan.FromSeconds(2)));
+		var result = Steps.RunStep(Step(run), NoEnv);
 
-			Assert.NotNull(failure);
-			Assert.Contains("deadline", failure.Message, StringComparison.Ordinal);
-			Assert.True(watch.Elapsed < TimeSpan.FromSeconds(60), $"it took {watch.Elapsed} to stop");
-			var child = int.Parse(File.ReadAllText(pidFile).Trim(), System.Globalization.CultureInfo.InvariantCulture);
-			Assert.False(IsRunning(child), $"the step's child {child} is still running");
-		}
-		finally
-		{
-			folder.Delete(recursive: true);
-		}
-	}
-
-	static bool IsRunning(int pid)
-	{
-		try
-		{
-			using var process = Process.GetProcessById(pid);
-			return !process.WaitForExit(TimeSpan.FromSeconds(5));
-		}
-		catch (ArgumentException)
-		{
-			return false;
-		}
+		Assert.True(result.ExitCode == 0, result.Stderr);
+		Assert.Equal("1\nafter\n2\n", result.Stdout);
 	}
 }

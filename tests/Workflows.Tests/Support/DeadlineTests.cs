@@ -1,0 +1,113 @@
+using System.Diagnostics;
+using System.Globalization;
+
+namespace Workflows.Tests.Support;
+
+// The suite's one collection for wall-clock tests: they run alone, so a busy machine running other tests beside them doesn't stretch
+// what they time. Any test that times something joins it.
+[CollectionDefinition(nameof(WallClock), DisableParallelization = true)]
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1515", Justification = "xUnit finds a collection definition only when it is public.")]
+public sealed class WallClock;
+
+// Every process a test starts has one deadline, over its exit, both its outputs and the write of its stdin. Past it the test fails,
+// even when a process the step left behind holds its output open, or the step never reads its stdin.
+[Collection(nameof(WallClock))]
+public sealed class DeadlineTests
+{
+	static WorkflowStep Step(string run) => new("test.yml", "test", "Test step", run, new Dictionary<string, string>());
+
+	static readonly TimeSpan Deadline = TimeSpan.FromSeconds(2);
+	static readonly TimeSpan Ceiling = TimeSpan.FromSeconds(60);
+
+	[Fact]
+	public void RunStep_PastItsDeadline_FailsAndKillsTheStepAndItsChildren()
+	{
+		using var folder = new TempFolder();
+		var pidFile = folder.File("child.pid");
+		var watch = Stopwatch.StartNew();
+
+		var failure = Record.Exception(() => Steps.RunStep(Step("sleep 300 &\necho $! > \"$PID_FILE\"\nwait\n"),
+			new Dictionary<string, string> { ["PID_FILE"] = pidFile }, deadline: Deadline));
+
+		Assert.NotNull(failure);
+		Assert.Contains("deadline", failure.Message, StringComparison.Ordinal);
+		Assert.True(watch.Elapsed < Ceiling, $"it took {watch.Elapsed} to stop");
+		var child = ReadPid(pidFile);
+		Assert.False(IsRunning(child), $"the step's child {child} is still running");
+	}
+
+	[Fact]
+	public void RunStep_AnOrphanHoldingStdout_FailsAtTheDeadline()
+	{
+		using var folder = new TempFolder();
+		var pidFile = folder.File("orphan.pid");
+		try
+		{
+			var watch = Stopwatch.StartNew();
+
+			// The subshell exits at once, so its sleep is reparented and nothing under the step is left to kill, but it still holds stdout.
+			var failure = Record.Exception(() => Steps.RunStep(Step("(sleep 300 & echo $! > \"$PID_FILE\")\necho done\n"),
+				new Dictionary<string, string> { ["PID_FILE"] = pidFile }, deadline: Deadline));
+
+			Assert.True(watch.Elapsed < Ceiling, $"it took {watch.Elapsed} to stop");
+			Assert.NotNull(failure);
+			Assert.Contains("deadline", failure.Message, StringComparison.Ordinal);
+		}
+		finally
+		{
+			// Nothing else will: the deadline's kill can't reach a reparented process.
+			if (File.Exists(pidFile))
+				Kill(ReadPid(pidFile));
+		}
+	}
+
+	[Fact]
+	public void RunStep_StdinThatIsNeverRead_FailsAtTheDeadline()
+	{
+		using var folder = new TempFolder();
+		var pidFile = folder.File("step.pid");
+		var watch = Stopwatch.StartNew();
+
+		// 1 MiB, far past a pipe's buffer, so a write that waits for the step to read it never ends.
+		var failure = Record.Exception(() => Steps.RunStep(Step("echo $$ > \"$PID_FILE\"\nexec sleep 300\n"),
+			new Dictionary<string, string> { ["PID_FILE"] = pidFile }, new string('x', 1 << 20), deadline: Deadline));
+
+		Assert.True(watch.Elapsed < Ceiling, $"it took {watch.Elapsed} to stop");
+		Assert.NotNull(failure);
+		Assert.Contains("deadline", failure.Message, StringComparison.Ordinal);
+		var step = ReadPid(pidFile);
+		Assert.False(IsRunning(step), $"the step {step} is still running");
+	}
+
+	static int ReadPid(string file) => int.Parse(File.ReadAllText(file).Trim(), CultureInfo.InvariantCulture);
+
+	static bool IsRunning(int pid)
+	{
+		try
+		{
+			using var process = Process.GetProcessById(pid);
+			return !process.WaitForExit(TimeSpan.FromSeconds(5));
+		}
+		catch (ArgumentException)
+		{
+			return false;
+		}
+	}
+
+	static void Kill(int pid)
+	{
+		try
+		{
+			using var process = Process.GetProcessById(pid);
+			process.Kill();
+		}
+		catch (ArgumentException)
+		{
+			// Already gone.
+		}
+		catch (InvalidOperationException)
+		{
+			// Already gone.
+		}
+	}
+}

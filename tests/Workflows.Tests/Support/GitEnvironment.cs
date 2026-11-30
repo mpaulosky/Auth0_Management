@@ -7,7 +7,7 @@ internal static class GitEnvironment
 	/// PATH, a HOME that doesn't exist, no global or system config, and a fixed author and committer. Processes.Run starts
 	/// from an empty environment, so nothing else (GIT_DIR, GIT_INDEX_FILE, a developer's hooks or signing) gets in.
 	/// </summary>
-	public static Dictionary<string, string> Isolated() => new(StringComparer.Ordinal)
+	public static Dictionary<string, string> Isolated(string home) => home is null ? throw new ArgumentNullException(nameof(home)) : new(StringComparer.Ordinal)
 	{
 		["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "",
 		["HOME"] = "/nonexistent/workflows-tests-home",
