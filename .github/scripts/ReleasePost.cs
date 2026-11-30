@@ -1698,11 +1698,85 @@ static class ReleasePost
 		return string.Join("\n", lines.Where(line => line is not null));
 	}
 
-	// Filled in by the next commit (issue #51).
-	public static string RepoLinks(string markdown, string root, string? repoUrl) => markdown;
+	// check-blog-posts.sh's reading of a post, which RepoLinks mirrors so what it writes passes that check: a relative link target is "](" then
+	// no ")" or space, read outside code; its prose() drops each code span (a backtick run, closed by one as long on the same line) and keeps
+	// each backslash escape of a backtick or backslash.
+	static readonly Regex PostLinkTarget = R(@"\]\(([^)\s]+)");
+	static readonly Regex PostCodeSpanOrEscape = R(@"\\[\\`]|(`+)(?!`).*?(?<!`)\1(?!`)");
+	// AdrLinkTests' AdrPathPattern and RelativeAdrLinkPattern, which every tracked file, a post included, must pass, code and all.
+	static readonly Regex AdrPath = R(@"docs/adr/(\d{4}-[A-Za-z0-9.-]+?\.md)");
+	static readonly Regex RelativeAdrLink = R(@"\]\(((?:[A-Za-z0-9._-]+/)*\d{4}-[A-Za-z0-9.-]+?\.md)[)#]");
+	static readonly Regex UrlScheme = R("^[A-Za-z][A-Za-z0-9+.-]*:");
+	static readonly Regex PullUrl = R(@"^(https://github\.com/[^/\s]+/[^/\s]+)/pull/[0-9]+$");
+
+	// The repository's GitHub URL, from a PR's html_url; null when it isn't one.
+	public static string? RepoUrlOf(JsonNode? pr) => Text(Get(pr, "html_url")) is { } url && Match(PullUrl, url) is { } m ? m.Groups[1].Value : null;
+
+	// A post's text with the links and ADR paths its PR text wrote from the repo root made to resolve from docs/blogs/ (issue #51).
+	//
+	// Outside fenced code and code spans, as check-blog-posts.sh reads them:
+	// - A relative link target that doesn't resolve from docs/blogs/ is read from the repo root, or from docs/blogs/ when it starts with
+	//   "../". A file under docs/ is then linked relative to docs/blogs/, which GitHub and the Pages site both resolve; anything else is the
+	//   file on GitHub (repoUrl), or relative to docs/blogs/ when there's no repoUrl.
+	// - A docs/adr/NNNN-*.md path that names no record (an elided "0004-...md", say) gets &#47; for its slashes, which renders the same.
+	// A code span that names such a path, or links an ADR that doesn't resolve, is written as <code>, which renders the same text.
+	// Fenced code is left as written.
+	public static string RepoLinks(string markdown, string root, string? repoUrl)
+	{
+		var lines = markdown.Split('\n');
+		var code = CodeLines(lines);
+		for (var i = 0; i < lines.Length; i++)
+		{
+			if (code.Contains(i))
+				continue;
+			var line = lines[i];
+			StringBuilder out_ = new();
+			var done = 0;
+			foreach (Match span in PostCodeSpanOrEscape.Matches(line))
+			{
+				out_.Append(RepoLinksInProse(line[done..span.Index], root, repoUrl));
+				var fence = span.Groups[1].Length;
+				var content = fence > 0 ? span.Value[fence..^fence] : "";
+				out_.Append(fence > 0 && FailsAdrChecks(content, root) ? CodeHtml(content) : span.Value);
+				done = span.Index + span.Length;
+			}
+			lines[i] = out_.Append(RepoLinksInProse(line[done..], root, repoUrl)).ToString();
+		}
+		return string.Join("\n", lines);
+	}
+
+	static string RepoLinksInProse(string prose, string root, string? repoUrl)
+	{
+		var linked = PostLinkTarget.Replace(prose, m => "](" + Relink(m.Groups[1].Value, root, repoUrl));
+		return AdrPath.Replace(linked, m => IsAdrRecord(root, m.Groups[1].Value) ? m.Value : m.Value.Replace("/", "&#47;", StringComparison.Ordinal));
+	}
+
+	static bool IsAdrRecord(string root, string name) => File.Exists(Path.Combine(root, "docs", "adr", name));
+
+	static bool FailsAdrChecks(string text, string root) =>
+			AdrPath.Matches(text).Any(m => !IsAdrRecord(root, m.Groups[1].Value))
+			|| RelativeAdrLink.Matches(text).Any(m => m.Groups[1].Value.Contains("adr/", StringComparison.Ordinal)
+					&& !File.Exists(Path.GetFullPath(Path.Combine(root, "docs", "blogs", m.Groups[1].Value))));
+
+	static string Relink(string target, string root, string? repoUrl)
+	{
+		var hash = target.IndexOf('#', StringComparison.Ordinal);
+		var (path, anchor) = hash < 0 ? (target, "") : (target[..hash], target[hash..]);
+		var blogs = Path.GetFullPath(Path.Combine(root, "docs", "blogs"));
+		if (path.Length == 0 || UrlScheme.IsMatch(path) || path.StartsWith("//", StringComparison.Ordinal)
+				|| (!path.StartsWith('/') && File.Exists(Path.Combine(blogs, path))))
+			return target;
+		var full = Path.GetFullPath(path.StartsWith("../", StringComparison.Ordinal) ? Path.Combine(blogs, path) : Path.Combine(root, path.TrimStart('/')));
+		var fromRoot = Path.GetRelativePath(Path.GetFullPath(root), full).Replace('\\', '/');
+		if (fromRoot == ".." || fromRoot.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(fromRoot))
+			return target; // outside the repo: nothing to resolve it to
+		if ((fromRoot.StartsWith("docs/", StringComparison.Ordinal) && File.Exists(full)) || repoUrl is null)
+			return Path.GetRelativePath(blogs, full).Replace('\\', '/') + anchor;
+		return $"{repoUrl}/blob/main/{fromRoot}{anchor}";
+	}
 
 	public static string RenderPost(JsonNode? pr, string titleLine, string tag, string mergedDate, IReadOnlyList<JsonNode?> commits,
-			IReadOnlyList<JsonNode?> files, string? summary, string model)
+			IReadOnlyList<JsonNode?> files, string? summary, string model, string? root = null)
 	{
 		var number = Str(pr is JsonObject o && o.TryGetPropertyValue("number", out var n) ? n : throw new KeyNotFoundException("number"));
 		// A YAML double-quoted scalar: escape backslashes before quotes.
@@ -1741,7 +1815,11 @@ static class ReleasePost
 		sections.Add(RenderFiles(files));
 		// Jekyll runs Liquid over the page first, even inside code; raw keeps the text as written. The tags sit in HTML comments, so neither
 		// GitHub's view of the file nor the Pages site shows them.
-		return frontMatter + "<!-- {% raw %} -->\n" + BreakLiquidRaw(string.Join("\n", sections)) + "\n<!-- {% endraw %} -->\n";
+		// With the repo's root, the links and ADR paths the PR text wrote from the root are made to resolve from docs/blogs/.
+		var text = string.Join("\n", sections);
+		if (root is not null)
+			text = RepoLinks(text, root, RepoUrlOf(pr));
+		return frontMatter + "<!-- {% raw %} -->\n" + BreakLiquidRaw(text) + "\n<!-- {% endraw %} -->\n";
 	}
 
 	static readonly Regex LinkedPost = R(@"\]\(([^)]+\.md)\)");
@@ -2493,7 +2571,7 @@ static class ReleasePost
 				Log(log, $"Removed docs/blogs/{Path.GetFileName(oldPost)}");
 			}
 		}
-		WriteText(Path.Combine(blogDir, postName), RenderPost(pr, titleLine, tag, mergedDate, commits, files, summary, model));
+		WriteText(Path.Combine(blogDir, postName), RenderPost(pr, titleLine, tag, mergedDate, commits, files, summary, model, root));
 		Log(log, $"Wrote docs/blogs/{postName}");
 		UpdateBlogIndex(blogDir, mergedDate, titleLine, postName);
 		return (mergedDate, titleLine);
