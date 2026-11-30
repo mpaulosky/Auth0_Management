@@ -441,6 +441,24 @@ public sealed partial class ReleasePostTests
 		Assert.True(run.ExitCode == 0, $"check-blog-posts.sh exited {run.ExitCode}:\n{await stdout}{await stderr}");
 	}
 
+	// pin_email reads the summary relinked, as the post holds it: a relinked link carries the repo's URL, taken from the PR's html_url, so an
+	// address in that URL (made up here; GitHub's logins hold no "@") shows only once the summary is relinked. It's found, and the summary
+	// dropped, rather than published.
+	[Fact]
+	public void Run_SummaryWhoseRelinkedLinkHoldsAnAddress_IsDropped()
+	{
+		MakeRepo(tmp);
+		CopyEmailPin(tmp);
+		Write(Path.Join(tmp, "src", "A.cs"), "class A;\n");
+		var gh = new FakeGitHub();
+		gh.Pulls[42]["html_url"] = $"https://github.com/{Outside}/r/pull/42";
+
+		var output = Run(tmp, gh, apiKey: "sk-test", urlopen: SummaryOf("See [the code](src/A.cs)."));
+
+		Assert.Contains("::warning::The AI summary still holds an email address once sanitized; writing the post without it.", output);
+		Assert.DoesNotContain("## Summary", PostText(tmp));
+	}
+
 	[Fact]
 	public void Run_SummaryHoldsMarkupButNoAddress_KeepsItInThePostAndTheIndex()
 	{
