@@ -133,7 +133,7 @@ expect_fail "a repo-relative ADR link in a code span fails, naming the part, the
   pr-7-description.md "(docs/adr/0004-a-record.md)" "$IN_CODE"
 expect_fail "a repo-relative ADR link in a code span that wraps over lines fails" \
   "$TITLE" "$(printf 'Run %sx\n[ADR](docs/adr/0004-a-record.md#context)%s now.' "$TICK" "$TICK")" "" \
-  "(docs/adr/0004-a-record.md#context)" "$IN_CODE"
+  "(docs/adr/0004-a-record.md)" "$IN_CODE"
 expect_fail "a repo-relative ADR link in a fence fails" \
   "$TITLE" "$(printf 'Before.\n\n%stext\n[ADR](docs/adr/0004-a-record.md)\n%s\n' "$FENCE" "$FENCE")" "" \
   "(docs/adr/0004-a-record.md)" "$IN_CODE"
@@ -141,6 +141,8 @@ expect_fail "a repo-relative ADR link in indented code fails" \
   "$TITLE" "$(printf 'Before.\n\n    [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
 expect_fail "an adr/ link in a code span fails" \
   "$TITLE" "See ${TICK}[ADR](adr/0004-a-record.md)${TICK}." "" "(adr/0004-a-record.md)" "$IN_CODE"
+expect_pass "a numbered link outside an adr/ folder passes in code, as AdrLinkTests reads only adr/ links" \
+  "$TITLE" "See ${TICK}[step](notes/0001-a-step.md)${TICK}." ""
 expect_fail "a repo-relative ADR link in a commit subject's code span fails, naming the commits" \
   "$TITLE" "$CLEAN" "docs: Link ${TICK}[ADR](docs/adr/0004-a-record.md)${TICK}" pr-7-commits.md "$IN_CODE"
 expect_fail "the same ADR link in prose and in code fails" \

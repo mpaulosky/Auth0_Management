@@ -34,8 +34,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # A subject is a commit message's first line, so it holds no newline,
-      # and the random delimiter can't appear in one.
+      # The subjects reach GITHUB_ENV safely because the delimiter holds 128
+      # random bits, made in this step after the commits were pushed, so no
+      # line of a subject can be the delimiter and end PR_COMMITS early. Each
+      # subject is a commit message's first line, so it's one line of it.
       - name: Read the commit subjects
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1714,13 +1714,17 @@ static class ReleasePost
 	// A relative link target outside code that doesn't resolve from docs/blogs/ is read from the repo root, or from docs/blogs/ when it
 	// starts with "../". A file under docs/ is then linked relative to docs/blogs/, which GitHub and the Pages site both resolve; anything
 	// else is the file on GitHub's main branch (repoUrl), or relative to docs/blogs/ when there's no repoUrl. Code is left as written:
-	// fenced code and raw HTML (CodeLines), and each code span, which can wrap onto the next lines of its paragraph. A paragraph ends at a
-	// blank line or code, so a backtick still open there opens no span. An ADR path that names no record is the PR description check's to
-	// stop, before the merge.
+	// fenced code, raw HTML and indented code, read by CommonMark (ScanBlocks), and each code span, which can wrap onto the next lines of its
+	// paragraph. A paragraph ends at a blank line or code, so a backtick still open there opens no span. check-blog-posts.sh's prose()
+	// reads indented code only where no paragraph is open; a post holds no other kind, because SanitizeMarkdown fences every code block in
+	// the PR text. An ADR path that names no record, or a relative ADR link in code, is the PR description check's to stop, before the merge.
 	public static string RepoLinks(string markdown, string root, string? repoUrl)
 	{
 		var lines = markdown.Split('\n');
-		var code = CodeLines(lines);
+		HashSet<int> code = [];
+		List<CodeBlock> blocks = [];
+		ScanBlocks([.. lines], [], code, blocks);
+		code.UnionWith(blocks.Where(block => block.Kind == "indented").SelectMany(block => block.Lines));
 		List<string> written = [];
 		for (var i = 0; i < lines.Length;)
 		{

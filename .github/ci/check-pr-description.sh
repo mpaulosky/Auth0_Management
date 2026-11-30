@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Checks a PR's title, description and commit subjects, which the release workflow copies into the PR's blog post, while
 # the PR is open: that they name nothing config-pins.test.sh forbids, and that each docs/adr/ path they name is a
-# record. A post that fails those checks fails its blog PR after the PR has merged, when its text can't be fixed in
-# review (#51). The relative links aren't checked here: ReleasePost.RepoLinks rewrites them so they resolve from
-# docs/blogs/. The PR Description workflow's "PR description" job runs this on every PR; no PR is exempt.
+# record, and that each relative ADR link they write in code resolves from docs/blogs/. A post that fails those checks
+# fails its blog PR, or main's AdrLinkTests, after the PR has merged, when its text can't be fixed in review (#51). The
+# relative links in prose aren't checked here: ReleasePost.RepoLinks rewrites them so they resolve from docs/blogs/.
+# The PR Description workflow's "PR description" job runs this on every PR; no PR is exempt.
 # Usage: PR_NUMBER=<n> PR_TITLE=<title> PR_BODY=<description> PR_COMMITS=<subjects, one per line> \
 #          bash .github/ci/check-pr-description.sh [<root>]
 # <root> holds the docs/adr records (default: this repo). Exit 0 when all of it passes, 1 when a part fails, 2 when
@@ -50,8 +51,28 @@ for part in "$scratch"/docs/blogs/*.md; do
   done < <(grep -oP 'docs/adr/\K\d{4}-[A-Za-z0-9.-]+?\.md' -- "$part" | sort -u)
 done
 
+# The ADR links in code: RepoLinks leaves code as written, and AdrLinkTests.MarkdownFiles_RelativeAdrLinks_
+# ResolveFromTheLinkingFile reads the post with its code, so each relative link to an adr/ record (its
+# RelativeAdrLinkPattern) a part writes in code must resolve from docs/blogs/ as written. Code is what
+# check-blog-posts.sh --prose drops, as it reads the post: a code span, one that wraps over lines, a fence or indented
+# code. A link is in code when a part writes it more often than its prose does.
+link='\]\(\K(?:[A-Za-z0-9._-]+/)*\d{4}-[A-Za-z0-9.-]+?\.md(?=[)#])'
+for part in "$scratch"/docs/blogs/*.md; do
+  prose="$(bash "$HERE/check-blog-posts.sh" --prose "$part")" || exit 1
+  while IFS= read -r target; do
+    [[ "$target" == adr/* || "$target" == */adr/* ]] || continue
+    [[ -f "$(realpath -m -- "$ROOT/docs/blogs/$target")" ]] && continue
+    written="$(grep -oP "$link" -- "$part" | grep -cxF -- "$target")"
+    read_as_prose="$(grep -oP "$link" <<< "$prose" | grep -cxF -- "$target")"
+    if ((written > read_as_prose)); then
+      echo "${part#"$scratch"/}: the link ($target) is in code, which the post keeps as written, and doesn't resolve from docs/blogs/"
+      failed=1
+    fi
+  done < <(grep -oP "$link" -- "$part" | sort -u)
+done
+
 if ((failed)); then
-  echo "::error::The PR's text fails the checks above, and its release blog post would copy it. Reword the title, the description or the commit, or name the ADR record in full."
+  echo "::error::The PR's text fails the checks above, and its release blog post would copy it. Reword the title, the description or the commit, name the ADR record in full, or write a link in code from docs/blogs/ (../adr/NNNN-*.md)."
   exit 1
 fi
 echo "✅ The PR's title, description and commit subjects pass the config pins and name only ADR records that exist."

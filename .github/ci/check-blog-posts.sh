@@ -4,8 +4,46 @@
 # commits, and its blog PR is docs-only, so CI's build and tests skip it. Lint Markdown's markdownlint job, a required
 # check on every PR, runs this, so a bad post fails its own blog PR rather than reaching main.
 # Usage: bash .github/ci/check-blog-posts.sh [<root>]   (default <root>: this repo)
+#        bash .github/ci/check-blog-posts.sh --prose <file>   (prints <file> without its code, as the checks read it)
 # Checks <root>/docs/blogs/*.md. Exit 0 when every post passes, 1 when one fails or there's no <root>/docs/blogs.
 set -uo pipefail
+
+# prose <post>: the post without its fenced blocks, indented code and code spans, so text shaped like a link inside
+# code (handlers[i](args)) isn't read as one. A fence opens with 3 or more ~, or 3 or more ` with no other ` after them on
+# the line (```x``` is a span), and closes with a run of the same character at least as long; a span closes with a
+# backtick run as long as the one that opened it, within its paragraph, so it can wrap onto the next lines (#51). A
+# paragraph ends at a blank line or a fence, and a backtick still open there opens no span. Outside a span, a
+# backslash escapes a backtick or a backslash, so \` opens no span and \\ leaves the next backtick free to open one;
+# inside a span a backslash is literal. The paragraph is read left to right, an escape kept and a span dropped. A
+# <code> element is prose: ReleasePost writes the symbols inside it as entities, so a link-shaped text in one is a real
+# link. Indented code is a line indented 4 or more columns (a tab is 4) where no paragraph is open: after a blank line,
+# a fence, other indented code or the start. A 4-column line that continues a paragraph is prose. ReleasePost.RepoLinks
+# leaves indented code as written, as it reads it by CommonMark, which also finds it in a quote or after a heading with
+# no blank line; a post holds none of those, because ReleasePost fences every code block in the PR text.
+prose() {
+  perl -ne '
+    sub flush {
+      $para =~ s/\\[\\`]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/defined $1 ? "" : $&/ge;
+      print $para;
+      $para = "";
+    }
+    if (defined $fence) {
+      undef $fence if /^ {0,3}(`{3,}|~{3,})\s*$/ && substr($1, 0, 1) eq substr($fence, 0, 1) && length($1) >= length($fence);
+      next;
+    }
+    if (/^ {0,3}(`{3,})(?!.*`)/ || /^ {0,3}(~{3,})/) { flush(); $fence = $1; next }
+    if (/^\s*$/) { flush(); next }
+    next if $para eq "" && /^(?: {4}| {0,3}\t)/;
+    $para .= $_;
+    END { flush() }
+  ' -- "$1"
+}
+
+# --prose <file>: <file> as the checks below read it, without its code. check-pr-description.sh reads a PR's text so.
+if [[ "${1:-}" == --prose ]]; then
+  prose "${2:?--prose needs a file}"
+  exit
+fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${1:-$HERE/../..}" 2> /dev/null && pwd)" || ROOT="${1:-}"
@@ -33,33 +71,6 @@ if ! terms="$(bash "$HERE/tests/config-pins.test.sh" --terms-only "$scratch")"; 
     /^FAIL - / { printf "%s\n%s", $0, held } { held = "" }' <<< "$terms"
   failed=1
 fi
-
-# prose <post>: the post without its fenced blocks and code spans, so text shaped like a link inside code
-# (handlers[i](args)) isn't read as one. A fence opens with 3 or more ~, or 3 or more ` with no other ` after them on
-# the line (```x``` is a span), and closes with a run of the same character at least as long; a span closes with a
-# backtick run as long as the one that opened it, within its paragraph, so it can wrap onto the next lines (#51). A
-# paragraph ends at a blank line or a fence, and a backtick still open there opens no span. Outside a span, a
-# backslash escapes a backtick or a backslash, so \` opens no span and \\ leaves the next backtick free to open one;
-# inside a span a backslash is literal. The paragraph is read left to right, an escape kept and a span dropped. A
-# <code> element is prose: ReleasePost writes the symbols inside it as entities, so a link-shaped text in one is a real
-# link.
-prose() {
-  perl -ne '
-    sub flush {
-      $para =~ s/\\[\\`]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/defined $1 ? "" : $&/ge;
-      print $para;
-      $para = "";
-    }
-    if (defined $fence) {
-      undef $fence if /^ {0,3}(`{3,}|~{3,})\s*$/ && substr($1, 0, 1) eq substr($fence, 0, 1) && length($1) >= length($fence);
-      next;
-    }
-    if (/^ {0,3}(`{3,})(?!.*`)/ || /^ {0,3}(~{3,})/) { flush(); $fence = $1; next }
-    if (/^\s*$/) { flush(); next }
-    $para .= $_;
-    END { flush() }
-  ' -- "$1"
-}
 
 # The links: each relative target outside code, without its #anchor, must be a file read from docs/blogs/.
 for post in "${posts[@]}"; do
