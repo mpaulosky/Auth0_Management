@@ -26,9 +26,11 @@
 #     docs/adr/0004-...md).
 #   - Exit 0 when every post passes, or when <root>/docs/blogs holds none. Exit 1 when:
 #     - a post fails, naming the post and the term's pin or the link;
-#     - perl, grep or sort fails reading a post, or config-pins.test.sh can't run;
+#     - perl, grep or sort fails reading a post, or config-pins.test.sh can't run (any exit but 0, or 1 with no
+#       FAIL line);
 #     - the posts can't be listed (find or sort fails);
-#     - a post's name has a character outside [A-Za-z0-9._-], reported without the name;
+#     - a post's name has a character outside [A-Za-z0-9._-], read in the C locale whatever the run's locale (é fails
+#       under en_US.UTF-8 too), reported without the name;
 #     - <root>/docs/blogs doesn't exist.
 #     A tool failure closes with an error that says to rerun the job, not "Reword it".
 #
@@ -312,13 +314,23 @@ expect_shim_fail "a perl that fails reading a post's prose fails the post" perl 
 expect_shim_fail "a grep that fails reading a post's ADR paths fails the post" grep '*"docs/adr/\K"*' \
   "grep failed reading its ADR paths"
 expect_shim_fail "a sort that fails reading a post's ADR paths fails the post" sort -u "sort failed reading its ADR paths"
-# config-pins.test.sh that can't run (an exit other than 0, or 1 with no FAIL line) is a tool failure, not a term hit.
+# config-pins.test.sh that can't run (an exit other than 0) is a tool failure, not a term hit.
 expect_shim_fail "a config-pins run that fails leaves the terms unchecked and fails the check" bash '*config-pins.test.sh' \
   "terms weren't checked"
 if [[ "$OUTPUT" == *"names a term the config pins forbid"* ]]; then
   fail "a config-pins run that fails isn't reported as a term hit" "the output says a post names a forbidden term"
 else
   pass "a config-pins run that fails isn't reported as a term hit"
+fi
+# Exit 1 is a term hit only with a FAIL line: config-pins runs set -u, and a variable it can't read aborts it, with
+# exit 1 on some bash versions and no FAIL line.
+run_shimmed bash '*config-pins.test.sh' 1
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"terms weren't checked"* && "$OUTPUT" == *"$TOOL_FAILED"* &&
+  "$OUTPUT" != *"Reword it"* && "$OUTPUT" != *"names a term"* ]]; then
+  pass "a config-pins exit 1 with no FAIL line is a tool failure, not a term hit"
+else
+  fail "a config-pins exit 1 with no FAIL line is a tool failure, not a term hit" \
+    "exit $STATUS, want 1, terms weren't checked and the tool-failure closing error, and no Reword it or names a term"
 fi
 # A find or sort that fails listing the posts ends the run before any post is read, as there's no list to read.
 # expect_list_fail <name> <tool> <glob> <status>
@@ -358,6 +370,23 @@ fi
 NEWLINE_SITE="$(site newline-name 'A clean post.')"
 printf '# A post\n\nA clean post.\n' > "$NEWLINE_SITE/docs/blogs/2026-01-02-pr-2-a"$'\n'"b.md"
 expect_fail "a post named with a line break, read whole, is rejected" "$NEWLINE_SITE" "$REJECTED"
+# The name check reads [A-Za-z0-9] in the C locale: under en_US.UTF-8 a bracket range matches é too. The case needs
+# that locale, so it fails, rather than skips, where it's missing (ubuntu-latest ships it).
+ACCENT_NAME="2026-01-02-pr-2-caf"$'\xc3\xa9'".md"
+if ! locale -a 2> /dev/null | grep -qiE '^en_US\.utf-?8$'; then
+  OUTPUT="$(locale -a 2>&1)"
+  fail "a post named with é is rejected under en_US.UTF-8" "the en_US.UTF-8 locale isn't installed, so this case can't run"
+else
+  ACCENT_SITE="$(site accent-name 'A clean post.')"
+  printf '# A post\n\nA clean post.\n' > "$ACCENT_SITE/docs/blogs/$ACCENT_NAME"
+  OUTPUT="$(cd "$TMP" && LC_ALL=en_US.UTF-8 bash "$SCRIPT" "$ACCENT_SITE" 2>&1)"
+  STATUS=$?
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"$REJECTED"* && "$OUTPUT" != *"$ACCENT_NAME"* && "$OUTPUT" != *caf* ]]; then
+    pass "a post named with é is rejected under en_US.UTF-8"
+  else
+    fail "a post named with é is rejected under en_US.UTF-8" "exit $STATUS, want 1, the rejection, and no name"
+  fi
+fi
 
 # The repo itself: its own posts pass, and the required markdownlint job runs the check.
 run "$ROOT"
