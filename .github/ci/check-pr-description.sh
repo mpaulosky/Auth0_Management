@@ -40,15 +40,27 @@ if ! terms="$(bash "$HERE/tests/config-pins.test.sh" --terms-only "$scratch")"; 
   failed=1
 fi
 
+# matches <perl-regex> <file>: grep -oP's matches, one per line, in MATCHES. A grep that fails (status 2; 1 is no
+# match) fails the check, so an error can't read as a clean part.
+matches() {
+  MATCHES="$(grep -oP -- "$1" "$2")"
+  if (($? > 1)); then
+    echo "::error::grep failed on ${2#"$scratch"/}, so the check can't read it"
+    exit 1
+  fi
+}
+
 # The ADR paths: each docs/adr/NNNN-*.md a part names, linked or not, must be a record, as
 # AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of the post. Same pattern as check-blog-posts.sh.
 for part in "$scratch"/docs/blogs/*.md; do
+  matches 'docs/adr/\K\d{4}-[A-Za-z0-9.-]+?\.md' "$part"
   while IFS= read -r record; do
+    [[ -n "$record" ]] || continue
     if [[ ! -f "$ROOT/docs/adr/$record" ]]; then
       echo "${part#"$scratch"/}: docs/adr/$record names no record in docs/adr"
       failed=1
     fi
-  done < <(grep -oP 'docs/adr/\K\d{4}-[A-Za-z0-9.-]+?\.md' -- "$part" | sort -u)
+  done < <(sort -u <<< "$MATCHES")
 done
 
 # The repo-relative ADR links (Q45 A). RepoLinks rewrites a relative link in the post's prose so it resolves from
@@ -57,26 +69,36 @@ done
 # can't be told reliably from the PR text, so the check doesn't try: any docs/adr/ path written from the repo root, with
 # or without a leading ./ or /, fails wherever it is, as an inline link, a reference definition, in angle brackets or
 # bare, in prose or in code. A docs/adr/ path inside a URL or another folder (https://github.com/.../docs/adr/,
-# ../docs/adr/) isn't one. The author links the ADR with its full GitHub URL or names it in words.
-relative='(?<![\w.:/~-])(?:\.?/)?\Kdocs/adr/[^\s)>"'"'"'`\]#]*'
+# ../docs/adr/) isn't one. The author links the ADR with its full GitHub URL or names it in words. A match keeps the
+# "](", "]:" or "<" before it, so a bare path is reported as a path. The PR text is untrusted and the log runs workflow
+# commands, so a reported path prints only path characters, each other one as "?", and no closing punctuation.
+relative='(?:\]\(<?|\]:[ \t]*<?|<)?(?<![\w.:/~-])(?:\.?/)?docs/adr/[^\s)>"'"'"'`\]#]*'
 for part in "$scratch"/docs/blogs/*.md; do
-  while IFS= read -r target; do
-    echo "${part#"$scratch"/}: a repo-relative ADR link ($target), which the post may keep as written, where it doesn't resolve. Use the ADR's full GitHub URL or name it in words."
+  matches "$relative" "$part"
+  while IFS= read -r found; do
+    [[ -n "$found" ]] || continue
+    kind="path"
+    [[ "$found" == [\]\<]* ]] && kind="link"
+    target="docs/adr/${found#*docs/adr/}"
+    while [[ "$target" == *[.,\;:!?] ]]; do target="${target%?}"; done
+    target="${target//[^A-Za-z0-9._\/-]/?}"
+    echo "${part#"$scratch"/}: a repo-relative ADR $kind ($target), which the post may keep as written, where it doesn't resolve. Use the ADR's full GitHub URL or name it in words."
     failed=1
-  done < <(grep -oP -- "$relative" "$part" | sed -E 's/[.,;:!?]+$//' | sort -u) # a bare path's closing punctuation isn't part of it
+  done < <(sort -u <<< "$MATCHES")
 done
 
 # Any other relative link to an adr/ record (AdrLinkTests' RelativeAdrLinkPattern), wherever it is, must resolve from
 # docs/blogs/ as written, where AdrLinkTests reads the post: ../adr/NNNN-*.md does, adr/ and ../docs/adr/ don't.
 link='\]\(\K(?:[A-Za-z0-9._-]+/)*\d{4}-[A-Za-z0-9.-]+?\.md(?=[)#])'
 for part in "$scratch"/docs/blogs/*.md; do
+  matches "$link" "$part"
   while IFS= read -r target; do
     [[ "$target" == adr/* || "$target" == */adr/* ]] || continue
     [[ "$target" == docs/adr/* || "$target" == ./docs/adr/* ]] && continue # failed above
     [[ -f "$(realpath -m -- "$ROOT/docs/blogs/$target")" ]] && continue
     echo "${part#"$scratch"/}: the link ($target) doesn't resolve from docs/blogs/, where the post's links are read"
     failed=1
-  done < <(grep -oP "$link" -- "$part" | sort -u)
+  done < <(sort -u <<< "$MATCHES")
 done
 
 if ((failed)); then
