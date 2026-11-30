@@ -222,7 +222,8 @@ public sealed partial class ReleasePostTests
 		Assert.DoesNotContain("blob/main/src/_A.cs", post);
 		Assert.Contains("[esc](src\\_A.cs)", post);
 		Assert.Equal(1, exit);
-		Assert.Contains("the link (src\\_A.cs) doesn't resolve from docs/blogs/", output);
+		// The check masks the backslash it prints (River's R3).
+		Assert.Contains("the link (src?_A.cs) doesn't resolve from docs/blogs/", output);
 	}
 
 	// Called on its own, RepoLinks leaves an angle-bracket or backslash destination as written, so the check fails it, whatever order the

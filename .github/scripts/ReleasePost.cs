@@ -1710,11 +1710,16 @@ static class ReleasePost
 	// backslash.
 	// - A link target is "](" then no ")" or space. The "]" has an even run of backslashes before it, none included: "\]" is an escaped
 	//   bracket, which closes no link, and "\\]" an escaped backslash before a real one.
-	// - A reference definition's destination follows "[label]:" at the start of a line, after any quote or list markers. It is a destination
-	//   only when the rest of the line is empty or a title in quotes or parentheses, as CommonMark reads it. A footnote's ("[^1]:") is text.
+	// - A reference definition's destination follows "[label]:" at the start of a line, after any quote or list markers, on that line or the
+	//   next one, after that line's quote markers. It is a destination only when the rest of its line is empty or a title in quotes or
+	//   parentheses, as CommonMark reads it. A footnote's ("[^1]:") is text, as GFM reads it. Without block structure, a definition-shaped
+	//   line that CommonMark reads as text (one inside a paragraph, "[ ]: x") is relinked too; the result is a working link in the text, so
+	//   that errs the safe way.
 	static readonly Regex PostLinkTarget = R(@"(?<=(?<!\\)(?:\\\\)*)\]\(([^)\s]+)");
-	static readonly Regex PostDefinition = R(@"^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[(?!\^)(?:[^\[\]\\\n]|\\.)+\]:[ \t]*(\S+)"
-			+ @"(?=(?:[ \t]+(?:""[^""\n]*""|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$)", RegexOptions.Multiline);
+	static readonly Regex PostDefinition = R(@"^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[(?!\^)(?:[^\[\]\\\n]|\\.)+\]:[ \t]*"
+			+ @"(?:\n(?>(?:[ \t]*>)*)[ \t]*)?(\S+)(?=(?:[ \t]+(?:""[^""\n]*""|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$)", RegexOptions.Multiline);
+	// An image file, read by a definition's destination: its link is the raw file, which a reference image needs and a plain link can use.
+	static readonly Regex ImagePath = R(@"\.(?:png|jpe?g|gif|svg|webp)(?:[?#]|$)", RegexOptions.IgnoreCase);
 	static readonly Regex PostCodeSpanOrEscape = R(@"\\[\\`]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)");
 	static readonly Regex UrlScheme = R("^[A-Za-z][A-Za-z0-9+.-]*:");
 	static readonly Regex PullUrl = R(@"^(https://github\.com/[^/\s]+/[^/\s]+)/pull/[0-9]+$");
@@ -1763,8 +1768,9 @@ static class ReleasePost
 	static string RelinkParagraph(string paragraph, string root, string? repoUrl)
 	{
 		var prose = PostCodeSpanOrEscape.Replace(paragraph, m => m.Groups[1].Success ? new string(' ', m.Length) : m.Value);
-		var targets = PostLinkTarget.Matches(prose).Select(m => (Target: m.Groups[1], Image: IsImage(prose, m.Index)))
-				.Concat(PostDefinition.Matches(prose).Select(m => (Target: m.Groups[1], Image: false)))
+		var openers = BracketPairs(prose);
+		var targets = PostLinkTarget.Matches(prose).Select(m => (Target: m.Groups[1], Image: IsImage(prose, openers, m.Index)))
+				.Concat(PostDefinition.Matches(prose).Select(m => (Target: m.Groups[1], Image: ImagePath.IsMatch(m.Groups[1].Value))))
 				.OrderBy(t => t.Target.Index);
 		StringBuilder written = new();
 		var done = 0;
@@ -1778,22 +1784,28 @@ static class ReleasePost
 		return written.Append(paragraph, done, paragraph.Length - done).ToString();
 	}
 
-	// Whether the link whose text closes at close is an image: its text opens at the "[" that pairs with that "]", and a "!" no backslash
-	// escapes comes before it. A bracket a backslash escapes neither opens nor closes.
-	static bool IsImage(string prose, int close)
+	// Each "]" that closes a "[", mapped to that "[", in one pass: a "]" pairs with the latest "[" not yet paired, and one with none open
+	// pairs with nothing. A bracket a backslash escapes neither opens nor closes. A commit subject has no length bound, so this stays linear.
+	static Dictionary<int, int> BracketPairs(string prose)
 	{
-		var depth = 0;
-		for (var i = close - 1; i >= 0; i--)
+		Dictionary<int, int> pairs = [];
+		Stack<int> open = [];
+		for (var i = 0; i < prose.Length; i++)
 		{
-			if (prose[i] is not ('[' or ']') || Escaped(prose, i))
-				continue;
-			if (prose[i] == ']')
-				depth++;
-			else if (depth-- == 0)
-				return i > 0 && prose[i - 1] == '!' && !Escaped(prose, i - 1);
+			if (prose[i] == '\\')
+				i++; // the escaped character, whatever it is
+			else if (prose[i] == '[')
+				open.Push(i);
+			else if (prose[i] == ']' && open.Count > 0)
+				pairs[i] = open.Pop();
 		}
-		return false;
+		return pairs;
 	}
+
+	// Whether the link whose text closes at close is an image: its text opens at the "[" that pairs with that "]", and a "!" no backslash
+	// escapes comes before it.
+	static bool IsImage(string prose, Dictionary<int, int> openers, int close) =>
+			openers.TryGetValue(close, out var open) && open > 0 && prose[open - 1] == '!' && !Escaped(prose, open - 1);
 
 	// Whether an odd run of backslashes comes before text[index].
 	static bool Escaped(string text, int index)
@@ -1806,10 +1818,12 @@ static class ReleasePost
 
 	// A target that resolves from docs/blogs/, or the target as written. A backslash escape or an angle bracket in it means the path isn't
 	// the text written, so it's left as written, and check-blog-posts.sh fails it loudly rather than the post linking another file. An image
-	// is the file itself, raw, since GitHub's blob page for it is HTML.
+	// is the file itself, raw, since GitHub's blob page for it is HTML. A NUL is left as written too: Path.GetFullPath throws on one. A
+	// relative result that reads as a scheme or a host ("javascript:x", a docs/blogs/ file named so) starts "./", so it stays a path: the
+	// Pages site writes a link's target as the href, and check-blog-posts.sh skips a scheme link.
 	static string Relink(string target, string root, string? repoUrl, bool image)
 	{
-		if (target.IndexOfAny(['\\', '<', '>']) >= 0)
+		if (target.IndexOfAny(['\\', '<', '>', '\0']) >= 0)
 			return target;
 		var hash = target.IndexOf('#', StringComparison.Ordinal);
 		var (path, anchor) = hash < 0 ? (target, "") : (target[..hash], target[hash..]);
@@ -1822,7 +1836,10 @@ static class ReleasePost
 		if (fromRoot == ".." || fromRoot.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(fromRoot))
 			return target; // outside the repo: nothing to resolve it to
 		if ((fromRoot.StartsWith("docs/", StringComparison.Ordinal) && File.Exists(full)) || repoUrl is null)
-			return Path.GetRelativePath(blogs, full).Replace('\\', '/') + anchor;
+		{
+			var relative = Path.GetRelativePath(blogs, full).Replace('\\', '/');
+			return (UrlScheme.IsMatch(relative) || relative.StartsWith("//", StringComparison.Ordinal) ? "./" : "") + relative + anchor;
+		}
 		return $"{repoUrl}/{(image ? "raw" : "blob")}/main/{fromRoot}{anchor}";
 	}
 

@@ -21,12 +21,13 @@ set -uo pipefail
 # no blank line, and this reads those as prose. A post holds neither, because ReleasePost fences every code block in the
 # PR text, and check-pr-description.sh fails any repo-relative ADR link in a PR's text wherever it is, so this reading
 # doesn't have to find them. A dropped span leaves a space, so the text either side of it
-# can't join into a link that isn't there (x]`y`(z.md)).
+# can't join into a link that isn't there (x]`y`(z.md)). Each paragraph is printed with a blank line after it, so a
+# reading that crosses a line break stays within its paragraph.
 prose() {
   perl -ne '
     sub flush {
       $para =~ s/\\[\\`]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/defined $1 ? " " : $&/ge;
-      print $para;
+      print $para, "\n" if $para ne "";
       $para = "";
     }
     if (defined $fence) {
@@ -71,20 +72,23 @@ fi
 # The links: each relative target outside code, without its #anchor, must be a file read from docs/blogs/. A target is
 # what follows "](" up to a ")" or space, where an even run of backslashes (none included) comes before the "]": "\]"
 # is an escaped bracket, which closes no link. A reference definition's destination is one too: it follows "[label]:"
-# at the start of a line, after any quote or list markers, when the rest of the line is empty or a title in quotes or
-# parentheses. A footnote's text ("[^1]: ...") isn't one. ReleasePost.RepoLinks reads the same targets
-# (PostLinkTarget, PostDefinition), so what it relinks is what this checks.
+# at the start of a line, after any quote or list markers, on that line or the next one (after its quote markers), when
+# the rest of its line is empty or a title in quotes or parentheses. A footnote's text ("[^1]: ...") isn't one.
+# ReleasePost.RepoLinks reads the same targets (PostLinkTarget, PostDefinition), so what it relinks is what this checks.
+# prose's output is read whole (grep -z), so a definition can reach its next line; a blank line ends each paragraph, and
+# nothing else here crosses a line break. A target is printed with anything but letters, digits and ._/#- masked: it's
+# from the PR text, and an escape sequence in it could rewrite the log.
 LINK_TARGET='(?<!\\)(?:\\\\)*\]\(\K[^)\s]+'
-DEFINITION_DESTINATION='^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[(?!\^)(?:[^\[\]\\]|\\.)+\]:[ \t]*\K\S+(?=(?:[ \t]+(?:\x22[^\x22]*\x22|\x27[^\x27]*\x27|\([^()]*\)))?[ \t]*$)'
+DEFINITION_DESTINATION='^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[(?!\^)(?:[^\[\]\\\n]|\\.)+\]:[ \t]*(?:\n(?>(?:[ \t]*>)*)[ \t]*)?\K\S+(?=(?:[ \t]+(?:\x22[^\x22\n]*\x22|\x27[^\x27\n]*\x27|\([^()\n]*\)))?[ \t]*$)'
 for post in "${posts[@]}"; do
-  while IFS= read -r target; do
+  while IFS= read -r -d '' target; do
     path="${target%%#*}"
     [[ -z "$path" || "$path" =~ ^[A-Za-z][A-Za-z0-9+.-]*: ]] && continue
     if [[ "$path" == /* || ! -f "$BLOGS/$path" ]]; then
-      echo "${post#"$ROOT"/}: the link ($target) doesn't resolve from docs/blogs/"
+      echo "${post#"$ROOT"/}: the link (${target//[^A-Za-z0-9._\/#-]/?}) doesn't resolve from docs/blogs/"
       failed=1
     fi
-  done < <(prose "$post" | grep -oP -- "$LINK_TARGET|$DEFINITION_DESTINATION")
+  done < <(prose "$post" | grep -ozP -- "(?m)$LINK_TARGET|$DEFINITION_DESTINATION")
 done
 
 # The ADR paths: each docs/adr/NNNN-*.md a post names, linked or not, must be a record, as
