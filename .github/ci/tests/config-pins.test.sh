@@ -71,19 +71,20 @@ unmatched() {
 # The ADRs and the integration plan record superseded or settled decisions by name, so this pin and the
 # check_owned_files, re-Apply and .sandcastle/ ones below exempt the ones that name their word, file by file: a new
 # ADR or plan that names it still fails. The other-repo and hand-back pins exempt none of them.
-# The pin is case-insensitive (River's A3, #10), so a sandcastle: label, a sandcastle.yml path or a slug fails too;
-# the files below that name it only in lower case are records or fixtures of its removal.
 SANDCASTLE_EXEMPT=(
   .github/ci/tests/config-pins.test.sh
   scripts/tests/watch-pr.test.sh
-  docs/adr/0002-unattended-sandcastle-on-a-hosted-runner.md         # its title
-  docs/adr/0013-no-sandcastle-for-now.md                            # its title
-  docs/adr/README.md                                                # the index of those two titles
-  docs/plans/2026-11-28-auth0-management-integration-plan.md        # D4's row in its decisions table
-  .github/ci/tests/check-blog-posts.test.sh                         # its case that a post naming it fails
-  .github/scripts/tests/pr-automerge.test.mjs                       # its test that the sandcastle:needs-human label holds nothing
-  .github/scripts/tests/test_check_gh_repo.py                       # a .sandcastle/ path among its fixture files
-  tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Sections.cs # a slug of an old PR title
+  docs/adr/0002-unattended-sandcastle-on-a-hosted-runner.md  # its title
+  docs/adr/0013-no-sandcastle-for-now.md                     # its title
+  docs/adr/README.md                                         # the index of those two titles
+  docs/plans/2026-11-28-auth0-management-integration-plan.md # D4's row in its decisions table
+)
+pin_sandcastle() { unnamed Sandcastle "${SANDCASTLE_EXEMPT[@]}"; }
+# A second pin without regard to case (River's A3, #10), so a sandcastle: label, a sandcastle.yml path or a slug fails
+# too. It exempts the files above and the records below, which name it only in lower case; pin_sandcastle exempts
+# none of the records, so the capitalised word still fails in them.
+SANDCASTLE_LOWER_EXEMPT=(
+  .github/scripts/tests/test_check_gh_repo.py # a .sandcastle/ path among its fixture files
   # PR #11's post, which records its removal (sandcastle.yml and the label)
   docs/blogs/2026-11-29-pr-11-chore-standardize-on-the-repo-ci-baseline-template-phases-1-2-3-and-5.md
   # The hostile-markdown parity cases' recordings of a .sandcastle/ file (SANDCASTLE_DIR_EXEMPT below).
@@ -92,7 +93,7 @@ SANDCASTLE_EXEMPT=(
   .github/scripts/parity/release_post/08-the-hostile-markdown-corpus/expected.tree/docs/blogs/2026-03-01-pr-7-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
   ".github/scripts/parity/release_post/08-the-hostile-markdown-corpus/gh/rest.repos_o_app_pulls_7_files%3Fper_page=100.json"
 )
-pin_sandcastle() { unnamed_i Sandcastle "${SANDCASTLE_EXEMPT[@]}"; }
+pin_sandcastle_i() { unnamed_i Sandcastle "${SANDCASTLE_EXEMPT[@]}" "${SANDCASTLE_LOWER_EXEMPT[@]}"; }
 CHECK_OWNED_FILES_EXEMPT=(
   .github/ci/tests/config-pins.test.sh
   docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md # records check_owned_files.py's removal
@@ -128,6 +129,8 @@ pin_email() { unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.
 term_pins() {
   pin_sandcastle
   result "D4: nothing tracked but the files SANDCASTLE_EXEMPT lists names Sandcastle" $?
+  pin_sandcastle_i
+  result "D4: nothing tracked but those and the files SANDCASTLE_LOWER_EXEMPT lists names it in any case" $?
   # The needs-human hold is gone, so nothing describes a hand-back. pr-automerge.test.mjs's test that a
   # sandcastle:needs-human label no longer holds a PR says so in its name.
   unmatched '(?i)\bhand(ed)?[- ]?back' .github/ci/tests/config-pins.test.sh .github/scripts/tests/pr-automerge.test.mjs
@@ -277,11 +280,15 @@ result ".editorconfig indents docs/index.html with spaces, as ReleasePost.cs wri
 
 # still_named <text> <path>...: true when each path that is tracked still names the text, so no exemption outlives
 # its reason. Paths a later branch adds (the ADRs, the plan, the parity cases) are skipped until they're tracked.
+# still_named -i <text> <path>...: the same, without regard to case, for a case-blind pin's exemptions.
 still_named() {
-  local text="$1" path stale=() case=()
+  local text path stale=() case=()
+  [[ "$1" != -i ]] || {
+    case=(-i)
+    shift
+  }
+  text="$1"
   shift
-  # A case-insensitive pin's exemptions may name its word in any case.
-  [[ "$text" != Sandcastle ]] || case=(-i)
   for path in "$@"; do
     [[ -n "$(git -C "$ROOT" ls-files -- ":(literal)$path")" ]] || continue
     git -C "$ROOT" grep -qF "${case[@]}" -- "$text" -- ":(literal)$path" || stale+=("$path")
@@ -293,6 +300,8 @@ still_named() {
 }
 still_named Sandcastle "${SANDCASTLE_EXEMPT[@]}"
 result "every file SANDCASTLE_EXEMPT lists still names Sandcastle" $?
+still_named -i sandcastle "${SANDCASTLE_LOWER_EXEMPT[@]}"
+result "every file SANDCASTLE_LOWER_EXEMPT lists still names sandcastle" $?
 still_named .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"
 result "every file SANDCASTLE_DIR_EXEMPT lists still names .sandcastle/" $?
 still_named check_owned_files "${CHECK_OWNED_FILES_EXEMPT[@]}"
@@ -317,17 +326,18 @@ PLAN_FILE=docs/plans/2026-11-28-auth0-management-integration-plan.md
 BACKFILL_11=.github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus
 RELEASE_08=.github/scripts/parity/release_post/08-the-hostile-markdown-corpus
 SANDCASTLE_DOCS="$ADR/0002-unattended-sandcastle-on-a-hosted-runner.md $ADR/0013-no-sandcastle-for-now.md
-  $ADR/README.md $PLAN_FILE
-  docs/blogs/2026-11-29-pr-11-chore-standardize-on-the-repo-ci-baseline-template-phases-1-2-3-and-5.md
-  $BACKFILL_11/expected.tree/docs/blogs/2026-03-01-pr-2-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
-  $BACKFILL_11/gh/rest.repos_o_app_pulls_2_files%3Fper_page=100.json
-  $RELEASE_08/expected.tree/docs/blogs/2026-03-01-pr-7-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
-  $RELEASE_08/gh/rest.repos_o_app_pulls_7_files%3Fper_page=100.json"
-# Each pin, its word, and the docs/ files it exempts.
+  $ADR/README.md $PLAN_FILE"
+# Each pin, its word, and the docs/ files it exempts. pin_sandcastle's are the ADRs' and the plan's alone, so the
+# capitalised word fails in the records pin_sandcastle_i exempts.
 EXEMPTION_CASES=(
   "pin_sandcastle Sandcastle $SANDCASTLE_DOCS"
-  # The pin is case-insensitive: a lower-case sandcastle: label fails, and passes in the same files, as the word does.
-  "pin_sandcastle sandcastle:needs-human $SANDCASTLE_DOCS"
+  # The case-blind pin: a lower-case sandcastle: label fails, and passes in its files and the ADRs and plan.
+  "pin_sandcastle_i sandcastle:needs-human $SANDCASTLE_DOCS
+    docs/blogs/2026-11-29-pr-11-chore-standardize-on-the-repo-ci-baseline-template-phases-1-2-3-and-5.md
+    $BACKFILL_11/expected.tree/docs/blogs/2026-03-01-pr-2-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
+    $BACKFILL_11/gh/rest.repos_o_app_pulls_2_files%3Fper_page=100.json
+    $RELEASE_08/expected.tree/docs/blogs/2026-03-01-pr-7-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
+    $RELEASE_08/gh/rest.repos_o_app_pulls_7_files%3Fper_page=100.json"
   "pin_sandcastle_dir .sandcastle/ $ADR/0002-unattended-sandcastle-on-a-hosted-runner.md
     $ADR/0013-no-sandcastle-for-now.md $PLAN_FILE
     $BACKFILL_11/expected.tree/docs/blogs/2026-03-01-pr-2-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
@@ -380,6 +390,25 @@ exemptions() {
   rm -rf "$scratch"
 }
 exemptions
+
+# The case-blind pin doesn't widen the case-sensitive one (Mal's review, #10): the capitalised word fails in a file
+# only the case-blind pin exempts, and in the files that named it in lower case before #10 and no longer do.
+widened() {
+  local scratch path
+  scratch="$(mktemp -d)" || return 1
+  for path in "${SANDCASTLE_LOWER_EXEMPT[@]}" .github/scripts/tests/pr-automerge.test.mjs \
+    .github/ci/tests/check-blog-posts.test.sh tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Sections.cs; do
+    planted "$scratch" pin_sandcastle "$path" "We dropped Sandcastle."
+    result "pin_sandcastle still fails on $path naming Sandcastle" "$((! $?))"
+  done
+  for path in .github/scripts/tests/pr-automerge.test.mjs .github/ci/tests/check-blog-posts.test.sh \
+    tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Sections.cs; do
+    planted "$scratch" pin_sandcastle_i "$path" "It held sandcastle:needs-human PRs."
+    result "pin_sandcastle_i fails on $path naming sandcastle:needs-human" "$((! $?))"
+  done
+  rm -rf "$scratch"
+}
+widened
 
 # listed compares paths as strings: a glob character in one is not a pattern (River's A3, #10).
 listed "docs/adr/README.md" "docs/adr/*.md"
