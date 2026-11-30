@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.23](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.23) | 2026-11-30 | fix(ci): Give RELEASE_PR_PAT only to the step that pushes (#49) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-59-fix-ci-give-release-pr-pat-only-to-the-step-that-pushes-49.md) |
 | [v0.0.22](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.22) | 2026-11-30 | fix(ci): Harden the workflows, pins and .gitignore from River's audit | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-50-fix-ci-harden-the-workflows-pins-and-gitignore-from-river-s-audit.md) |
 | [v0.0.21](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.21) | 2026-11-30 | fix(ci): Run Lint Markdown's markdownlint check before the blog push | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-47-fix-ci-run-lint-markdown-s-markdownlint-check-before-the-blog-push.md) |
 | [v0.0.20](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.20) | 2026-11-29 | chore: Remove the Dependabot Aspire major-update ignore now that Aspire 17 is in | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-34-chore-remove-the-dependabot-aspire-major-update-ignore-now-that-aspire-17-is-in.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.16](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.16) | 2026-11-29 | fix(ci): Run every .github/ci shell suite in CI | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-44-fix-ci-run-every-github-ci-shell-suite-in-ci.md) |
 | [v0.0.15](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.15) | 2026-11-29 | fix: Make every tracked path checkable-out on Windows | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-39-fix-make-every-tracked-path-checkable-out-on-windows.md) |
 | [v0.0.14](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.14) | 2026-11-29 | fix: Don't let an escaped backtick open a code span in the blog check | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-41-fix-don-t-let-an-escaped-backtick-open-a-code-span-in-the-blog-check.md) |
-| [v0.0.13](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.13) | 2026-11-29 | fix: Stop the blog-post check flagging code and substrings | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-38-fix-stop-the-blog-post-check-flagging-code-and-substrings.md) |
 
 <!-- RELEASES_END -->
 

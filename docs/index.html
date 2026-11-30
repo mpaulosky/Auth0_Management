@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.23">v0.0.23</a></td>
+                <td>2026-11-30</td>
+                <td>fix(ci): Give RELEASE_PR_PAT only to the step that pushes (#49)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-59-fix-ci-give-release-pr-pat-only-to-the-step-that-pushes-49.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.22">v0.0.22</a></td>
                 <td>2026-11-30</td>
                 <td>fix(ci): Harden the workflows, pins and .gitignore from River&#x27;s audit</td>
@@ -282,12 +288,6 @@
                 <td>fix: Don&#x27;t let an escaped backtick open a code span in the blog check</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-41-fix-don-t-let-an-escaped-backtick-open-a-code-span-in-the-blog-check.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.13">v0.0.13</a></td>
-                <td>2026-11-29</td>
-                <td>fix: Stop the blog-post check flagging code and substrings</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-38-fix-stop-the-blog-post-check-flagging-code-and-substrings.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.23</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-59-fix-ci-give-release-pr-pat-only-to-the-step-that-pushes-49.md">fix(ci): Give RELEASE_PR_PAT only to the step that pushes (#49)</a></h3>
+              <p class="post-excerpt">Only the step that pushes now gets RELEASE_PR_PAT. Before this, the release job (the tag push), the docs job (the blog branch) and the backfill job (the backfill branch) each checked out with the…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/59">PR #59</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.22</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-41-fix-don-t-let-an-escaped-backtick-open-a-code-span-in-the-blog-check.md">fix: Don&#x27;t let an escaped backtick open a code span in the blog check</a></h3>
               <p class="post-excerpt">Finishes Mal&#x27;s REJECT of #38. #38 merged (2a6ed91) without the fix that review asked for.</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/41">PR #41</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-29">29 Nov 2026</time><span class="post-tag">v0.0.13</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-38-fix-stop-the-blog-post-check-flagging-code-and-substrings.md">fix: Stop the blog-post check flagging code and substrings</a></h3>
-              <p class="post-excerpt">Claude Review posted two threads on #31 just as it merged. Both are false positives in markdownlint, a check every PR must pass:</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/38">PR #38</a></p>
             </article>
           </li>
         </ul>
