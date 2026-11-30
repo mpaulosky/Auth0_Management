@@ -50,8 +50,8 @@ Findings:
 
 State:
 
-- Environment `github-pages`: its branch policies may deploy to it.
-- Environment `security-audit`: its branch policies may deploy to it.
+- Environment `github-pages`: jobs from the branches its policies name can run in it.
+- Environment `security-audit`: jobs from the branches its policies name can run in it.
 - Environment `github-pages`'s branch policies: `branch:main`.
 
 ## Deploy keys and webhooks

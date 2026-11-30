@@ -473,8 +473,8 @@ static class SecurityAudit
 		{
 			var name = Text(environment, "name") ?? "";
 			var policy = Field(environment, "deployment_branch_policy") as JsonObject;
-			var limited = policy is null ? "any branch" : Flag(policy, "custom_branch_policies") == true ? "its branch policies" : "any protected branch";
-			state.Add($"Environment {Code(name)}: {limited} may deploy to it{(expected.ContainsKey(name) ? "" : " (not in the baseline)")}.");
+			var limited = policy is null ? "any branch" : Flag(policy, "custom_branch_policies") == true ? "the branches its policies name" : "any protected branch";
+			state.Add($"Environment {Code(name)}: jobs from {limited} can run in it{(expected.ContainsKey(name) ? "" : " (not in the baseline)")}.");
 		}
 		foreach (var (name, policies) in expected)
 		{
