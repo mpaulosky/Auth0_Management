@@ -25,9 +25,14 @@ set -uo pipefail
 # doesn't have to find them. A dropped span leaves a space, so the text either side of it
 # can't join into a link that isn't there (x]`y`(z.md)). Each paragraph is printed with a blank line after it, so a
 # reading that crosses a line break stays within its paragraph. Generated posts hold only top-level fences, because
-# ReleasePost's SanitizeMarkdown hoists every code block, in a quote or a list item too, to one.
+# ReleasePost's SanitizeMarkdown hoists every code block, in a quote or a list item too, to one. The leading YAML front
+# matter, from a --- on the first line to the next --- or ..., is dropped too: it isn't Markdown and never renders as a
+# link, and its post_title is the PR title as written, which RepoLinks doesn't relink (#99). The ADR scan below still
+# reads the whole post.
 prose() {
   perl -ne '
+    if ($. == 1 && /^---\s*$/) { $front = 1; next }
+    if ($front) { undef $front if /^(?:---|\.\.\.)\s*$/; next }
     sub flush {
       $para =~ s/\\[\\`]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/defined $1 ? " " : $&/ge;
       print $para, "\n" if $para ne "";
