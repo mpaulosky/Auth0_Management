@@ -1562,6 +1562,7 @@ static class ReleasePost
 		StringBuilder prose = new(); // the prose since the last span, without its comments
 		var atLineStart = true;
 		var done = 0;
+		List<int>? breaks = null; // read only for a risky span over lines
 		foreach (var (start, end, kind, content) in InlineCode(text, continues, definitions: definitions))
 		{
 			prose.Append(text, done, start - done);
@@ -1579,7 +1580,9 @@ static class ReleasePost
 			if (kind == InlineKind.Comment)
 				continue;
 			out_.Append(EscapeText(NeutralizeLinks(prose.ToString(), atLineStart), liquid));
-			out_.Append(CodeSpanRisk.IsMatch(content!) ? CodeHtml(SpanText(text, start, content!)) : text[start..end]);
+			out_.Append(CodeSpanRisk.IsMatch(content!)
+					? CodeHtml(SpanText(text, ParagraphStart(text, start, content!, ref breaks, continues), content!))
+					: text[start..end]);
 			prose.Clear();
 			atLineStart = false;
 		}
@@ -1589,12 +1592,25 @@ static class ReleasePost
 		return string.Join("\n", out_.ToString().Split('\n').Select(EscapeFenceMarker));
 	}
 
-	// A code span's content on one line, as CommonMark renders it, for the span that starts at text[start]. Each later line continues the
-	// span's paragraph, so it starts with that paragraph's quote markers (or, lazily, fewer of them), then indentation. Only those markers
-	// are stripped, each with its optional space, then the indentation; a ">" left after that is span text.
-	static string SpanText(string text, int start, string content)
+	// Where the paragraph that holds text[start] starts: the first line after the last paragraph break before it. breaks is
+	// ParagraphBreaks() of text, with continues, read the first time a span over lines needs it; a span on one line needs none.
+	static int ParagraphStart(string text, int start, string content, ref List<int>? breaks, IReadOnlyList<bool>? continues = null)
 	{
-		var lineStart = start == 0 ? 0 : text.LastIndexOf('\n', start - 1) + 1;
+		if (!content.Contains('\n'))
+			return start;
+		breaks ??= ParagraphBreaks(text.Split('\n'), continues);
+		var index = BisectRight(breaks, start) - 1;
+		return index < 0 ? 0 : breaks[index];
+	}
+
+	// A code span's content on one line, as CommonMark renders it, for a span in the paragraph whose first line starts at or before
+	// text[paragraph]. Each later line continues that paragraph, so it starts with the quote markers of the paragraph's first line (or,
+	// lazily, fewer of them), then indentation. The span's own first line can be a lazy one, without the markers, so they're read from the
+	// paragraph's first line. Only those markers are stripped, each with its optional space, then the indentation; a ">" left after that is
+	// span text.
+	static string SpanText(string text, int paragraph, string content)
+	{
+		var lineStart = paragraph == 0 ? 0 : text.LastIndexOf('\n', paragraph - 1) + 1;
 		var containers = Containers(text[lineStart..AfterContainers(text, lineStart)]);
 		var lines = content.Split('\n');
 		return string.Join(" ", lines.Take(1).Concat(lines.Skip(1).Select(line => From(line, AfterQuoteMarkers(line, containers)).TrimStart(' ', '\t'))));
@@ -1853,6 +1869,7 @@ static class ReleasePost
 		StringBuilder out_ = new();
 		var done = 0;
 		var line = 0; // the line at done
+		List<int>? breaks = null;
 		foreach (var (start, end, _, content) in CodeSpans(markdown))
 		{
 			if (!content!.Contains('\n'))
@@ -1862,7 +1879,7 @@ static class ReleasePost
 			if (Enumerable.Range(first, last - first + 1).Any(code.Contains))
 				continue;
 			var ticks = (end - start - content.Length) / 2;
-			out_.Append(markdown, done, start - done).Append(markdown, start, ticks).Append(SpanText(markdown, start, content)).Append(markdown, end - ticks, ticks);
+			out_.Append(markdown, done, start - done).Append(markdown, start, ticks).Append(SpanText(markdown, ParagraphStart(markdown, start, content, ref breaks), content)).Append(markdown, end - ticks, ticks);
 			done = end;
 			line = last;
 		}
