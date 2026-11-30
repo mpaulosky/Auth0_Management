@@ -50,13 +50,23 @@ static class DiscoverTests
 	static string Text(XElement element) =>
 			string.Concat(element.Nodes().TakeWhile(node => node is not XElement).OfType<XText>().Select(text => text.Value));
 
-	// Whether element's Condition, if any, holds for project name; one this can't evaluate counts as holding, and is logged.
+	// The property that opts a project in to the TEST_ENV secret (#118). Unlike IsTestProject, it fails closed on a Condition this can't
+	// evaluate, since counting one as holding would hand the secret to every project under it.
+	const string UsesTestEnvProperty = "UsesTestEnv";
+
+	// Whether element's Condition, if any, holds for project name. One this can't evaluate counts as holding for IsTestProject, logged as a
+	// notice, and as not holding for UsesTestEnv, logged as a warning.
 	static bool Applies(XElement element, string name, string property, string path, TextWriter log)
 	{
 		if (element.Attribute("Condition")?.Value is not { } condition)
 			return true;
 		if (ConditionHolds(condition, name) is { } holds)
 			return holds;
+		if (property == UsesTestEnvProperty)
+		{
+			Script.Write(log, $"::warning::{name}: can't evaluate Condition \"{condition}\" on {property} in {path}; counting it as not holding\n");
+			return false;
+		}
 		Script.Write(log, $"::notice::{name}: can't evaluate Condition \"{condition}\" on {property} in {path}; counting it as holding\n");
 		return true;
 	}
@@ -146,7 +156,7 @@ static class DiscoverTests
 		var prebuild = isE2e || usesPlaywright;
 		return new MatrixEntry(csproj[(root.EndsWith('/') ? root.Length : root.Length + 1)..], folder,
 				lowered.Replace('.', '-').Replace('_', '-'), prebuild, prebuild, usesPlaywright, isE2e ? "normal" : "minimal",
-				Resolves(csproj, root, "UsesTestEnv", log));
+				Resolves(csproj, root, UsesTestEnvProperty, log));
 	}
 
 	// pathlib's folder.glob("**/*.csproj"): every entry whose name ends in .csproj in folder and each folder under it, a symlink to a

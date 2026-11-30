@@ -7,7 +7,8 @@
 	</PropertyGroup>
 
 	<!-- CI loads the TEST_ENV secret into this project's job (discover_tests.cs, #118): it runs against the UI project, hosting its
-	     Program, which reads the Auth0 section from the environment. Only the UI's test projects get the secret. -->
+	     Program, which reads the Auth0 section from the environment. Only this project and UI.Tests.E2E get it (UI.Tests.Unit
+	     doesn't), as DiscoverTestsTests.Repo_TestProjectsUsingTestEnv_AreTheOnesThatRunAgainstTheUi pins. -->
 	<PropertyGroup>
 		<UsesTestEnv>true</UsesTestEnv>
 	</PropertyGroup>

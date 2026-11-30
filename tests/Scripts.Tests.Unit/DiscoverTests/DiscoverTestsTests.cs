@@ -303,6 +303,8 @@ public sealed class DiscoverTestsTests : IDisposable
 	// The owner's rule for #118: TEST_ENV goes only to the test projects that run against the UI project, and no other project gets it.
 	// Those are UI.Tests.Integration, which hosts the UI's Program, and UI.Tests.E2E, which starts the UI through the AppHost. Adding
 	// UsesTestEnv to any other project, or dropping it from one of these, fails here. Judged by project and variable names, never values.
+	// AppHost.Tests.Integration also starts the AppHost, but it tests only the AppHost's wiring, so it gets none. The owner's answer on
+	// whether that stays so is pending (#127, A4).
 	[Fact]
 	public void Repo_TestProjectsUsingTestEnv_AreTheOnesThatRunAgainstTheUi()
 	{

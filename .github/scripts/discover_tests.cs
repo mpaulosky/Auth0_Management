@@ -21,10 +21,13 @@
 // it. ci.yml's test job loads the TEST_ENV secret only for an entry where it's true, so a project opts in to the secret with
 // <UsesTestEnv>true</UsesTestEnv>, and one that needs no secret (tests/Workflows.Tests, whose steps run workflow code) never gets it.
 //
-// A Condition on IsTestProject or its PropertyGroup is evaluated against the project's name when it has one of these shapes, optionally
-// negated with !: $(MSBuildProjectName.Contains('x')), .StartsWith('x'), .EndsWith('x'), or '$(MSBuildProjectName)' == 'x' (or !=). This
-// repo's root Directory.Build.props sets it only where $(MSBuildProjectName.Contains('.Tests')), so a helper library under tests/ whose
-// name lacks .Tests stays out. Any other Condition is logged as a notice (on stderr with --list) and counts as holding.
+// A Condition on IsTestProject or UsesTestEnv, or on its PropertyGroup, is evaluated against the project's name when it has one of these
+// shapes, optionally negated with !: $(MSBuildProjectName.Contains('x')), .StartsWith('x'), .EndsWith('x'), or '$(MSBuildProjectName)' ==
+// 'x' (or !=). This repo's root Directory.Build.props sets IsTestProject only where $(MSBuildProjectName.Contains('.Tests')), so a helper
+// library under tests/ whose name lacks .Tests stays out. Any other Condition is logged (on stderr with --list), and the two properties
+// fall back differently. On IsTestProject it's a notice and counts as holding, so a project isn't dropped from the tests. On UsesTestEnv
+// it's a warning and counts as not holding, so the secret isn't handed to every project under a Condition this can't read, such as an
+// 'Or' or $(Configuration). That fallback is the only guard on the opt-in in a repo without a test pinning which projects set it.
 //
 // The projects are every name ending in .csproj under tests/, in pathlib's sorted order (by path part, so tests/a/x.csproj comes before
 // tests/a-b/x.csproj); a symlinked folder is not searched. A repo with no projects under tests/ gets has_tests=false, so the test matrix
