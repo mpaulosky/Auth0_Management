@@ -183,8 +183,8 @@ public partial class UiRestyleTests
 	// The string literal around an index, bounded by the nearest quotes either side.
 	private static string EnclosingString(string markup, int index)
 	{
-		int start = markup.LastIndexOf('"', index) + 1;
-		int end = markup.IndexOf('"', index);
+		int start = markup.LastIndexOf('"', index, StringComparison.Ordinal) + 1;
+		int end = markup.IndexOf('"', index, StringComparison.Ordinal);
 		return markup[start..(end < 0 ? markup.Length : end)];
 	}
 

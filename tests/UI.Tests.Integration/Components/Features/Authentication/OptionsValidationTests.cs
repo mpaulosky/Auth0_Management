@@ -16,7 +16,7 @@ using UI.Tests.Integration.Fixtures;
 
 namespace UI.Tests.Integration.Components.Features.Authentication;
 
-// These run the startup validation the host runs for ValidateOnStart (IStartupValidator) on the feature's own
+// These run the startup validation the host runs for ValidateOnStart (IAsyncStartupValidator) on the feature's own
 // registration, rather than starting the app through WebApplicationFactory. A start that fails there races: the app's
 // entry point throws and disposes its host while the factory's deferred host still reads that host's services, so the
 // test sometimes saw an ObjectDisposedException in place of the validation error.
@@ -26,62 +26,62 @@ public class OptionsValidationTests
 	[InlineData("Auth0:Domain")]
 	[InlineData("Auth0:ClientId")]
 	[InlineData("Auth0:ClientSecret")]
-	public void ValidateOnStart_MissingRequiredAuth0Setting_ThrowsOptionsValidationExceptionNamingTheSetting(string key)
+	public async Task ValidateOnStart_MissingRequiredAuth0Setting_ThrowsOptionsValidationExceptionNamingTheSetting(string key)
 	{
 		// Arrange
-		using ServiceProvider provider = ServicesWith(key, string.Empty);
-		IStartupValidator validator = provider.GetRequiredService<IStartupValidator>();
+		await using ServiceProvider provider = ServicesWith(key, string.Empty);
+		IAsyncStartupValidator validator = provider.GetRequiredService<IAsyncStartupValidator>();
 
 		// Act
-		Action act = validator.Validate;
+		Func<Task> act = () => validator.ValidateAsync(TestContext.Current.CancellationToken);
 
 		// Assert
-		act.Should().Throw<OptionsValidationException>().WithMessage($"*{key}*");
+		await act.Should().ThrowAsync<OptionsValidationException>().WithMessage($"*{key}*");
 	}
 
 	[Fact]
-	public void ValidateOnStart_WhitespaceClientSecret_ThrowsOptionsValidationExceptionNamingTheSetting()
+	public async Task ValidateOnStart_WhitespaceClientSecret_ThrowsOptionsValidationExceptionNamingTheSetting()
 	{
 		// Arrange
-		using ServiceProvider provider = ServicesWith("Auth0:ClientSecret", "   ");
-		IStartupValidator validator = provider.GetRequiredService<IStartupValidator>();
+		await using ServiceProvider provider = ServicesWith("Auth0:ClientSecret", "   ");
+		IAsyncStartupValidator validator = provider.GetRequiredService<IAsyncStartupValidator>();
 
 		// Act
-		Action act = validator.Validate;
+		Func<Task> act = () => validator.ValidateAsync(TestContext.Current.CancellationToken);
 
 		// Assert
-		act.Should().Throw<OptionsValidationException>().WithMessage("*Auth0:ClientSecret*");
+		await act.Should().ThrowAsync<OptionsValidationException>().WithMessage("*Auth0:ClientSecret*");
 	}
 
 	[Theory]
 	[InlineData("https://my-tenant.us.auth0.com")]
 	[InlineData("my-tenant.us.auth0.com/")]
 	[InlineData("my-tenant")]
-	public void ValidateOnStart_Auth0DomainThatIsNotAHost_ThrowsOptionsValidationExceptionNamingTheSetting(string domain)
+	public async Task ValidateOnStart_Auth0DomainThatIsNotAHost_ThrowsOptionsValidationExceptionNamingTheSetting(string domain)
 	{
 		// Arrange
-		using ServiceProvider provider = ServicesWith("Auth0:Domain", domain);
-		IStartupValidator validator = provider.GetRequiredService<IStartupValidator>();
+		await using ServiceProvider provider = ServicesWith("Auth0:Domain", domain);
+		IAsyncStartupValidator validator = provider.GetRequiredService<IAsyncStartupValidator>();
 
 		// Act
-		Action act = validator.Validate;
+		Func<Task> act = () => validator.ValidateAsync(TestContext.Current.CancellationToken);
 
 		// Assert
-		act.Should().Throw<OptionsValidationException>().WithMessage("*Auth0:Domain*");
+		await act.Should().ThrowAsync<OptionsValidationException>().WithMessage("*Auth0:Domain*");
 	}
 
 	[Fact]
-	public void ValidateOnStart_EveryAuth0SettingValid_DoesNotThrow()
+	public async Task ValidateOnStart_EveryAuth0SettingValid_DoesNotThrow()
 	{
 		// Arrange
-		using ServiceProvider provider = ServicesWith("Auth0:Domain", UiWebApplicationFactory.PlaceholderDomain);
-		IStartupValidator validator = provider.GetRequiredService<IStartupValidator>();
+		await using ServiceProvider provider = ServicesWith("Auth0:Domain", UiWebApplicationFactory.PlaceholderDomain);
+		IAsyncStartupValidator validator = provider.GetRequiredService<IAsyncStartupValidator>();
 
 		// Act
-		Action act = validator.Validate;
+		Func<Task> act = () => validator.ValidateAsync(TestContext.Current.CancellationToken);
 
 		// Assert
-		act.Should().NotThrow();
+		await act.Should().NotThrowAsync();
 	}
 
 	// The feature registered over the factory's placeholder Auth0 settings, with one of them replaced.

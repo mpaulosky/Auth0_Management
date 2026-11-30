@@ -7,8 +7,6 @@
 	     is the test assembly, which coverage leaves out. Linux and macOS only: the fake gh and the tree
 	     comparison need bash, jq, diff, cp and find, and a case's setup.sh needs git. -->
 	<PropertyGroup>
-		<!-- The scripts run on the SDK global.json names, so this project targets it too. -->
-		<TargetFramework>net11.0</TargetFramework>
 		<!-- Matches Scripts.Tests.Unit until the scripts' AnalysisMode=All follow-up: the harness is test code and
 		     has no public API to document. -->
 		<AnalysisMode>Default</AnalysisMode>

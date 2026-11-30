@@ -3,8 +3,6 @@
 	<!-- Unit tests of the C# scripts in .github/scripts/. The scripts' own files are compiled into this assembly (below), so
 	     the tests call their classes directly. -->
 	<PropertyGroup>
-		<!-- The scripts run on the SDK global.json names, so their tests do too. -->
-		<TargetFramework>net11.0</TargetFramework>
 		<!-- The scripts were written to Default analysis, not this repo's AnalysisMode=All, which
 		     raises about a hundred diagnostics in them. Default analysis is a stopgap until those are fixed in a
 		     follow-up. GenerateDocumentationFile is off for the same reason: the scripts' public members carry

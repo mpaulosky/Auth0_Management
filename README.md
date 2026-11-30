@@ -9,7 +9,7 @@
 [![Codecov](https://img.shields.io/codecov/c/github/mpaulosky/Auth0_Management?logo=codecov)](https://codecov.io/gh/mpaulosky/Auth0_Management)
 [![Latest release](https://img.shields.io/github/v/release/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/releases/latest)
 [![License](https://img.shields.io/github/license/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/blob/main/LICENSE)
-[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet)](https://dotnet.microsoft.com/download/dotnet/10.0)
+[![.NET 11](https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet)](https://dotnet.microsoft.com/download/dotnet/11.0)
 
 [![Open issues](https://img.shields.io/github/issues/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/issues)
 [![Closed issues](https://img.shields.io/github/issues-closed/mpaulosky/Auth0_Management)](https://github.com/mpaulosky/Auth0_Management/issues?q=is%3Aissue+is%3Aclosed)
