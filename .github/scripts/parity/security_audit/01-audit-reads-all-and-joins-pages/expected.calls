@@ -1,0 +1,19 @@
+rest.repos_o_r_environments?per_page=100
+rest.repos_o_r_dependabot_alerts?state=open&per_page=100 gh api "repos/o/r/dependabot/alerts?state=open&per_page=100" --paginate --slurp
+rest.repos_o_r_code-scanning_alerts?state=open&per_page=100 gh api "repos/o/r/code-scanning/alerts?state=open&per_page=100" --paginate --slurp
+rest.repos_o_r
+rest.repos_o_r_branches_main_protection
+rest.repos_o_r_rules_branches_main?per_page=100 gh api "repos/o/r/rules/branches/main?per_page=100" --paginate --slurp
+rest.repos_o_r_rulesets?includes_parents=true&per_page=100 gh api "repos/o/r/rulesets?includes_parents=true&per_page=100" --paginate --slurp
+rest.repos_o_r_rulesets_7
+rest.repos_o_r_actions_permissions
+rest.repos_o_r_actions_permissions_workflow
+rest.repos_o_r_actions_permissions_fork-pr-contributor-approval
+rest.repos_o_r_environments_github-pages_deployment-branch-policies?per_page=100
+rest.repos_o_r_environments_security-audit_deployment-branch-policies?per_page=100
+rest.repos_o_r_keys?per_page=100 gh api "repos/o/r/keys?per_page=100" --paginate --slurp
+rest.repos_o_r_hooks?per_page=100 gh api "repos/o/r/hooks?per_page=100" --paginate --slurp
+rest.repos_o_r_actions_secrets?per_page=100
+rest.repos_o_r_dependabot_secrets?per_page=100
+rest.repos_o_r_environments_github-pages_secrets?per_page=100
+rest.repos_o_r_environments_security-audit_secrets?per_page=100

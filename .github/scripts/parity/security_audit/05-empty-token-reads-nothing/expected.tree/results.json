@@ -1,0 +1,1 @@
+{"repository":"o/r","sections":[{"title":"Audit token","state":[],"findings":["GH_TOKEN is empty, so nothing was read. Set the SECURITY_AUDIT_TOKEN secret in the security-audit environment (see .github/workflows/security-audit.yml)."]}]}
