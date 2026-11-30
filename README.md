@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.36](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.36) | 2026-11-30 | chore: Retarget to net11.0 with C# 15 by default | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-108-chore-retarget-to-net11-0-with-c-15-by-default.md) |
 | [v0.0.35](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.35) | 2026-11-30 | ci: Run each job that reads a secret in the environment that holds it | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-81-ci-run-each-job-that-reads-a-secret-in-the-environment-that-holds-it.md) |
 | [v0.0.34](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.34) | 2026-11-30 | fix(config-pins): Record a FAIL when a group can't make its scratch directory | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-104-fix-config-pins-record-a-fail-when-a-group-can-t-make-its-scratch-directory.md) |
 | [v0.0.33](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.33) | 2026-11-30 | fix(config-pins): Drop evil.com from the email allowlist, and use the reserved evil.example | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-97-fix-config-pins-drop-evil-com-from-the-email-allowlist-and-use-the-reserved-evil-example.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.29](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.29) | 2026-11-30 | fix(security-audit): Add ci, release and review to the audit's baseline | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-82-fix-security-audit-add-ci-release-and-review-to-the-audit-s-baseline.md) |
 | [v0.0.28](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.28) | 2026-11-30 | fix(release-post): Redact email addresses from the AI summary | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-64-fix-release-post-redact-email-addresses-from-the-ai-summary.md) |
 | [v0.0.27](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.27) | 2026-11-30 | feat: Add a scheduled security audit workflow (#9) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-56-feat-add-a-scheduled-security-audit-workflow-9.md) |
-| [v0.0.26](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.26) | 2026-11-30 | fix(release): Write blog posts that pass markdownlint's whitespace and heading rules | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-54-fix-release-write-blog-posts-that-pass-markdownlint-s-whitespace-and-heading-rules.md) |
 
 <!-- RELEASES_END -->
 
