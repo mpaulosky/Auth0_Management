@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.24">v0.0.24</a></td>
+                <td>2026-11-30</td>
+                <td>feat(hooks): Run the Node test suites before a push, as CI does</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-61-feat-hooks-run-the-node-test-suites-before-a-push-as-ci-does.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.23">v0.0.23</a></td>
                 <td>2026-11-30</td>
                 <td>fix(ci): Give RELEASE_PR_PAT only to the step that pushes (#49)</td>
@@ -282,12 +288,6 @@
                 <td>fix: Make every tracked path checkable-out on Windows</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-39-fix-make-every-tracked-path-checkable-out-on-windows.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.14">v0.0.14</a></td>
-                <td>2026-11-29</td>
-                <td>fix: Don&#x27;t let an escaped backtick open a code span in the blog check</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-41-fix-don-t-let-an-escaped-backtick-open-a-code-span-in-the-blog-check.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.24</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-61-feat-hooks-run-the-node-test-suites-before-a-push-as-ci-does.md">feat(hooks): Run the Node test suites before a push, as CI does</a></h3>
+              <p class="post-excerpt">The pre-push hook didn&#x27;t run the Node suites in .github/scripts/tests/.test.mjs. pr-automerge.test.mjs has 414 tests, so a change that broke them passed locally and failed only in CI&#x27;s *Auto-merge…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/61">PR #61</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.23</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-39-fix-make-every-tracked-path-checkable-out-on-windows.md">fix: Make every tracked path checkable-out on Windows</a></h3>
               <p class="post-excerpt">Git for Windows couldn&#x27;t check out the repo. 278 fake-gh fixtures in 115 parity cases had a ? in their names, from the query string in their rest.&lt;path&gt; key. NTFS forbids ? in a name.</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/39">PR #39</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-29">29 Nov 2026</time><span class="post-tag">v0.0.14</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-41-fix-don-t-let-an-escaped-backtick-open-a-code-span-in-the-blog-check.md">fix: Don&#x27;t let an escaped backtick open a code span in the blog check</a></h3>
-              <p class="post-excerpt">Finishes Mal&#x27;s REJECT of #38. #38 merged (2a6ed91) without the fix that review asked for.</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/41">PR #41</a></p>
             </article>
           </li>
         </ul>
