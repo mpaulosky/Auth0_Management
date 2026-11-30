@@ -26,7 +26,8 @@
 #   - Exempt, with a notice: a PR by dependabot[bot] (PR_AUTHOR) or whose title holds [skip-release], matched
 #     case-sensitively, as ReleaseQueue.Owed matches them, since neither gets a post. Every other PR is checked, and the
 #     job has no if:, so the required check reports on every PR.
-#   - Exit 0 when all of it passes, 1 when a part fails, 2 when PR_NUMBER isn't a number.
+#   - Exit 0 when all of it passes; 1 when a part fails, when grep or sort fails reading one, or when the scratch repo
+#     can't be made; 2 when PR_NUMBER isn't a number.
 #
 # Each case runs the script with fixture text and a fixture root, so nothing in the repo is read or changed, except the
 # last cases, which check the script and the workflow that runs it.
@@ -237,6 +238,20 @@ if [[ $STATUS -eq 1 && "$OUTPUT" == *"grep failed"* ]]; then
   pass "a grep that fails fails the check"
 else
   fail "a grep that fails fails the check" "exit $STATUS, want 1 and the output naming the failed grep"
+fi
+
+# A sort that fails fails the check too, rather than reading as no matches (#98). The shim fails every sort -u, and
+# the body names an ADR path, so a check that drops sort's status would pass it with nothing read.
+mkdir -p "$TMP/sort-shim"
+# shellcheck disable=SC2016 # the shim's own $arg and $@, written as they are
+printf '#!/usr/bin/env bash\nfor arg; do [[ "$arg" == -u ]] && exit 2; done\nexec %q "$@"\n' "$(type -P sort)" > "$TMP/sort-shim/sort"
+chmod +x "$TMP/sort-shim/sort"
+OUTPUT="$(cd "$TMP" && PATH="$TMP/sort-shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$CLEAN" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"sort failed"* ]]; then
+  pass "a sort that fails fails the check"
+else
+  fail "a sort that fails fails the check" "exit $STATUS, want 1 and the output naming the failed sort"
 fi
 
 # ReleaseQueue.Owed writes no post for a Dependabot PR or a PR whose title holds [skip-release], so the check passes
