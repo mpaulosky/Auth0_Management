@@ -4,6 +4,20 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-11-30 | [fix(ci): Run Lint Markdown's markdownlint check before the blog push](2026-11-30-pr-47-fix-ci-run-lint-markdown-s-markdownlint-check-before-the-blog-push.md) | release,automation |
+| 2026-11-29 | [chore: Remove the Dependabot Aspire major-update ignore now that Aspire 17 is in](2026-11-29-pr-34-chore-remove-the-dependabot-aspire-major-update-ignore-now-that-aspire-17-is-in.md) | release,automation |
+| 2026-11-29 | [fix(ci): Run the slow shell suites in their own jobs](2026-11-29-pr-46-fix-ci-run-the-slow-shell-suites-in-their-own-jobs.md) | release,automation |
+| 2026-11-29 | [fix(ci): Hold Dependabot's PR without auto-merge armed for a person](2026-11-29-pr-35-fix-ci-hold-dependabot-s-pr-without-auto-merge-armed-for-a-person.md) | release,automation |
+| 2026-11-29 | [fix(ci): Check the release blog posts before pushing them](2026-11-29-pr-42-fix-ci-check-the-release-blog-posts-before-pushing-them.md) | release,automation |
+| 2026-11-29 | [fix(ci): Run every .github/ci shell suite in CI](2026-11-29-pr-44-fix-ci-run-every-github-ci-shell-suite-in-ci.md) | release,automation |
+| 2026-11-29 | [fix: Make every tracked path checkable-out on Windows](2026-11-29-pr-39-fix-make-every-tracked-path-checkable-out-on-windows.md) | release,automation |
+| 2026-11-29 | [fix: Don't let an escaped backtick open a code span in the blog check](2026-11-29-pr-41-fix-don-t-let-an-escaped-backtick-open-a-code-span-in-the-blog-check.md) | release,automation |
+| 2026-11-29 | [fix: Stop the blog-post check flagging code and substrings](2026-11-29-pr-38-fix-stop-the-blog-post-check-flagging-code-and-substrings.md) | release,automation |
+| 2026-11-29 | [fix: Build the AppHost with the pinned Aspire CLI through dnx](2026-11-29-pr-40-fix-build-the-apphost-with-the-pinned-aspire-cli-through-dnx.md) | release,automation |
+| 2026-11-29 | [docs: Record #24's merge in ADR 0015 and the integration plan](2026-11-29-pr-36-docs-record-24-s-merge-in-adr-0015-and-the-integration-plan.md) | release,automation |
+| 2026-11-29 | [fix: Stop the E2E networkidle timeout (phase 4)](2026-11-29-pr-16-fix-stop-the-e2e-networkidle-timeout-phase-4.md) | release,automation |
+| 2026-11-29 | [docs: Add status badges to the README](2026-11-29-pr-37-docs-add-status-badges-to-the-readme.md) | release,automation |
+| 2026-11-29 | [fix: Keep the release blog posts within the repo's config pins](2026-11-29-pr-31-fix-keep-the-release-blog-posts-within-the-repo-s-config-pins.md) | release,automation |
 | 2026-11-29 | [docs: Add ADR 0015, Aspire 17 moves before the .NET 11 retarget](2026-11-29-pr-27-docs-add-adr-0015-aspire-17-moves-before-the-net-11-retarget.md) | release,automation |
 | 2026-11-29 | [docs: Add the Auth0_Management integration plan](2026-11-29-pr-15-docs-add-the-auth0-management-integration-plan.md) | release,automation |
 | 2026-11-29 | [ci: Run CodeQL on every pull request](2026-11-29-pr-26-ci-run-codeql-on-every-pull-request.md) | release,automation |
