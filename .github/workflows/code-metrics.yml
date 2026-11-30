@@ -61,7 +61,9 @@ jobs:
           branch: ${{ github.ref }}
           dir: ${{ './' }}
 
-      # Hands the updated file to publish, only when publish will run.
+      # Hands the updated file to publish, only when publish will run. build is the only writer of the artifact, and publish
+      # downloads it by name from the same run, so overwrite lets "Re-run all jobs" replace the earlier attempt's copy.
+      # retention-days: 1 means re-running only publish more than a day later finds no artifact: dispatch a new run instead.
       - name: Upload CODE_METRICS.md
         if: ${{ inputs.publish && github.ref == 'refs/heads/main' && steps.dotnet-code-metrics.outputs.updated-metrics == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -69,6 +71,7 @@ jobs:
           name: code-metrics
           path: CODE_METRICS.md
           if-no-files-found: error
+          overwrite: true
           retention-days: 1
 
   # Only open a metrics PR when asked to, and only from main: a run from
