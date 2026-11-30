@@ -1,0 +1,2 @@
+^usage: 
+error: argument --sha: not a 40-character lowercase hex commit sha: 'HEAD'$

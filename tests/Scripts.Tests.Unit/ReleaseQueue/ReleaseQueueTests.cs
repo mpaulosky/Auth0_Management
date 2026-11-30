@@ -267,15 +267,194 @@ public sealed class ReleaseQueueTests
 
 		public List<JsonNode?> Files(long number) => throw new NotSupportedException();
 
-		public List<JsonNode?> Releases() => [.. releases.Select(release => release.DeepClone())];
+		public bool ReleasesFail;
+
+		public List<JsonNode?> Releases() => ReleasesFail
+				? throw new CalledProcessError(["gh", "api", "repos/octo/demo/releases?per_page=100"], 1, "gh: Server Error (HTTP 502)\n")
+				: [.. releases.Select(release => release.DeepClone())];
+
+		// What each commits/{sha}/pulls read gives, in turn, the last one again once they run out; a null fails as gh does on an HTTP 404.
+		public List<List<JsonObject>?> ByCommit = [];
+		public List<string> CommitsRead = [];
+
+		public List<JsonNode?> CommitPulls(string sha)
+		{
+			CommitsRead.Add(sha);
+			var answer = ByCommit.Count == 0 ? [] : ByCommit[Math.Min(CommitsRead.Count, ByCommit.Count) - 1];
+			if (answer is null)
+				throw new CalledProcessError(["gh", "api", $"repos/octo/demo/commits/{sha}/pulls?per_page=100"], 1, "gh: Not Found (HTTP 404)\n");
+			return [.. answer.Select(pr => pr.DeepClone())];
+		}
 	}
 
-	// main(argv, gh=gh, contains=contains, main_order=main_order): its exit code, stdout and stderr.
-	static (int Code, string Out, string Err) CallMain(string[] argv, FakeGitHub gh, Func<string, string, bool> contains, Dictionary<string, int> mainOrder)
+	// main(argv, gh=gh, contains=contains, main_order=main_order): its exit code, stdout and stderr. The waits between --sha's reads are
+	// kept, not slept.
+	static (int Code, string Out, string Err) CallMain(string[] argv, FakeGitHub gh, Func<string, string, bool> contains, Dictionary<string, int> mainOrder,
+			List<TimeSpan>? waits = null)
 	{
 		StringWriter stdout = new(), stderr = new();
-		var code = ReleaseQueue.Run(argv, stdout, stderr, _ => gh, contains, mainOrder);
+		waits ??= [];
+		var code = ReleaseQueue.Run(argv, stdout, stderr, _ => gh, contains, mainOrder, waits.Add);
 		return (code, stdout.ToString(), stderr.ToString());
+	}
+
+	// --sha: release.yml runs on a push to main, so the PR that started it is found from the pushed commit.
+
+	const string Pushed = "0123456789abcdef0123456789abcdef01234567";
+
+	// A merged PR, as commits/{sha}/pulls lists it: its base is main and its merge commit is the pushed one, unless given otherwise.
+	static JsonObject Linked(long number, string? mergedAt = "2026-09-29T10:00:00Z", string sha = Pushed, string baseRef = "main")
+	{
+		var pull = Pull(number, mergedAt, sha: sha);
+		pull["base"] = new JsonObject { ["ref"] = baseRef };
+		return pull;
+	}
+
+	[Fact]
+	public void Run_ShaOfAMergedPr_QueuesThatPrAsTheTrigger()
+	{
+		// No Release yet, so only the trigger can be queued: the queue shows the sha found it.
+		FakeGitHub gh = new([Pull(5, "2026-09-29T10:00:00Z", sha: Pushed)], []) { ByCommit = [[Linked(5)]] };
+		List<TimeSpan> waits = [];
+
+		var (code, output, err) = CallMain(["--repo", "octo/demo", "--sha", Pushed], gh, (tag, sha) => false, new() { [Pushed] = 0 }, waits);
+
+		Assert.Equal(0, code);
+		Assert.Equal([5], Json(output));
+		Assert.Equal([Pushed], gh.CommitsRead);
+		Assert.Empty(waits);
+		Assert.Contains($"Merge commit {Pushed} is PR #5.\n", err, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Run_ShaLinkedOnlyAfterAWhile_ReadsAgainUntilItIs()
+	{
+		FakeGitHub gh = new([Pull(5, "2026-09-29T10:00:00Z", sha: Pushed)], []) { ByCommit = [[], [], [Linked(5)]] };
+		List<TimeSpan> waits = [];
+
+		var (_, output, _) = CallMain(["--repo", "octo/demo", "--sha", Pushed], gh, (tag, sha) => false, new() { [Pushed] = 0 }, waits);
+
+		Assert.Equal([5], Json(output));
+		Assert.Equal(3, gh.CommitsRead.Count);
+		Assert.Equal([TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10)], waits);
+	}
+
+	// No PR merged into main with this merge commit: a direct push, a PR into another base, an open PR holding the commit, or a merged PR
+	// whose merge commit is another one. Each is no trigger, after every read: a notice, and the plain sweep of what's owed.
+	public static TheoryData<string, JsonObject[]> NotTheMergedPr => new()
+	{
+		{ "nothing", [] },
+		{ "another base", [Linked(5, baseRef: "develop")] },
+		{ "an open PR", [Linked(5, mergedAt: null)] },
+		{ "another merge commit", [Linked(5, sha: "fedcba9876543210fedcba9876543210fedcba98")] },
+	};
+
+	[Theory]
+	[MemberData(nameof(NotTheMergedPr))]
+	public void Run_ShaOfNoMergedPrIntoMain_SweepsWithNoTriggerAfterFiveReads(string _, JsonObject[] listed)
+	{
+		FakeGitHub gh = new([Pull(9, "2026-09-29T09:00:00Z"), Pull(10, "2026-09-29T10:00:00Z")], [Release("v0.0.9", 9)]) { ByCommit = [[.. listed]] };
+		List<TimeSpan> waits = [];
+
+		var (code, output, err) = CallMain(["--repo", "octo/demo", "--sha", Pushed], gh, (tag, sha) => sha == "sha9", new() { ["sha9"] = 0, ["sha10"] = 1 }, waits);
+
+		Assert.Equal(0, code);
+		Assert.Equal([10], Json(output));
+		Assert.Equal(5, gh.CommitsRead.Count);
+		Assert.Equal(4, waits.Count);
+		Assert.Contains($"::notice::No PR merged into main has merge commit {Pushed}", err, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Run_ShaOfNoMergedPrAndNoRelease_QueuesNothing()
+	{
+		FakeGitHub gh = new([Pull(5, "2026-09-29T10:00:00Z")], []);
+
+		var (code, output, _) = CallMain(["--repo", "octo/demo", "--sha", Pushed], gh, (tag, sha) => false, new() { ["sha5"] = 0 });
+
+		Assert.Equal(0, code);
+		Assert.Equal([], Json(output));
+	}
+
+	[Fact]
+	public void Run_ShaOfTwoMergedPrs_SweepsWithNoTriggerWithoutReadingAgain()
+	{
+		FakeGitHub gh = new([Pull(9, "2026-09-29T09:00:00Z"), Pull(10, "2026-09-29T10:00:00Z")], [Release("v0.0.9", 9)]) { ByCommit = [[Linked(10), Linked(11)]] };
+		List<TimeSpan> waits = [];
+
+		var (code, output, err) = CallMain(["--repo", "octo/demo", "--sha", Pushed], gh, (tag, sha) => sha == "sha9", new() { ["sha9"] = 0, ["sha10"] = 1 }, waits);
+
+		Assert.Equal(0, code);
+		Assert.Equal([10], Json(output));
+		Assert.Single(gh.CommitsRead);
+		Assert.Empty(waits);
+		Assert.Contains($"::notice::PRs #10 and #11 have merge commit {Pushed}", err, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Run_ShaLookupFailing_WarnsWithWhatGhSaidAndSweeps()
+	{
+		FakeGitHub gh = new([Pull(9, "2026-09-29T09:00:00Z"), Pull(10, "2026-09-29T10:00:00Z")], [Release("v0.0.9", 9)]) { ByCommit = [null] };
+		List<TimeSpan> waits = [];
+
+		var (code, output, err) = CallMain(["--repo", "octo/demo", "--sha", Pushed], gh, (tag, sha) => sha == "sha9", new() { ["sha9"] = 0, ["sha10"] = 1 }, waits);
+
+		Assert.Equal(0, code);
+		Assert.Equal([10], Json(output));
+		Assert.Equal(5, gh.CommitsRead.Count);
+		Assert.Equal(4, waits.Count);
+		var warning = Assert.Single(err.Split('\n'), line => line.StartsWith("::warning::", StringComparison.Ordinal));
+		Assert.Contains("non-zero exit status 1", warning, StringComparison.Ordinal);
+		Assert.Contains("HTTP 404", warning, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Run_ShaReadFailingOnceThenLinked_QueuesThePrWithNoWarning()
+	{
+		FakeGitHub gh = new([Pull(5, "2026-09-29T10:00:00Z", sha: Pushed)], []) { ByCommit = [null, [Linked(5)]] };
+
+		var (_, output, err) = CallMain(["--repo", "octo/demo", "--sha", Pushed], gh, (tag, sha) => false, new() { [Pushed] = 0 });
+
+		Assert.Equal([5], Json(output));
+		Assert.DoesNotContain("::warning::", err, StringComparison.Ordinal);
+	}
+
+	// Only --sha's own read falls back to a sweep: a failure listing the Releases still fails the run, which exits 1, as it does today.
+	[Fact]
+	public void Run_ShaFoundButReleasesUnreadable_Throws()
+	{
+		FakeGitHub gh = new([Pull(5, "2026-09-29T10:00:00Z", sha: Pushed)], []) { ByCommit = [[Linked(5)]], ReleasesFail = true };
+
+		Assert.Throws<CalledProcessError>(() => CallMain(["--repo", "octo/demo", "--sha", Pushed], gh, (tag, sha) => false, new() { [Pushed] = 0 }));
+	}
+
+	[Theory]
+	[InlineData("0123456789ABCDEF0123456789ABCDEF01234567")]
+	[InlineData("0123456789abcdef0123456789abcdef0123456")]
+	[InlineData("0123456789abcdef0123456789abcdef012345678")]
+	[InlineData("HEAD")]
+	[InlineData("0123456789abcdef0123456789abcdef01234567\n")]
+	[InlineData("")]
+	public void Run_MalformedSha_ExitsTwoBeforeAnyGhCall(string sha)
+	{
+		StringWriter stdout = new(), stderr = new();
+
+		var code = ReleaseQueue.Run(["--repo", "o/app", "--sha", sha], stdout, stderr, _ => throw new InvalidOperationException("no gh call on a usage error"));
+
+		Assert.Equal(2, code);
+		Assert.Equal("", stdout.ToString());
+		Assert.EndsWith($"release_queue.cs: error: argument --sha: not a 40-character lowercase hex commit sha: {Py.Repr(sha)}\n", stderr.ToString(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Run_PrAndSha_ExitsTwo()
+	{
+		StringWriter stdout = new(), stderr = new();
+
+		var code = ReleaseQueue.Run(["--repo", "o/app", "--pr", "5", "--sha", Pushed], stdout, stderr, _ => throw new InvalidOperationException("no gh call on a usage error"));
+
+		Assert.Equal(2, code);
+		Assert.EndsWith("release_queue.cs: error: argument --sha: not allowed with argument --pr\n", stderr.ToString(), StringComparison.Ordinal);
 	}
 
 	static List<long> Json(string output) => JsonSerializer.Deserialize<List<long>>(output)!;

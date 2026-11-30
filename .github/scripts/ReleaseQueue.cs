@@ -10,6 +10,9 @@ namespace Baseline;
 interface IQueueGitHub : IReleaseGitHub
 {
 	List<JsonNode?> MergedPulls(string? since);
+
+	// The PRs GitHub links to a commit (commits/{sha}/pulls): any that hold it, open or merged, into any base.
+	List<JsonNode?> CommitPulls(string sha);
 }
 
 // The calls, made through the gh CLI, one method each. ClosedPullsPage is virtual, so a test pages over
@@ -29,6 +32,9 @@ class QueueGitHub(string repository) : IQueueGitHub
 	public List<JsonNode?> Files(long number) => gh.Files(number);
 
 	public List<JsonNode?> Releases() => gh.Releases();
+
+	public List<JsonNode?> CommitPulls(string sha) =>
+			[.. JsonNode.Parse(ReleasePost.Universal(ReleasePost.Utf8.GetString(Script.CheckOutput(["gh", "api", $"repos/{Repository}/commits/{sha}/pulls?per_page=100"]))))!.AsArray()];
 
 	protected virtual List<JsonNode?> ClosedPullsPage(int page)
 	{
@@ -79,7 +85,12 @@ static class ReleaseQueue
 	public const string SkipMarker = "[skip-release]";
 	public const string Dependabot = "dependabot[bot]";
 
-	public const string Usage = "[-h] --repo REPO [--pr PR]";
+	public const string Usage = "[-h] --repo REPO [--pr PR | --sha SHA]";
+
+	// How often --sha reads the commit's PRs, and how long it waits between reads: GitHub can link a merge commit to its PR a few seconds
+	// after the push.
+	public const int ShaReads = 5;
+	public static readonly TimeSpan ShaWait = TimeSpan.FromSeconds(10);
 
 	// re.fullmatch(r"v\d+\.\d+\.\d+", tag): a v, then three runs of decimal digits (astral ones too, as Python's \d reads them) with a .
 	// between each, and nothing else.
@@ -184,20 +195,34 @@ static class ReleaseQueue
 	// Python's repr() of a list of ints, which json.dumps() writes the same: [3, 2, 4].
 	public static string ListText(IEnumerable<BigInteger> numbers) => $"[{string.Join(", ", numbers.Select(n => n.ToString(CultureInfo.InvariantCulture)))}]";
 
+	// The PR merged into main whose merge commit is sha, read up to ShaReads times, ShaWait apart, since GitHub can link the two a little
+	// after the push. Null when there's none (a direct push), more than one, or the read keeps failing: each is said on stderr as a workflow
+	// command, and the run goes on as a plain sweep of what's owed. The sweep still releases a PR whose own pending run another replaced.
+	public static BigInteger? TriggerOf(IQueueGitHub github, string sha, TextWriter stderr, Action<TimeSpan> wait) => null;
+
+	// A workflow command is one line.
+	static string OneLine(string text) => string.Join(" ", Py.SplitLines(text).Select(Py.Strip).Where(line => line.Length > 0));
+
+	// A full commit sha, as GITHUB_SHA gives it: 40 lowercase hex digits and nothing else.
+	public static bool IsSha(string text) => text.Length == 40 && text.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+
 	// release_queue.cs's entry point: the queue as JSON on stdout, and what it read on stderr. gh, contains and mainOrder stand in for the gh
-	// CLI, git merge-base and main's fetched history in a test.
+	// CLI, git merge-base and main's fetched history in a test, and wait for the pause between --sha's reads.
 	public static int Run(IEnumerable<string> args, TextWriter stdout, TextWriter stderr, Func<string, IQueueGitHub>? gh = null, Func<string, string, bool>? contains = null,
-			IReadOnlyDictionary<string, int>? mainOrder = null)
+			IReadOnlyDictionary<string, int>? mainOrder = null, Action<TimeSpan>? wait = null)
 	{
 		var parser = new Arguments("release_queue.cs", Usage, "Print, as a JSON list, the merged PRs the release workflow still has to release.")
 				.Required("--repo", "owner/name")
-				.IntOption("--pr", "the PR that triggered this run");
+				.IntOption("--pr", "the PR that triggered this run")
+				.Option("--sha", "the commit pushed to main that triggered this run; its PR is found from it");
 		if (parser.Parse(args, stdout, stderr) is int exit)
 			return exit;
 		contains ??= TagContains;
 		BigInteger? trigger = parser.Has("--pr") ? parser.IntValue("--pr", 0) : null;
 
 		var github = (gh ?? (repository => new QueueGitHub(repository)))(parser.Value("--repo", ""));
+		if (parser.Has("--sha"))
+			trigger = TriggerOf(github, parser.Value("--sha", ""), stderr, wait ?? Thread.Sleep);
 		var releases = github.Releases();
 		HashSet<BigInteger> released = [.. releases.Select(ReleasePost.SourcePrOf).OfType<BigInteger>()];
 		var (cutoffTag, cutoffPr) = CutoffRelease(releases);

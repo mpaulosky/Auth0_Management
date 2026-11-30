@@ -338,6 +338,73 @@ public partial class EnvironmentSecretsTests
 		Assert.Equal<IEnumerable<string>>(["RELEASE_PR_PAT"], Secrets(publish));
 	}
 
+	// The release environment admits only refs/heads/main, and GitHub checks a pull_request-family run as refs/pull/N/merge, a merged PR's
+	// closed run included: a probe merging throwaway PR #91 into a branch-limited environment's branch was refused. So release.yml runs on
+	// a push to main and on a dispatch from main, and finds the merged PR from the pushed commit (release_queue.cs --sha).
+	[Fact]
+	public void Release_RunsOnAPushToMain_AndADispatch_Only()
+	{
+		var on = Child(Root("release.yml"), "on");
+		var push = Child(on, "push");
+
+		Assert.Equal<IEnumerable<string>>(["push", "workflow_dispatch"], Triggers(Root("release.yml")).Order(StringComparer.Ordinal));
+		// No paths filter, nor any other: every merge into main starts a run, so none can be skipped past a release.
+		Assert.Equal<IEnumerable<string>>(["branches"], ((YamlMappingNode)push!).Children.Keys.Select(key => ((YamlScalarNode)key).Value!));
+		Assert.Equal<IEnumerable<string>>(["main"], ((YamlSequenceNode)Child(push, "branches")!).Children.Select(item => ((YamlScalarNode)item).Value!));
+	}
+
+	// plan and the concurrency group decide by the ref alone: a push only fires for main, and a dispatch from another branch gets a group of
+	// its own and skips plan. Neither reads the PR or the pushed commit's message, which an author controls.
+	[Fact]
+	public void Release_PlanAndConcurrency_TestOnlyTheRef()
+	{
+		var root = Root("release.yml");
+		var plan = Assert.Single(Jobs(root), job => job.Id == "plan").Body;
+		var concurrency = Child(root, "concurrency");
+		var read = new[] { Text(plan, "if"), Text(concurrency, "group") };
+
+		Assert.Equal("github.ref == 'refs/heads/main'", Text(plan, "if").Trim());
+		Assert.Equal("${{ github.ref == 'refs/heads/main' && 'release-main' || format('release-ignored-{0}', github.run_id) }}", Text(concurrency, "group").Trim());
+		Assert.Equal("false", Text(concurrency, "cancel-in-progress"));
+		// Not the PR (github.event.pull_request), not the pushed commit's message (github.event.head_commit), nor anything else of the event.
+		Assert.All(read, text => Assert.DoesNotContain("github.event.head_commit", text, StringComparison.Ordinal));
+		Assert.All(read, text => Assert.DoesNotContain("github.event.", text, StringComparison.Ordinal));
+	}
+
+	// The probe's finding, for every workflow: one with a job in release can't run on an event GitHub checks as refs/pull/N/merge.
+	// pull_request_target is checked as the default branch (GitHub's changelog of 2025-11-07), so it's allowed.
+	[Fact]
+	public void ReleaseJobs_RunOnNoPullRequestEvent() =>
+			Assert.All(Workflows, workflow => Assert.Empty(MergeRefTriggersWithRelease(Root(workflow))));
+
+	[Theory]
+	[InlineData("pull_request:\n    types: [closed]", "pull_request")]
+	[InlineData("pull_request_review:\n    types: [submitted]", "pull_request_review")]
+	[InlineData("pull_request_review_comment:", "pull_request_review_comment")]
+	[InlineData("pull_request_target:\n    types: [opened]", null)]
+	[InlineData("push:\n    branches: [main]", null)]
+	public void MergeRefTriggersWithRelease_PlantedTrigger_FindsOnlyTheMergeRefEvents(string trigger, string? found)
+	{
+		var root = Parse($"on:\n  {trigger}\njobs:\n  go:\n    runs-on: ubuntu-latest\n    environment: release\n    steps:\n      - run: echo\n");
+
+		Assert.Equal(found is null ? [] : [found], MergeRefTriggersWithRelease(root));
+	}
+
+	// Each event GitHub checks against an environment as refs/pull/N/merge, when the workflow has a job in release; none otherwise.
+	static List<string> MergeRefTriggersWithRelease(YamlMappingNode root) =>
+			Jobs(root).Any(job => EnvironmentOf(job.Body) == "release")
+					? [.. Triggers(root).Where(trigger => trigger is "pull_request" or "pull_request_review" or "pull_request_review_comment")]
+					: [];
+
+	// A workflow's events, whether on: is one event, a list or a map.
+	static IEnumerable<string> Triggers(YamlMappingNode root) => Child(root, "on") switch
+	{
+		YamlScalarNode scalar => [scalar.Value ?? ""],
+		YamlSequenceNode list => list.Children.Select(item => ((YamlScalarNode)item).Value ?? ""),
+		YamlMappingNode map => map.Children.Keys.Select(key => ((YamlScalarNode)key).Value ?? ""),
+		_ => [],
+	};
+
 	static string Text(YamlNode? node, string key) => Child(node, key) is YamlScalarNode scalar ? scalar.Value ?? "" : "";
 
 	static string Uses(YamlMappingNode step) => Text(step, "uses");
