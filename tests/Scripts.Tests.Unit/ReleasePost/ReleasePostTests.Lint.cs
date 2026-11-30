@@ -100,7 +100,7 @@ public sealed partial class ReleasePostTests
 	[InlineData("- 2)\n    > f`g\n    > f`g f`g e")]
 	// The rest of a line the span touches is left as written too: its tabs, trailing spaces and line-start "#".
 	[InlineData("#x\t`a  \n\tb`\tc ")]
-	[InlineData("\t- `a\nb` c\td  ")]
+	[InlineData("- `a\n\tb` c\td  ")]
 	public void TidyLines_MultiLineCodeSpan_IsLeftAsWritten(string text) =>
 			Assert.Equal(text, ReleasePost.TidyLines(text));
 
@@ -172,11 +172,11 @@ public sealed partial class ReleasePostTests
 
 	// PR text that breaks each rule TidyLines and NestHeadings fix, besides those the generator already met. Three tabs are left out: one
 	// after a list marker or before a nested one becomes the spaces it stands for, which MD030 or MD007 counts, and one in a code span
-	// becomes <code>, which MD033 counts. None can change without changing what renders.
+	// becomes <code>, which MD033 counts. A code span over lines is left out too: its lines are left as written (Q43 A), so trailing spaces
+	// or a line-start "#" in one still break MD009 or MD018. None can change without changing what renders.
 	const string LintBreakingBody =
 			"Line with trailing   \nspaces and one \n\nText\twith a tab.\n\n#20 starts this line.\n\n#no closed#\n\n"
-			+ "##  Two spaces\n\ntext\n\n## Closed ##\n\ntext\n\n# Closed  two  #\n\ntext\n\nSetext ##\n---\n\ntext\n\n"
-			+ "Use `a     \nb` here.\n\nUse ``foo`\n#bar`` here.";
+			+ "##  Two spaces\n\ntext\n\n## Closed ##\n\ntext\n\n# Closed  two  #\n\ntext\n\nSetext ##\n---\n\ntext";
 
 	[Fact]
 	public async Task RenderPost_LintBreakingPrText_PassesMarkdownlint()

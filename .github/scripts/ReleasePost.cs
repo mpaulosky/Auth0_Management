@@ -980,7 +980,7 @@ static class ReleasePost
 	static readonly Regex Backticks = R("`+");
 	// Characters that make a code span unsafe to leave between backticks: a parser that pairs the backticks differently would read them as
 	// HTML, an attribute list, Liquid or a link.
-	static readonly Regex CodeSpanRisk = R(@"[<{\]\t]");
+	static readonly Regex CodeSpanRisk = R(@"[<{\]]");
 	// The space a link may hold between its parts: spaces and tabs, and at most one line ending (LF or CRLF, which the README's lines keep),
 	// after which the next line's quote markers and indentation are skipped too.
 	static readonly Regex LinkSpace = At(@"[ \t]*(?:\r?\n[ \t>]*)?");
@@ -1562,7 +1562,6 @@ static class ReleasePost
 		StringBuilder prose = new(); // the prose since the last span, without its comments
 		var atLineStart = true;
 		var done = 0;
-		List<int>? breaks = null; // read only for a risky span over lines
 		foreach (var (start, end, kind, content) in InlineCode(text, continues, definitions: definitions))
 		{
 			prose.Append(text, done, start - done);
@@ -1580,9 +1579,7 @@ static class ReleasePost
 			if (kind == InlineKind.Comment)
 				continue;
 			out_.Append(EscapeText(NeutralizeLinks(prose.ToString(), atLineStart), liquid));
-			out_.Append(CodeSpanRisk.IsMatch(content!)
-					? CodeHtml(SpanText(text, ParagraphStart(text, start, content!, ref breaks, continues), content!))
-					: text[start..end]);
+			out_.Append(CodeSpanRisk.IsMatch(content!) || IsOneLineWithATab(content!) ? CodeHtml(SpanText(content!)) : text[start..end]);
 			prose.Clear();
 			atLineStart = false;
 		}
@@ -1592,107 +1589,17 @@ static class ReleasePost
 		return string.Join("\n", out_.ToString().Split('\n').Select(EscapeFenceMarker));
 	}
 
-	// Where the paragraph that holds text[start] starts: the first line after the last paragraph break before it. breaks is
-	// ParagraphBreaks() of text, with continues, read the first time a span over lines needs it; a span on one line needs none.
-	static int ParagraphStart(string text, int start, string content, ref List<int>? breaks, IReadOnlyList<bool>? continues = null)
+	// A code span's content on one line, as CommonMark renders it. Each later line continues the span's paragraph, so whatever starts it
+	// before its text is quote markers and indentation: a ">" there that wasn't a marker would open a quote and end the paragraph.
+	static string SpanText(string content)
 	{
-		if (!content.Contains('\n'))
-			return start;
-		breaks ??= ParagraphBreaks(text.Split('\n'), continues);
-		var index = BisectRight(breaks, start) - 1;
-		return index < 0 ? 0 : breaks[index];
-	}
-
-	// A code span's content on one line, as CommonMark renders it, for a span in the paragraph whose first line starts at or before
-	// text[paragraph]. Each later line continues that paragraph, so it starts with the quote markers of the paragraph's first line (or,
-	// lazily, fewer of them), then indentation. The span's own first line can be a lazy one, without the markers, so they're read from the
-	// paragraph's first line. Only those markers are stripped, each with its optional space, then the indentation; a ">" left after that is
-	// span text. A lazy line, one without all of the paragraph's containers, keeps its indentation, as GitHub renders it.
-	static string SpanText(string text, int paragraph, string content)
-	{
-		var lineStart = paragraph == 0 ? 0 : text.LastIndexOf('\n', paragraph - 1) + 1;
-		var containers = Containers(text[lineStart..AfterContainers(text, lineStart)]);
 		var lines = content.Split('\n');
-		return string.Join(" ", lines.Take(1).Concat(lines.Skip(1).Select(line =>
-		{
-			var (pos, lazy) = AfterQuoteMarkers(line, containers);
-			return lazy ? From(line, pos) : From(line, pos).TrimStart(' ', '\t');
-		})));
+		return string.Join(" ", lines.Take(1).Concat(lines.Skip(1).Select(line => line.TrimStart(' ', '\t', '>'))));
 	}
 
-	// The container markers a line starts with, in order: for each, whether it's a quote marker, and for a list item marker the columns its
-	// content is indented by, past the end of the container before it.
-	static List<(bool Quote, int Width)> Containers(string prefix)
-	{
-		List<(bool Quote, int Width)> containers = [];
-		var pos = 0;
-		var column = 0;
-		while (Match(ContainerMarker, prefix, pos) is { } marker && marker.Index + marker.Length > pos)
-		{
-			var from = column;
-			pos = marker.Index + marker.Length;
-			column = Column(prefix, from, marker.Index, pos);
-			if (prefix[pos - 1] == '>')
-			{
-				// The marker's optional space is the quote's, not its content's.
-				if (pos < prefix.Length && prefix[pos] == ' ')
-				{
-					pos++;
-					column++;
-				}
-				containers.Add((true, 0));
-				continue;
-			}
-			// A list item's content starts after 1 to 4 spaces; with 5 or more, or none, after 1, and the rest is the content's indentation.
-			var gap = SpacesOrTabsEnd(prefix, pos);
-			var spaces = Column(prefix, column, pos, gap) - column;
-			var width = column - from + (spaces is >= 1 and <= 4 ? spaces : 1);
-			pos = spaces is >= 1 and <= 4 ? gap : Math.Min(pos + 1, prefix.Length);
-			column = from + width;
-			containers.Add((false, width));
-		}
-		return containers;
-	}
-
-	// The column text[to] is at, given that text[from] is at column: a tab advances to the next 4-column stop.
-	static int Column(string text, int column, int from, int to)
-	{
-		for (var pos = from; pos < to; pos++)
-			column = text[pos] == '\t' ? (column / 4 + 1) * 4 : column + 1;
-		return column;
-	}
-
-	// Where a later line of the paragraph starts once the paragraph's quote markers, and each one's optional space, are skipped. A quote
-	// marker may follow up to 3 columns of indentation, past the content columns of the list items before it; one further out, or a line
-	// without it (a lazy continuation), ends the markers there. Lazy is true when the line lacks a quote marker, or the indentation the list
-	// items after the last one it has need.
-	static (int Pos, bool Lazy) AfterQuoteMarkers(string line, List<(bool Quote, int Width)> containers)
-	{
-		var pos = 0;
-		var column = 0;
-		var allowed = 0;
-		foreach (var (quote, width) in containers)
-		{
-			if (!quote)
-			{
-				allowed += width;
-				continue;
-			}
-			var at = SpacesOrTabsEnd(line, pos);
-			var atColumn = Column(line, column, pos, at);
-			if (at == line.Length || line[at] != '>' || atColumn - column > allowed + 3)
-				return (pos, true);
-			pos = at + 1;
-			column = atColumn + 1;
-			if (pos < line.Length && line[pos] == ' ')
-			{
-				pos++;
-				column++;
-			}
-			allowed = 0;
-		}
-		return (pos, Column(line, column, pos, SpacesOrTabsEnd(line, pos)) - column < allowed);
-	}
+	// A tab in a code span on one line, which markdownlint counts (MD010) and <code> writes as &#9;. A span over lines is written as it is,
+	// as main writes it, tab and all: TidyLines leaves its lines as written.
+	static bool IsOneLineWithATab(string content) => content.Contains('\t') && !content.Contains('\n');
 
 	// A single line of untrusted text, such as a PR title or commit subject, made safe to publish. It's rendered in a heading, table cell or
 	// commit list item, where no reference definition can start (RenderCommits escapes a subject that would start one), so none is read unless
@@ -1817,17 +1724,25 @@ static class ReleasePost
 	// Markdown text made to pass markdownlint's whitespace and "#" rules without changing what it renders. Lines of fenced code are left as
 	// written. On every other line:
 	// - MD010: a tab in the line's indentation or after its container markers becomes spaces to the next 4-column stop, as CommonMark reads
-	//   it, and any other tab becomes &#9;, which renders as the tab it was. Code spans holding a tab are <code> already (CodeSpanRisk).
+	//   it, and any other tab becomes &#9;, which renders as the tab it was. Code spans on one line holding a tab are <code> already.
 	// - MD009: trailing whitespace is dropped, except that two or more spaces after text, a hard break, are kept as exactly two.
 	// - MD018, MD020: a "#" run that starts the line's text without a space after it is escaped.
-	// Code span text is left alone, since a backslash or entity in it is literal and its spaces are its text. A span that crosses a line
-	// break is first joined onto one line (JoinCodeSpans), so no line starts or ends inside one and only its tabs need skipping.
+	// Code span text is left alone, since a backslash or entity in it is literal and its spaces are its text. Every line a span that crosses
+	// a line break touches is left as written, as main writes it (Q43 A): what such a span renders depends on its paragraph's containers.
 	public static string TidyLines(string markdown)
 	{
-		markdown = JoinCodeSpans(markdown);
 		var inSpan = new bool[markdown.Length];
+		HashSet<int> asWritten = []; // the lines of the spans that cross a line break
+		var (spanLine, counted) = (0, 0); // the line markdown[counted] is on
 		foreach (var (start, end, _, _) in CodeSpans(markdown))
+		{
 			Array.Fill(inSpan, true, start, end - start);
+			spanLine += markdown.AsSpan(counted, start - counted).Count('\n');
+			counted = start;
+			var breaks = markdown.AsSpan(start, end - start).Count('\n');
+			for (var line = spanLine; breaks > 0 && line <= spanLine + breaks; line++)
+				asWritten.Add(line);
+		}
 		var lines = markdown.Split('\n');
 		HashSet<int> code = [];
 		Dictionary<int, int> prefixes = [];
@@ -1837,7 +1752,7 @@ static class ReleasePost
 		{
 			var lineStart = next;
 			next += lines[i].Length + 1;
-			if (code.Contains(i))
+			if (code.Contains(i) || asWritten.Contains(i))
 				continue;
 			var line = lines[i];
 			// A paragraph line's container prefix is the one the block parser matched, so a ">" or list marker that continues the paragraph
@@ -1868,31 +1783,6 @@ static class ReleasePost
 			lines[i] = line;
 		}
 		return string.Join("\n", lines);
-	}
-
-	// Markdown text with each code span that crosses a line break on one line: its text as CommonMark renders it (SpanText), between the
-	// same backtick runs. Spans in fenced code or HTML blocks are left as written.
-	static string JoinCodeSpans(string markdown)
-	{
-		var code = CodeLines(markdown.Split('\n'));
-		StringBuilder out_ = new();
-		var done = 0;
-		var line = 0; // the line at done
-		List<int>? breaks = null;
-		foreach (var (start, end, _, content) in CodeSpans(markdown))
-		{
-			if (!content!.Contains('\n'))
-				continue;
-			var first = line + markdown.AsSpan(done, start - done).Count('\n');
-			var last = first + markdown.AsSpan(start, end - start).Count('\n');
-			if (Enumerable.Range(first, last - first + 1).Any(code.Contains))
-				continue;
-			var ticks = (end - start - content.Length) / 2;
-			out_.Append(markdown, done, start - done).Append(markdown, start, ticks).Append(SpanText(markdown, ParagraphStart(markdown, start, content, ref breaks), content)).Append(markdown, end - ticks, ticks);
-			done = end;
-			line = last;
-		}
-		return out_.Append(markdown, done, markdown.Length - done).ToString();
 	}
 
 	static int SpacesOrTabsEnd(string line, int pos)
