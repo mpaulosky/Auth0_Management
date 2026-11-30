@@ -4,8 +4,46 @@
 # commits, and its blog PR is docs-only, so CI's build and tests skip it. Lint Markdown's markdownlint job, a required
 # check on every PR, runs this, so a bad post fails its own blog PR rather than reaching main.
 # Usage: bash .github/ci/check-blog-posts.sh [<root>]   (default <root>: this repo)
-# Checks <root>/docs/blogs/*.md. Exit 0 when every post passes, 1 when one fails or there's no <root>/docs/blogs.
+# Checks <root>/docs/blogs/*.md. Exit 0 when every post passes (or there are none). Exit 1 when a post fails; when perl,
+# grep or sort fails reading one, or config-pins.test.sh can't run; when the posts can't be listed; when a post's name
+# has a character outside [A-Za-z0-9._-]; or when there's no <root>/docs/blogs.
 set -uo pipefail
+
+# prose <post>: the post without its fenced blocks, indented code and code spans, so text shaped like a link inside
+# code (handlers[i](args)) isn't read as one. A fence opens with 3 or more ~, or 3 or more ` with no other ` after them on
+# the line (```x``` is a span), and closes with a run of the same character at least as long; a span closes with a
+# backtick run as long as the one that opened it, within its paragraph, so it can wrap onto the next lines (#51). A
+# paragraph ends at a blank line or a fence, and a backtick still open there opens no span. Outside a span, a
+# backslash escapes a backtick or a backslash, so \` opens no span and \\ leaves the next backtick free to open one;
+# inside a span a backslash is literal. The paragraph is read left to right, an escape kept and a span dropped. A
+# <code> element is prose: ReleasePost writes the symbols inside it as entities, so a link-shaped text in one is a real
+# link. Indented code is a line indented 4 or more columns (a tab is 4) where no paragraph is open: after a blank line,
+# a fence, other indented code or the start. A 4-column line that continues a paragraph is prose. ReleasePost.RepoLinks
+# leaves indented code as written, as it reads it by CommonMark, which also finds it in a quote or after a heading with
+# no blank line, and this reads those as prose. A post holds neither, because ReleasePost fences every code block in the
+# PR text, and check-pr-description.sh fails any repo-relative ADR link in a PR's text wherever it is, so this reading
+# doesn't have to find them. A dropped span leaves a space, so the text either side of it
+# can't join into a link that isn't there (x]`y`(z.md)). Each paragraph is printed with a blank line after it, so a
+# reading that crosses a line break stays within its paragraph. Generated posts hold only top-level fences, because
+# ReleasePost's SanitizeMarkdown hoists every code block, in a quote or a list item too, to one.
+prose() {
+  perl -ne '
+    sub flush {
+      $para =~ s/\\[\\`]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/defined $1 ? " " : $&/ge;
+      print $para, "\n" if $para ne "";
+      $para = "";
+    }
+    if (defined $fence) {
+      undef $fence if /^ {0,3}(`{3,}|~{3,})\s*$/ && substr($1, 0, 1) eq substr($fence, 0, 1) && length($1) >= length($fence);
+      next;
+    }
+    if (/^ {0,3}(`{3,})(?!.*`)/ || /^ {0,3}(~{3,})/) { flush(); $fence = $1; next }
+    if (/^\s*$/) { flush(); next }
+    next if $para eq "" && /^(?: {4}| {0,3}\t)/;
+    $para .= $_;
+    END { flush() }
+  ' -- "$1"
+}
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${1:-$HERE/../..}" 2> /dev/null && pwd)" || ROOT="${1:-}"
@@ -14,68 +52,121 @@ if [[ ! -d "$BLOGS" ]]; then
   echo "::error::There's no docs/blogs folder under ${ROOT:-.}."
   exit 1
 fi
-mapfile -t posts < <(find "$BLOGS" -maxdepth 1 -type f -name '*.md' | sort)
-
-failed=0
-
-# The forbidden terms: config-pins' own pins, run over a scratch repo that tracks only the posts, at their own paths.
 scratch="$(mktemp -d)" || exit 1
 trap 'rm -rf "$scratch"' EXIT
+
+# The posts, listed NUL-separated through a file, so a name with a line break in it stays one name, and a find or sort
+# that fails ends the run rather than reading as no posts. A post's name is printed in the log, so one with anything but
+# letters, digits, '.', '_' or '-' ends the run, unprinted: a line break in it could start a workflow command.
+if ! find "$BLOGS" -maxdepth 1 -type f -name '*.md' -print0 > "$scratch/posts" \
+  || ! sort -z -o "$scratch/posts" -- "$scratch/posts"; then
+  echo "::error::Couldn't list the posts in docs/blogs."
+  exit 1
+fi
+mapfile -d '' -t posts < "$scratch/posts"
+# safe_name <name>: whether <name> holds only letters, digits, '.', '_' and '-', in the C locale.
+safe_name() {
+  local LC_ALL=C
+  [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]]
+}
+for post in "${posts[@]}"; do
+  if ! safe_name "${post##*/}"; then
+    echo "::error::A post in docs/blogs has a name with a character other than a letter, digit, '.', '_' or '-', so no post was checked. Rename it; a release post is named <date>-pr-<n>-<slug>.md."
+    exit 1
+  fi
+done
+
+failed=0
+# tool_failed: a tool failed reading a post, so the closing error blames the run rather than the post.
+tool_failed=0
+
+# The forbidden terms: config-pins' own pins, run over a scratch repo that tracks only the posts, at their own paths.
 mkdir -p "$scratch/docs/blogs"
 if ((${#posts[@]} > 0)); then
   cp -- "${posts[@]}" "$scratch/docs/blogs/"
 fi
-git -C "$scratch" init -q && git -C "$scratch" add -A || exit 1
-if ! terms="$(bash "$HERE/tests/config-pins.test.sh" --terms-only "$scratch")"; then
+git -C "$scratch" init -q && git -C "$scratch" add -A -- docs/blogs || exit 1
+# A term hit is exit 1 with a FAIL line; any other non-zero exit means the pins couldn't run, a tool failure.
+terms="$(bash "$HERE/tests/config-pins.test.sh" --terms-only "$scratch")"
+pins=$?
+if ((pins == 1)) && grep -q '^FAIL - ' <<< "$terms"; then
   echo "A blog post names a term the config pins forbid:"
   # A pin prints its hits before its result line, so each hit is held and printed under the FAIL it belongs to.
   awk '/^     (named|matched) in: / { held = held $0 "\n"; next }
     /^FAIL - / { printf "%s\n%s", $0, held } { held = "" }' <<< "$terms"
   failed=1
+elif ((pins != 0)); then
+  echo "::error::config-pins.test.sh --terms-only couldn't run (exit $pins), so the posts' terms weren't checked."
+  failed=1
+  tool_failed=1
 fi
 
-# prose <post>: the post without its fenced blocks and code spans, so text shaped like a link inside code
-# (handlers[i](args)) isn't read as one. A fence opens with 3 or more ~, or 3 or more ` with no other ` after them on
-# the line (```x``` is a span), and closes with a run of the same character at least as long; a span closes with a
-# backtick run as long as the one that opened it, on the same line. Outside a span, a backslash escapes a backtick or
-# a backslash, so \` opens no span and \\ leaves the next backtick free to open one; inside a span a backslash is
-# literal. The line is read left to right, an escape kept and a span dropped. A <code> element is prose: ReleasePost
-# writes the symbols inside it as entities, so a link-shaped text in one is a real link.
-prose() {
-  perl -ne '
-    if (defined $fence) {
-      undef $fence if /^ {0,3}(`{3,}|~{3,})\s*$/ && substr($1, 0, 1) eq substr($fence, 0, 1) && length($1) >= length($fence);
-      next;
-    }
-    if (/^ {0,3}(`{3,})(?!.*`)/ || /^ {0,3}(~{3,})/) { $fence = $1; next }
-    s/\\[\\`]|(`+)(?!`).*?(?<!`)\1(?!`)/defined $1 ? "" : $&/ge;
-    print;
-  ' -- "$1"
-}
-
-# The links: each relative target outside code, without its #anchor, must be a file read from docs/blogs/.
+# The links: each relative target outside code, without its #anchor, must be a file read from docs/blogs/. A target is
+# what follows "](" up to a ")" or space, where an even run of backslashes (none included) comes before the "]": "\]"
+# is an escaped bracket, which closes no link. A reference definition's destination is one too: it follows "[label]:"
+# at the start of a line, after any quote or list markers, on that line or the next one (after its quote markers), when
+# the rest of its line is empty or a title in quotes or parentheses. A footnote's text ("[^1]: ...") isn't one.
+# ReleasePost.RepoLinks reads the same targets (PostLinkTarget, PostDefinition), so what it relinks is what this checks.
+# prose's output is read whole (grep -z), so a definition can reach its next line; a blank line ends each paragraph, and
+# nothing else here crosses a line break. A target is printed with anything but letters, digits and ._/#- masked: it's
+# from the PR text, and an escape sequence in it could rewrite the log.
+LINK_TARGET='(?<!\\)(?:\\\\)*\]\(\K[^)\s]+'
+DEFINITION_DESTINATION='^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[(?!\^)(?:[^\[\]\\\n]|\\.)+\]:[ \t]*(?:\n(?>(?:[ \t]*>)*)[ \t]*)?\K\S+(?=(?:[ \t]+(?:\x22[^\x22\n]*\x22|\x27[^\x27\n]*\x27|\([^()\n]*\)))?[ \t]*$)'
+# prose's output and grep's matches go through files, not a pipe in a process substitution, so a perl or grep that
+# fails (grep's status 2; 1 is no match) fails the post rather than reading as a post with no links. The ADR scan below
+# does the same with its grep and sort, and each tool failure sets tool_failed.
 for post in "${posts[@]}"; do
-  while IFS= read -r target; do
+  if ! prose "$post" > "$scratch/prose"; then
+    echo "::error::${post#"$ROOT"/}: perl failed reading its prose, so its links weren't checked."
+    failed=1
+    tool_failed=1
+    continue
+  fi
+  grep -ozP -- "(?m)$LINK_TARGET|$DEFINITION_DESTINATION" "$scratch/prose" > "$scratch/targets"
+  if (($? > 1)); then
+    echo "::error::${post#"$ROOT"/}: grep failed reading its links, so they weren't checked."
+    failed=1
+    tool_failed=1
+    continue
+  fi
+  while IFS= read -r -d '' target; do
     path="${target%%#*}"
     [[ -z "$path" || "$path" =~ ^[A-Za-z][A-Za-z0-9+.-]*: ]] && continue
     if [[ "$path" == /* || ! -f "$BLOGS/$path" ]]; then
-      echo "${post#"$ROOT"/}: the link ($target) doesn't resolve from docs/blogs/"
+      echo "${post#"$ROOT"/}: the link (${target//[^A-Za-z0-9._\/#-]/?}) doesn't resolve from docs/blogs/"
       failed=1
     fi
-  done < <(prose "$post" | grep -oP '\]\(\K[^)\s]+')
+  done < "$scratch/targets"
 done
 
 # The ADR paths: each docs/adr/NNNN-*.md a post names, linked or not, must be a record, as
 # AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file. Same pattern as its AdrPathPattern.
 for post in "${posts[@]}"; do
+  grep -oP 'docs/adr/\K\d{4}-[A-Za-z0-9.-]+?\.md' -- "$post" > "$scratch/records"
+  if (($? > 1)); then
+    echo "::error::${post#"$ROOT"/}: grep failed reading its ADR paths, so they weren't checked."
+    failed=1
+    tool_failed=1
+    continue
+  fi
+  if ! sort -u -o "$scratch/records" -- "$scratch/records"; then
+    echo "::error::${post#"$ROOT"/}: sort failed reading its ADR paths, so they weren't checked."
+    failed=1
+    tool_failed=1
+    continue
+  fi
   while IFS= read -r record; do
     if [[ ! -f "$ROOT/docs/adr/$record" ]]; then
       echo "${post#"$ROOT"/}: docs/adr/$record names no record in docs/adr"
       failed=1
     fi
-  done < <(grep -oP 'docs/adr/\K\d{4}-[A-Za-z0-9.-]+?\.md' -- "$post" | sort -u)
+  done < "$scratch/records"
 done
 
+if ((tool_failed)); then
+  echo "::error::A tool failed reading a blog post, so it wasn't fully checked; see above. Rerun the job; if it fails again, read the tool's error above: the runner is at fault, or the post is one the tool can't read, such as one past grep's PCRE backtracking limit."
+  exit 1
+fi
 if ((failed)); then
   echo "::error::A release blog post fails the checks above. Reword it, fix the link relative to docs/blogs/, or name the ADR record in full."
   exit 1

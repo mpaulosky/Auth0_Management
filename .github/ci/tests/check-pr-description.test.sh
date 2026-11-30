@@ -1,0 +1,353 @@
+#!/usr/bin/env bash
+# Tests for .github/ci/check-pr-description.sh, the check that a PR's title, description and commit subjects stay
+# within the repo's config pins while the PR is open. The release workflow copies them into the PR's blog post, and a
+# post that names a pinned term fails its blog PR, after the PR has merged and its text can no longer be fixed in
+# review (#51; #50 found the commit subjects go into the post too).
+#
+# The contract these cases pin down:
+#
+#   PR_NUMBER=<n> PR_TITLE=<title> PR_BODY=<description> PR_COMMITS=<subjects, one per line> \
+#     bash .github/ci/check-pr-description.sh [<root>]
+#
+#   - Forbidden terms: the title, the description and the commit subjects are written to a scratch repo as
+#     docs/blogs/pr-<n>-title.md, pr-<n>-description.md and pr-<n>-commits.md, where a post would be, and run through
+#     config-pins.test.sh --terms-only, so they fail on any term config-pins forbids, and the two can't drift apart.
+#     The output names the part that holds the term.
+#   - ADR paths: every docs/adr/NNNN-*.md they name, linked or not, must be a record in <root>/docs/adr (default <root>:
+#     the repo the script is in), as AdrLinkTests and check-blog-posts.sh require of the post (#30's post named an
+#     elided docs/adr/0004-...md).
+#   - Repo-relative ADR links (Q45 A): any link to a docs/adr/ path written from the repo root, with or without a
+#     leading ./ or /, fails wherever it is: inline, a reference definition, in angle brackets or bare, in prose or in
+#     code. RepoLinks leaves code as written and AdrLinkTests reads the post with its code, and what the post reads as
+#     code is too hard to work out from the PR text, so the check doesn't try. The author links the ADR with its full
+#     GitHub URL or names it in words.
+#   - Any other relative link into an adr/ folder (its AdrLinkTests pattern) must resolve from docs/blogs/ as written,
+#     anywhere: ../adr/NNNN-*.md passes, adr/NNNN-*.md and ../docs/adr/NNNN-*.md fail.
+#   - Exempt, with a notice: a PR by dependabot[bot] (PR_AUTHOR) or whose title holds [skip-release], matched
+#     case-sensitively, as ReleaseQueue.Owed matches them, since neither gets a post. Every other PR is checked, and the
+#     job has no if:, so the required check reports on every PR.
+#   - Exit 0 when all of it passes, 1 when a part fails, 2 when PR_NUMBER isn't a number.
+#
+# Each case runs the script with fixture text and a fixture root, so nothing in the repo is read or changed, except the
+# last cases, which check the script and the workflow that runs it.
+# Usage: bash .github/ci/tests/check-pr-description.test.sh
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+SCRIPT="$ROOT/.github/ci/check-pr-description.sh"
+WORKFLOW="$ROOT/.github/workflows/pr-description.yml"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+PASSED=0
+FAILED=0
+OUTPUT=""
+STATUS=0
+pass() {
+  PASSED=$((PASSED + 1))
+  echo "ok   - $1"
+}
+fail() {
+  FAILED=$((FAILED + 1))
+  echo "FAIL - $1: $2"
+  while IFS= read -r line; do echo "       | $line"; done <<< "$OUTPUT"
+}
+
+if [[ ! -f "$SCRIPT" ]]; then
+  echo "note: $SCRIPT doesn't exist yet, so every case below fails"
+fi
+
+# A fixture root with one record, docs/adr/0004-a-record.md.
+SITE="$TMP/site"
+mkdir -p "$SITE/docs/adr"
+echo "# A record" > "$SITE/docs/adr/0004-a-record.md"
+
+# run <title> <description> <commit subjects>: the script from another folder, on PR 7, its output in OUTPUT and its
+# exit in STATUS.
+run() {
+  OUTPUT="$(cd "$TMP" && PR_NUMBER=7 PR_TITLE="$1" PR_BODY="$2" PR_COMMITS="$3" bash "$SCRIPT" "$SITE" 2>&1)"
+  STATUS=$?
+}
+
+# expect_pass <name> <title> <description> <commit subjects>
+expect_pass() {
+  run "$2" "$3" "$4"
+  if [[ $STATUS -eq 0 ]]; then pass "$1"; else fail "$1" "exit $STATUS, want 0"; fi
+}
+
+# expect_fail <name> <title> <description> <commit subjects> <text the output must name>...
+expect_fail() {
+  local name="$1" text
+  run "$2" "$3" "$4"
+  shift 4
+  if [[ $STATUS -ne 1 ]]; then
+    fail "$name" "exit $STATUS, want 1"
+    return
+  fi
+  for text in "$@"; do
+    if ! grep -qF -- "$text" <<< "$OUTPUT"; then
+      fail "$name" "the output doesn't name $text"
+      return
+    fi
+  done
+  pass "$name"
+}
+
+# Each term is split in two, so config-pins doesn't find it in this file.
+GATE_SH="gate"".sh"
+DOTFILES="mpaulosky/""dotfiles"
+TICKETS="Ticket""Manager"
+TITLE="fix(ci): Check a thing"
+URL="https://github.com/octo/demo/blob/main/docs/adr/0004-a-record.md"
+CLEAN="$(printf '## Why\n\nIt was broken. See [ADR 0004](%s#context) and #12.\n' "$URL")"
+
+expect_pass "a clean title, description and commits pass" "$TITLE" "$CLEAN" "$(printf 'fix(ci): Check a thing\ntest(ci): Pin it')"
+expect_pass "an empty description and no commits pass" "$TITLE" "" ""
+
+expect_fail "a description naming the old gate script fails, naming the part and the pin" \
+  "$TITLE" "Drops scripts/$GATE_SH." "" pr-7-description.md "$GATE_SH"
+expect_fail "a description naming the owner's dotfiles repo fails" "$TITLE" "See $DOTFILES." "" "$DOTFILES"
+expect_fail "a title naming another of the owner's repos fails, naming the title" \
+  "fix: Do it as in $TICKETS" "$CLEAN" "" pr-7-title.md "$TICKETS"
+expect_fail "a commit subject naming a pinned term fails, naming the commits" \
+  "$TITLE" "$CLEAN" "$(printf 'fix(ci): Check a thing\nchore: Drop %s' "$GATE_SH")" pr-7-commits.md "$GATE_SH"
+run "$TITLE" "Drops scripts/$GATE_SH." ""
+if grep -qF -e pr-7-title.md -e pr-7-commits.md <<< "$OUTPUT"; then
+  fail "only the part that holds the term is named" "the output names a clean part"
+else
+  pass "only the part that holds the term is named"
+fi
+
+expect_fail "a description naming an elided docs/adr/ path fails, naming the path" \
+  "$TITLE" "Changed: docs/adr/0004-...md, its Status line." "" "docs/adr/0004-...md"
+expect_fail "a description naming a missing docs/adr/ record fails" \
+  "$TITLE" "See docs/adr/0099-missing.md." "" "docs/adr/0099-missing.md"
+expect_fail "a commit subject naming a missing docs/adr/ record fails" \
+  "$TITLE" "$CLEAN" "docs: Edit docs/adr/0099-missing.md" "docs/adr/0099-missing.md"
+expect_fail "a link to a missing ADR record fails" "$TITLE" "See [it](docs/adr/0099-missing.md)." "" "docs/adr/0099-missing.md"
+
+# Q45 A: any repo-relative ADR link fails, wherever it is, so the check doesn't have to work out what the post reads as
+# code. A full GitHub URL, or an ADR named in words, passes.
+TICK='`'
+FENCE='```'
+RELATIVE="a repo-relative ADR link (docs/adr/0004-a-record.md)"
+RELATIVE_PATH="a repo-relative ADR path (docs/adr/0004-a-record.md)"
+A="[ADR](docs/adr/0004-a-record.md)"
+
+# Every form, in prose.
+expect_fail "a repo-relative ADR link in prose fails, naming the part, the link and the fix" \
+  "$TITLE" "See $A now." "" pr-7-description.md "$RELATIVE" "full GitHub URL"
+expect_fail "a repo-relative ADR link with an anchor fails" "$TITLE" "See [ADR](docs/adr/0004-a-record.md#context)." "" "$RELATIVE"
+expect_fail "a ./docs/adr/ link fails" "$TITLE" "See [ADR](./docs/adr/0004-a-record.md)." "" "$RELATIVE"
+expect_fail "a /docs/adr/ link fails" "$TITLE" "See [ADR](/docs/adr/0004-a-record.md)." "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in angle brackets fails" "$TITLE" "See [ADR](<docs/adr/0004-a-record.md>)." "" "$RELATIVE"
+expect_fail "a repo-relative ADR reference definition fails" \
+  "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]: docs/adr/0004-a-record.md\n')" "" "$RELATIVE"
+expect_fail "a ./docs/adr/ reference definition in angle brackets fails" \
+  "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]: <./docs/adr/0004-a-record.md> "Title"\n')" "" "$RELATIVE"
+expect_fail "a repo-relative ADR reference definition with no space after the colon fails" \
+  "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]:docs/adr/0004-a-record.md\n')" "" "$RELATIVE"
+expect_fail "a ./docs/adr/ reference definition with no space after the colon fails" \
+  "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]:./docs/adr/0004-a-record.md\n')" "" "$RELATIVE"
+expect_fail "a /docs/adr/ reference definition with no space after the colon fails" \
+  "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]:/docs/adr/0004-a-record.md\n')" "" "$RELATIVE"
+expect_fail "a docs/adr/ reference definition in angle brackets with no space after the colon fails" \
+  "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]:<docs/adr/0004-a-record.md>\n')" "" "$RELATIVE"
+expect_fail "a repo-relative ADR path in angle brackets fails" "$TITLE" "See <docs/adr/0004-a-record.md>." "" "$RELATIVE"
+expect_fail "a bare repo-relative ADR path fails, calling it a path" "$TITLE" "Changed docs/adr/0004-a-record.md." "" "$RELATIVE_PATH"
+expect_fail "a bare repo-relative ADR path before an HTML tag is reported without the tag" \
+  "$TITLE" "<p>Changed docs/adr/0004-a-record.md.</p>" "" "$RELATIVE_PATH"
+expect_fail "a repo-relative ADR link in a list item fails" "$TITLE" "$(printf -- '- See %s.\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a title fails, naming the title" "docs: Follow $A" "$CLEAN" "" pr-7-title.md "$RELATIVE"
+expect_fail "a repo-relative ADR path in a commit subject fails, naming the commits" \
+  "$TITLE" "$CLEAN" "docs: Edit docs/adr/0004-a-record.md" pr-7-commits.md "$RELATIVE_PATH"
+run "$TITLE" "See $A." ""
+if grep -qF -e pr-7-title.md -e pr-7-commits.md <<< "$OUTPUT"; then
+  fail "only the part that holds the repo-relative ADR link is named" "the output names a clean part"
+else
+  pass "only the part that holds the repo-relative ADR link is named"
+fi
+
+# Every shape of code review has found, which the post keeps as written: each fails because the link is repo-relative.
+expect_fail "a repo-relative ADR link in a code span fails" "$TITLE" "See ${TICK}${A}${TICK} now." "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a code span that wraps over lines fails" \
+  "$TITLE" "$(printf 'Run %sx\n%s%s now.' "$TICK" "$A" "$TICK")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a fence fails" "$TITLE" "$(printf 'Before.\n\n%stext\n%s\n%s\n' "$FENCE" "$A" "$FENCE")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a fence left open fails" "$TITLE" "$(printf 'Before.\n\n%s\n%s\n' "$FENCE" "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a fence in a list item fails" \
+  "$TITLE" "$(printf -- '- Item\n\n  %s\n  %s\n  %s\n' "$FENCE" "$A" "$FENCE")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a fence left open in a list item fails" \
+  "$TITLE" "$(printf -- '- %s\n  %s\n' "$FENCE" "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a fence in a quote fails" \
+  "$TITLE" "$(printf '> %s\n> %s\n> %s\n' "$FENCE" "$A" "$FENCE")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a fence left open in a quote fails" "$TITLE" "$(printf '> %s\n> %s\n' "$FENCE" "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code fails" "$TITLE" "$(printf 'Before.\n\n    %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code right after a heading fails" \
+  "$TITLE" "$(printf '# Heading\n    %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code in a quote fails" "$TITLE" "$(printf '> Quote\n>\n>     %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code in a nested quote fails" \
+  "$TITLE" "$(printf '> > Quote\n> >\n> >     %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code after >> fails" "$TITLE" "$(printf '>>     %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code after >- fails" "$TITLE" "$(printf '>-     %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code in a - list item fails" "$TITLE" "$(printf -- '-     %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code in a 1. list item fails" "$TITLE" "$(printf '1.     %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code after a tab past the list marker fails" \
+  "$TITLE" "$(printf -- '-\t\t%s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code in a nested list item fails" \
+  "$TITLE" "$(printf -- '- Item\n  -     %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code in a list item in a quote fails" \
+  "$TITLE" "$(printf '> -     %s\n> 1.     %s\n' "$A" "$A")" "" "$RELATIVE"
+
+# Other relative links into an adr/ folder: AdrLinkTests reads them from docs/blogs/, so each must resolve from there.
+expect_fail "an adr/ link that doesn't resolve from docs/blogs/ fails" \
+  "$TITLE" "See ${TICK}[ADR](adr/0004-a-record.md)${TICK}." "" "(adr/0004-a-record.md)" "doesn't resolve from docs/blogs/"
+expect_fail "a ../docs/adr/ link, which doesn't resolve from docs/blogs/, fails" \
+  "$TITLE" "See [ADR](../docs/adr/0004-a-record.md)." "" "(../docs/adr/0004-a-record.md)" "doesn't resolve from docs/blogs/"
+
+# What passes.
+expect_pass "a full GitHub URL to an ADR passes, in prose, in code and bare" \
+  "$TITLE" "$(printf 'See [ADR](%s), %s[ADR](%s)%s and %s.\n\n%s\n[ADR](%s)\n%s\n' "$URL" "$TICK" "$URL" "$TICK" "$URL" "$FENCE" "$URL" "$FENCE")" \
+  "docs: Follow [ADR 0004]($URL)"
+expect_pass "an ADR named in words passes" "docs: Follow ADR 0004" "Follows ADR 0004 (A record), and the ADR index." "docs(adr): Edit ADR 0004"
+expect_pass "a ../adr/ link, which resolves from docs/blogs/ in the post, passes in prose and in code" \
+  "$TITLE" "$(printf 'See [ADR](../adr/0004-a-record.md) and %s[ADR](../adr/0004-a-record.md)%s.\n' "$TICK" "$TICK")" ""
+expect_pass "a numbered link outside an adr/ folder passes, as AdrLinkTests reads only adr/ links" \
+  "$TITLE" "See ${TICK}[step](notes/0001-a-step.md)${TICK} and [step](notes/0001-a-step.md)." ""
+
+# The PR's text is untrusted, and the log runs workflow commands, so a reported path prints only path characters: an
+# escape sequence or a workflow command in it is masked.
+ESC=$'\e'
+run "$TITLE" "$(printf 'See docs/adr/%s[2K%s[1Gfake::error::spoof now.' "$ESC" "$ESC")" ""
+reported="$(grep -F "repo-relative ADR" <<< "$OUTPUT")"
+if [[ $STATUS -eq 1 && -n "$reported" && "$reported" != *"$ESC"* && "$reported" != *::* ]]; then
+  pass "a repo-relative ADR path with an escape sequence and a workflow command in it is reported masked"
+else
+  fail "a repo-relative ADR path with an escape sequence and a workflow command in it is reported masked" \
+    "exit $STATUS, want 1 and a report line with no ESC or ::"
+fi
+
+# A grep that fails (status 2) fails the check, rather than reading as no matches. The shim fails every grep -oP.
+mkdir -p "$TMP/shim"
+# shellcheck disable=SC2016 # the shim's own $arg and $@, written as they are
+printf '#!/usr/bin/env bash\nfor arg; do [[ "$arg" == -oP ]] && exit 2; done\nexec %q "$@"\n' "$(command -v grep)" > "$TMP/shim/grep"
+chmod +x "$TMP/shim/grep"
+OUTPUT="$(cd "$TMP" && PATH="$TMP/shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$CLEAN" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"grep failed"* ]]; then
+  pass "a grep that fails fails the check"
+else
+  fail "a grep that fails fails the check" "exit $STATUS, want 1 and the output naming the failed grep"
+fi
+
+# ReleaseQueue.Owed writes no post for a Dependabot PR or a PR whose title holds [skip-release], so the check passes
+# their text with a notice, matched as Owed matches them: the exact login, and the marker case-sensitively.
+FORBIDDEN="Bumps a changelog that names docs/adr/0004-a-record.md and scripts/$GATE_SH."
+# run_as <author> <title>: the script on FORBIDDEN, as that author with that title.
+run_as() {
+  OUTPUT="$(cd "$TMP" && PR_AUTHOR="$1" PR_NUMBER=7 PR_TITLE="$2" PR_BODY="$FORBIDDEN" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+  STATUS=$?
+}
+run_as "dependabot[bot]" "build(deps): Bump a thing"
+if [[ $STATUS -eq 0 && "$OUTPUT" == *"::notice::"* ]]; then
+  pass "a Dependabot PR's text passes with a notice, as it gets no post"
+else
+  fail "a Dependabot PR's text passes with a notice, as it gets no post" "exit $STATUS, want 0 and a notice"
+fi
+run_as "someone" "docs: Add release blog for PR #7 [skip-release]"
+if [[ $STATUS -eq 0 && "$OUTPUT" == *"::notice::"* ]]; then
+  pass "a [skip-release] PR's text passes with a notice, as it gets no post"
+else
+  fail "a [skip-release] PR's text passes with a notice, as it gets no post" "exit $STATUS, want 0 and a notice"
+fi
+run_as "someone" "docs: Add release blog for PR #7 [Skip-Release]"
+if [[ $STATUS -eq 1 ]]; then pass "a [Skip-Release] title still fails, as Owed matches the marker case-sensitively"; else
+  fail "a [Skip-Release] title still fails, as Owed matches the marker case-sensitively" "exit $STATUS, want 1"
+fi
+run_as "renovate[bot]" "build(deps): Bump a thing"
+if [[ $STATUS -eq 1 ]]; then pass "another bot's PR still fails"; else fail "another bot's PR still fails" "exit $STATUS, want 1"; fi
+# Only the exact login is exempt: no prefix, suffix, pattern or blank around it.
+for login in "dependabot" "dependabot-preview[bot]" "dependabot[bot]x" " dependabot[bot]" "dependabot[bot] " "Dependabot[bot]"; do
+  run_as "$login" "build(deps): Bump a thing"
+  if [[ $STATUS -eq 1 ]]; then pass "a PR by \"$login\" still fails"; else fail "a PR by \"$login\" still fails" "exit $STATUS, want 1"; fi
+done
+run_as "" "build(deps): Bump a thing"
+if [[ $STATUS -eq 1 ]]; then pass "a PR with no PR_AUTHOR still fails"; else fail "a PR with no PR_AUTHOR still fails" "exit $STATUS, want 1"; fi
+
+OUTPUT="$(cd "$TMP" && PR_NUMBER=x PR_TITLE="$TITLE" PR_BODY="" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 2 ]]; then pass "a PR_NUMBER that isn't a number exits 2"; else fail "a PR_NUMBER that isn't a number exits 2" "exit $STATUS"; fi
+
+# The repo itself: with no <root>, the records are the repo's own.
+OUTPUT="$(cd "$TMP" && PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="" PR_COMMITS="" bash "$SCRIPT" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 0 ]]; then
+  pass "with no <root>, the script checks against the repo it's in"
+else
+  fail "with no <root>, the script checks against the repo it's in" "exit $STATUS, want 0"
+fi
+
+# The workflow: a "PR description" job runs the script on every PR's text, with no job-level exemption.
+OUTPUT=""
+if awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 } job && /name: PR description$/ { named = 1 }
+  job && /run: bash \.github\/ci\/check-pr-description\.sh$/ { runs = 1 } END { exit !(named && runs) }' "$WORKFLOW" 2> /dev/null; then
+  pass "the PR Description workflow's \"PR description\" job runs .github/ci/check-pr-description.sh"
+else
+  fail "the PR Description workflow's \"PR description\" job runs .github/ci/check-pr-description.sh" "no such job in $WORKFLOW"
+fi
+if awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 } job && /^    if:/ { found = 1 } END { exit !found }' "$WORKFLOW" 2> /dev/null; then
+  fail "the job exempts no PR" "it has an if:"
+else
+  pass "the job exempts no PR"
+fi
+# The author reaches the script through env:, from the event's pull_request.user.login.
+if awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 }
+  job && /^ +PR_AUTHOR: \$\{\{ github\.event\.pull_request\.user\.login \}\}$/ { author = 1 } END { exit !author }' "$WORKFLOW" 2> /dev/null; then
+  pass "the job passes PR_AUTHOR from pull_request.user.login through env:"
+else
+  fail "the job passes PR_AUTHOR from pull_request.user.login through env:" "no such env: entry in $WORKFLOW"
+fi
+# spliced <workflow>: whether a run: in the description job expands an expression, on its own line or in a block
+# scalar's body (run: | or run: >, with any indicators), so PR text could be spliced into a shell command.
+# A block's body is every line after run: indented past the run: key, and the blank lines among them.
+spliced() {
+  awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0; block = 0 }
+    block && /[^ ]/ { match($0, /^ */); if (RLENGTH <= key) block = 0; else if (/\$\{\{/) found = 1 }
+    job && !block && /^ +(- +)?run:/ {
+      if (/\$\{\{/) found = 1
+      if (/run: *[|>][-+0-9]*( +#.*)?$/) { key = index($0, "run:") - 1; block = 1 }
+    } END { exit !found }' "$1" 2> /dev/null
+}
+if spliced "$WORKFLOW"; then
+  OUTPUT="$(grep -nF "\${{" "$WORKFLOW")"
+  fail "no run: in the job expands an expression" "a run: line or block in $WORKFLOW holds \${{"
+else
+  pass "no run: in the job expands an expression"
+fi
+# The check finds an expression planted in each shape of run:, in a copy of the workflow.
+mkdir -p "$TMP/workflows"
+PLANT="\"\${{ github.event.pull_request.title }}\""
+awk -v plant="$PLANT" '{ print } /^ +delimiter="SUBJECTS_/ { print "          echo " plant }' "$WORKFLOW" > "$TMP/workflows/block.yml"
+awk -v plant="$PLANT" '{ print } /^ +delimiter="SUBJECTS_/ { print ""; print "          echo " plant }' "$WORKFLOW" > "$TMP/workflows/after-blank.yml"
+awk -v plant="$PLANT" '/^ +run: bash \.github\/ci\/check-pr-description\.sh$/ {
+    print "        run: >-"; print "          bash .github/ci/check-pr-description.sh"; print "          " plant; next } { print }' "$WORKFLOW" > "$TMP/workflows/folded.yml"
+awk -v plant="$PLANT" '/^ +run: \|$/ { print "        run: |+ # a comment"; next } { print }
+  /^ +delimiter="SUBJECTS_/ { print "          echo " plant }' "$WORKFLOW" > "$TMP/workflows/indicators.yml"
+awk -v plant="$PLANT" '/^ +run: bash \.github\/ci\/check-pr-description\.sh$/ { print $0 " " plant; next } { print }' "$WORKFLOW" > "$TMP/workflows/one-line.yml"
+for shape in block after-blank folded indicators one-line; do
+  if ! grep -qF "$PLANT" "$TMP/workflows/$shape.yml"; then
+    fail "the check finds an expression planted in run: ($shape)" "the fixture has no planted expression"
+  elif spliced "$TMP/workflows/$shape.yml"; then
+    pass "the check finds an expression planted in run: ($shape)"
+  else
+    fail "the check finds an expression planted in run: ($shape)" "it passed $TMP/workflows/$shape.yml"
+  fi
+done
+if grep -qF -e "$TICKETS" -e "$DOTFILES" "$SCRIPT" 2> /dev/null; then
+  OUTPUT="$(grep -nF -e "$TICKETS" -e "$DOTFILES" "$SCRIPT")"
+  fail "check-pr-description.sh holds no copy of config-pins' terms" "it names one"
+else
+  pass "check-pr-description.sh holds no copy of config-pins' terms"
+fi
+
+echo "check PR description: $PASSED passed, $FAILED failed"
+((FAILED == 0))
