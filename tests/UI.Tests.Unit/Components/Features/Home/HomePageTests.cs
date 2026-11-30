@@ -95,7 +95,7 @@ public class HomePageTests : BunitContext
 		IElement[] labels = [.. dl.QuerySelectorAll("dt")];
 		IElement[] values = [.. dl.QuerySelectorAll("dd")];
 		labels.Select(label => label.TextContent.Trim()).Should().Equal("Stack", "UI", "Auth");
-		values.Select(value => value.TextContent.Trim()).Should().Equal(".NET 10", "Tailwind", "Auth0");
+		values.Select(value => value.TextContent.Trim()).Should().Equal(".NET 11", "Tailwind", "Auth0");
 	}
 
 	[Theory]
