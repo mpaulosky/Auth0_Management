@@ -15,13 +15,14 @@
 #     The output names the part that holds the term.
 #   - ADR paths: every docs/adr/NNNN-*.md they name, linked or not, must be a record in <root>/docs/adr (default <root>:
 #     the repo the script is in), as AdrLinkTests and check-blog-posts.sh require of the post (#30's post named an
-#     elided docs/adr/0004-...md). A repo-relative link in prose isn't checked further: ReleasePost.RepoLinks rewrites
-#     it so it resolves from docs/blogs/.
-#   - ADR links in code: RepoLinks leaves code as written, and AdrLinkTests.MarkdownFiles_RelativeAdrLinks_
-#     ResolveFromTheLinkingFile reads the post with its code, so a relative link to an adr/ record (its pattern) inside
-#     a code span, one that wraps over lines, a fence or indented code must resolve from docs/blogs/ as written. Code is
-#     what check-blog-posts.sh --prose drops, and any line indented 4 or more columns once its quote and list markers
-#     are stripped, which CommonMark can read as code after a heading, in a quote or in a list item.
+#     elided docs/adr/0004-...md).
+#   - Repo-relative ADR links (Q45 A): any link to a docs/adr/ path written from the repo root, with or without a
+#     leading ./ or /, fails wherever it is: inline, a reference definition, in angle brackets or bare, in prose or in
+#     code. RepoLinks leaves code as written and AdrLinkTests reads the post with its code, and what the post reads as
+#     code is too hard to work out from the PR text, so the check doesn't try. The author links the ADR with its full
+#     GitHub URL or names it in words.
+#   - Any other relative link into an adr/ folder (its AdrLinkTests pattern) must resolve from docs/blogs/ as written,
+#     anywhere: ../adr/NNNN-*.md passes, adr/NNNN-*.md and ../docs/adr/NNNN-*.md fail.
 #   - No PR is exempt, Dependabot's and the release workflow's included.
 #   - Exit 0 when all of it passes, 1 when a part fails, 2 when PR_NUMBER isn't a number.
 #
@@ -95,12 +96,11 @@ GATE_SH="gate"".sh"
 DOTFILES="mpaulosky/""dotfiles"
 TICKETS="Ticket""Manager"
 TITLE="fix(ci): Check a thing"
-CLEAN="$(printf '## Why\n\nIt was broken. See [ADR 0004](docs/adr/0004-a-record.md#context) and #12.\n')"
+URL="https://github.com/octo/demo/blob/main/docs/adr/0004-a-record.md"
+CLEAN="$(printf '## Why\n\nIt was broken. See [ADR 0004](%s#context) and #12.\n' "$URL")"
 
 expect_pass "a clean title, description and commits pass" "$TITLE" "$CLEAN" "$(printf 'fix(ci): Check a thing\ntest(ci): Pin it')"
 expect_pass "an empty description and no commits pass" "$TITLE" "" ""
-expect_pass "a repo-relative link to an ADR record passes, which RepoLinks rewrites in the post" \
-  "$TITLE" "See [ADR 0004](docs/adr/0004-a-record.md) and docs/adr/0004-a-record.md." ""
 
 expect_fail "a description naming the old gate script fails, naming the part and the pin" \
   "$TITLE" "Drops scripts/$GATE_SH." "" pr-7-description.md "$GATE_SH"
@@ -124,73 +124,82 @@ expect_fail "a commit subject naming a missing docs/adr/ record fails" \
   "$TITLE" "$CLEAN" "docs: Edit docs/adr/0099-missing.md" "docs/adr/0099-missing.md"
 expect_fail "a link to a missing ADR record fails" "$TITLE" "See [it](docs/adr/0099-missing.md)." "" "docs/adr/0099-missing.md"
 
-# A relative ADR link inside code stays as written in the post, where AdrLinkTests reads it from docs/blogs/, so a
-# repo-relative one breaks main after the blog PR merges. One that resolves from docs/blogs/ is fine in code.
+# Q45 A: any repo-relative ADR link fails, wherever it is, so the check doesn't have to work out what the post reads as
+# code. A full GitHub URL, or an ADR named in words, passes.
 TICK='`'
 FENCE='```'
-IN_CODE="is in code"
-expect_fail "a repo-relative ADR link in a code span fails, naming the part, the link and the code" \
-  "$TITLE" "See ${TICK}[ADR](docs/adr/0004-a-record.md)${TICK} now." "" \
-  pr-7-description.md "(docs/adr/0004-a-record.md)" "$IN_CODE"
-expect_fail "a repo-relative ADR link in a code span that wraps over lines fails" \
-  "$TITLE" "$(printf 'Run %sx\n[ADR](docs/adr/0004-a-record.md#context)%s now.' "$TICK" "$TICK")" "" \
-  "(docs/adr/0004-a-record.md)" "$IN_CODE"
-expect_fail "a repo-relative ADR link in a fence fails" \
-  "$TITLE" "$(printf 'Before.\n\n%stext\n[ADR](docs/adr/0004-a-record.md)\n%s\n' "$FENCE" "$FENCE")" "" \
-  "(docs/adr/0004-a-record.md)" "$IN_CODE"
-expect_fail "a repo-relative ADR link in indented code fails" \
-  "$TITLE" "$(printf 'Before.\n\n    [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
-# CommonMark reads indented code right after a heading, and in a quote once its markers are stripped, and ReleasePost
-# fences it in the post. The check fails any relative ADR link on a line indented 4 or more columns after its quote
-# markers, which fails some prose too (a 4-column line that continues a paragraph): the author writes ../adr/ there.
-expect_fail "a repo-relative ADR link in indented code right after a heading fails" \
-  "$TITLE" "$(printf '# Heading\n    [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
-expect_fail "a repo-relative ADR link in indented code in a quote fails" \
-  "$TITLE" "$(printf '> Quote\n>\n>     [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
-expect_fail "a repo-relative ADR link in indented code in a nested quote fails" \
-  "$TITLE" "$(printf '> > Quote\n> >\n> >     [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
-expect_fail "a repo-relative ADR link on a 4-column line that continues a paragraph fails too" \
-  "$TITLE" "$(printf 'Before\n    [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
-# A list item whose content opens 5 or more columns past its marker holds indented code, which the post fences too, so
-# the check strips list markers as well as quote markers before it measures the indent.
-expect_fail "a repo-relative ADR link in indented code in a - list item fails" \
-  "$TITLE" "$(printf -- '-     [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
-expect_fail "a repo-relative ADR link in indented code in a 1. list item fails" \
-  "$TITLE" "$(printf '1.     [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
-expect_fail "a repo-relative ADR link in indented code after a tab past the list marker fails" \
-  "$TITLE" "$(printf -- '-\t\t[ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
-expect_fail "a repo-relative ADR link in indented code in a nested list item fails" \
-  "$TITLE" "$(printf -- '- Item\n  -     [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
-expect_fail "a repo-relative ADR link in indented code in a list item in a quote fails" \
-  "$TITLE" "$(printf '> -     [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
-expect_pass "a repo-relative ADR link in a list item's prose passes, which RepoLinks rewrites in the post" \
-  "$TITLE" "$(printf -- '- See [ADR](docs/adr/0004-a-record.md).\n1. And [ADR](docs/adr/0004-a-record.md).\n')" ""
-expect_pass "a repo-relative ADR link 4 columns past a list marker passes, as that is the item's prose" \
-  "$TITLE" "$(printf -- '-    [ADR](docs/adr/0004-a-record.md)\n')" ""
-expect_pass "an ADR link in indented code after a heading that resolves from docs/blogs/ passes" \
-  "$TITLE" "$(printf '# Heading\n    [ADR](../adr/0004-a-record.md)\n')" ""
-# Text either side of a dropped code span isn't joined, so it makes no link that would even out the count.
-expect_fail "a code span between a ] and a ( makes no link that hides an ADR link in a fence" \
-  "$TITLE" "$(printf 'x]%sy%s(docs/adr/0004-a-record.md)\n\n%stext\n[ADR](docs/adr/0004-a-record.md)\n%s\n' "$TICK" "$TICK" "$FENCE" "$FENCE")" "" \
-  "(docs/adr/0004-a-record.md)" "$IN_CODE"
-expect_fail "an adr/ link in a code span fails" \
-  "$TITLE" "See ${TICK}[ADR](adr/0004-a-record.md)${TICK}." "" "(adr/0004-a-record.md)" "$IN_CODE"
-expect_pass "a numbered link outside an adr/ folder passes in code, as AdrLinkTests reads only adr/ links" \
-  "$TITLE" "See ${TICK}[step](notes/0001-a-step.md)${TICK}." ""
-expect_fail "a repo-relative ADR link in a commit subject's code span fails, naming the commits" \
-  "$TITLE" "$CLEAN" "docs: Link ${TICK}[ADR](docs/adr/0004-a-record.md)${TICK}" pr-7-commits.md "$IN_CODE"
-expect_fail "the same ADR link in prose and in code fails" \
-  "$TITLE" "See [ADR](docs/adr/0004-a-record.md), written ${TICK}[ADR](docs/adr/0004-a-record.md)${TICK}." "" "$IN_CODE"
-expect_pass "a repo-relative ADR link in prose passes beside code, which RepoLinks rewrites in the post" \
-  "$TITLE" "$(printf 'See [ADR](docs/adr/0004-a-record.md) and %sx%s.\n\n%s\nrun\n%s\n' "$TICK" "$TICK" "$FENCE" "$FENCE")" ""
-expect_pass "an ADR link in code that resolves from docs/blogs/ passes" \
-  "$TITLE" "See ${TICK}[ADR](../adr/0004-a-record.md)${TICK}." ""
-run "$TITLE" "See ${TICK}[ADR](docs/adr/0004-a-record.md)${TICK}." ""
+RELATIVE="a repo-relative ADR link (docs/adr/0004-a-record.md)"
+A="[ADR](docs/adr/0004-a-record.md)"
+
+# Every form, in prose.
+expect_fail "a repo-relative ADR link in prose fails, naming the part, the link and the fix" \
+  "$TITLE" "See $A now." "" pr-7-description.md "$RELATIVE" "full GitHub URL"
+expect_fail "a repo-relative ADR link with an anchor fails" "$TITLE" "See [ADR](docs/adr/0004-a-record.md#context)." "" "$RELATIVE"
+expect_fail "a ./docs/adr/ link fails" "$TITLE" "See [ADR](./docs/adr/0004-a-record.md)." "" "$RELATIVE"
+expect_fail "a /docs/adr/ link fails" "$TITLE" "See [ADR](/docs/adr/0004-a-record.md)." "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in angle brackets fails" "$TITLE" "See [ADR](<docs/adr/0004-a-record.md>)." "" "$RELATIVE"
+expect_fail "a repo-relative ADR reference definition fails" \
+  "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]: docs/adr/0004-a-record.md\n')" "" "$RELATIVE"
+expect_fail "a ./docs/adr/ reference definition in angle brackets fails" \
+  "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]: <./docs/adr/0004-a-record.md> "Title"\n')" "" "$RELATIVE"
+expect_fail "a repo-relative ADR path in angle brackets fails" "$TITLE" "See <docs/adr/0004-a-record.md>." "" "$RELATIVE"
+expect_fail "a bare repo-relative ADR path fails" "$TITLE" "Changed docs/adr/0004-a-record.md." "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a list item fails" "$TITLE" "$(printf -- '- See %s.\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a title fails, naming the title" "docs: Follow $A" "$CLEAN" "" pr-7-title.md "$RELATIVE"
+expect_fail "a repo-relative ADR link in a commit subject fails, naming the commits" \
+  "$TITLE" "$CLEAN" "docs: Edit docs/adr/0004-a-record.md" pr-7-commits.md "$RELATIVE"
+run "$TITLE" "See $A." ""
 if grep -qF -e pr-7-title.md -e pr-7-commits.md <<< "$OUTPUT"; then
-  fail "only the part that holds the ADR link in code is named" "the output names a clean part"
+  fail "only the part that holds the repo-relative ADR link is named" "the output names a clean part"
 else
-  pass "only the part that holds the ADR link in code is named"
+  pass "only the part that holds the repo-relative ADR link is named"
 fi
+
+# Every shape of code review has found, which the post keeps as written: each fails because the link is repo-relative.
+expect_fail "a repo-relative ADR link in a code span fails" "$TITLE" "See ${TICK}${A}${TICK} now." "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a code span that wraps over lines fails" \
+  "$TITLE" "$(printf 'Run %sx\n%s%s now.' "$TICK" "$A" "$TICK")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a fence fails" "$TITLE" "$(printf 'Before.\n\n%stext\n%s\n%s\n' "$FENCE" "$A" "$FENCE")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a fence left open fails" "$TITLE" "$(printf 'Before.\n\n%s\n%s\n' "$FENCE" "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a fence in a list item fails" \
+  "$TITLE" "$(printf -- '- Item\n\n  %s\n  %s\n  %s\n' "$FENCE" "$A" "$FENCE")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a fence left open in a list item fails" \
+  "$TITLE" "$(printf -- '- %s\n  %s\n' "$FENCE" "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a fence in a quote fails" \
+  "$TITLE" "$(printf '> %s\n> %s\n> %s\n' "$FENCE" "$A" "$FENCE")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in a fence left open in a quote fails" "$TITLE" "$(printf '> %s\n> %s\n' "$FENCE" "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code fails" "$TITLE" "$(printf 'Before.\n\n    %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code right after a heading fails" \
+  "$TITLE" "$(printf '# Heading\n    %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code in a quote fails" "$TITLE" "$(printf '> Quote\n>\n>     %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code in a nested quote fails" \
+  "$TITLE" "$(printf '> > Quote\n> >\n> >     %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code after >> fails" "$TITLE" "$(printf '>>     %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code after >- fails" "$TITLE" "$(printf '>-     %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code in a - list item fails" "$TITLE" "$(printf -- '-     %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code in a 1. list item fails" "$TITLE" "$(printf '1.     %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code after a tab past the list marker fails" \
+  "$TITLE" "$(printf -- '-\t\t%s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code in a nested list item fails" \
+  "$TITLE" "$(printf -- '- Item\n  -     %s\n' "$A")" "" "$RELATIVE"
+expect_fail "a repo-relative ADR link in indented code in a list item in a quote fails" \
+  "$TITLE" "$(printf '> -     %s\n> 1.     %s\n' "$A" "$A")" "" "$RELATIVE"
+
+# Other relative links into an adr/ folder: AdrLinkTests reads them from docs/blogs/, so each must resolve from there.
+expect_fail "an adr/ link that doesn't resolve from docs/blogs/ fails" \
+  "$TITLE" "See ${TICK}[ADR](adr/0004-a-record.md)${TICK}." "" "(adr/0004-a-record.md)" "doesn't resolve from docs/blogs/"
+expect_fail "a ../docs/adr/ link, which doesn't resolve from docs/blogs/, fails" \
+  "$TITLE" "See [ADR](../docs/adr/0004-a-record.md)." "" "(../docs/adr/0004-a-record.md)" "doesn't resolve from docs/blogs/"
+
+# What passes.
+expect_pass "a full GitHub URL to an ADR passes, in prose, in code and bare" \
+  "$TITLE" "$(printf 'See [ADR](%s), %s[ADR](%s)%s and %s.\n\n%s\n[ADR](%s)\n%s\n' "$URL" "$TICK" "$URL" "$TICK" "$URL" "$FENCE" "$URL" "$FENCE")" \
+  "docs: Follow [ADR 0004]($URL)"
+expect_pass "an ADR named in words passes" "docs: Follow ADR 0004" "Follows ADR 0004 (A record), and the ADR index." "docs(adr): Edit ADR 0004"
+expect_pass "a ../adr/ link, which resolves from docs/blogs/ in the post, passes in prose and in code" \
+  "$TITLE" "$(printf 'See [ADR](../adr/0004-a-record.md) and %s[ADR](../adr/0004-a-record.md)%s.\n' "$TICK" "$TICK")" ""
+expect_pass "a numbered link outside an adr/ folder passes, as AdrLinkTests reads only adr/ links" \
+  "$TITLE" "See ${TICK}[step](notes/0001-a-step.md)${TICK} and [step](notes/0001-a-step.md)." ""
 
 OUTPUT="$(cd "$TMP" && PR_NUMBER=x PR_TITLE="$TITLE" PR_BODY="" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
 STATUS=$?
