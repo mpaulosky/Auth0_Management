@@ -63,6 +63,13 @@ public sealed partial class ReleasePostTests
 	[InlineData("Use ``a\n#b\n  #c `` here.", "Use ``a #b #c `` here.")]
 	[InlineData("> Use `foo\n> #bar` here.", "> Use `foo #bar` here.")]
 	[InlineData("- Use `foo   \n  #bar` here.", "- Use `foo    #bar` here.")]
+	// Only the quote markers the span's paragraph has are stripped, each with its optional space. A ">" after them that 4 or more columns
+	// of indentation put out of a marker's reach is span text, which GitHub renders as "&gt;", so it stays.
+	[InlineData("Run `make all\n     > build.log` first.", "Run `make all > build.log` first.")]
+	[InlineData("> Use `foo\n>     >bar` here.", "> Use `foo >bar` here.")]
+	[InlineData("> `a\n    >b`", "> `a >b`")]
+	// A quote inside a list item: its marker may sit at the item's content column, and is still stripped.
+	[InlineData("- > Use `a\n  > b` here.", "- > Use `a b` here.")]
 	// A code span on one line keeps its text too, a tab included: only the tabs outside it become entities.
 	[InlineData("`#x  `", "`#x  `")]
 	[InlineData("`a\tb` c\td", "`a\tb` c&#9;d")]
@@ -81,6 +88,17 @@ public sealed partial class ReleasePostTests
 		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = "Run `a\tb\nc` now." }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
 		Assert.Contains("Run <code>a&#9;b c</code> now.", post);
 		Assert.DoesNotContain('\t', post);
+	}
+
+	[Theory]
+	// A risky span becomes <code> with its line breaks joined the same way: a ">" that isn't one of its paragraph's quote markers is text.
+	[InlineData("Run `a<b\n     > c` now.", "Run <code>a&#60;b &#62; c</code> now.")]
+	[InlineData("> Run `a<b\n>     >c` now.", "> Run <code>a&#60;b &#62;c</code> now.")]
+	[InlineData("> Run `a<b\n> c` now.", "> Run <code>a&#60;b c</code> now.")]
+	public void RenderPost_MultiLineRiskyCodeSpan_KeepsAGreaterThanThatIsText(string body, string expected)
+	{
+		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = body }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
+		Assert.Contains(expected, post);
 	}
 
 	[Fact]
