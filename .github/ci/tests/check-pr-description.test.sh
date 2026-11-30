@@ -129,6 +129,7 @@ expect_fail "a link to a missing ADR record fails" "$TITLE" "See [it](docs/adr/0
 TICK='`'
 FENCE='```'
 RELATIVE="a repo-relative ADR link (docs/adr/0004-a-record.md)"
+RELATIVE_PATH="a repo-relative ADR path (docs/adr/0004-a-record.md)"
 A="[ADR](docs/adr/0004-a-record.md)"
 
 # Every form, in prose.
@@ -143,11 +144,11 @@ expect_fail "a repo-relative ADR reference definition fails" \
 expect_fail "a ./docs/adr/ reference definition in angle brackets fails" \
   "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]: <./docs/adr/0004-a-record.md> "Title"\n')" "" "$RELATIVE"
 expect_fail "a repo-relative ADR path in angle brackets fails" "$TITLE" "See <docs/adr/0004-a-record.md>." "" "$RELATIVE"
-expect_fail "a bare repo-relative ADR path fails" "$TITLE" "Changed docs/adr/0004-a-record.md." "" "$RELATIVE"
+expect_fail "a bare repo-relative ADR path fails, calling it a path" "$TITLE" "Changed docs/adr/0004-a-record.md." "" "$RELATIVE_PATH"
 expect_fail "a repo-relative ADR link in a list item fails" "$TITLE" "$(printf -- '- See %s.\n' "$A")" "" "$RELATIVE"
 expect_fail "a repo-relative ADR link in a title fails, naming the title" "docs: Follow $A" "$CLEAN" "" pr-7-title.md "$RELATIVE"
-expect_fail "a repo-relative ADR link in a commit subject fails, naming the commits" \
-  "$TITLE" "$CLEAN" "docs: Edit docs/adr/0004-a-record.md" pr-7-commits.md "$RELATIVE"
+expect_fail "a repo-relative ADR path in a commit subject fails, naming the commits" \
+  "$TITLE" "$CLEAN" "docs: Edit docs/adr/0004-a-record.md" pr-7-commits.md "$RELATIVE_PATH"
 run "$TITLE" "See $A." ""
 if grep -qF -e pr-7-title.md -e pr-7-commits.md <<< "$OUTPUT"; then
   fail "only the part that holds the repo-relative ADR link is named" "the output names a clean part"
@@ -200,6 +201,31 @@ expect_pass "a ../adr/ link, which resolves from docs/blogs/ in the post, passes
   "$TITLE" "$(printf 'See [ADR](../adr/0004-a-record.md) and %s[ADR](../adr/0004-a-record.md)%s.\n' "$TICK" "$TICK")" ""
 expect_pass "a numbered link outside an adr/ folder passes, as AdrLinkTests reads only adr/ links" \
   "$TITLE" "See ${TICK}[step](notes/0001-a-step.md)${TICK} and [step](notes/0001-a-step.md)." ""
+
+# The PR's text is untrusted, and the log runs workflow commands, so a reported path prints only path characters: an
+# escape sequence or a workflow command in it is masked.
+ESC=$'\e'
+run "$TITLE" "$(printf 'See docs/adr/%s[2K%s[1Gfake::error::spoof now.' "$ESC" "$ESC")" ""
+reported="$(grep -F "repo-relative ADR" <<< "$OUTPUT")"
+if [[ $STATUS -eq 1 && -n "$reported" && "$reported" != *"$ESC"* && "$reported" != *::* ]]; then
+  pass "a repo-relative ADR path with an escape sequence and a workflow command in it is reported masked"
+else
+  fail "a repo-relative ADR path with an escape sequence and a workflow command in it is reported masked" \
+    "exit $STATUS, want 1 and a report line with no ESC or ::"
+fi
+
+# A grep that fails (status 2) fails the check, rather than reading as no matches. The shim fails every grep -oP.
+mkdir -p "$TMP/shim"
+# shellcheck disable=SC2016 # the shim's own $arg and $@, written as they are
+printf '#!/usr/bin/env bash\nfor arg; do [[ "$arg" == -oP ]] && exit 2; done\nexec %q "$@"\n' "$(command -v grep)" > "$TMP/shim/grep"
+chmod +x "$TMP/shim/grep"
+OUTPUT="$(cd "$TMP" && PATH="$TMP/shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$CLEAN" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"grep failed"* ]]; then
+  pass "a grep that fails fails the check"
+else
+  fail "a grep that fails fails the check" "exit $STATUS, want 1 and the output naming the failed grep"
+fi
 
 OUTPUT="$(cd "$TMP" && PR_NUMBER=x PR_TITLE="$TITLE" PR_BODY="" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
 STATUS=$?
