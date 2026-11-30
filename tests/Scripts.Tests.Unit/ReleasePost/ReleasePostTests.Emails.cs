@@ -223,6 +223,56 @@ public sealed partial class ReleasePostTests
 		Assert.Contains("::warning::The AI summary still holds an email address once sanitized; writing the post without it.", output);
 	}
 
+	// RenderPost runs TidyLines over the whole post, after the summary is checked, and TidyLines writes a tab that isn't indentation as
+	// "&#9;". A delimiter run's flanking is read from the source characters, so "*" then "&" can open emphasis where "*" then a tab can't.
+	// The card's plain text then drops the pair, and an allowed address runs into the letters after the closing "*": its domain then ends
+	// in ".coms", which isn't allowed. The check has to read the summary as the post holds it.
+	[Theory]
+	[InlineData("Write *\tto dev@example.com*s inbox.")]
+	[InlineData("Write **\tto dev@example.com**s inbox.")]
+	public void Run_SummaryWhoseTabTidyLinesTurnsIntoEmphasis_LeavesNoAddressInTheIndex(string summary)
+	{
+		MakeRepo(tmp);
+		CopyEmailPin(tmp);
+		var pattern = new Regex(PinEmailPattern());
+
+		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf(summary));
+
+		Assert.DoesNotMatch(pattern, Read(Path.Join(tmp, "docs", "index.html")));
+		Assert.DoesNotMatch(pattern, PostText(tmp));
+		Assert.DoesNotContain("## Summary", PostText(tmp));
+		Assert.Contains("::warning::The AI summary still holds an email address once sanitized; writing the post without it.", output);
+	}
+
+	// Every reading SummaryReadings checks, run over what RenderPost really writes rather than the section alone: random summaries mixing
+	// allowed addresses, tabs, emphasis, line-start "#", Liquid openers and entities. A summary RedactSummary keeps must leave no pin_email
+	// match in the post or in its card.
+	[Fact]
+	public void RedactSummary_KeptSummary_LeavesNoAddressInTheRenderedPostOrItsCard()
+	{
+		var pattern = new Regex(PinEmailPattern());
+		string[] atoms =
+		[
+			"a", "dev", "x", "com", "github", "test", "u@github.com", "dev@example.com", "a@b.github.com", "x@foo.test", "@", ".", "-", "_x", "1",
+			"\t", "\t\t", " ", "  ", "    ", "\n", "\n\n", "\n#", "#d", "\\", "*", "**", "_", "`", "``", "[", "](x)", "{%", "%}", "&#64;", "&#46;",
+			"&amp;", ">", "- ", "1. ", "é", "AAAAAAAAAA",
+		];
+		Random random = new(64);
+		var pr = new JsonObject { ["number"] = 7, ["body"] = "Body." };
+		List<string> failures = [];
+		for (var i = 0; i < 4000; i++)
+		{
+			var summary = string.Concat(Enumerable.Range(0, random.Next(3, 30)).Select(_ => atoms[random.Next(atoms.Length)]));
+			var kept = ReleasePost.RedactSummary(summary, global::Repo.Root, TextWriter.Null);
+			if (string.IsNullOrEmpty(kept))
+				continue;
+			var post = ReleasePost.RenderPost(pr, "T", "v1.2.3", "2026-09-26", [], [], kept, "m");
+			if (pattern.IsMatch(post) || pattern.IsMatch(Html.Escape(ReleasePost.PostExcerpt(post))))
+				failures.Add(summary);
+		}
+		Assert.Empty(failures);
+	}
+
 	[Fact]
 	public void Run_SummaryHoldsMarkupButNoAddress_KeepsItInThePostAndTheIndex()
 	{
