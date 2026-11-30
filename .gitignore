@@ -454,3 +454,12 @@ docs/coverage/
 .squad-workstream
 # Squad: `squad upgrade` writes a backup beside each customized file it replaces
 *.local-backup
+
+# Keys, certificates and local secrets, wherever they are, so `git add -A` can't sweep one into a commit (#10).
+# config-pins.test.sh checks each one.
+*.pem
+*.key
+*.p12
+id_rsa*
+secrets.json
+appsettings.*.local.json

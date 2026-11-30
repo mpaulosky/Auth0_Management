@@ -109,7 +109,7 @@ expect_pass "a sibling post link resolves from docs/blogs/" \
 
 # The forbidden-term fixtures: one per kind of config-pins pin. A fixed-text one, a case-insensitive regex, and the
 # other-repo regexes, the kinds #22's posts hit. Each term is split in two, so config-pins doesn't find it in this file.
-SANDCASTLE="Sand""castle"
+D4_WORD="Sand""castle"
 GATE_SH="gate"".sh"
 GATE_CHECKS="gate""-checks"
 DOTFILES="mpaulosky/""dotfiles"
@@ -117,8 +117,11 @@ HB_WORD="hand""-back"
 TICKETS="Ticket""Manager"
 OTHER_REPO_URL="https://github.com/""mpaulosky/Articles"
 expect_fail "a post naming the D4 workflow fails, and the output names the post and the pin" \
-  "$(site sandcastle "We removed the $SANDCASTLE workflow.")" \
-  docs/blogs/2026-01-01-pr-1-post.md "names $SANDCASTLE"
+  "$(site d4-workflow "We removed the $D4_WORD workflow.")" \
+  docs/blogs/2026-01-01-pr-1-post.md "names $D4_WORD"
+expect_fail "a post naming the D4 label in lower case fails (the second pin is case-blind)" \
+  "$(site d4-label "We dropped the ${D4_WORD,,}:needs-human label.")" \
+  docs/blogs/2026-01-01-pr-1-post.md "in any case"
 expect_fail "a post naming the old gate script fails" "$(site gate "Drop scripts/$GATE_SH.")" docs/blogs/2026-01-01-pr-1-post.md
 expect_fail "a post naming the owner's dotfiles repo fails" "$(site dotfiles "See $DOTFILES.")" "$DOTFILES"
 expect_fail "a post with the uppercase hand-off word fails (the pin is case-insensitive)" \
@@ -252,8 +255,8 @@ if awk '/^  markdownlint:/ { job = 1; next } /^  [a-z]/ { job = 0 } job && /run:
 else
   fail "Lint Markdown's markdownlint job runs .github/ci/check-blog-posts.sh" "no such step in $WORKFLOW"
 fi
-if grep -qF -e "$SANDCASTLE" -e "$TICKETS" "$SCRIPT" 2> /dev/null; then
-  OUTPUT="$(grep -nF -e "$SANDCASTLE" -e "$TICKETS" "$SCRIPT")"
+if grep -qF -e "$D4_WORD" -e "$TICKETS" "$SCRIPT" 2> /dev/null; then
+  OUTPUT="$(grep -nF -e "$D4_WORD" -e "$TICKETS" "$SCRIPT")"
   fail "check-blog-posts.sh holds no copy of config-pins' terms" "it names one"
 else
   pass "check-blog-posts.sh holds no copy of config-pins' terms"

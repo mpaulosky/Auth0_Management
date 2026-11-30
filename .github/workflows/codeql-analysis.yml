@@ -39,6 +39,9 @@ name: "CodeQL"
   schedule:
     - cron: "31 0 * * 5"
 
+# No scope for the workflow: the one job asks for its own (#10).
+permissions: {}
+
 jobs:
   analyze:
     name: Analyze
