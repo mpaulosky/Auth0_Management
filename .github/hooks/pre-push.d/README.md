@@ -11,7 +11,7 @@ the helpers the steps source; it isn't a step.
   when it ends.
 - `PREPUSH_FAST=1` asks for a fast variant. Each step decides what that means.
   It is honoured only on a run by hand.
-- Steps run the tools they need from `PATH` (dotnet, pnpm, python3,
+- Steps run the tools they need from `PATH` (dotnet, pnpm, node, python3,
   shellcheck, shfmt, ruff, yamllint and so on) and install none of them. A
   missing tool fails the step with an install hint.
 - Nothing is downloaded at push time except locked dependencies:
@@ -34,6 +34,7 @@ the helpers the steps source; it isn't a step.
 | `72-shellcheck` | `shellcheck` over the tracked files Lint Actions' shellcheck job picks: `*.sh`, the extensionless files directly under `scripts/`, and the git hooks |
 | `74-shfmt` | `shfmt -d` over the same files but those under `.squad/`, whose style `.editorconfig` leaves to Squad |
 | `76-ruff` | `ruff check --isolated --no-cache --select F,B --target-version py312 -- .github/scripts`, as the python-tests job runs it |
+| `77-node-tests` | `node --test` over every `.github/scripts/tests/*.test.mjs`, in name order, as CI's Auto-merge tests job runs them; skipped when there are none; needs `node` 22 or later |
 | `78-pytest` | `.venv-tests/bin/python -m pytest .github/scripts/tests -q -p no:cacheprovider`, as the python-tests job runs it, in a git-ignored venv built with the job's `pip install --require-hashes --no-deps --only-binary=:all: -r .github/scripts/requirements-tests.txt` and rebuilt only when that file's sha256 changes; skipped unless the branch's changes since its merge-base with `origin/main` touch `.github/scripts/`, `.github/workflows/` or `.github/ci/` (with no merge-base it runs); needs `python3` with `venv` (Debian and Ubuntu: `python3-venv`) |
 | `80-yamllint` | `yamllint -c .yamllint.yml .` |
 | `85-actionlint` | `actionlint`; off by default |
