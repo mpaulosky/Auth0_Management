@@ -308,9 +308,14 @@ else
 fi
 # spliced <workflow>: whether a run: in the description job expands an expression, on its own line or in a block
 # scalar's body (run: | or run: >, with any indicators), so PR text could be spliced into a shell command.
+# A block's body is every line after run: indented past the run: key, and the blank lines among them.
 spliced() {
-  awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 }
-    job && /^ +run: .*\$\{\{/ { found = 1 } END { exit !found }' "$1" 2> /dev/null
+  awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0; block = 0 }
+    block && /[^ ]/ { match($0, /^ */); if (RLENGTH <= key) block = 0; else if (/\$\{\{/) found = 1 }
+    job && !block && /^ +(- +)?run:/ {
+      if (/\$\{\{/) found = 1
+      if (/run: *[|>][-+0-9]*( +#.*)?$/) { key = index($0, "run:") - 1; block = 1 }
+    } END { exit !found }' "$1" 2> /dev/null
 }
 if spliced "$WORKFLOW"; then
   OUTPUT="$(grep -nF "\${{" "$WORKFLOW")"

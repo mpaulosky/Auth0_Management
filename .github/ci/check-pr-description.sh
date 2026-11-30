@@ -82,9 +82,11 @@ done
 # or without a leading ./ or /, fails wherever it is, as an inline link, a reference definition, in angle brackets or
 # bare, in prose or in code. A docs/adr/ path inside a URL or another folder (https://github.com/.../docs/adr/,
 # ../docs/adr/) isn't one. The author links the ADR with its full GitHub URL or names it in words. A match keeps the
-# "](", "]:" or "<" before it, so a bare path is reported as a path. The PR text is untrusted and the log runs workflow
-# commands, so a reported path prints only path characters, each other one as "?", and no closing punctuation.
-relative='(?:\]\(<?|\]:[ \t]*<?|<)?(?<![\w.:/~-])(?:\.?/)?docs/adr/[^\s)<>"'"'"'`\]#]*'
+# "](", "]:" or "<" before it, so a bare path is reported as a path; only a bare path needs no word or path character
+# before it, so a reference definition with no space after its colon ([a]:docs/adr/...) is one too. The PR text is
+# untrusted and the log runs workflow commands, so a reported path prints only path characters, each other one as "?",
+# and no closing punctuation.
+relative='(?:\]\(<?|\]:[ \t]*<?|<|(?<![\w.:/~-]))(?:\.?/)?docs/adr/[^\s)<>"'"'"'`\]#]*'
 for part in "$scratch"/docs/blogs/*.md; do
   matches "$relative" "$part"
   while IFS= read -r found; do
