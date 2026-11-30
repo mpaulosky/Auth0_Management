@@ -181,10 +181,16 @@ public sealed partial class ReleasePostTests
 	[Fact]
 	public async Task RenderPost_LintBreakingPrText_PassesMarkdownlint()
 	{
-		// The real linter, when it's installed: a machine or CI job may not have it.
-		var linter = FindOnPath("markdownlint-cli2");
+		// The real linter: the repo's own, which .github/ci/prepare.sh and the pre-push hook's prepare step install in node_modules/.bin, which
+		// isn't on PATH, else one on PATH. CI installs it, so there a missing linter fails the test rather than skipping the only end-to-end lint
+		// of a post; a machine without it skips.
+		var linter = FindLinter("markdownlint-cli2");
 		if (linter is null)
+		{
+			if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")))
+				Assert.Fail("markdownlint-cli2 is in neither node_modules/.bin nor PATH, and CI installs it, so the post isn't linted");
 			Assert.Skip("markdownlint-cli2 is not installed, so the post isn't linted");
+		}
 		var commits = Many("""[{"sha": "abc1234def", "commit": {"message": "#20 a subject with a\ttab "}}]""");
 		var files = Many("""[{"filename": "src/A.cs", "additions": 1, "deletions": 0}]""");
 		var pr = new JsonObject { ["number"] = 7, ["html_url"] = "https://github.com/o/r/pull/7", ["body"] = LintBreakingBody };
@@ -199,6 +205,9 @@ public sealed partial class ReleasePostTests
 		await run.WaitForExitAsync(TestContext.Current.CancellationToken);
 		Assert.True(run.ExitCode == 0, $"markdownlint-cli2 exited {run.ExitCode}:\n{await output}{await errors}\n\n{post}");
 	}
+
+	static string? FindLinter(string name) =>
+			File.Exists(global::Repo.Path("node_modules", ".bin", name)) ? global::Repo.Path("node_modules", ".bin", name) : FindOnPath(name);
 
 	static string? FindOnPath(string name) =>
 			(Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Where(Path.IsPathFullyQualified)
