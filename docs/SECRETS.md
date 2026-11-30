@@ -6,7 +6,7 @@ names the environment that holds it. `GITHUB_TOKEN` is the one exception: GitHub
 
 As of 2026-11-30, repository-level copies of `CLAUDE_CODE_OAUTH_TOKEN`, `RELEASE_PR_PAT` and `TEST_ENV` still exist. The owner deletes them
 once #52's first pull request (#81) has merged, then reruns a release or backfill, Claude Review, Test Suite, a pr-automerge merge and
-code-metrics publish, to show each reads its environment's copy. The change that drops them from `.github/security-audit.json` (#71) removes
+code-metrics publish, to show each reads its environment's copy. The change that drops them from `.github/security-audit.json` (#85) removes
 this paragraph.
 
 | Environment | Deployment branches | Secrets |
