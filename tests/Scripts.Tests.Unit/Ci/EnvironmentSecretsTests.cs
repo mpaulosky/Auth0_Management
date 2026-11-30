@@ -338,6 +338,49 @@ public partial class EnvironmentSecretsTests
 		Assert.Equal<IEnumerable<string>>(["RELEASE_PR_PAT"], Secrets(publish));
 	}
 
+	// build runs the third-party action, so anything it exports is the action's text. It exports only updated, which publish compares
+	// with 'true' in its job if and reads nowhere else, so none of the action's text reaches the PR the PAT opens.
+	[Fact]
+	public void CodeMetrics_Build_ExportsOnlyUpdated()
+	{
+		var build = Assert.Single(Jobs("code-metrics.yml"), job => job.Id == "build").Body;
+		var outputs = (YamlMappingNode)Child(build, "outputs")!;
+
+		Assert.Equal<IEnumerable<string>>(["updated"], outputs.Children.Keys.Select(key => ((YamlScalarNode)key).Value!));
+		Assert.Equal("${{ steps.dotnet-code-metrics.outputs.updated-metrics }}", Text(outputs, "updated"));
+	}
+
+	[Fact]
+	public void CodeMetrics_Publish_ComparesUpdated_InItsJobIfOnly()
+	{
+		var publish = Assert.Single(Jobs("code-metrics.yml"), job => job.Id == "publish").Body;
+		var rest = new YamlMappingNode(publish.Children.Where(pair => ((YamlScalarNode)pair.Key).Value is not ("if" or "needs")));
+
+		Assert.Equal<IEnumerable<string>>(["needs.build.outputs.updated"], NeedsReads(Text(publish, "if")).Distinct());
+		Assert.Contains("needs.build.outputs.updated == 'true'", Text(publish, "if"), StringComparison.Ordinal);
+		Assert.Empty(Scalars(rest).SelectMany(text => Expression().Matches(text)).SelectMany(match => NeedsReads(match.Groups["body"].Value)));
+	}
+
+	// A fixed body: the run's link, and nothing from build (needs.) or from a step (steps.).
+	[Fact]
+	public void CodeMetrics_PullRequestBody_IsFixedText()
+	{
+		var publish = Assert.Single(Jobs("code-metrics.yml"), job => job.Id == "publish").Body;
+		var create = Assert.Single(Steps(publish), step => Uses(step).StartsWith("peter-evans/create-pull-request@", StringComparison.Ordinal));
+		var body = Text(Child(create, "with"), "body");
+
+		Assert.DoesNotContain("needs.", body, StringComparison.Ordinal);
+		Assert.DoesNotContain("steps.", body, StringComparison.Ordinal);
+		Assert.Equal<IEnumerable<string>>(["github.repository", "github.run_id", "github.server_url"],
+				Expression().Matches(body).Select(match => match.Groups["body"].Value.Trim()).Distinct().Order(StringComparer.Ordinal));
+	}
+
+	// Every read of the needs context in an expression, as written: needs.build.outputs.updated, or a bare needs for needs['build'] or toJSON(needs).
+	static IEnumerable<string> NeedsReads(string expression) => NeedsRead().Matches(expression).Select(match => match.Value);
+
+	[GeneratedRegex(@"\bneeds\b(\.[A-Za-z_][A-Za-z0-9_-]*)*")]
+	private static partial Regex NeedsRead();
+
 	// The release environment admits only refs/heads/main, and GitHub checks a pull_request-family run as refs/pull/N/merge, a merged PR's
 	// closed run included: a probe merging throwaway PR #91 into a branch-limited environment's branch was refused. So release.yml runs on
 	// a push to main and on a dispatch from main, and finds the merged PR from the pushed commit (release_queue.cs --sha).
