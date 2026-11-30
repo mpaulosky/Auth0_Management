@@ -5,7 +5,9 @@ name: PR Description
 # into its blog post, and a post that names a term the config pins forbid, or
 # an ADR file that isn't a record, fails its blog PR after the PR has merged
 # (#51). This checks that text while the PR is open, so it's fixed in review.
-# No PR is exempt, Dependabot's and the release workflow's blog PRs included.
+# A PR that gets no post (ReleaseQueue.Owed: one by dependabot[bot], or one
+# whose title holds [skip-release]) passes with a notice; the script decides,
+# and the job has no if:, so the required check reports on every PR.
 # Its own workflow, not a ci.yml job, so editing a description reruns only
 # this. "PR description" is meant to be a required status check.
 "on":
@@ -51,6 +53,7 @@ jobs:
       - name: Check the PR description
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: bash .github/ci/check-pr-description.sh

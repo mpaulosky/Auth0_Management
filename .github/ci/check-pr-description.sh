@@ -4,8 +4,10 @@
 # that they hold no repo-relative ADR link, and that any other relative ADR link resolves from docs/blogs/. A post that
 # fails those checks fails its blog PR, or main's AdrLinkTests, after the PR has merged, when its text can't be fixed in
 # review (#51).
-# The PR Description workflow's "PR description" job runs this on every PR; no PR is exempt.
-# Usage: PR_NUMBER=<n> PR_TITLE=<title> PR_BODY=<description> PR_COMMITS=<subjects, one per line> \
+# The PR Description workflow's "PR description" job runs this on every PR. A PR that gets no post passes with a notice,
+# matched as ReleaseQueue.Owed matches it: one by dependabot[bot] (PR_AUTHOR, the exact login), or one whose title holds
+# [skip-release] (case-sensitive). Every other PR is checked.
+# Usage: PR_NUMBER=<n> PR_AUTHOR=<login> PR_TITLE=<title> PR_BODY=<description> PR_COMMITS=<subjects, one per line> \
 #          bash .github/ci/check-pr-description.sh [<root>]
 # <root> holds the docs/adr records (default: this repo). Exit 0 when all of it passes, 1 when a part fails, 2 when
 # PR_NUMBER isn't a number.
@@ -17,6 +19,16 @@ NUMBER="${PR_NUMBER:-}"
 if [[ ! "$NUMBER" =~ ^[0-9]+$ ]]; then
   echo "::error::PR_NUMBER (${NUMBER}) isn't a PR number."
   exit 2
+fi
+
+# ReleaseQueue.Dependabot and ReleaseQueue.SkipMarker, which release.yml's [skip-release] check matches too.
+if [[ "${PR_AUTHOR:-}" == "dependabot[bot]" ]]; then
+  echo "::notice::A Dependabot PR gets no release post (ReleaseQueue.Owed), so its text isn't checked."
+  exit 0
+fi
+if [[ "${PR_TITLE:-}" == *"[skip-release]"* ]]; then
+  echo "::notice::A [skip-release] PR gets no release post (ReleaseQueue.Owed), so its text isn't checked."
+  exit 0
 fi
 
 failed=0
@@ -72,7 +84,7 @@ done
 # ../docs/adr/) isn't one. The author links the ADR with its full GitHub URL or names it in words. A match keeps the
 # "](", "]:" or "<" before it, so a bare path is reported as a path. The PR text is untrusted and the log runs workflow
 # commands, so a reported path prints only path characters, each other one as "?", and no closing punctuation.
-relative='(?:\]\(<?|\]:[ \t]*<?|<)?(?<![\w.:/~-])(?:\.?/)?docs/adr/[^\s)>"'"'"'`\]#]*'
+relative='(?:\]\(<?|\]:[ \t]*<?|<)?(?<![\w.:/~-])(?:\.?/)?docs/adr/[^\s)<>"'"'"'`\]#]*'
 for part in "$scratch"/docs/blogs/*.md; do
   matches "$relative" "$part"
   while IFS= read -r found; do
