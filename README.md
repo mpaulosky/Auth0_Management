@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.41](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.41) | 2026-11-30 | fix(ci): Fail the config pin whose git grep fails, and exit 2 (#94) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-126-fix-ci-fail-the-config-pin-whose-git-grep-fails-and-exit-2-94.md) |
 | [v0.0.40](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.40) | 2026-11-30 | fix(ci): Stop expose-dnx.test.sh without a scratch directory, before it can delete its folder | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-106-fix-ci-stop-expose-dnx-test-sh-without-a-scratch-directory-before-it-can-delete-its-folder.md) |
 | [v0.0.39](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.39) | 2026-11-30 | fix: Skip the front matter when check-blog-posts.sh reads a post's links | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-120-fix-skip-the-front-matter-when-check-blog-posts-sh-reads-a-post-s-links.md) |
 | [v0.0.38](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.38) | 2026-11-30 | fix(ci): Fail check-pr-description.sh when sort fails | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-114-fix-ci-fail-check-pr-description-sh-when-sort-fails.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.34](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.34) | 2026-11-30 | fix(config-pins): Record a FAIL when a group can't make its scratch directory | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-104-fix-config-pins-record-a-fail-when-a-group-can-t-make-its-scratch-directory.md) |
 | [v0.0.33](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.33) | 2026-11-30 | fix(config-pins): Drop evil.com from the email allowlist, and use the reserved evil.example | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-97-fix-config-pins-drop-evil-com-from-the-email-allowlist-and-use-the-reserved-evil-example.md) |
 | [v0.0.32](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.32) | 2026-11-30 | fix(release): Keep a PR's text from breaking its release post's checks | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-55-fix-release-keep-a-pr-s-text-from-breaking-its-release-post-s-checks.md) |
-| [v0.0.31](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.31) | 2026-11-30 | fix(security-audit): Report dismissed alerts, and find any the baseline doesn't list | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-88-fix-security-audit-report-dismissed-alerts-and-find-any-the-baseline-doesn-t-list.md) |
 
 <!-- RELEASES_END -->
 
