@@ -20,10 +20,11 @@
 #     backslash-escaped backtick (\`) doesn't open a code span. A code span can wrap onto the next lines of its
 #     paragraph; a blank line or a fence ends the paragraph, and a backtick still open there opens no span. Indented
 #     code (a line indented 4 or more columns where no paragraph is open) isn't read either; a 4-column line that
-#     continues a paragraph is.
+#     continues a paragraph is. The leading YAML front matter (a --- on the first line, up to the next --- or ...)
+#     isn't read for links, so a link-shaped post_title passes (#99).
 #   - ADR paths: every docs/adr/NNNN-*.md a post names, linked or not, must be a record in <root>/docs/adr, as
 #     AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file (#30's post named an elided
-#     docs/adr/0004-...md).
+#     docs/adr/0004-...md). The front matter is read for them too.
 #   - Exit 0 when every post passes, or when <root>/docs/blogs holds none. Exit 1 when:
 #     - a post fails, naming the post and the term's pin or the link;
 #     - perl, grep or sort fails reading a post, or config-pins.test.sh can't run (any exit but 0, or 1 with no
@@ -179,6 +180,30 @@ expect_pass "a reference definition with its destination on the next line that r
 # The next paragraph is the path alone, so only the blank line prose() prints after each paragraph keeps it from reading as the destination.
 expect_pass "a \"[r]:\" line followed by a blank line reads no destination" \
   "$(site definition-next-paragraph $'See [A][r].\n\n[r]:\n\nsrc/A.cs')"
+
+# front_matter_site <name> <front matter> <post body>: a fixture root like site's, with one post whose front matter holds
+# <front matter> between the --- that opens it on the first line and a --- after it. Prints the root.
+front_matter_site() {
+  local root="$TMP/$1"
+  mkdir -p "$root/docs/adr" "$root/docs/blogs"
+  echo "# A record" > "$root/docs/adr/0004-a-record.md"
+  printf -- '---\n%s\n---\n# A post\n\n%s\n' "$2" "$3" > "$root/docs/blogs/2026-01-01-pr-1-post.md"
+  echo "$root"
+}
+
+# The front matter is YAML, not Markdown, and never renders as a link, so a link-shaped PR title in post_title isn't one
+# (#99). The same link in the body still fails. Only a --- on the first line opens front matter, and --- or ... closes it.
+expect_pass "a link-shaped post_title in the front matter isn't a link" \
+  "$(front_matter_site title-link 'post_title: "docs: update [guide](docs/guide.md)"' 'A clean post.')"
+expect_fail "the post_title's link in the body still fails" \
+  "$(front_matter_site title-link-body 'post_title: "A post"' 'docs: update [guide](docs/guide.md)')" "(docs/guide.md)"
+expect_fail "a ... closes the front matter, so a link after it still fails" \
+  "$(front_matter_site title-dots $'post_title: "A post"\n...\nSee [x](src/A.cs).' 'A clean post.')" "(src/A.cs)"
+expect_fail "a --- after the first line opens no front matter, so a link after it still fails" \
+  "$(site title-rule $'Before.\n\n---\n[x](src/A.cs)\n---')" "(src/A.cs)"
+# The ADR scan still reads the whole post, front matter included.
+expect_fail "a post_title naming a missing docs/adr/ record still fails" \
+  "$(front_matter_site title-adr 'post_title: "docs: see docs/adr/0099-missing.md"' 'A clean post.')" docs/adr/0099-missing.md
 
 # A reported target is printed with anything but letters, digits and ._/#- masked, so it can't move the cursor, colour the log or
 # write over a line: the PR text it came from is anyone's.
