@@ -306,6 +306,69 @@ public sealed partial class ReleasePostTests
 		Assert.Equal(new NodeCommand(node, script), linter);
 	}
 
+	// Windows matches PATHEXT's extensions in any case, and FindLinter returns the file as it's named on disk, not the name it built. Each
+	// row's case differs between the file and PATHEXT, so on Linux, whose file system tells case apart, a lookup of the built name finds none.
+	[Theory]
+	[InlineData("node.exe", ".EXE")]
+	[InlineData("node.exe", ".Exe")]
+	[InlineData("node.EXE", ".exe")]
+	[InlineData("Node.Exe", ".COM;.EXE")]
+	public void FindLinter_PathExtInAnotherCaseThanTheFile_RunsTheNodeOnDisk(string file, string pathExt)
+	{
+		var script = Package(Path.Join("repo", "node_modules"));
+		var node = Touch("nodejs", file);
+
+		Assert.Equal(new NodeCommand(node, script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "nodejs")), pathExt));
+	}
+
+	// Two files whose names differ only in case can sit side by side only where case counts (Linux). Windows would have run either, so
+	// FindLinter takes the first in ordinal order, "node.EXE" before "node.exe", the same on every run.
+	[Fact]
+	public void FindLinter_TwoNodesThatDifferOnlyInCase_RunsTheFirstInOrdinalOrder()
+	{
+		var script = Package(Path.Join("repo", "node_modules"));
+		Touch("nodejs", "node.exe");
+		var upper = Touch("nodejs", "node.EXE");
+		Assert.SkipWhen(Directory.GetFiles(Path.Join(tmp, "nodejs")).Length < 2, "this file system doesn't tell case apart");
+
+		Assert.Equal(new NodeCommand(upper, script), FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "nodejs")), ".EXE"));
+	}
+
+	// A PATH folder that's missing, or that can't be read, holds no node to run, so the search goes on to the next one.
+	[Fact]
+	public void FindLinter_MissingPathFolderUnderPathExt_IsSkipped()
+	{
+		var script = Package(Path.Join("repo", "node_modules"));
+		var node = Touch("nodejs", "node.exe");
+
+		Assert.Equal(new NodeCommand(node, script),
+				FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(Path.Join(tmp, "missing"), Path.Join(tmp, "nodejs")), ".EXE"));
+	}
+
+	[Fact]
+	public void FindLinter_UnreadablePathFolderUnderPathExt_IsSkipped()
+	{
+		if (OperatingSystem.IsWindows())
+		{
+			Assert.Skip("the folder is made unreadable with Unix permissions");
+			return;
+		}
+		var script = Package(Path.Join("repo", "node_modules"));
+		var node = Touch("nodejs", "node.exe");
+		var locked = Path.Join(tmp, "locked");
+		Directory.CreateDirectory(locked);
+		File.SetUnixFileMode(locked, UnixFileMode.None);
+		try
+		{
+			Assert.Equal(new NodeCommand(node, script),
+					FindLinter("markdownlint-cli2", Path.Join(tmp, "repo"), PathOf(locked, Path.Join(tmp, "nodejs")), ".EXE"));
+		}
+		finally
+		{
+			File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		}
+	}
+
 	[Fact]
 	public void FindLinter_UnixGlobalInstall_RunsNodeOnTheScriptInLibNodeModules()
 	{
