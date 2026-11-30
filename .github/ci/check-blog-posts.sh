@@ -4,7 +4,9 @@
 # commits, and its blog PR is docs-only, so CI's build and tests skip it. Lint Markdown's markdownlint job, a required
 # check on every PR, runs this, so a bad post fails its own blog PR rather than reaching main.
 # Usage: bash .github/ci/check-blog-posts.sh [<root>]   (default <root>: this repo)
-# Checks <root>/docs/blogs/*.md. Exit 0 when every post passes, 1 when one fails or there's no <root>/docs/blogs.
+# Checks <root>/docs/blogs/*.md. Exit 0 when every post passes (or there are none). Exit 1 when a post fails; when perl,
+# grep or sort fails reading one, or config-pins.test.sh can't run; when the posts can't be listed; when a post's name
+# has a character outside [A-Za-z0-9._-]; or when there's no <root>/docs/blogs.
 set -uo pipefail
 
 # prose <post>: the post without its fenced blocks, indented code and code spans, so text shaped like a link inside
@@ -53,14 +55,26 @@ fi
 scratch="$(mktemp -d)" || exit 1
 trap 'rm -rf "$scratch"' EXIT
 
-# The posts, listed NUL-separated through a file, so a name with a line break in it stays one post, and a find or sort
-# that fails ends the run rather than reading as no posts.
+# The posts, listed NUL-separated through a file, so a name with a line break in it stays one name, and a find or sort
+# that fails ends the run rather than reading as no posts. A post's name is printed in the log, so one with anything but
+# letters, digits, '.', '_' or '-' ends the run, unprinted: a line break in it could start a workflow command.
 if ! find "$BLOGS" -maxdepth 1 -type f -name '*.md' -print0 > "$scratch/posts" \
   || ! sort -z -o "$scratch/posts" -- "$scratch/posts"; then
   echo "::error::Couldn't list the posts in docs/blogs."
   exit 1
 fi
 mapfile -d '' -t posts < "$scratch/posts"
+# safe_name <name>: whether <name> holds only letters, digits, '.', '_' and '-', in the C locale.
+safe_name() {
+  local LC_ALL=C
+  [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]]
+}
+for post in "${posts[@]}"; do
+  if ! safe_name "${post##*/}"; then
+    echo "::error::A post in docs/blogs has a name with a character other than a letter, digit, '.', '_' or '-', so no post was checked. Rename it; a release post is named <date>-pr-<n>-<slug>.md."
+    exit 1
+  fi
+done
 
 failed=0
 # tool_failed: a tool failed reading a post, so the closing error blames the run rather than the post.
@@ -72,12 +86,19 @@ if ((${#posts[@]} > 0)); then
   cp -- "${posts[@]}" "$scratch/docs/blogs/"
 fi
 git -C "$scratch" init -q && git -C "$scratch" add -A -- docs/blogs || exit 1
-if ! terms="$(bash "$HERE/tests/config-pins.test.sh" --terms-only "$scratch")"; then
+# A term hit is exit 1 with a FAIL line; any other non-zero exit means the pins couldn't run, a tool failure.
+terms="$(bash "$HERE/tests/config-pins.test.sh" --terms-only "$scratch")"
+pins=$?
+if ((pins == 1)) && grep -q '^FAIL - ' <<< "$terms"; then
   echo "A blog post names a term the config pins forbid:"
   # A pin prints its hits before its result line, so each hit is held and printed under the FAIL it belongs to.
   awk '/^     (named|matched) in: / { held = held $0 "\n"; next }
     /^FAIL - / { printf "%s\n%s", $0, held } { held = "" }' <<< "$terms"
   failed=1
+elif ((pins != 0)); then
+  echo "::error::config-pins.test.sh --terms-only couldn't run (exit $pins), so the posts' terms weren't checked."
+  failed=1
+  tool_failed=1
 fi
 
 # The links: each relative target outside code, without its #anchor, must be a file read from docs/blogs/. A target is
@@ -143,7 +164,7 @@ for post in "${posts[@]}"; do
 done
 
 if ((tool_failed)); then
-  echo "::error::A tool failed reading a blog post, so it wasn't fully checked; see above. Rerun the job; if it fails again, the runner is at fault, not the post."
+  echo "::error::A tool failed reading a blog post, so it wasn't fully checked; see above. Rerun the job; if it fails again, read the tool's error above: the runner is at fault, or the post is one the tool can't read, such as one past grep's PCRE backtracking limit."
   exit 1
 fi
 if ((failed)); then
