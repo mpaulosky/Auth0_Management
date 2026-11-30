@@ -145,6 +145,14 @@ expect_fail "a repo-relative ADR reference definition fails" \
   "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]: docs/adr/0004-a-record.md\n')" "" "$RELATIVE"
 expect_fail "a ./docs/adr/ reference definition in angle brackets fails" \
   "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]: <./docs/adr/0004-a-record.md> "Title"\n')" "" "$RELATIVE"
+expect_fail "a repo-relative ADR reference definition with no space after the colon fails" \
+  "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]:docs/adr/0004-a-record.md\n')" "" "$RELATIVE"
+expect_fail "a ./docs/adr/ reference definition with no space after the colon fails" \
+  "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]:./docs/adr/0004-a-record.md\n')" "" "$RELATIVE"
+expect_fail "a /docs/adr/ reference definition with no space after the colon fails" \
+  "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]:/docs/adr/0004-a-record.md\n')" "" "$RELATIVE"
+expect_fail "a docs/adr/ reference definition in angle brackets with no space after the colon fails" \
+  "$TITLE" "$(printf 'See [ADR][adr].\n\n[adr]:<docs/adr/0004-a-record.md>\n')" "" "$RELATIVE"
 expect_fail "a repo-relative ADR path in angle brackets fails" "$TITLE" "See <docs/adr/0004-a-record.md>." "" "$RELATIVE"
 expect_fail "a bare repo-relative ADR path fails, calling it a path" "$TITLE" "Changed docs/adr/0004-a-record.md." "" "$RELATIVE_PATH"
 expect_fail "a bare repo-relative ADR path before an HTML tag is reported without the tag" \
@@ -257,6 +265,11 @@ if [[ $STATUS -eq 1 ]]; then pass "a [Skip-Release] title still fails, as Owed m
 fi
 run_as "renovate[bot]" "build(deps): Bump a thing"
 if [[ $STATUS -eq 1 ]]; then pass "another bot's PR still fails"; else fail "another bot's PR still fails" "exit $STATUS, want 1"; fi
+# Only the exact login is exempt: no prefix, suffix, pattern or blank around it.
+for login in "dependabot" "dependabot-preview[bot]" "dependabot[bot]x" " dependabot[bot]" "dependabot[bot] " "Dependabot[bot]"; do
+  run_as "$login" "build(deps): Bump a thing"
+  if [[ $STATUS -eq 1 ]]; then pass "a PR by \"$login\" still fails"; else fail "a PR by \"$login\" still fails" "exit $STATUS, want 1"; fi
+done
 run_as "" "build(deps): Bump a thing"
 if [[ $STATUS -eq 1 ]]; then pass "a PR with no PR_AUTHOR still fails"; else fail "a PR with no PR_AUTHOR still fails" "exit $STATUS, want 1"; fi
 
@@ -286,16 +299,44 @@ if awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 } job && /^    
 else
   pass "the job exempts no PR"
 fi
-# The author reaches the script through env:, from the event's pull_request.user.login, and no run: line expands an
-# expression, so no PR text is ever spliced into a shell command.
+# The author reaches the script through env:, from the event's pull_request.user.login.
 if awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 }
-  job && /^ +PR_AUTHOR: \$\{\{ github\.event\.pull_request\.user\.login \}\}$/ { author = 1 }
-  job && /^ +run: .*\$\{\{/ { spliced = 1 } END { exit !(author && !spliced) }' "$WORKFLOW" 2> /dev/null; then
-  pass "the job passes PR_AUTHOR from pull_request.user.login through env:, and no run: line expands an expression"
+  job && /^ +PR_AUTHOR: \$\{\{ github\.event\.pull_request\.user\.login \}\}$/ { author = 1 } END { exit !author }' "$WORKFLOW" 2> /dev/null; then
+  pass "the job passes PR_AUTHOR from pull_request.user.login through env:"
 else
-  fail "the job passes PR_AUTHOR from pull_request.user.login through env:, and no run: line expands an expression" \
-    "no such env: entry in $WORKFLOW, or a run: line holds \${{"
+  fail "the job passes PR_AUTHOR from pull_request.user.login through env:" "no such env: entry in $WORKFLOW"
 fi
+# spliced <workflow>: whether a run: in the description job expands an expression, on its own line or in a block
+# scalar's body (run: | or run: >, with any indicators), so PR text could be spliced into a shell command.
+spliced() {
+  awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 }
+    job && /^ +run: .*\$\{\{/ { found = 1 } END { exit !found }' "$1" 2> /dev/null
+}
+if spliced "$WORKFLOW"; then
+  OUTPUT="$(grep -nF "\${{" "$WORKFLOW")"
+  fail "no run: in the job expands an expression" "a run: line or block in $WORKFLOW holds \${{"
+else
+  pass "no run: in the job expands an expression"
+fi
+# The check finds an expression planted in each shape of run:, in a copy of the workflow.
+mkdir -p "$TMP/workflows"
+PLANT="\"\${{ github.event.pull_request.title }}\""
+awk -v plant="$PLANT" '{ print } /^ +delimiter="SUBJECTS_/ { print "          echo " plant }' "$WORKFLOW" > "$TMP/workflows/block.yml"
+awk -v plant="$PLANT" '{ print } /^ +delimiter="SUBJECTS_/ { print ""; print "          echo " plant }' "$WORKFLOW" > "$TMP/workflows/after-blank.yml"
+awk -v plant="$PLANT" '/^ +run: bash \.github\/ci\/check-pr-description\.sh$/ {
+    print "        run: >-"; print "          bash .github/ci/check-pr-description.sh"; print "          " plant; next } { print }' "$WORKFLOW" > "$TMP/workflows/folded.yml"
+awk -v plant="$PLANT" '/^ +run: \|$/ { print "        run: |+ # a comment"; next } { print }
+  /^ +delimiter="SUBJECTS_/ { print "          echo " plant }' "$WORKFLOW" > "$TMP/workflows/indicators.yml"
+awk -v plant="$PLANT" '/^ +run: bash \.github\/ci\/check-pr-description\.sh$/ { print $0 " " plant; next } { print }' "$WORKFLOW" > "$TMP/workflows/one-line.yml"
+for shape in block after-blank folded indicators one-line; do
+  if ! grep -qF "$PLANT" "$TMP/workflows/$shape.yml"; then
+    fail "the check finds an expression planted in run: ($shape)" "the fixture has no planted expression"
+  elif spliced "$TMP/workflows/$shape.yml"; then
+    pass "the check finds an expression planted in run: ($shape)"
+  else
+    fail "the check finds an expression planted in run: ($shape)" "it passed $TMP/workflows/$shape.yml"
+  fi
+done
 if grep -qF -e "$TICKETS" -e "$DOTFILES" "$SCRIPT" 2> /dev/null; then
   OUTPUT="$(grep -nF -e "$TICKETS" -e "$DOTFILES" "$SCRIPT")"
   fail "check-pr-description.sh holds no copy of config-pins' terms" "it names one"
