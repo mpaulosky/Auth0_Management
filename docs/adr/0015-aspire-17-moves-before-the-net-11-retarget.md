@@ -25,6 +25,7 @@ Split the move into two chores, in this order:
    (`chore/remove-aspire-ignore`), removes it from `.github/dependabot.yml`.
 2. **.NET 11 and C# 15 (`chore/upgrade-net11`), next.** Every project moves to `net11.0` and C# 15, dropping the explicit
    `LangVersion`, with the `Microsoft.AspNetCore.*` 11.0.0 packages and a test that pins the target framework.
+   Done on 2026-11-30: #108 merged as `dad02bf`, closing #107.
 
 Both still come before any Auth0 feature work. The rest of ADR 0004 stands.
 
@@ -33,5 +34,6 @@ Both still come before any Auth0 feature work. The rest of ADR 0004 stands.
 - No deprecation suppression is added or tracked; ADR 0004's consequence about scoped suppressions no longer applies.
 - Aspire's major updates reach Dependabot again since #34 (`chore/remove-aspire-ignore`) merged. `dependabot-auto-merge.yml` never arms auto-merge for them,
   and `pr-automerge.yml` holds them for a person since #35 merged as `58f68ce`, so each one is reviewed by hand; the ignore came off only after #35.
-- The framework pin test comes with the .NET 11 chore, not with #24.
+- The framework pin test comes with the .NET 11 chore, not with #24. Resolved on 2026-11-30: `TargetFrameworkTests` came with #108 (`dad02bf`).
 - Until the .NET 11 chore lands, the projects stay on `net10.0` while `global.json` pins the 11.0.100 SDK.
+  Resolved on 2026-11-30: #108 (`dad02bf`) moved every project to `net11.0`, with C# 15 as the default language.
