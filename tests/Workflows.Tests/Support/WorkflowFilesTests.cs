@@ -20,7 +20,7 @@ public class WorkflowFilesTests
 		var step = WorkflowFiles.Step("claude-review.yml", "diff");
 
 		Assert.Equal("diff", step.Id);
-		Assert.Contains("git diff", step.Run, StringComparison.Ordinal);
+		Assert.Contains("claude-review/pr.diff", step.Run, StringComparison.Ordinal);
 	}
 
 	[Fact]
