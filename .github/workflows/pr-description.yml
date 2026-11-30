@@ -1,0 +1,59 @@
+---
+name: PR Description
+
+# The release workflow copies a PR's title, description and commit subjects
+# into its blog post, and a post that names a term the config pins forbid, or
+# an ADR file that isn't a record, fails its blog PR after the PR has merged
+# (#51). This checks that text while the PR is open, so it's fixed in review.
+# A PR that gets no post (ReleaseQueue.Owed: one by dependabot[bot], or one
+# whose title holds [skip-release]) passes with a notice; the script decides,
+# and the job has no if:, so the required check reports on every PR.
+# Its own workflow, not a ci.yml job, so editing a description reruns only
+# this. "PR description" is meant to be a required status check.
+"on":
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  description:
+    name: PR description
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The subjects reach GITHUB_ENV safely because the delimiter holds 128
+      # random bits, made in this step after the commits were pushed, so no
+      # line of a subject can be the delimiter and end PR_COMMITS early. Each
+      # subject is a commit message's first line, so it's one line of it.
+      - name: Read the commit subjects
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          subjects="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits?per_page=100" \
+            --jq '.[].commit.message | split("\n")[0]')"
+          delimiter="SUBJECTS_$(openssl rand -hex 16)"
+          printf 'PR_COMMITS<<%s\n%s\n%s\n' "$delimiter" "$subjects" "$delimiter" >> "$GITHUB_ENV"
+
+      - name: Check the PR description
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bash .github/ci/check-pr-description.sh

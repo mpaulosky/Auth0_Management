@@ -44,7 +44,7 @@ Text with &nbsp;&copy;&#x1F600;&bogus; and 😀 𝔘, ſcript and SCRİPT. Sam
 > quoted [x]: y
 > line two
 
-* [def]: z
+* [def]: https://github.com/o/app/blob/main/z
 - item with `code` and ``` ``tick`` ```
 
 ## Commits

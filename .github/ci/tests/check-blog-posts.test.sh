@@ -12,15 +12,27 @@
 #   - Forbidden terms: the posts are run through config-pins.test.sh --terms-only, so a post fails on any term
 #     config-pins forbids, and the two can't drift apart. No post is exempt.
 #   - Links: every relative Markdown link target in a post (no scheme, not just an #anchor) must name a file that
-#     exists when read from the post's own folder, after dropping its #anchor. A repo-root path (docs/adr/...) or an
+#     exists when read from the post's own folder, after dropping its #anchor. A reference definition's destination
+#     ([r]: path, with or without a title) is a target too; a footnote's text isn't. An escaped bracket (\]) closes
+#     no link, and an escaped backslash before one (\\]) leaves it a link. A repo-root path (docs/adr/...) or an
 #     absolute one (/docs/...) fails; ../adr/... passes when the record exists. Links inside code spans and fenced
 #     blocks (``` with no other ` after it on the line, or ~~~) aren't read; links inside <code> elements are. A
-#     backslash-escaped backtick (\`) doesn't open a code span.
+#     backslash-escaped backtick (\`) doesn't open a code span. A code span can wrap onto the next lines of its
+#     paragraph; a blank line or a fence ends the paragraph, and a backtick still open there opens no span. Indented
+#     code (a line indented 4 or more columns where no paragraph is open) isn't read either; a 4-column line that
+#     continues a paragraph is.
 #   - ADR paths: every docs/adr/NNNN-*.md a post names, linked or not, must be a record in <root>/docs/adr, as
 #     AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file (#30's post named an elided
 #     docs/adr/0004-...md).
-#   - Exit 0 when every post passes. Exit 1 when one fails, naming the post and the term's pin or the link, or when
-#     <root>/docs/blogs doesn't exist.
+#   - Exit 0 when every post passes, or when <root>/docs/blogs holds none. Exit 1 when:
+#     - a post fails, naming the post and the term's pin or the link;
+#     - perl, grep or sort fails reading a post, or config-pins.test.sh can't run (any exit but 0, or 1 with no
+#       FAIL line);
+#     - the posts can't be listed (find or sort fails);
+#     - a post's name has a character outside [A-Za-z0-9._-], read in the C locale whatever the run's locale (é fails
+#       under en_US.UTF-8 too), reported without the name;
+#     - <root>/docs/blogs doesn't exist.
+#     A tool failure closes with an error that says to rerun the job, not "Reword it".
 #
 # Each case writes fixture posts in a temp folder, so nothing in the repo is read or changed, except the last cases,
 # which check the repo's own posts and Lint Markdown's workflow.
@@ -143,6 +155,48 @@ expect_fail "a post with a ../adr/ link to a missing record fails" \
   "$(site missing 'See [ADR 0099](../adr/0099-missing.md#context).')" ../adr/0099-missing.md
 expect_fail "a post with a broken image link fails" "$(site image '![a chart](images/chart.png)')" images/chart.png
 
+# A reference definition's destination is a link target too, so it must resolve from docs/blogs/ as an inline one does. ReleasePost's
+# RepoLinks relinks the same definitions, so the two read the same links. A footnote's text and a line that only looks like a definition
+# (no title in quotes or parentheses after the destination) are text.
+expect_fail "a reference definition to a repo-root path fails, naming the target" \
+  "$(site definition $'See [ADR 0004][r].\n\n[r]: docs/adr/0004-a-record.md')" "(docs/adr/0004-a-record.md)"
+expect_fail "a reference definition with a title fails on its destination" \
+  "$(site definition-title $'See [A][s].\n\n[s]: src/A.cs "t"')" "(src/A.cs)"
+expect_fail "a reference definition in a quote fails" "$(site definition-quote $'> See [A][q].\n>\n> [q]: src/A.cs')" "(src/A.cs)"
+expect_pass "a reference definition that resolves passes, with or without a title" \
+  "$(site definition-ok $'See [ADR 0004][r] and [it][s].\n\n[r]: ../adr/0004-a-record.md\n[s]: ../adr/0004-a-record.md \'t\'')"
+expect_pass "a footnote's text and a definition-shaped line with no title aren't link targets" \
+  "$(site definition-text $'See this.[^1]\n\n[^1]: Read src/A.cs first.\n\n[x]: hello world')"
+expect_pass "a reference definition inside a fenced block isn't read" "$(site definition-fence $'```text\n[r]: src/A.cs\n```')"
+# A definition's destination can sit on the next line of its paragraph, in a quote too, as CommonMark reads it. A "[r]:" line with a
+# blank line after it is text, so the next paragraph's first line isn't read as its destination.
+expect_fail "a reference definition with its destination on the next line fails" \
+  "$(site definition-next-line $'See [A][r].\n\n[r]:\nsrc/A.cs')" "(src/A.cs)"
+expect_fail "a reference definition in a quote with its destination on the next line fails" \
+  "$(site definition-next-line-quote $'> See [A][q].\n>\n> [q]:\n> src/A.cs')" "(src/A.cs)"
+expect_pass "a reference definition with its destination on the next line that resolves passes" \
+  "$(site definition-next-line-ok $'See [ADR 0004][r].\n\n[r]:\n  ../adr/0004-a-record.md \'t\'')"
+# The next paragraph is the path alone, so only the blank line prose() prints after each paragraph keeps it from reading as the destination.
+expect_pass "a \"[r]:\" line followed by a blank line reads no destination" \
+  "$(site definition-next-paragraph $'See [A][r].\n\n[r]:\n\nsrc/A.cs')"
+
+# A reported target is printed with anything but letters, digits and ._/#- masked, so it can't move the cursor, colour the log or
+# write over a line: the PR text it came from is anyone's.
+run "$(site masked $'See [x](a\e[2K\e[1G::error::spoof%0Ab).')"
+if [[ $STATUS -ne 1 ]]; then
+  fail "a reported target is masked" "exit $STATUS, want 1"
+elif [[ "$OUTPUT" == *$'\e'* ]]; then
+  fail "a reported target is masked" "the output holds an escape character"
+elif ! grep -qF -- "the link (a??2K??1G??error??spoof?0Ab) doesn't resolve" <<< "$OUTPUT"; then
+  fail "a reported target is masked" "the output doesn't name the masked target"
+else
+  pass "a reported target is masked"
+fi
+
+# An escaped "]" closes no link, so the text after it is no target; after an escaped backslash (an even run), the "]" is real.
+expect_pass "an escaped bracket makes no link" "$(site escaped-bracket '\[x\](src/A.cs) is text.')"
+expect_fail "a link after an escaped backslash still fails" "$(site escaped-backslash '[x\\](src/A.cs)')" "(src/A.cs)"
+
 # The ADR path fixtures: #30's elided path, and a full one.
 expect_pass "a post naming a docs/adr/ record that exists passes" \
   "$(site adr-path 'Changed: docs/adr/0004-a-record.md (+1 / -1).')"
@@ -189,6 +243,30 @@ expect_fail "a link after a span that ends in a backslash still fails" \
   "$(site span-backslash "${TICK}a\\${TICK}[y](missing.md)${TICK}")" "the link (missing.md)"
 expect_pass "a link-shaped text in a span after an escaped backslash isn't a link" \
   "$(site escaped-backslash "\\\\${TICK}[y](missing.md)${TICK}")"
+# A code span can wrap onto the next lines of its paragraph, as a PR description's prose does, so the text inside is
+# code there too. A blank line or a fence ends the paragraph, so a backtick left open before one opens no span (#51).
+expect_pass "a link-shaped call in a code span that wraps onto the next line isn't a link" \
+  "$(site span-wraps "$(printf 'Calls %shandlers[i](args)\nfor each%s in turn.' "$TICK" "$TICK")")"
+expect_pass "a link-shaped call on a code span's later line isn't a link" \
+  "$(site span-later-line "$(printf 'Calls %sx\ny\nhandlers[i](args)%s too.' "$TICK" "$TICK")")"
+expect_fail "a link after a code span that wrapped still fails" \
+  "$(site after-wrapped "$(printf 'Calls %sx\ny%s then [y](missing.md).' "$TICK" "$TICK")")" "the link (missing.md)"
+expect_fail "a backtick a blank line leaves open opens no span, so the link after it still fails" \
+  "$(site blank-ends-span "$(printf 'Calls %sx\n\nThen [y](missing.md)%s.' "$TICK" "$TICK")")" "the link (missing.md)"
+expect_fail "a backtick a fence leaves open opens no span, so the link after the fence still fails" \
+  "$(site fence-ends-span "$(printf 'Calls %sx\n%s\ncode\n%s\nThen [y](missing.md)%s.' "$TICK" "$FENCE" "$FENCE" "$TICK")")" \
+  "the link (missing.md)"
+# Indented code is code, as ReleasePost.RepoLinks reads it, so the text in it is left as written there and isn't read
+# here. A 4-column line that continues a paragraph, and the line after indented code, are prose.
+expect_pass "a link-shaped call in indented code isn't a link" \
+  "$(site indented "$(printf 'Before.\n\n    handlers[i](args)\n\n\tmap[k](v)\n\nAfter.')")"
+expect_fail "a link on a 4-column line that continues a paragraph still fails" \
+  "$(site indented-continues "$(printf 'Before\n    [y](missing.md)')")" "the link (missing.md)"
+expect_fail "a link on the line after indented code still fails" \
+  "$(site after-indented "$(printf 'Before.\n\n    code\n[y](missing.md)')")" "the link (missing.md)"
+# A dropped code span leaves a space, so the text either side of it doesn't join into a link that isn't in the post.
+expect_pass "a code span between a ] and a ( makes no link" \
+  "$(site span-between "$(printf 'x]%sy%s(missing.md)' "$TICK" "$TICK")")"
 
 # Substrings aren't the term: a post lists every file its PR changed, so a path that only holds an old script's name
 # inside a longer word passes (#31's review). The old names themselves still fail.
@@ -199,6 +277,116 @@ expect_fail "the old gate checks' name still fails" \
   "$(site old-checks-name "Removed $GATE_CHECKS.sh.")" "$GATE_CHECKS"
 
 expect_fail "a root without docs/blogs fails" "$TMP/nowhere" docs/blogs
+
+# A perl, grep or sort that fails fails the post, rather than reading as a post with no links or ADR paths. Each shim
+# fails one command, named by <tool> and an argument that matches <glob>, and passes every other call to the real one;
+# the case must exit 1 and print its own message, so a shim that breaks something else can't pass it. The closing
+# error then blames the tool, not the post: it says to rerun the job, and doesn't say to reword the post.
+SHIMMED="$(site shimmed 'See [ADR 0004](../adr/0004-a-record.md) and docs/adr/0004-a-record.md.')"
+# run_shimmed <tool> <glob> <status>: the script on SHIMMED, with <tool> exiting <status> on an argument matching <glob>.
+run_shimmed() {
+  local tool="$1" glob="$2" status="$3" shim="$TMP/shim-$1"
+  rm -rf "$shim" && mkdir -p "$shim"
+  # The shebang names the real bash, resolved before the shim folder goes on PATH: a shim named bash that ran through
+  # env would find itself and loop.
+  # shellcheck disable=SC2016 # the shim's own $arg and $@, written as they are
+  printf '#!%s\nfor arg; do [[ "$arg" == %s ]] && exit %d; done\nexec %q "$@"\n' "$(type -P bash)" "$glob" "$status" \
+    "$(type -P "$tool")" > "$shim/$tool"
+  chmod +x "$shim/$tool"
+  OUTPUT="$(cd "$TMP" && PATH="$shim:$PATH" bash "$SCRIPT" "$SHIMMED" 2>&1)"
+  STATUS=$?
+}
+TOOL_FAILED="A tool failed reading a blog post"
+# expect_shim_fail <name> <tool> <glob> <text the output must name>
+expect_shim_fail() {
+  local name="$1" text="$4"
+  run_shimmed "$2" "$3" 2
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"$text"* && "$OUTPUT" == *"$TOOL_FAILED"* && "$OUTPUT" != *"Reword it"* ]]; then
+    pass "$name"
+  else
+    fail "$name" "exit $STATUS, want 1, the output naming $text and the tool-failure closing error, and no Reword it"
+  fi
+}
+expect_shim_fail "a grep that fails reading a post's links fails the post" grep -ozP "grep failed reading its links"
+# prose() is the only perl call whose script holds "sub flush", and only its guard prints "perl failed reading its
+# prose", so this case passing proves the shim hit prose().
+expect_shim_fail "a perl that fails reading a post's prose fails the post" perl '*"sub flush"*' "perl failed reading its prose"
+expect_shim_fail "a grep that fails reading a post's ADR paths fails the post" grep '*"docs/adr/\K"*' \
+  "grep failed reading its ADR paths"
+expect_shim_fail "a sort that fails reading a post's ADR paths fails the post" sort -u "sort failed reading its ADR paths"
+# config-pins.test.sh that can't run (an exit other than 0) is a tool failure, not a term hit.
+expect_shim_fail "a config-pins run that fails leaves the terms unchecked and fails the check" bash '*config-pins.test.sh' \
+  "terms weren't checked"
+if [[ "$OUTPUT" == *"names a term the config pins forbid"* ]]; then
+  fail "a config-pins run that fails isn't reported as a term hit" "the output says a post names a forbidden term"
+else
+  pass "a config-pins run that fails isn't reported as a term hit"
+fi
+# Exit 1 is a term hit only with a FAIL line: config-pins runs set -u, and a variable it can't read aborts it, with
+# exit 1 on some bash versions and no FAIL line.
+run_shimmed bash '*config-pins.test.sh' 1
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"terms weren't checked"* && "$OUTPUT" == *"$TOOL_FAILED"* &&
+  "$OUTPUT" != *"Reword it"* && "$OUTPUT" != *"names a term"* ]]; then
+  pass "a config-pins exit 1 with no FAIL line is a tool failure, not a term hit"
+else
+  fail "a config-pins exit 1 with no FAIL line is a tool failure, not a term hit" \
+    "exit $STATUS, want 1, terms weren't checked and the tool-failure closing error, and no Reword it or names a term"
+fi
+# A find or sort that fails listing the posts ends the run before any post is read, as there's no list to read.
+# expect_list_fail <name> <tool> <glob> <status>
+expect_list_fail() {
+  run_shimmed "$2" "$3" "$4"
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"Couldn't list the posts"* ]]; then
+    pass "$1"
+  else
+    fail "$1" "exit $STATUS, want 1 and the output naming Couldn't list the posts"
+  fi
+}
+expect_list_fail "a find that fails listing the posts fails the check" find '*' 1
+expect_list_fail "a sort that fails sorting the post list fails the check" sort -z 2
+
+# A docs/blogs with no posts passes, and says so.
+mkdir -p "$TMP/empty/docs/blogs"
+expect_pass "a docs/blogs with no posts passes" "$TMP/empty"
+if [[ "$OUTPUT" == *"0 blog post(s)"* ]]; then
+  pass "a docs/blogs with no posts reports 0 posts"
+else
+  fail "a docs/blogs with no posts reports 0 posts" "the output doesn't name 0 blog post(s)"
+fi
+
+# A post's name is printed in the log, so a name with anything but letters, digits, '.', '_' or '-' fails the run
+# before any post is read, and the error doesn't print it: a line break in one could start a workflow command.
+REJECTED="has a name with a character other than"
+INJECTED_SITE="$(site injected-name 'A clean post.')"
+printf '# A post\n\nSee [x](missing.md).\n' > "$INJECTED_SITE/docs/blogs/2026-01-02-pr-2-a"$'\n'"::warning::injected.md"
+run "$INJECTED_SITE"
+warnings="$(grep -c '^::warning::' <<< "$OUTPUT")"
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"$REJECTED"* && $warnings -eq 0 && "$OUTPUT" != *injected* ]]; then
+  pass "a post named with a line break and a workflow command is rejected without printing its name"
+else
+  fail "a post named with a line break and a workflow command is rejected without printing its name" \
+    "exit $STATUS and $warnings ::warning:: lines, want 1, the rejection, 0 and no 'injected'"
+fi
+NEWLINE_SITE="$(site newline-name 'A clean post.')"
+printf '# A post\n\nA clean post.\n' > "$NEWLINE_SITE/docs/blogs/2026-01-02-pr-2-a"$'\n'"b.md"
+expect_fail "a post named with a line break, read whole, is rejected" "$NEWLINE_SITE" "$REJECTED"
+# The name check reads [A-Za-z0-9] in the C locale: under en_US.UTF-8 a bracket range matches é too. The case needs
+# that locale, so it fails, rather than skips, where it's missing (ubuntu-latest ships it).
+ACCENT_NAME="2026-01-02-pr-2-caf"$'\xc3\xa9'".md"
+if ! locale -a 2> /dev/null | grep -qiE '^en_US\.utf-?8$'; then
+  OUTPUT="$(locale -a 2>&1)"
+  fail "a post named with é is rejected under en_US.UTF-8" "the en_US.UTF-8 locale isn't installed, so this case can't run"
+else
+  ACCENT_SITE="$(site accent-name 'A clean post.')"
+  printf '# A post\n\nA clean post.\n' > "$ACCENT_SITE/docs/blogs/$ACCENT_NAME"
+  OUTPUT="$(cd "$TMP" && LC_ALL=en_US.UTF-8 bash "$SCRIPT" "$ACCENT_SITE" 2>&1)"
+  STATUS=$?
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"$REJECTED"* && "$OUTPUT" != *"$ACCENT_NAME"* && "$OUTPUT" != *caf* ]]; then
+    pass "a post named with é is rejected under en_US.UTF-8"
+  else
+    fail "a post named with é is rejected under en_US.UTF-8" "exit $STATUS, want 1, the rejection, and no name"
+  fi
+fi
 
 # The repo itself: its own posts pass, and the required markdownlint job runs the check.
 run "$ROOT"
