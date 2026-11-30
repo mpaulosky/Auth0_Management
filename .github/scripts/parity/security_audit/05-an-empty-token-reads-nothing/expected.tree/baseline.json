@@ -1,5 +1,5 @@
 {
-  "$comment": "The least the scheduled security audit (.github/workflows/security-audit.yml, .github/scripts/security_audit.cs) accepts on origin. It matches origin on 2026-11-30: River's audit of 2026-11-29, with the 12 checks main-rules requires since #46, and the security-audit environment as the owner's setup in PR #56 makes it. Anything weaker is a finding, anything stronger isn't. Tighten a value here in the PR that hardens the setting (#10's sha_pinning_required and approval_policy, for example), and add a secret, deploy key, webhook, bypass actor, environment or branch policy here only after River has reviewed it.",
+  "$comment": "The least the scheduled security audit (.github/workflows/security-audit.yml, .github/scripts/security_audit.cs) accepts on origin. It matches origin on 2026-11-29: River's audit of that day, with the 12 checks main-rules requires since #46, sha_pinning_required on as #10 asked, and the security-audit environment as the owner's setup in PR #56 makes it. Anything weaker is a finding, anything stronger isn't. Tighten a value here in the PR that hardens the setting (#10's approval_policy, for example), and add a secret, deploy key, webhook, bypass actor, environment or branch policy here only after River has reviewed it.",
   "branch": "main",
   "securityAndAnalysis": {
     "enabled": [
@@ -49,7 +49,7 @@
   },
   "actions": {
     "allowedActions": "all",
-    "shaPinningRequired": false,
+    "shaPinningRequired": true,
     "defaultWorkflowPermissions": "read",
     "canApprovePullRequestReviews": false,
     "forkPrApprovalPolicy": "first_time_contributors"

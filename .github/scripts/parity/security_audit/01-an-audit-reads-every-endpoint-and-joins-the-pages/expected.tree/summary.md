@@ -43,7 +43,7 @@ State:
 
 State:
 
-- Actions enabled: `true`; allowed_actions: `all`; sha_pinning_required: `false`.
+- Actions enabled: `true`; allowed_actions: `all`; sha_pinning_required: `true`.
 - default_workflow_permissions: `read`; can_approve_pull_request_reviews: `false`.
 - Fork PR approval_policy: `first_time_contributors`.
 
