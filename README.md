@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.29](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.29) | 2026-11-30 | fix(security-audit): Add ci, release and review to the audit's baseline | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-82-fix-security-audit-add-ci-release-and-review-to-the-audit-s-baseline.md) |
 | [v0.0.28](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.28) | 2026-11-30 | fix(release-post): Redact email addresses from the AI summary | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-64-fix-release-post-redact-email-addresses-from-the-ai-summary.md) |
 | [v0.0.27](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.27) | 2026-11-30 | feat: Add a scheduled security audit workflow (#9) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-56-feat-add-a-scheduled-security-audit-workflow-9.md) |
 | [v0.0.26](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.26) | 2026-11-30 | fix(release): Write blog posts that pass markdownlint's whitespace and heading rules | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-54-fix-release-write-blog-posts-that-pass-markdownlint-s-whitespace-and-heading-rules.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.22](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.22) | 2026-11-30 | fix(ci): Harden the workflows, pins and .gitignore from River's audit | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-50-fix-ci-harden-the-workflows-pins-and-gitignore-from-river-s-audit.md) |
 | [v0.0.21](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.21) | 2026-11-30 | fix(ci): Run Lint Markdown's markdownlint check before the blog push | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-47-fix-ci-run-lint-markdown-s-markdownlint-check-before-the-blog-push.md) |
 | [v0.0.20](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.20) | 2026-11-29 | chore: Remove the Dependabot Aspire major-update ignore now that Aspire 17 is in | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-34-chore-remove-the-dependabot-aspire-major-update-ignore-now-that-aspire-17-is-in.md) |
-| [v0.0.19](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.19) | 2026-11-29 | fix(ci): Run the slow shell suites in their own jobs | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-46-fix-ci-run-the-slow-shell-suites-in-their-own-jobs.md) |
 
 <!-- RELEASES_END -->
 
