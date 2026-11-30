@@ -25,7 +25,7 @@
 #     AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file (#30's post named an elided
 #     docs/adr/0004-...md).
 #   - Exit 0 when every post passes. Exit 1 when one fails, naming the post and the term's pin or the link, or when
-#     <root>/docs/blogs doesn't exist.
+#     <root>/docs/blogs doesn't exist, or when perl or grep fails reading a post's links or ADR paths.
 #
 # Each case writes fixture posts in a temp folder, so nothing in the repo is read or changed, except the last cases,
 # which check the repo's own posts and Lint Markdown's workflow.
@@ -270,6 +270,31 @@ expect_fail "the old gate checks' name still fails" \
   "$(site old-checks-name "Removed $GATE_CHECKS.sh.")" "$GATE_CHECKS"
 
 expect_fail "a root without docs/blogs fails" "$TMP/nowhere" docs/blogs
+
+# A perl or grep that fails fails the post, rather than reading as a post with no links or ADR paths. Each shim fails
+# one command, named by <tool> and an argument that matches <glob>, and passes every other call to the real one; the
+# case must exit 1 and print its own message, so a shim that breaks something else can't pass it.
+SHIMMED="$(site shimmed 'See [ADR 0004](../adr/0004-a-record.md) and docs/adr/0004-a-record.md.')"
+# expect_shim_fail <name> <tool> <glob> <text the output must name>
+expect_shim_fail() {
+  local name="$1" tool="$2" glob="$3" text="$4" shim="$TMP/shim-$2"
+  rm -rf "$shim" && mkdir -p "$shim"
+  # shellcheck disable=SC2016 # the shim's own $arg and $@, written as they are
+  printf '#!/usr/bin/env bash\nfor arg; do [[ "$arg" == %s ]] && exit 2; done\nexec %q "$@"\n' "$glob" "$(type -P "$tool")" \
+    > "$shim/$tool"
+  chmod +x "$shim/$tool"
+  OUTPUT="$(cd "$TMP" && PATH="$shim:$PATH" bash "$SCRIPT" "$SHIMMED" 2>&1)"
+  STATUS=$?
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"$text"* ]]; then
+    pass "$name"
+  else
+    fail "$name" "exit $STATUS, want 1 and the output naming $text"
+  fi
+}
+expect_shim_fail "a grep that fails reading a post's links fails the post" grep -ozP "grep failed reading its links"
+expect_shim_fail "a perl that fails reading a post's prose fails the post" perl '*"sub flush"*' "perl failed reading its prose"
+expect_shim_fail "a grep that fails reading a post's ADR paths fails the post" grep '*"docs/adr/\K"*' \
+  "grep failed reading its ADR paths"
 
 # The repo itself: its own posts pass, and the required markdownlint job runs the check.
 run "$ROOT"

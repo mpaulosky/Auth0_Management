@@ -81,7 +81,20 @@ fi
 # from the PR text, and an escape sequence in it could rewrite the log.
 LINK_TARGET='(?<!\\)(?:\\\\)*\]\(\K[^)\s]+'
 DEFINITION_DESTINATION='^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[(?!\^)(?:[^\[\]\\\n]|\\.)+\]:[ \t]*(?:\n(?>(?:[ \t]*>)*)[ \t]*)?\K\S+(?=(?:[ \t]+(?:\x22[^\x22\n]*\x22|\x27[^\x27\n]*\x27|\([^()\n]*\)))?[ \t]*$)'
+# prose's output and grep's matches go through files, not a pipe in a process substitution, so a perl or grep that
+# fails (grep's status 2; 1 is no match) fails the post rather than reading as a post with no links.
 for post in "${posts[@]}"; do
+  if ! prose "$post" > "$scratch/prose"; then
+    echo "::error::${post#"$ROOT"/}: perl failed reading its prose, so its links weren't checked."
+    failed=1
+    continue
+  fi
+  grep -ozP -- "(?m)$LINK_TARGET|$DEFINITION_DESTINATION" "$scratch/prose" > "$scratch/targets"
+  if (($? > 1)); then
+    echo "::error::${post#"$ROOT"/}: grep failed reading its links, so they weren't checked."
+    failed=1
+    continue
+  fi
   while IFS= read -r -d '' target; do
     path="${target%%#*}"
     [[ -z "$path" || "$path" =~ ^[A-Za-z][A-Za-z0-9+.-]*: ]] && continue
@@ -89,18 +102,24 @@ for post in "${posts[@]}"; do
       echo "${post#"$ROOT"/}: the link (${target//[^A-Za-z0-9._\/#-]/?}) doesn't resolve from docs/blogs/"
       failed=1
     fi
-  done < <(prose "$post" | grep -ozP -- "(?m)$LINK_TARGET|$DEFINITION_DESTINATION")
+  done < "$scratch/targets"
 done
 
 # The ADR paths: each docs/adr/NNNN-*.md a post names, linked or not, must be a record, as
 # AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file. Same pattern as its AdrPathPattern.
 for post in "${posts[@]}"; do
+  grep -oP 'docs/adr/\K\d{4}-[A-Za-z0-9.-]+?\.md' -- "$post" > "$scratch/records"
+  if (($? > 1)); then
+    echo "::error::${post#"$ROOT"/}: grep failed reading its ADR paths, so they weren't checked."
+    failed=1
+    continue
+  fi
   while IFS= read -r record; do
     if [[ ! -f "$ROOT/docs/adr/$record" ]]; then
       echo "${post#"$ROOT"/}: docs/adr/$record names no record in docs/adr"
       failed=1
     fi
-  done < <(grep -oP 'docs/adr/\K\d{4}-[A-Za-z0-9.-]+?\.md' -- "$post" | sort -u)
+  done < <(sort -u -- "$scratch/records")
 done
 
 if ((failed)); then
