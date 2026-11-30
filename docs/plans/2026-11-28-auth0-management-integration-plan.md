@@ -543,7 +543,8 @@ the review trail; #11's and #13's squash commits replace those of phases 1, 2, 3
 Before #11, a merge of `main` and every branch above, this plan included, passed the full pre-push hook: config-pins 123/0, all 8
 test projects, 99.3% coverage, and clean actionlint and zizmor runs.
 
-Phases 6 to 9 haven't started. Phase 3's `CONTEXT.md` is on `main` since #11, so
+Phases 6 to 9 haven't started. (2026-11-30: phase 6 has since merged, as `dad02bf` in #108; phases 7 to 9 haven't started.)
+Phase 3's `CONTEXT.md` is on `main` since #11, so
 `ReleaseDomainTermTests.ContextMarkdown_ReleaseTerm_IsDefined`, the known failure on branches without it, passes on any branch rebased
 onto `60da47c`.
 
