@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.40">v0.0.40</a></td>
+                <td>2026-11-30</td>
+                <td>fix(ci): Stop expose-dnx.test.sh without a scratch directory, before it can delete its folder</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-106-fix-ci-stop-expose-dnx-test-sh-without-a-scratch-directory-before-it-can-delete-its-folder.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.39">v0.0.39</a></td>
                 <td>2026-11-30</td>
                 <td>fix: Skip the front matter when check-blog-posts.sh reads a post&#x27;s links</td>
@@ -282,12 +288,6 @@
                 <td>fix(security-audit): Report dismissed alerts, and find any the baseline doesn&#x27;t list</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-88-fix-security-audit-report-dismissed-alerts-and-find-any-the-baseline-doesn-t-list.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.30">v0.0.30</a></td>
-                <td>2026-11-30</td>
-                <td>fix(release-post): Run the lint test&#x27;s markdownlint-cli2 through node, so it runs on Windows (#70)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-75-fix-release-post-run-the-lint-test-s-markdownlint-cli2-through-node-so-it-runs-on-windows-70.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.40</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-106-fix-ci-stop-expose-dnx-test-sh-without-a-scratch-directory-before-it-can-delete-its-folder.md">fix(ci): Stop expose-dnx.test.sh without a scratch directory, before it can delete its folder</a></h3>
+              <p class="post-excerpt">.github/ci/tests/expose-dnx.test.sh made its scratch directory with WORK=&quot;$(cd &quot;$(mktemp -d)&quot; &amp;&amp; pwd -P)&quot; and set trap &#x27;rm -rf &quot;$WORK&quot;&#x27; EXIT. When mktemp -d fails, cd &quot;&quot; succeeds before bash 5.3, so…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/106">PR #106</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.39</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-88-fix-security-audit-report-dismissed-alerts-and-find-any-the-baseline-doesn-t-list.md">fix(security-audit): Report dismissed alerts, and find any the baseline doesn&#x27;t list</a></h3>
               <p class="post-excerpt">The security audit read only open Dependabot and code-scanning alerts. Dismissing an alert, even a critical one, cleared it from the next run with no finding. Only the owner or a security manager…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/88">PR #88</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.30</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-75-fix-release-post-run-the-lint-test-s-markdownlint-cli2-through-node-so-it-runs-on-windows-70.md">fix(release-post): Run the lint test&#x27;s markdownlint-cli2 through node, so it runs on Windows (#70)</a></h3>
-              <p class="post-excerpt">RenderPost_LintBreakingPrText_PassesMarkdownlint in tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Lint.cs ran markdownlint-cli2 with Process.Start and no shell. On Windows, node_modules/.bin…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/75">PR #75</a></p>
             </article>
           </li>
         </ul>
