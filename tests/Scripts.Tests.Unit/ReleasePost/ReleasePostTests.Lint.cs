@@ -56,66 +56,75 @@ public sealed partial class ReleasePostTests
 			Assert.Equal(expected, ReleasePost.TidyLines(text));
 
 	[Theory]
-	// A code span's text is left alone: a backslash in it is literal and its spaces are its text, so neither the "#" escape nor the
-	// whitespace rules can touch it. A span that crosses a line break is joined onto one line, which renders the same (CommonMark reads
-	// the line ending as a space, and the next line's container markers and indentation as not the span's), so no line starts or ends
-	// inside one.
-	[InlineData("Use `foo\n#bar` here.", "Use `foo #bar` here.")]
-	[InlineData("Use `a     \nb` here.", "Use `a      b` here.")]
-	[InlineData("Use `a \n#b` here.", "Use `a  #b` here.")]
-	[InlineData("Use ``x`\n#y`` here.", "Use ``x` #y`` here.")]
-	[InlineData("Use ```a\n##b``` here.", "Use ```a ##b``` here.")]
-	[InlineData("Use `a ``\n#b` here.", "Use `a `` #b` here.")]
-	[InlineData("Use ``a\n#b\n  #c `` here.", "Use ``a #b #c `` here.")]
-	[InlineData("> Use `foo\n> #bar` here.", "> Use `foo #bar` here.")]
-	[InlineData("- Use `foo   \n  #bar` here.", "- Use `foo    #bar` here.")]
-	// Only the quote markers the span's paragraph has are stripped, each with its optional space. A ">" after them that 4 or more columns
-	// of indentation put out of a marker's reach is span text, which GitHub renders as "&gt;", so it stays.
-	[InlineData("Run `make all\n     > build.log` first.", "Run `make all > build.log` first.")]
-	[InlineData("> Use `foo\n>     >bar` here.", "> Use `foo >bar` here.")]
-	// A lazy line, one without all of the paragraph's containers, keeps the whitespace after the ones it has, as GitHub renders it.
-	[InlineData("> `a\n    >b`", "> `a     >b`")]
-	[InlineData("> `a\n    b`", "> `a     b`")]
-	[InlineData("- `a\n b`", "- `a  b`")]
-	[InlineData("> > `a\n>    b`", "> > `a    b`")]
-	[InlineData("> x\n`a\n    b`", "> x\n`a     b`")]
-	// A line with all of them strips its indentation.
-	[InlineData("> `a\n>     b`", "> `a b`")]
-	[InlineData("- `a\n    b`", "- `a b`")]
-	// A quote inside a list item: its marker may sit at the item's content column, and is still stripped.
-	[InlineData("- > Use `a\n  > b` here.", "- > Use `a b` here.")]
-	// A span that starts on a lazy line takes its quote markers from the line that opened its paragraph, so a later line's marker is stripped.
-	[InlineData("> Some text\nand `foo\n> bar` here.", "> Some text\nand `foo bar` here.")]
-	[InlineData("- > Some text\n  and `foo\n  > bar` here.", "- > Some text\n  and `foo bar` here.")]
-	[InlineData("> Some text\nmore\nand `foo\n> bar` here.", "> Some text\nmore\nand `foo bar` here.")]
-	// A code span on one line keeps its text too, a tab included: only the tabs outside it become entities.
+	// A code span on one line keeps its text: a backslash in it is literal and its spaces are its text, so neither the "#" escape nor the
+	// whitespace rules touch it, and a tab in it stays a tab. Only the tabs outside it become entities.
 	[InlineData("`#x  `", "`#x  `")]
 	[InlineData("`a\tb` c\td", "`a\tb` c&#9;d")]
 	[InlineData("-\t`a\tb` c\td", "-   `a\tb` c&#9;d")]
 	// A backtick that no run closes opens no span, so the next line's "#" is text and is escaped.
 	[InlineData("Use `foo\n#bar here", "Use `foo\n\\#bar here")]
 	[InlineData("Use ``foo\n#bar` here", "Use ``foo\n\\#bar` here")]
-	// A "``" that no "``" closes is text, so the "`" after it opens the span instead.
-	[InlineData("Use ``foo`\n#bar` here", "Use ``foo` #bar` here")]
 	public void TidyLines_CodeSpan_IsLeftAsItRenders(string text, string expected) =>
 			Assert.Equal(expected, ReleasePost.TidyLines(text));
 
+	[Theory]
+	// A code span that crosses a line break is left as main writes it (Q43 A): every line it touches is left as written, whitespace, tabs,
+	// quote markers and a line-start "#" included, so the post renders it exactly as the PR text does.
+	[InlineData("Use `foo\n#bar` here.")]
+	[InlineData("Use `a     \nb` here.")]
+	[InlineData("Use `a \n#b` here.")]
+	[InlineData("Use ``x`\n#y`` here.")]
+	[InlineData("Use ```a\n##b``` here.")]
+	[InlineData("Use `a ``\n#b` here.")]
+	[InlineData("Use ``a\n#b\n  #c `` here.")]
+	[InlineData("Use ``foo`\n#bar` here")]
+	[InlineData("> Use `foo\n> #bar` here.")]
+	[InlineData("- Use `foo   \n  #bar` here.")]
+	[InlineData("Run `make all\n     > build.log` first.")]
+	[InlineData("> Use `foo\n>     >bar` here.")]
+	[InlineData("> `a\n    >b`")]
+	[InlineData("> `a\n    b`")]
+	[InlineData("- `a\n b`")]
+	[InlineData("> > `a\n>    b`")]
+	[InlineData("> x\n`a\n    b`")]
+	[InlineData("> `a\n>     b`")]
+	[InlineData("- `a\n    b`")]
+	[InlineData("- > Use `a\n  > b` here.")]
+	[InlineData("> Some text\nand `foo\n> bar` here.")]
+	[InlineData("- > Some text\n  and `foo\n  > bar` here.")]
+	[InlineData("> Some text\nmore\nand `foo\n> bar` here.")]
+	// A quote in a list item, 4 or more columns in (the four cases of Mal's REJECT 11573bc1).
+	[InlineData("- x\n\n    > a `b\n    > c` d")]
+	[InlineData("- x\n  - y\n\n      > a `b\n      > c` d")]
+	[InlineData("- 2)\n    > a `b\n    > c` d")]
+	[InlineData("- 2)\n    > f`g\n    > f`g f`g e")]
+	// The rest of a line the span touches is left as written too: its tabs, trailing spaces and line-start "#".
+	[InlineData("#x\t`a  \n\tb`\tc ")]
+	[InlineData("\t- `a\nb` c\td  ")]
+	public void TidyLines_MultiLineCodeSpan_IsLeftAsWritten(string text) =>
+			Assert.Equal(text, ReleasePost.TidyLines(text));
+
 	[Fact]
-	public void RenderPost_MultiLineCodeSpanWithATab_WritesItAsCodeHtml()
+	public void TidyLines_MultiLineCodeSpan_LeavesOnlyItsOwnLinesAsWritten() =>
+			Assert.Equal("\\#1 a\n\nUse `a  \nb` c\n\n\\#2&#9;d", ReleasePost.TidyLines("#1 a \n\nUse `a  \nb` c\n\n#2\td "));
+
+	[Fact]
+	public void RenderPost_MultiLineCodeSpanWithATab_IsLeftAsWritten()
 	{
+		// Main writes a span over lines whose only risk is a tab between its backticks as it is, so the post does too.
 		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = "Run `a\tb\nc` now." }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
-		Assert.Contains("Run <code>a&#9;b c</code> now.", post);
-		Assert.DoesNotContain('\t', post);
+		Assert.Contains("Run `a\tb\nc` now.", post);
 	}
 
 	[Theory]
-	// A risky span becomes <code> with its line breaks joined the same way: a ">" that isn't one of its paragraph's quote markers is text.
-	[InlineData("Run `a<b\n     > c` now.", "Run <code>a&#60;b &#62; c</code> now.")]
-	[InlineData("> Run `a<b\n>     >c` now.", "> Run <code>a&#60;b &#62;c</code> now.")]
+	// A risky span over lines becomes <code> exactly as main writes it: each later line loses its leading whitespace and ">"s.
 	[InlineData("> Run `a<b\n> c` now.", "> Run <code>a&#60;b c</code> now.")]
-	// A span that starts on a lazy line takes its quote markers from the line that opened its paragraph.
 	[InlineData("> Some text\nand `a<b\n> c` here.", "and <code>a&#60;b c</code> here.")]
-	public void RenderPost_MultiLineRiskyCodeSpan_KeepsAGreaterThanThatIsText(string body, string expected)
+	// A quote in a list item, 4 or more columns in (Mal's REJECT 11573bc1), which GitHub renders as "b< c" too.
+	[InlineData("- x\n\n    > a `b<\n    > c` d", "> a <code>b&#60; c</code> d")]
+	[InlineData("- x\n  - y\n\n      > a `b<\n      > c` d", "> a <code>b&#60; c</code> d")]
+	[InlineData("- 2)\n    > a `b<\n    > c` d", "> a <code>b&#60; c</code> d")]
+	public void RenderPost_MultiLineRiskyCodeSpan_IsWrittenAsMainWritesIt(string body, string expected)
 	{
 		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = body }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
 		Assert.Contains(expected, post);
