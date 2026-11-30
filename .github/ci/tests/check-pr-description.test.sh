@@ -239,6 +239,20 @@ else
   fail "a grep that fails fails the check" "exit $STATUS, want 1 and the output naming the failed grep"
 fi
 
+# A sort that fails fails the check too, rather than reading as no matches (#98). The shim fails every sort -u, and
+# the body names an ADR path, so a check that drops sort's status would pass it with nothing read.
+mkdir -p "$TMP/sort-shim"
+# shellcheck disable=SC2016 # the shim's own $arg and $@, written as they are
+printf '#!/usr/bin/env bash\nfor arg; do [[ "$arg" == -u ]] && exit 2; done\nexec %q "$@"\n' "$(type -P sort)" > "$TMP/sort-shim/sort"
+chmod +x "$TMP/sort-shim/sort"
+OUTPUT="$(cd "$TMP" && PATH="$TMP/sort-shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$CLEAN" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"sort failed"* ]]; then
+  pass "a sort that fails fails the check"
+else
+  fail "a sort that fails fails the check" "exit $STATUS, want 1 and the output naming the failed sort"
+fi
+
 # ReleaseQueue.Owed writes no post for a Dependabot PR or a PR whose title holds [skip-release], so the check passes
 # their text with a notice, matched as Owed matches them: the exact login, and the marker case-sensitively.
 FORBIDDEN="Bumps a changelog that names docs/adr/0004-a-record.md and scripts/$GATE_SH."
