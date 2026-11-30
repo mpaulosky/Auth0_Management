@@ -429,7 +429,8 @@ emails() {
   local scratch address
   scratch="$(mktemp -d)" || return 1
   # evil.com is a registrable domain, so it's no example (#74): the hostile URL fixtures use the reserved evil.example.
-  for address in someone@gmail.com a.b@outlook.com me@proton.me x@mail.example.co.uk user@evil.com x@ssh.evil.com; do
+  for address in someone@gmail.com a.b@outlook.com me@proton.me x@mail.example.co.uk user@evil.com x@ssh.evil.com \
+    a@Qithub.com; do
     planted "$scratch/${address//[@.]/-}" pin_email docs/notes.md "Contact $address."
     result "pin_email fails on $address" "$((! $?))"
   done
@@ -499,6 +500,50 @@ allowlist_case "the allowlist check fails when a provider's domain is added" \
 allowlist_case "the allowlist check fails when a reserved name is widened to any domain" \
   "${EMAIL_OUTSIDE_ALLOWLIST/'[Ii][Nn][Vv][Aa][Ll][Ii][Dd]'/'[Ii][Nn][Vv][Aa][Ll][Ii][Dd]|[A-Za-z]+'}" 1
 allowlist_case "the allowlist check fails on a pattern it can't read" "[A-Za-z0-9._%+-]@x\.com" 1
+# Edits outside the allowlist's group change which addresses pass too, so the check reads the whole pattern.
+allowlist_case "the allowlist check fails on a second allowlist group after the first" \
+  "${EMAIL_OUTSIDE_ALLOWLIST/')(?![A-Za-z0-9-]|\.[A-Za-z0-9]))'/')(?![A-Za-z0-9-]|\.[A-Za-z0-9]))(?!(?:[A-Za-z0-9-]+\.)*(?:[Gg][Mm][Aa][Ii][Ll]\.[Cc][Oo][Mm])(?![A-Za-z0-9-]|\.[A-Za-z0-9]))'}" 1
+allowlist_case "the allowlist check fails on a lookahead before the allowlist group" \
+  "${EMAIL_OUTSIDE_ALLOWLIST/'@(?!'/'@(?![Gg]mail\.com)(?!'}" 1
+allowlist_case "the allowlist check fails on a lookahead in the top-level domain" \
+  "${EMAIL_OUTSIDE_ALLOWLIST/'\.[A-Za-z]{2,}(?!'/'\.(?![Cc][Oo][Mm])[A-Za-z]{2,}(?!'}" 1
+allowlist_case "the allowlist check fails when a letter's class holds another upper-case letter ([Qg])" \
+  "${EMAIL_OUTSIDE_ALLOWLIST/'[Gg][Ii]'/'[Qg][Ii]'}" 1
+allowlist_case "the allowlist check fails when a letter's class holds another allowed letter ([Eg])" \
+  "${EMAIL_OUTSIDE_ALLOWLIST/'[Gg][Ii]'/'[Eg][Ii]'}" 1
+allowlist_case "the allowlist check fails when the end-of-domain boundary is deleted" \
+  "${EMAIL_OUTSIDE_ALLOWLIST/'(?![A-Za-z0-9-]|\.[A-Za-z0-9])'/}" 1
+# ReleasePost reads the pattern from pin_email's one-line definition and the file's one assignment of the variable it names,
+# so pin_email reads EMAIL_OUTSIDE_ALLOWLIST alone and the file assigns it once, for bash and ReleasePost to read the same one.
+# reads_allowlist <declare -f output>: whether the function's body is that one unmatched call.
+# shellcheck disable=SC2016 # the $ is the point: the call as the function's text holds it, not an expansion
+PIN_EMAIL_CALL='unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.test.sh'
+reads_allowlist() {
+  local lines
+  mapfile -t lines <<< "$1"
+  [[ ${#lines[@]} == 4 && "${lines[1]}" == "{ " && "${lines[3]}" == "}" && "${lines[2]#"${lines[2]%%[! ]*}"}" == "$PIN_EMAIL_CALL" ]]
+}
+reads_allowlist "$(declare -f pin_email)"
+result "pin_email reads EMAIL_OUTSIDE_ALLOWLIST and exempts only this file" $?
+# A stub of pin_email as declare -f prints it, reading another variable.
+reads_allowlist "pin_email () "$'\n{ \n    unmatched "$EMAIL_OTHER" .github/ci/tests/config-pins.test.sh\n}'
+result "the pin_email definition check fails when it reads another variable" "$((! $?))"
+# assigned_once <file>: whether the file assigns EMAIL_OUTSIDE_ALLOWLIST exactly once.
+assigned_once() {
+  # shellcheck disable=SC2016 # the $ is a character the name mustn't follow, not an expansion
+  [[ "$(grep -cE '(^|[^$A-Za-z_])EMAIL_OUTSIDE_ALLOWLIST\+?=' "$1")" == 1 ]]
+}
+assigned_once "${BASH_SOURCE[0]}"
+result "config-pins.test.sh assigns EMAIL_OUTSIDE_ALLOWLIST once" $?
+twice="$(mktemp)"
+{
+  cat "${BASH_SOURCE[0]}"
+  # Written in two parts, so this line isn't an assignment the check counts in this file.
+  printf '%s+=%s\n' EMAIL_OUTSIDE_ALLOWLIST "'|[Gg][Mm][Aa][Ii][Ll]'"
+} > "$twice"
+assigned_once "$twice"
+result "the assignment check fails on a second assignment" "$((! $?))"
+rm -f "$twice"
 
 # Without a C.UTF-8 locale, git grep falls back to C and every UTF-8 leg above passes without testing anything. CI has one,
 # so there a missing one fails; a machine without one (macOS, Alpine, Git Bash) skips with a note, so the pre-push hook
