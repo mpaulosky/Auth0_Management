@@ -73,9 +73,11 @@ has_line() {
   [[ $'\n'"$2"$'\n' == *$'\n'"$1"$'\n'* ]]
 }
 
-# A mktemp that succeeds but names a folder that doesn't exist, so the suite's cd -P step is the one that fails.
+# A mktemp that succeeds but names a folder that doesn't exist, so the suite's cd -P step is the one that fails. It works the
+# folder out from its own path at run time, so WORK (under TMPDIR, which could hold "$(...)") is never written into the script.
 mkdir -p "$WORK/bin"
-printf '#!/bin/sh\necho "%s/no-such-dir"\n' "$WORK" > "$WORK/bin/mktemp"
+# shellcheck disable=SC2016 # The $ signs are the stub's own, expanded when it runs.
+printf '#!/bin/sh\nprintf "%%s\\n" "$(dirname -- "$0")/../no-such-dir"\n' > "$WORK/bin/mktemp"
 chmod +x "$WORK/bin/mktemp"
 
 for suite in "${SUITES[@]}"; do
