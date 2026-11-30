@@ -53,7 +53,9 @@ jobs:
       # The action measures every *.csproj and *.vbproj under dir, and has no
       # input to skip any. The parity fixtures hold deliberately invalid ones,
       # which crash it (#111), and nothing in this job reads them. So only the
-      # solution's projects are left: CodeMetricsTests checks that.
+      # solution's projects are left: CodeMetricsTests checks that by running
+      # this job's steps before the action (bash -e -u, a cleared environment)
+      # on a scratch copy of the project files. Keep them plain run: steps.
       - name: Remove the parity fixtures
         run: |
           set -euo pipefail

@@ -8,14 +8,16 @@ namespace Baseline.Tests;
 
 // Issue #111: code-metrics' action measures every *.csproj and *.vbproj under its dir, and the parity fixtures under .github/scripts/parity
 // hold deliberately invalid ones, which crashed its first run. The tests walk build's steps up to the action on an empty folder, as the
-// runner would: each actions/checkout writes the repository's tracked project files, and each run: step runs with bash -e. Then they list
-// what the action would find. That has to be the solution's projects, no more: a fixture measured again, wherever it's added, fails here.
-// Where the walk can't tell what a step does, it fails, or reads the step in the way that keeps the fixtures (#119's review, Mal).
+// runner would: each actions/checkout writes the repository's tracked project files, and every run: step runs with bash -e in a cleared
+// environment. Then they list what the action would find. That has to be the solution's projects, no more: a fixture measured again,
+// wherever it's added, fails here. A step the walk can't be sure of (if:, continue-on-error: or an expression in env:) still runs, and
+// must leave the files as they were; anything else the walk can't model fails it (#119's reviews, Mal).
 public partial class CodeMetricsTests
 {
 	const string ActionPrefix = "dotnet/samples/github-actions/DotNet.GitHubAction@";
 	const string CheckoutPrefix = "actions/checkout@";
 	const string RemovalStep = "Remove the parity fixtures";
+	const string RemovalLine = "rm -rf -- .github/scripts/parity";
 
 	[Fact]
 	public void Build_MeasuresOnlyTheSolutionsProjects() => Assert.Equal(SolutionProjects(), Measured(Workflow(), TrackedProjects()));
@@ -47,12 +49,18 @@ public partial class CodeMetricsTests
 		Assert.Contains(Measured(root, TrackedProjects()), FromParity);
 	}
 
+	// A removal through $GITHUB_WORKSPACE removes the walk folder's fixtures, as it removes the checkout's on the runner, and never the
+	// test host's: the walk sets GITHUB_WORKSPACE to its own folder.
+	[Fact]
+	public void Measured_ARemovalThroughGitHubWorkspace_RemovesTheFixtures() =>
+			Assert.Equal(SolutionProjects(), Measured(Mutated("removal through GITHUB_WORKSPACE"), TrackedProjects()));
+
 	// Workflow edits that bring #111 back, each made on the real code-metrics.yml. They leave the fixtures in place, and the walk sees it.
 	[Theory]
 	[InlineData("removal above checkout")]
-	[InlineData("removal with if: false")]
-	[InlineData("removal with continue-on-error")]
 	[InlineData("second checkout after removal")]
+	[InlineData("removal gated on a step env")]
+	[InlineData("removal skipped under CI")]
 	public void Measured_AnEditThatKeepsTheFixtures_FindsThem(string mutant) => Assert.Contains(Measured(Mutated(mutant), TrackedProjects()), FromParity);
 
 	// Edits the walk can't model: it fails, naming what it can't read.
@@ -61,15 +69,58 @@ public partial class CodeMetricsTests
 	[InlineData("removal with shell: pwsh", "shell")]
 	[InlineData("defaults on build", "defaults")]
 	[InlineData("defaults on the workflow", "defaults")]
+	[InlineData("env on build", "env:")]
+	[InlineData("env on the workflow", "env:")]
 	[InlineData("cache step before the action", "actions/cache@")]
 	[InlineData("checkout with a path", "path")]
 	[InlineData("dir from an expression", "dir")]
+	[InlineData("removal with if: false", "if:")]
+	[InlineData("removal with continue-on-error", "continue-on-error:")]
+	[InlineData("removal with an expression in env", "env:")]
+	[InlineData("re-add with if: always()", "if:")]
+	[InlineData("git checkout re-add with continue-on-error", "'Put the fixtures back' failed")]
+	[InlineData("a step reading an unset variable", "'Read RUNNER_TEMP' failed")]
+	[InlineData("sudo before the action", "'Root step' runs sudo")]
+	[InlineData("a step setting GITHUB_ENV", "'Set KEEP' writes GITHUB_ENV")]
 	public void Measured_AnEditItCantModel_Fails(string mutant, string named)
 	{
 		var root = Mutated(mutant);
 
 		var failure = Assert.ThrowsAny<Exception>(() => Measured(root, TrackedProjects()));
 		Assert.Contains(named, failure.Message, StringComparison.Ordinal);
+	}
+
+	// A step's environment holds only the variables the walk sets and its own env:, so what it reads (CI, GITHUB_WORKSPACE, HOME, the
+	// runner's files) is the same on a dev machine and in CI, and none of it points into the test host's checkout. This matches the
+	// runner for those variables; it isn't a boundary, and a step could still read the test host's environment from /proc.
+	[Fact]
+	public void Bash_GivesAStepOnlyTheWalksEnvironment()
+	{
+		var folder = Directory.CreateTempSubdirectory("code-metrics.").FullName;
+		try
+		{
+			var output = Bash(folder, "env -0", new() { ["STEP_VALUE"] = "from the step" }, "env");
+			var seen = output.Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(pair => pair.Split('=', 2))
+					.ToDictionary(pair => pair[0], pair => pair.Length > 1 ? pair[1] : "");
+			string[] allowed = ["PATH", "HOME", "GITHUB_WORKSPACE", "CI", "GITHUB_ACTIONS", "GIT_CEILING_DIRECTORIES", .. RunnerFiles, "STEP_VALUE",
+				"PWD", "SHLVL", "OLDPWD", "_"];
+
+			Assert.Empty(seen.Keys.Except(allowed));
+			Assert.Equal(folder, seen["GITHUB_WORKSPACE"]);
+			Assert.Equal("true", seen["CI"]);
+			Assert.Equal("true", seen["GITHUB_ACTIONS"]);
+			Assert.Equal(Path.GetDirectoryName(folder), seen["GIT_CEILING_DIRECTORIES"]);
+			Assert.Equal("from the step", seen["STEP_VALUE"]);
+			foreach (var key in RunnerFiles.Append("HOME"))
+			{
+				Assert.False(seen[key].StartsWith(folder, StringComparison.Ordinal), $"{key} is inside the walk folder");
+				Assert.False(Path.Exists(seen[key]), $"Bash left its {key} behind");
+			}
+		}
+		finally
+		{
+			Directory.Delete(folder, true);
+		}
 	}
 
 	static bool FromParity(string path) => path.StartsWith(".github/scripts/parity/", StringComparison.Ordinal);
@@ -87,6 +138,9 @@ public partial class CodeMetricsTests
 		var action = Assert.Single(list, step => Text(step, "uses").StartsWith(ActionPrefix, StringComparison.Ordinal));
 		var at = steps.Children.IndexOf(removal);
 		Assert.True(steps.Children.IndexOf(checkout) < at && at < steps.Children.IndexOf(action), "the removal step isn't between checkout and the action");
+		var line = Text(removal, "run");
+		Assert.Contains(RemovalLine, line, StringComparison.Ordinal);
+		void Rewrite(string replacement) => removal.Children[new YamlScalarNode("run")] = Scalar(line.Replace(RemovalLine, replacement, StringComparison.Ordinal));
 		switch (mutant)
 		{
 			case "removal above checkout":
@@ -114,6 +168,12 @@ public partial class CodeMetricsTests
 			case "defaults on the workflow":
 				root.Add("defaults", Map(("run", Map(("working-directory", Scalar("src"))))));
 				break;
+			case "env on build":
+				build.Add("env", Map(("KEEP", Scalar("1"))));
+				break;
+			case "env on the workflow":
+				root.Add("env", Map(("KEEP", Scalar("1"))));
+				break;
 			case "cache step before the action":
 				steps.Children.Insert(at + 1, Map(("uses", Scalar("actions/cache@v5")), ("with", Map(("path", Scalar("x")), ("key", Scalar("y"))))));
 				break;
@@ -124,6 +184,38 @@ public partial class CodeMetricsTests
 				var with = Assert.IsType<YamlMappingNode>(Child(action, "with"));
 				Assert.Equal("${{ './' }}", Text(with, "dir"));
 				with.Children[new YamlScalarNode("dir")] = Scalar("${{ github.workspace }}");
+				break;
+			case "removal with an expression in env":
+				removal.Add("env", Map(("X", Scalar("${{ github.ref }}"))));
+				break;
+			case "re-add with if: always()":
+				steps.Children.Insert(at + 1, Map(("name", Scalar("Put the fixtures back")), ("if", Scalar("always()")),
+						("run", Scalar("mkdir -p .github/scripts/parity/x && touch .github/scripts/parity/x/X.csproj"))));
+				break;
+			case "git checkout re-add with continue-on-error":
+				steps.Children.Insert(at + 1, Map(("name", Scalar("Put the fixtures back")), ("continue-on-error", Scalar("true")),
+						("run", Scalar("git checkout -- .github/scripts/parity"))));
+				break;
+			case "removal gated on a step env":
+				removal.Add("env", Map(("KEEP", Scalar("1"))));
+				Rewrite("if [ -z \"${KEEP:-}\" ]; then rm -rf -- .github/scripts/parity; fi");
+				break;
+			case "removal skipped under CI":
+				Rewrite("if [ \"${CI:-}\" != true ]; then rm -rf -- .github/scripts/parity; fi");
+				break;
+			// The walk runs bash -u, so an unset variable fails the step before it can turn a path into "/" (River). Only echo it: a
+			// mutant never removes, moves or redirects through an unset variable.
+			case "a step reading an unset variable":
+				steps.Children.Insert(at + 1, Map(("name", Scalar("Read RUNNER_TEMP")), ("run", Scalar("echo \"$RUNNER_TEMP\""))));
+				break;
+			case "sudo before the action":
+				steps.Children.Insert(at + 1, Map(("name", Scalar("Root step")), ("run", Scalar("sudo --version"))));
+				break;
+			case "a step setting GITHUB_ENV":
+				steps.Children.Insert(at, Map(("name", Scalar("Set KEEP")), ("run", Scalar("echo KEEP=1 >> \"$GITHUB_ENV\""))));
+				break;
+			case "removal through GITHUB_WORKSPACE":
+				Rewrite("rm -rf -- \"$GITHUB_WORKSPACE/.github/scripts/parity\"");
 				break;
 			default:
 				Assert.Fail($"no mutant named {mutant}");
@@ -164,19 +256,25 @@ public partial class CodeMetricsTests
 	}
 
 	// The project files the action finds after build's steps before it. The walk starts on an empty folder, and where it can't tell what a
-	// step does it fails, or takes the reading that keeps the fixtures:
+	// step does it fails:
+	// - env: or defaults: on the workflow or on build fails it, since the walk gives a step only its own env:.
 	// - actions/checkout writes the project files, and again at each later checkout, putting back any a step removed. It may take only
 	//   persist-credentials: path, sparse-checkout and the rest change what it writes.
 	// - any other uses: step fails the walk, since it can't say what that step does.
-	// - defaults: on the workflow or on build, or a step with shell: or working-directory:, fails it: the walk runs bash -e at the root.
-	// - a run: step with if: or continue-on-error: is skipped, since the walk can't evaluate the expression or know the step succeeded.
-	//   ("Print manual run reason" has an if:, so an if: can't fail the walk.)
+	// - a step with shell: or working-directory: fails it: the walk runs bash at the root.
+	// - every run: step runs, and must exit 0, even under continue-on-error: the walk can't know what a failed step did on the runner.
+	//   It runs with bash -e -u -o pipefail in the environment Bash gives it, below, plus the step's env: values as written, an
+	//   expression as its raw text. A step that runs sudo, or writes GITHUB_ENV or GITHUB_PATH, fails the walk.
+	// - a step the walk can't be sure of, one with if:, continue-on-error: or an expression in env:, must leave every file and folder
+	//   as it found them. ("Print manual run reason" has an if: and an expression in env:, and only echoes.)
 	// Then the action's dir, written as is or as a quoted string in an expression, is globbed for **/*.csproj and **/*.vbproj.
+	// Accepted residual: a step that branches on a runner variable the walk doesn't set (RUNNER_OS, GITHUB_REF, ...) can still act
+	// differently on the runner. The walk guards against an accidental regression; a reviewer reads a deliberate one in the diff.
 	static SortedSet<string> Measured(YamlMappingNode root, IEnumerable<string> projects)
 	{
 		var build = Job(root);
-		if (Child(root, "defaults") is not null || Child(build, "defaults") is not null)
-			Assert.Fail("code-metrics.yml sets defaults on the workflow or on build, which the walk doesn't model");
+		foreach (var key in new[] { "env", "defaults" }.Where(key => Child(root, key) is not null || Child(build, key) is not null))
+			Assert.Fail($"code-metrics.yml sets {key}: on the workflow or on build, which the walk doesn't model");
 		var steps = BuildSteps(root).Children.Cast<YamlMappingNode>().ToList();
 		var action = steps.FindIndex(step => Text(step, "uses").StartsWith(ActionPrefix, StringComparison.Ordinal));
 		Assert.True(action >= 0, "build has no dotnet/samples metrics step");
@@ -204,10 +302,19 @@ public partial class CodeMetricsTests
 					Assert.Fail($"step '{name}' runs {uses} before the metrics action, and the walk can't say what it does");
 				foreach (var key in new[] { "shell", "working-directory" }.Where(key => Child(step, key) is not null))
 					Assert.Fail($"step '{name}' sets {key}, and the walk runs bash -e at the root");
-				if (Child(step, "if") is not null || Child(step, "continue-on-error") is not null)
+				if (Text(step, "run") is not { Length: > 0 } run)
 					continue;
-				if (Text(step, "run") is { Length: > 0 } run)
-					Bash(folder, run);
+
+				var env = Child(step, "env") is YamlMappingNode map
+						? map.Children.ToDictionary(pair => ((YamlScalarNode)pair.Key).Value!, pair => pair.Value is YamlScalarNode value ? value.Value ?? "" : "")
+						: [];
+				var unsure = new[] { "if", "continue-on-error" }.Where(key => Child(step, key) is not null).Select(key => $"{key}:").ToList();
+				if (env.Values.Any(value => value.Contains("${{", StringComparison.Ordinal)))
+					unsure.Add("env: with an expression");
+				var before = Entries(folder);
+				Bash(folder, run, env, name);
+				if (unsure.Count > 0 && !before.SetEquals(Entries(folder)))
+					Assert.Fail($"step '{name}' changed the files, and has {string.Join(", ", unsure)}, so the walk can't tell what it does on the runner");
 			}
 
 			var dir = Literal(Text(Child(steps[action], "with"), "dir"));
@@ -223,21 +330,67 @@ public partial class CodeMetricsTests
 		}
 	}
 
-	static void Bash(string folder, string script)
+	// Every file and folder under the walk folder.
+	static HashSet<string> Entries(string folder) => [.. Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories)];
+
+	// The runner's command files, each an empty file of the step's own, outside the walk folder. RUNNER_TEMP is left unset on purpose: a
+	// step that reads it fails under -u, and so shows a gap in the walk rather than using a made-up folder.
+	static readonly string[] RunnerFiles = ["GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_PATH", "GITHUB_STEP_SUMMARY", "GITHUB_STATE"];
+
+	// Runs a step's script with bash -e -u -o pipefail in the walk folder, and returns what it prints. -u fails a step on an unset
+	// variable, so "$UNSET/"* can't become "/"* (River). The environment is cleared, then holds only PATH (the host's, so bash and git
+	// resolve), a HOME of its own and the runner's command files (RunnerFiles), both outside the walk folder and deleted afterwards,
+	// GITHUB_WORKSPACE (the walk folder), CI and GITHUB_ACTIONS as the runner sets them, GIT_CEILING_DIRECTORIES (the walk folder's
+	// parent, so git finds no enclosing repository), and the step's own env:. That matches the runner for the variables the walk sets; it
+	// isn't a boundary, since a step could still read the test host's environment from /proc.
+	// The step fails the walk, naming it, if it runs sudo, exits non-zero, or writes GITHUB_ENV or GITHUB_PATH, which would change later
+	// steps on the runner in a way the walk doesn't model.
+	static string Bash(string folder, string script, Dictionary<string, string> env, string name)
 	{
-		var start = new ProcessStartInfo("bash", ["--noprofile", "--norc", "-e", "-c", script])
+		if (Sudo().IsMatch(script))
+			Assert.Fail($"step '{name}' runs sudo, which the walk won't run");
+		var runner = Directory.CreateTempSubdirectory("code-metrics-runner.").FullName;
+		try
 		{
-			WorkingDirectory = folder,
-			RedirectStandardOutput = true,
-			RedirectStandardError = true,
-			UseShellExecute = false,
-		};
-		using var bash = Process.Start(start)!;
-		var error = bash.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-		bash.StandardOutput.ReadToEnd();
-		bash.WaitForExit();
-		Assert.True(bash.ExitCode == 0, $"a step before the metrics action failed: {error.Result}");
+			var start = new ProcessStartInfo("bash", ["--noprofile", "--norc", "-e", "-u", "-o", "pipefail", "-c", script])
+			{
+				WorkingDirectory = folder,
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				UseShellExecute = false,
+			};
+			var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+			start.Environment.Clear();
+			start.Environment["PATH"] = path;
+			start.Environment["HOME"] = Directory.CreateDirectory(Path.Join(runner, "home")).FullName;
+			foreach (var file in RunnerFiles)
+			{
+				start.Environment[file] = Path.Join(runner, file);
+				File.WriteAllText(Path.Join(runner, file), "");
+			}
+			start.Environment["GITHUB_WORKSPACE"] = folder;
+			start.Environment["CI"] = "true";
+			start.Environment["GITHUB_ACTIONS"] = "true";
+			start.Environment["GIT_CEILING_DIRECTORIES"] = Path.GetDirectoryName(folder);
+			foreach (var (key, value) in env)
+				start.Environment[key] = value;
+			using var bash = Process.Start(start)!;
+			var error = bash.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+			var output = bash.StandardOutput.ReadToEnd();
+			bash.WaitForExit();
+			Assert.True(bash.ExitCode == 0, $"step '{name}' failed in the walk (exit {bash.ExitCode}): {error.Result}");
+			foreach (var file in new[] { "GITHUB_ENV", "GITHUB_PATH" }.Where(file => File.Exists(Path.Join(runner, file)) && new FileInfo(Path.Join(runner, file)).Length > 0))
+				Assert.Fail($"step '{name}' writes {file}, which changes later steps in a way the walk doesn't model");
+			return output;
+		}
+		finally
+		{
+			Directory.Delete(runner, true);
+		}
 	}
+
+	[GeneratedRegex(@"(?<![\w-])sudo(?![\w-])")]
+	private static partial Regex Sudo();
 
 	// dir as the action gets it: written as is, or as a quoted string in an expression, ${{ './' }}.
 	static string Literal(string value) => QuotedExpression().Match(value) is { Success: true } match ? match.Groups["text"].Value : value;
