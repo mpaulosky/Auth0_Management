@@ -49,6 +49,40 @@ public sealed partial class ReleasePostTests
 	public void TidyLines_LineStartHash_IsEscapedUnlessAHeading(string text, string expected) =>
 			Assert.Equal(expected, ReleasePost.TidyLines(text));
 
+	[Theory]
+	// A code span's text is left alone: a backslash in it is literal and its spaces are its text, so neither the "#" escape nor the
+	// whitespace rules can touch it. A span that crosses a line break is joined onto one line, which renders the same (CommonMark reads
+	// the line ending as a space, and the next line's container markers and indentation as not the span's), so no line starts or ends
+	// inside one.
+	[InlineData("Use `foo\n#bar` here.", "Use `foo #bar` here.")]
+	[InlineData("Use `a     \nb` here.", "Use `a      b` here.")]
+	[InlineData("Use `a \n#b` here.", "Use `a  #b` here.")]
+	[InlineData("Use ``x`\n#y`` here.", "Use ``x` #y`` here.")]
+	[InlineData("Use ```a\n##b``` here.", "Use ```a ##b``` here.")]
+	[InlineData("Use `a ``\n#b` here.", "Use `a `` #b` here.")]
+	[InlineData("Use ``a\n#b\n  #c `` here.", "Use ``a #b #c `` here.")]
+	[InlineData("> Use `foo\n> #bar` here.", "> Use `foo #bar` here.")]
+	[InlineData("- Use `foo   \n  #bar` here.", "- Use `foo    #bar` here.")]
+	// A code span on one line keeps its text too, a tab included: only the tabs outside it become entities.
+	[InlineData("`#x  `", "`#x  `")]
+	[InlineData("`a\tb` c\td", "`a\tb` c&#9;d")]
+	[InlineData("-\t`a\tb` c\td", "-   `a\tb` c&#9;d")]
+	// A backtick that no run closes opens no span, so the next line's "#" is text and is escaped.
+	[InlineData("Use `foo\n#bar here", "Use `foo\n\\#bar here")]
+	[InlineData("Use ``foo\n#bar` here", "Use ``foo\n\\#bar` here")]
+	// A "``" that no "``" closes is text, so the "`" after it opens the span instead.
+	[InlineData("Use ``foo`\n#bar` here", "Use ``foo` #bar` here")]
+	public void TidyLines_CodeSpan_IsLeftAsItRenders(string text, string expected) =>
+			Assert.Equal(expected, ReleasePost.TidyLines(text));
+
+	[Fact]
+	public void RenderPost_MultiLineCodeSpanWithATab_WritesItAsCodeHtml()
+	{
+		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = "Run `a\tb\nc` now." }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
+		Assert.Contains("Run <code>a&#9;b c</code> now.", post);
+		Assert.DoesNotContain('\t', post);
+	}
+
 	[Fact]
 	public void TidyLines_FencedCode_IsLeftAsWritten()
 	{
@@ -94,7 +128,8 @@ public sealed partial class ReleasePostTests
 	// becomes <code>, which MD033 counts. None can change without changing what renders.
 	const string LintBreakingBody =
 			"Line with trailing   \nspaces and one \n\nText\twith a tab.\n\n#20 starts this line.\n\n#no closed#\n\n"
-			+ "##  Two spaces\n\ntext\n\n## Closed ##\n\ntext\n\n# Closed  two  #\n\ntext\n\nSetext ##\n---\n\ntext";
+			+ "##  Two spaces\n\ntext\n\n## Closed ##\n\ntext\n\n# Closed  two  #\n\ntext\n\nSetext ##\n---\n\ntext\n\n"
+			+ "Use `a     \nb` here.\n\nUse ``foo`\n#bar`` here.";
 
 	[Fact]
 	public async Task RenderPost_LintBreakingPrText_PassesMarkdownlint()
