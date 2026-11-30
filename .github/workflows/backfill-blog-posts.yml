@@ -91,11 +91,19 @@ jobs:
 
       # check-blog-posts.sh, one of the checks Lint Markdown's required markdownlint job runs on the backfill PR, runs here
       # before the push. A post that failed it would hold the PR, since each run rebuilds the branch and wipes a hand-fix. A
-      # failing post fails this run instead, and nothing is pushed. That job's markdownlint-cli2 check doesn't run here;
-      # issue #43 covers it.
+      # failing post fails this run instead, and nothing is pushed. The next step runs that job's other check.
       - name: Check the blog posts
         if: steps.docs.outputs.docs_changed == 'true'
         run: bash .github/ci/check-blog-posts.sh
+
+      # Lint Markdown's markdownlint check itself: the same action at the same SHA, over the same globs, under
+      # .markdownlint-cli2.jsonc, so it fails on whatever would fail the backfill PR (#43). That config ignores docs/blogs/**,
+      # so it guards the README.md and docs/README.md tables this job rewrites; check-blog-posts.sh above guards the posts.
+      - name: Lint the Markdown
+        if: steps.docs.outputs.docs_changed == 'true'
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
+        with:
+          globs: "**/*.md"
 
       - name: Open or update the backfill PR
         if: steps.docs.outputs.docs_changed == 'true'
