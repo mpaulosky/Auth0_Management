@@ -271,30 +271,59 @@ expect_fail "the old gate checks' name still fails" \
 
 expect_fail "a root without docs/blogs fails" "$TMP/nowhere" docs/blogs
 
-# A perl or grep that fails fails the post, rather than reading as a post with no links or ADR paths. Each shim fails
-# one command, named by <tool> and an argument that matches <glob>, and passes every other call to the real one; the
-# case must exit 1 and print its own message, so a shim that breaks something else can't pass it.
+# A perl, grep or sort that fails fails the post, rather than reading as a post with no links or ADR paths. Each shim
+# fails one command, named by <tool> and an argument that matches <glob>, and passes every other call to the real one;
+# the case must exit 1 and print its own message, so a shim that breaks something else can't pass it. The closing
+# error then blames the tool, not the post: it says to rerun the job, and doesn't say to reword the post.
 SHIMMED="$(site shimmed 'See [ADR 0004](../adr/0004-a-record.md) and docs/adr/0004-a-record.md.')"
-# expect_shim_fail <name> <tool> <glob> <text the output must name>
-expect_shim_fail() {
-  local name="$1" tool="$2" glob="$3" text="$4" shim="$TMP/shim-$2"
+# run_shimmed <tool> <glob> <status>: the script on SHIMMED, with <tool> exiting <status> on an argument matching <glob>.
+run_shimmed() {
+  local tool="$1" glob="$2" status="$3" shim="$TMP/shim-$1"
   rm -rf "$shim" && mkdir -p "$shim"
   # shellcheck disable=SC2016 # the shim's own $arg and $@, written as they are
-  printf '#!/usr/bin/env bash\nfor arg; do [[ "$arg" == %s ]] && exit 2; done\nexec %q "$@"\n' "$glob" "$(type -P "$tool")" \
-    > "$shim/$tool"
+  printf '#!/usr/bin/env bash\nfor arg; do [[ "$arg" == %s ]] && exit %d; done\nexec %q "$@"\n' "$glob" "$status" \
+    "$(type -P "$tool")" > "$shim/$tool"
   chmod +x "$shim/$tool"
   OUTPUT="$(cd "$TMP" && PATH="$shim:$PATH" bash "$SCRIPT" "$SHIMMED" 2>&1)"
   STATUS=$?
-  if [[ $STATUS -eq 1 && "$OUTPUT" == *"$text"* ]]; then
+}
+TOOL_FAILED="A tool failed reading a blog post"
+# expect_shim_fail <name> <tool> <glob> <text the output must name>
+expect_shim_fail() {
+  local name="$1" text="$4"
+  run_shimmed "$2" "$3" 2
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"$text"* && "$OUTPUT" == *"$TOOL_FAILED"* && "$OUTPUT" != *"Reword it"* ]]; then
     pass "$name"
   else
-    fail "$name" "exit $STATUS, want 1 and the output naming $text"
+    fail "$name" "exit $STATUS, want 1, the output naming $text and the tool-failure closing error, and no Reword it"
   fi
 }
 expect_shim_fail "a grep that fails reading a post's links fails the post" grep -ozP "grep failed reading its links"
+# prose() is the only perl call whose script holds "sub flush", and only its guard prints "perl failed reading its
+# prose", so this case passing proves the shim hit prose().
 expect_shim_fail "a perl that fails reading a post's prose fails the post" perl '*"sub flush"*' "perl failed reading its prose"
 expect_shim_fail "a grep that fails reading a post's ADR paths fails the post" grep '*"docs/adr/\K"*' \
   "grep failed reading its ADR paths"
+expect_shim_fail "a sort that fails reading a post's ADR paths fails the post" sort -u "sort failed reading its ADR paths"
+# A find that fails ends the run before any post is read, as there's no list to read them from.
+run_shimmed find '*' 1
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"Couldn't list the posts"* ]]; then
+  pass "a find that fails listing the posts fails the check"
+else
+  fail "a find that fails listing the posts fails the check" "exit $STATUS, want 1 and the output naming Couldn't list the posts"
+fi
+
+# A post's name is read whole, even with a line break in it, so its bad link is reported once, under its own name.
+NEWLINE_SITE="$(site newline-name 'A clean post.')"
+printf '# A post\n\nSee [x](missing.md).\n' > "$NEWLINE_SITE/docs/blogs/2026-01-02-pr-2-a"$'\n'"b.md"
+run "$NEWLINE_SITE"
+unresolved="$(grep -c "doesn't resolve" <<< "$OUTPUT")"
+if [[ $STATUS -eq 1 && $unresolved -eq 1 ]]; then
+  pass "a post with a line break in its name has its bad link reported once"
+else
+  fail "a post with a line break in its name has its bad link reported once" \
+    "exit $STATUS and $unresolved doesn't-resolve lines, want 1 and 1"
+fi
 
 # The repo itself: its own posts pass, and the required markdownlint job runs the check.
 run "$ROOT"
