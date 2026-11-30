@@ -83,7 +83,7 @@ public sealed class SecurityAuditTests : IDisposable
 					{"id":28320511,"name":"main-rules","target":"branch","enforcement":"active","bypass_actors":[],"current_user_can_bypass":"never",
 					 "conditions":{"ref_name":{"exclude":[],"include":["~DEFAULT_BRANCH"]}},"rules":{{{Rules()}}}}
 					"""),
-			["actions/permissions"] = Ok("""{"enabled":true,"allowed_actions":"all","sha_pinning_required":false}"""),
+			["actions/permissions"] = Ok("""{"enabled":true,"allowed_actions":"all","sha_pinning_required":true}"""),
 			["actions/permissions/workflow"] = Ok("""{"default_workflow_permissions":"read","can_approve_pull_request_reviews":false}"""),
 			["actions/permissions/fork-pr-contributor-approval"] = Ok("""{"approval_policy":"first_time_contributors"}"""),
 			["keys?per_page=100"] = Ok("[]"),
@@ -486,18 +486,17 @@ public sealed class SecurityAuditTests : IDisposable
 		Assert.Empty(Findings(responses));
 	}
 
+	// The owner turned sha_pinning_required on (#10), so the baseline requires it and switching it off is a finding.
 	[Fact]
-	public void Audit_ShaPinningRequiredByTheBaselineSwitchedOff_IsAFinding()
-	{
-		var baseline = Baseline();
-		baseline["actions"]!["shaPinningRequired"] = true;
-		var responses = Clean();
-		responses["actions/permissions"] = Ok("""{"enabled":true,"allowed_actions":"all","sha_pinning_required":true}""");
-		Assert.Empty(SecurityAudit.Audit(new FakeAudit(responses), baseline).SelectMany(s => s.Findings));
+	public void Baseline_ShaPinning_IsRequiredAsOnOrigin() => Assert.True((bool)Baseline()["actions"]!["shaPinningRequired"]!);
 
+	[Fact]
+	public void Audit_ShaPinningSwitchedOff_IsAFinding()
+	{
+		var responses = Clean();
 		responses["actions/permissions"] = Ok("""{"enabled":true,"allowed_actions":"all","sha_pinning_required":false}""");
 
-		Assert.Contains(SecurityAudit.Audit(new FakeAudit(responses), baseline).SelectMany(s => s.Findings), f => f.Contains("sha_pinning_required", StringComparison.Ordinal));
+		Assert.Contains("sha_pinning_required", OnlyFinding(responses, "Actions permissions"));
 	}
 
 	[Fact]
