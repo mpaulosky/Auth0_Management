@@ -171,6 +171,9 @@ public sealed partial class ReleasePostTests
 	[InlineData("![img](src/a.png)", "![img](https://github.com/REPO/raw/main/src/a.png)")]
 	[InlineData("![a [b] c](src/a.png)", "![a [b] c](https://github.com/REPO/raw/main/src/a.png)")]
 	[InlineData("![`x`](src/a.png)", "![`x`](https://github.com/REPO/raw/main/src/a.png)")]
+	// An escaped bracket in the alt text neither opens nor closes (BracketPairs), so the "]" before "(" still pairs with the "[" after "!".
+	[InlineData("![a\\]b](src/a.png)", "![a\\]b](https://github.com/REPO/raw/main/src/a.png)")]
+	[InlineData("![a\\[b](src/a.png)", "![a\\[b](https://github.com/REPO/raw/main/src/a.png)")]
 	// An escaped "!" makes it a link, not an image.
 	[InlineData("\\![img](src/a.png)", "\\![img](https://github.com/REPO/blob/main/src/a.png)")]
 	// An angle-bracket destination: SanitizeMarkdown writes it bare, with a space as %20, before RepoLinks reads it.

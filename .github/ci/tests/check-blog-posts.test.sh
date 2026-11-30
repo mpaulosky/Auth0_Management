@@ -169,8 +169,9 @@ expect_fail "a reference definition in a quote with its destination on the next 
   "$(site definition-next-line-quote $'> See [A][q].\n>\n> [q]:\n> src/A.cs')" "(src/A.cs)"
 expect_pass "a reference definition with its destination on the next line that resolves passes" \
   "$(site definition-next-line-ok $'See [ADR 0004][r].\n\n[r]:\n  ../adr/0004-a-record.md \'t\'')"
+# The next paragraph is the path alone, so only the blank line prose() prints after each paragraph keeps it from reading as the destination.
 expect_pass "a \"[r]:\" line followed by a blank line reads no destination" \
-  "$(site definition-next-paragraph $'See [A][r].\n\n[r]:\n\nsrc/A.cs is text.')"
+  "$(site definition-next-paragraph $'See [A][r].\n\n[r]:\n\nsrc/A.cs')"
 
 # A reported target is printed with anything but letters, digits and ._/#- masked, so it can't move the cursor, colour the log or
 # write over a line: the PR text it came from is anyone's.
