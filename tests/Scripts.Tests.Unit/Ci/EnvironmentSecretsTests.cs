@@ -316,6 +316,10 @@ public partial class EnvironmentSecretsTests
 		Assert.Empty(Secrets(build));
 		Assert.Equal("false", Text(Child(checkout, "with"), "persist-credentials"));
 		Assert.Contains(Steps(build), step => Uses(step).StartsWith("dotnet/samples/", StringComparison.Ordinal));
+
+		// "Re-run all jobs" re-runs build in the same run, and upload-artifact fails on a name that run already holds unless it overwrites.
+		var upload = Assert.Single(Steps(build), step => Text(step, "name") == "Upload CODE_METRICS.md");
+		Assert.Equal("true", Text(Child(upload, "with"), "overwrite"));
 	}
 
 	[Fact]
