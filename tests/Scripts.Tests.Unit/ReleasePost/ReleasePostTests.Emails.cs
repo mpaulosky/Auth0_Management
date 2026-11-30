@@ -78,6 +78,28 @@ public sealed partial class ReleasePostTests
 		Assert.DoesNotContain("someone", output);
 	}
 
+	// An address that ends where a non-ASCII letter starts (请, é, の): a \b after its domain wouldn't end it there, since .NET's \b and git's
+	// in a UTF-8 locale count those letters as word characters, so the address would be published. It's redacted, letter kept.
+	[Theory]
+	[InlineData("请联系")]
+	[InlineData("é")]
+	[InlineData("の")]
+	public void Run_SummaryHoldsAnAddressFollowedByANonAsciiLetter_RedactsIt(string letters)
+	{
+		MakeRepo(tmp);
+		CopyEmailPin(tmp);
+
+		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf($"Mail {Outside}{letters} for access."));
+		var post = PostText(tmp);
+		var index = Read(Path.Join(tmp, "docs", "index.html"));
+
+		Assert.Contains($"Mail {ReleasePost.RemovedEmail}{letters} for access.", SummarySection(post));
+		Assert.DoesNotContain("someone", post);
+		Assert.DoesNotContain("someone", index);
+		Assert.Contains(ReleasePost.RemovedEmail, index);
+		Assert.Contains("::notice::Replaced 1 email address in the AI summary.", output);
+	}
+
 	[Fact]
 	public void Run_SummaryHoldsOnlyAllowedAddresses_KeepsThemAndLogsNothing()
 	{

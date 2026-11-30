@@ -431,6 +431,21 @@ emails() {
     planted "$scratch/${address//[@.+]/-}" pin_email docs/notes.md "Contact $address."
     result "pin_email passes on $address" $?
   done
+  # An address that ends where a non-ASCII letter starts fails in every locale: under a UTF-8 one git grep -P turns on
+  # Unicode word characters, so a \b after the domain wouldn't end it there. The letters are written as their UTF-8 bytes
+  # (请, é, の), so the locale doesn't change what's planted. The ASCII endings behave as they did with \b.
+  local locale ending name
+  for locale in C C.UTF-8; do
+    for ending in $'\xe8\xaf\xb7' $'\xc3\xa9' $'\xe3\x81\xae' -x " x"; do
+      name="$locale-$(printf '%s' "$ending" | od -An -tx1 | tr -d ' \n')"
+      LC_ALL="$locale" planted "$scratch/$name" pin_email docs/notes.md "Contact someone@gmail.com${ending}."
+      result "pin_email fails on an address followed by \"$ending\" under LC_ALL=$locale" "$((! $?))"
+    done
+    for ending in _x 1; do
+      LC_ALL="$locale" planted "$scratch/$locale-$ending" pin_email docs/notes.md "Contact someone@gmail.com${ending}."
+      result "pin_email passes on an address followed by \"$ending\" under LC_ALL=$locale" $?
+    done
+  done
   rm -rf "$scratch"
 }
 emails
