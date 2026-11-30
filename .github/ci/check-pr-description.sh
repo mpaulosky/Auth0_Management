@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Checks a PR's title, description and commit subjects, which the release workflow copies into the PR's blog post, while
-# the PR is open: that they name nothing config-pins.test.sh forbids, and that each docs/adr/ path they name is a
-# record, and that each relative ADR link they write in code resolves from docs/blogs/. A post that fails those checks
-# fails its blog PR, or main's AdrLinkTests, after the PR has merged, when its text can't be fixed in review (#51). The
-# relative links in prose aren't checked here: ReleasePost.RepoLinks rewrites them so they resolve from docs/blogs/.
+# the PR is open: that they name nothing config-pins.test.sh forbids, that each docs/adr/ path they name is a record,
+# that they hold no repo-relative ADR link, and that any other relative ADR link resolves from docs/blogs/. A post that
+# fails those checks fails its blog PR, or main's AdrLinkTests, after the PR has merged, when its text can't be fixed in
+# review (#51).
 # The PR Description workflow's "PR description" job runs this on every PR; no PR is exempt.
 # Usage: PR_NUMBER=<n> PR_TITLE=<title> PR_BODY=<description> PR_COMMITS=<subjects, one per line> \
 #          bash .github/ci/check-pr-description.sh [<root>]
@@ -51,35 +51,36 @@ for part in "$scratch"/docs/blogs/*.md; do
   done < <(grep -oP 'docs/adr/\K\d{4}-[A-Za-z0-9.-]+?\.md' -- "$part" | sort -u)
 done
 
-# The ADR links in code: RepoLinks leaves code as written, and AdrLinkTests.MarkdownFiles_RelativeAdrLinks_
-# ResolveFromTheLinkingFile reads the post with its code, so each relative link to an adr/ record (its
-# RelativeAdrLinkPattern) a part writes in code must resolve from docs/blogs/ as written. Code is what
-# check-blog-posts.sh --prose drops, as it reads the post: a code span, one that wraps over lines, a fence or indented
-# code. A link is in code when a part writes it more often than its prose does, or when it sits on a line indented 4 or
-# more columns (a tab is 4) once its leading quote markers (>) and list markers (-, +, *, 1. or 1)), each with up to 3
-# spaces before it and one after, are stripped. prose() reads such a line as prose when it follows a heading, a quote
-# line with text or a list marker, but CommonMark can read it as indented code there (a list item whose content opens 5
-# or more columns past its marker), which the post fences. So any such line fails, which fails some prose too (a
-# 4-column line that continues a paragraph): ../adr/ passes in both.
+# The repo-relative ADR links (Q45 A). RepoLinks rewrites a relative link in the post's prose so it resolves from
+# docs/blogs/, but leaves code as written, and AdrLinkTests.MarkdownFiles_RelativeAdrLinks_ResolveFromTheLinkingFile
+# reads the post with its code. What the post reads as code (spans, fences and indented code, inside lists and quotes)
+# can't be told reliably from the PR text, so the check doesn't try: any docs/adr/ path written from the repo root, with
+# or without a leading ./ or /, fails wherever it is, as an inline link, a reference definition, in angle brackets or
+# bare, in prose or in code. A docs/adr/ path inside a URL or another folder (https://github.com/.../docs/adr/,
+# ../docs/adr/) isn't one. The author links the ADR with its full GitHub URL or names it in words.
+relative='(?<![\w.:/~-])(?:\.?/)?\Kdocs/adr/[^\s)>"'"'"'`\]#]*'
+for part in "$scratch"/docs/blogs/*.md; do
+  while IFS= read -r target; do
+    echo "${part#"$scratch"/}: a repo-relative ADR link ($target), which the post may keep as written, where it doesn't resolve. Use the ADR's full GitHub URL or name it in words."
+    failed=1
+  done < <(grep -oP -- "$relative" "$part" | sed -E 's/[.,;:!?]+$//' | sort -u) # a bare path's closing punctuation isn't part of it
+done
+
+# Any other relative link to an adr/ record (AdrLinkTests' RelativeAdrLinkPattern), wherever it is, must resolve from
+# docs/blogs/ as written, where AdrLinkTests reads the post: ../adr/NNNN-*.md does, adr/ and ../docs/adr/ don't.
 link='\]\(\K(?:[A-Za-z0-9._-]+/)*\d{4}-[A-Za-z0-9.-]+?\.md(?=[)#])'
 for part in "$scratch"/docs/blogs/*.md; do
-  prose="$(bash "$HERE/check-blog-posts.sh" --prose "$part")" || exit 1
-  indented="$(perl -ne 's/^(?: {0,3}(?:>|[-+*]|\d{1,9}[.)])(?= |\t|$) ?)+//; print if /^(?: {4}| {0,3}\t)/' -- "$part")" || exit 1
   while IFS= read -r target; do
     [[ "$target" == adr/* || "$target" == */adr/* ]] || continue
+    [[ "$target" == docs/adr/* || "$target" == ./docs/adr/* ]] && continue # failed above
     [[ -f "$(realpath -m -- "$ROOT/docs/blogs/$target")" ]] && continue
-    written="$(grep -oP "$link" -- "$part" | grep -cxF -- "$target")"
-    read_as_prose="$(grep -oP "$link" <<< "$prose" | grep -cxF -- "$target")"
-    on_indented_line="$(grep -oP "$link" <<< "$indented" | grep -cxF -- "$target")"
-    if ((written > read_as_prose || on_indented_line > 0)); then
-      echo "${part#"$scratch"/}: the link ($target) is in code, which the post keeps as written, and doesn't resolve from docs/blogs/"
-      failed=1
-    fi
+    echo "${part#"$scratch"/}: the link ($target) doesn't resolve from docs/blogs/, where the post's links are read"
+    failed=1
   done < <(grep -oP "$link" -- "$part" | sort -u)
 done
 
 if ((failed)); then
-  echo "::error::The PR's text fails the checks above, and its release blog post would copy it. Reword the title, the description or the commit, name the ADR record in full, or write a link in code from docs/blogs/ (../adr/NNNN-*.md)."
+  echo "::error::The PR's text fails the checks above, and its release blog post would copy it. Reword the title, the description or the commit: link an ADR with its full GitHub URL, or name it in words."
   exit 1
 fi
 echo "✅ The PR's title, description and commit subjects pass the config pins and name only ADR records that exist."

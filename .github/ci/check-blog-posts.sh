@@ -4,7 +4,6 @@
 # commits, and its blog PR is docs-only, so CI's build and tests skip it. Lint Markdown's markdownlint job, a required
 # check on every PR, runs this, so a bad post fails its own blog PR rather than reaching main.
 # Usage: bash .github/ci/check-blog-posts.sh [<root>]   (default <root>: this repo)
-#        bash .github/ci/check-blog-posts.sh --prose <file>   (prints <file> without its code, as the checks read it)
 # Checks <root>/docs/blogs/*.md. Exit 0 when every post passes, 1 when one fails or there's no <root>/docs/blogs.
 set -uo pipefail
 
@@ -20,8 +19,8 @@ set -uo pipefail
 # a fence, other indented code or the start. A 4-column line that continues a paragraph is prose. ReleasePost.RepoLinks
 # leaves indented code as written, as it reads it by CommonMark, which also finds it in a quote or after a heading with
 # no blank line, and this reads those as prose. A post holds neither, because ReleasePost fences every code block in the
-# PR text, but a PR description can: check-pr-description.sh fails a relative ADR link on any line indented 4 or more
-# columns, so this reading doesn't have to find them. A dropped span leaves a space, so the text either side of it
+# PR text, and check-pr-description.sh fails any repo-relative ADR link in a PR's text wherever it is, so this reading
+# doesn't have to find them. A dropped span leaves a space, so the text either side of it
 # can't join into a link that isn't there (x]`y`(z.md)).
 prose() {
   perl -ne '
@@ -41,12 +40,6 @@ prose() {
     END { flush() }
   ' -- "$1"
 }
-
-# --prose <file>: <file> as the checks below read it, without its code. check-pr-description.sh reads a PR's text so.
-if [[ "${1:-}" == --prose ]]; then
-  prose "${2:?--prose needs a file}"
-  exit
-fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${1:-$HERE/../..}" 2> /dev/null && pwd)" || ROOT="${1:-}"
