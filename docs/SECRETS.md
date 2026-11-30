@@ -1,0 +1,100 @@
+# Secrets
+
+The workflows' secrets live in GitHub environments, not at repository level (#52). An environment's deployment branches limit which refs can
+read its secrets, so a workflow on a branch or in a pull request can't reach a secret its ref isn't allowed. A job reads a secret only when it
+names the environment that holds it. `GITHUB_TOKEN` is the one exception: GitHub issues it to every job, and no environment can hold it.
+
+As of 2026-11-30, repository-level copies of `CLAUDE_CODE_OAUTH_TOKEN`, `RELEASE_PR_PAT` and `TEST_ENV` still exist. Merging #52's first
+pull request (#81) doesn't delete them. The owner deletes them only after its rollout's steps 2 to 4 pass: the merge's own release run on
+`push`, the first admitted `pull_request_target` run of pr-automerge's `merge-when-ready`, and reruns of Claude Review, Test Suite and
+code-metrics publish. Right after the delete, they rerun a release or backfill, Claude Review, Test Suite, a pr-automerge merge and
+code-metrics publish, to show each reads its environment's copy. The change that drops them from `.github/security-audit.json` (#85) removes
+this paragraph.
+
+| Environment | Deployment branches | Secrets |
+| --- | --- | --- |
+| `release` | `main` | `RELEASE_PR_PAT`, `CLAUDE_CODE_OAUTH_TOKEN`, `COPILOT_ASSIGN_TOKEN` (optional) |
+| `review` | `refs/pull/*/merge` | `CLAUDE_CODE_OAUTH_TOKEN` |
+| `ci` | `main`, `refs/pull/*/merge` | `TEST_ENV` |
+| `security-audit` | `main` | `SECURITY_AUDIT_TOKEN` |
+
+`EnvironmentSecretsTests` in `tests/Scripts.Tests.Unit/Ci/` holds the same map, and the exception below. It fails when a job reads a secret
+its environment doesn't hold, reads one outside any environment, or names an environment through an expression. It reads a secret's name in
+any case, as GitHub does (`SECRETS.X` and `secrets.x` are `secrets.X`). It also fails when this table and its map differ, so change both
+together.
+
+## Who reads each secret
+
+- **`RELEASE_PR_PAT`** (`release`):
+  - release.yml's `release` job, to push the tag
+  - release.yml's `docs` job, to push the blog branch and open its PR
+  - backfill-blog-posts.yml's `backfill` job, the same for the backfill PR
+  - pr-automerge.yml's `merge-when-ready` job, for the calls that must start a workflow or come from a person
+  - code-metrics.yml's `publish` job, to open the metrics PR
+- **`CLAUDE_CODE_OAUTH_TOKEN`**:
+  - claude-review.yml's `review` job, from `review`
+  - from `release`: nothing yet. #52's PR B moves the release blog summary to it.
+- **`COPILOT_ASSIGN_TOKEN`** (`release`): squad-issue-assign.yml's `assign-work` job, to assign an issue to Copilot's coding agent. It isn't
+  set, so a `squad:copilot` assignment fails with a message saying so.
+- **`TEST_ENV`** (`ci`): ci.yml's `test` job, which `load_test_env.cs` reads.
+- **`SECURITY_AUDIT_TOKEN`** (`security-audit`): security-audit.yml's `audit` job (#9).
+
+**The one exception:** release.yml's `docs` job and backfill-blog-posts.yml's `backfill` job still read `ANTHROPIC_API_KEY`. No environment
+holds it and it isn't set anywhere, so their posts have no AI summary. The test lists these two reads, and no others, as exceptions. #52's
+PR B removes the reads and the exceptions.
+
+## What each environment admits
+
+- **`release`, `main` only.** GitHub checks every `pull_request` run against an environment as `refs/pull/<number>/merge`, a merged
+  PR's `closed` run included. A probe merged throwaway PR #91 into a branch-limited environment's branch and was refused with
+  `Branch "refs/pull/91/merge" is not allowed to deploy`. So release.yml runs on a push to main and on a dispatch from main, both with
+  `GITHUB_REF` `refs/heads/main`, and finds the merged PR from the pushed commit. A test fails if a workflow with a job in `release` runs on
+  `pull_request`, `pull_request_review` or `pull_request_review_comment`.
+  - A squash merge's commit message holds every commit's message, so a skip marker in any of a PR's commits (`[skip ci]`, `[ci skip]`,
+    `[no ci]`, `[skip actions]` or `[actions skip]`) starts no push run for its merge. That PR goes out with the next release run's sweep,
+    or by a dispatch with its number.
+  - pr-automerge.yml runs on a push to main, the schedule and a dispatch from main, all `refs/heads/main`. Its `pull_request_target` runs
+    are checked against the default branch, per GitHub's changelog of 2025-11-07 ("Actions pull_request_target and environment branch
+    protections changes"). Its `workflow_run` runs, and squad-issue-assign.yml's `issues` runs, are documented as the default branch but
+    unproven here. From 2026-12-02, GitHub blocks `pull_request_target` in public repositories unless an Actions event policy allows it
+    (pr-automerge.yml and dependabot-auto-merge.yml use it). GitHub's changelog of 2026-11-02 says a blocked run is created as failed,
+    with an error annotation, and doesn't execute, so it can't confirm admission, and its failed check holds the PR as above.
+  - If a `pull_request_target` run were refused, the PR would be blocked, not just slowed: the failed "Merge same-repo PRs when ready"
+    check makes the PR unstable, and the sweeps merge only a clean PR. The recovery is to take `environment: release` off that job until
+    #83 moves the PAT to a job of its own.
+  - A manual run dispatched from another branch is refused, or skipped by the job's `if:`.
+- **`review`, PR merge refs only.** Claude Review runs on `pull_request`, which the probe above shows is checked as
+  `refs/pull/<number>/merge`, and `review` admitted #81's own review run (one deployment, at e5bc315, while the PR was ready for review).
+  A fork's PR and Dependabot's get no secrets, so the review skips with a notice.
+- **`ci`, `main` and PR merge refs.** A push to main and every PR, a fork's or Dependabot's included, are admitted. A fork's PR gets no
+  `TEST_ENV`. ci.yml dispatched from another branch is refused at its `test` job.
+
+Every job that names an environment adds a deployment to it, which shows in the repository's Environments list. The `review` and `ci`
+deployments come from a PR's own runs, so they also show on its timeline. `release`'s and `security-audit`'s run on main, and show on no PR's.
+No environment has a required reviewer or a wait timer, so a deployment never waits for an approval.
+
+## What the environments don't limit
+
+- **A same-repository branch can read `review`'s and `ci`'s secrets.** A PR from a branch in this repository can edit a workflow, and its
+  run on `refs/pull/<number>/merge` is admitted to both. That is by design and the same exposure as before: only people with push access
+  can open such a branch.
+- **pr-automerge handles fork PRs' events while it holds `RELEASE_PR_PAT`.** Its `pull_request_target` runs use main's copy of the workflow
+  and run in `release`, for any PR, a fork's included. The job runs no code from the PR, but it reads the PR's title, body, labels and
+  branch name in the same job as the PAT. #83 tracks moving the PAT to a separate job.
+
+## Rotating a secret
+
+`gh secret set` without `--body` prompts for the value, so it stays out of the shell's history:
+
+```sh
+gh secret set RELEASE_PR_PAT --env release --repo mpaulosky/Auth0_Management
+```
+
+`CLAUDE_CODE_OAUTH_TOKEN` has two copies, one in `release` and one in `review`. Rotating it means setting both:
+
+```sh
+gh secret set CLAUDE_CODE_OAUTH_TOKEN --env release --repo mpaulosky/Auth0_Management
+gh secret set CLAUDE_CODE_OAUTH_TOKEN --env review --repo mpaulosky/Auth0_Management
+```
+
+GitHub can't return a secret's value, so keep the new value at hand until both are set.
