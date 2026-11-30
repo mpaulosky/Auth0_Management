@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.26">v0.0.26</a></td>
+                <td>2026-11-30</td>
+                <td>fix(release): Write blog posts that pass markdownlint&#x27;s whitespace and heading rules</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-54-fix-release-write-blog-posts-that-pass-markdownlint-s-whitespace-and-heading-rules.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.25">v0.0.25</a></td>
                 <td>2026-11-30</td>
                 <td>docs(adr): Track fixes to Template-owned files for the port (ADR 0016)</td>
@@ -282,12 +288,6 @@
                 <td>fix(ci): Check the release blog posts before pushing them</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-42-fix-ci-check-the-release-blog-posts-before-pushing-them.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.16">v0.0.16</a></td>
-                <td>2026-11-29</td>
-                <td>fix(ci): Run every .github/ci shell suite in CI</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-44-fix-ci-run-every-github-ci-shell-suite-in-ci.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.26</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-54-fix-release-write-blog-posts-that-pass-markdownlint-s-whitespace-and-heading-rules.md">fix(release): Write blog posts that pass markdownlint&#x27;s whitespace and heading rules</a></h3>
+              <p class="post-excerpt">Issue #48: lint the release blog posts with markdownlint, the way every other Markdown file is linted, in CI and in the local gates. This PR is the first part: the generator writes posts that pass…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/54">PR #54</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.25</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-42-fix-ci-check-the-release-blog-posts-before-pushing-them.md">fix(ci): Check the release blog posts before pushing them</a></h3>
               <p class="post-excerpt">Before this change, the release workflow&#x27;s docs job and the Backfill blog posts job could force-push a post that fails check-blog-posts.sh. They push to one branch (docs/release-notes or…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/42">PR #42</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-29">29 Nov 2026</time><span class="post-tag">v0.0.16</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-29-pr-44-fix-ci-run-every-github-ci-shell-suite-in-ci.md">fix(ci): Run every .github/ci shell suite in CI</a></h3>
-              <p class="post-excerpt">Before this change, ci.yml ran only check-coverage.test.sh of the .github/ci/tests/*.test.sh suites. prepare.test.sh, expose-dnx.test.sh, config-pins.test.sh, check-blog-posts.test.sh and…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/44">PR #44</a></p>
             </article>
           </li>
         </ul>
