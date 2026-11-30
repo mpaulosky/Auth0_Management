@@ -46,6 +46,9 @@ jobs:
     # only when dispatched from main, never from a branch's copy of this file.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # RELEASE_PR_PAT lives in the release environment, which only main can
+    # deploy to.
+    environment: release
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

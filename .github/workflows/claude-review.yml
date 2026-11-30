@@ -511,6 +511,10 @@ jobs:
     needs: merge-from-main
     if: needs.merge-from-main.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    # CLAUDE_CODE_OAUTH_TOKEN lives in the review environment, which only PR
+    # merge refs (refs/pull/*/merge) can deploy to. A fork's PR gets no
+    # secrets, so the check below skips the review, as before.
+    environment: review
     # Four Review steps of 25 minutes each, one per batch of the diff, and the
     # rest of the job's steps.
     timeout-minutes: 106
