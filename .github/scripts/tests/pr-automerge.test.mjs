@@ -2258,12 +2258,16 @@ test("exhausts the loop on Claude's dirty reviews of earlier commits once Copilo
   assert.equal(merges.length, 1);
 });
 
-test("doesn't exhaust the loop on Claude's clean reviews of earlier commits", async () => {
-  const pr = readyPr({ ...claudeOnly(), claudeReviews: claudeRounds("c c c"), comments: commentsOf(askedBy(ACTIONS, 31)) });
+test("doesn't exhaust the loop on two clean Claude reviews of earlier commits, but does at the third (#100)", async () => {
+  const pr = readyPr({ ...claudeOnly(), claudeReviews: claudeRounds("c c"), comments: commentsOf(askedBy(ACTIONS, 31)) });
   const { merges, exhaustionPosts } = await evaluate(pr);
 
   assert.deepEqual(merges, []);
   assert.deepEqual(exhaustionPosts, []);
+
+  const third = await evaluate(readyPr({ ...claudeOnly(), claudeReviews: claudeRounds("c c c"), comments: commentsOf(askedBy(ACTIONS, 31)) }));
+  assert.equal(third.exhaustionPosts.length, 1);
+  assert.equal(third.merges.length, 1);
 });
 
 test("doesn't count Claude's reviews of earlier commits while Copilot's request is pending and they carry no quota note", async () => {
@@ -3030,17 +3034,19 @@ test("queues the fix commit whether Claude reviewed the merges of main or not", 
   }
 });
 
-test("queues a new head after dirty, dirty, clean, dirty, and not after dirty ×3", async () => {
+test("queues a new head after dirty, clean, and not after dirty ×3 or Claude's third round (#100)", async () => {
   const headNoted = (pattern) => readyPr({
     copilotReviews: copilotReviewsOf(...roundEntries(pattern), { oid: HEAD, note: true }),
     claudeReviews: claudeRounds(pattern),
     quotaNotes: true
   });
-  const notExhausted = await evaluate(headNoted("d d c d"), LABEL_REMOVED_BY_WORKFLOW);
+  const notExhausted = await evaluate(headNoted("d c"), LABEL_REMOVED_BY_WORKFLOW);
   assert.deepEqual(notExhausted.addedLabels, LABEL_FOR_CLAUDE);
 
-  const exhausted = await evaluate(headNoted("d d d"), LABEL_REMOVED_BY_WORKFLOW);
-  assert.deepEqual(exhausted.addedLabels, []);
+  for (const pattern of ["d d d", "d c d", "d d c d"]) {
+    const exhausted = await evaluate(headNoted(pattern), LABEL_REMOVED_BY_WORKFLOW);
+    assert.deepEqual(exhausted.addedLabels, [], pattern);
+  }
 });
 
 test("doesn't queue the fix commit when review:claude is already on, or when a person took it off", async () => {
@@ -5810,7 +5816,9 @@ test("the comment of a loop a restart replaced names the rule that ended that lo
   const result = await evaluate(claudeLoop("c c c", { comments: commentsOf(askedBy(ACTIONS, 3600)) }), [labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT)]);
   const body = exhaustionBody(result);
 
-  assert.ok(body.includes("Claude Review has reviewed 3 commits of this PR (MAX_CLAUDE_ROUNDS). A new review loop has started"), body);
+  assert.ok(body.includes("Claude Review has reviewed 3 commits of this PR (MAX_CLAUDE_ROUNDS). The head"), body);
+  assert.ok(body.includes("A new review loop has started"), body);
+  assert.ok(!body.includes("each drew threads or findings"), body);
   assert.deepEqual(result.removedLabels, []);
 });
 
