@@ -196,6 +196,10 @@ term_pins() {
     tests/UI.Tests.Unit/Components/Layout/CommitLabelTests.cs tests/UI.Tests.Unit/Components/Layout/FooterTests.cs \
     tests/UI.Tests.Unit/Components/Layout/ReleaseLabelTests.cs
   result "nothing tracked but the D10 HomePage link and the label fixtures links another mpaulosky repo" $?
+  # The variable that once switched scratch_failures off (#102) doesn't come back, in a release post or PR body either.
+  # Its name is written in two parts, so this file doesn't hold it and needs no exemption.
+  unnamed "CONFIG_PINS_SCRATCH""_RUN"
+  result "no tracked file names the variable that switched the scratch check off" $?
   pin_email
   result "nothing tracked holds an email address outside GitHub, a bot or a reserved example domain" $?
 }
@@ -612,7 +616,8 @@ pin_email_definition
 
 # A group that can't make its scratch directory or file records a FAIL, so its cases can't drop out while the suite passes
 # (#102). Each group is called again in a subshell, with its own counts and a TMPDIR under this file, which can't exist,
-# and must count exactly one failure and name itself in it. Nothing switches this off: no variable or argument skips it.
+# and must count exactly one failure and name itself in it. Nothing switches this off: no variable or argument skips it, and
+# --terms-only, which runs only the term pins, exits before it.
 # zero_counts: set the counts to 0, in the subshell that calls it, so a group's failures are counted alone.
 zero_counts() {
   PASSED=0
@@ -640,13 +645,10 @@ scratch_failures() {
       done
     fi
     result "$group, without its scratch directory or file, counts one failure and names itself" "$status"
+    [[ $status == 0 ]] || printf '     %s\n' "${out//$'\n'/$'\n'     }"
   done
 }
 scratch_failures
-# The variable that once switched scratch_failures off doesn't come back. Its name is written in two parts, so this file
-# doesn't hold it either.
-unnamed "CONFIG_PINS_SCRATCH""_RUN"
-result "no tracked file names the variable that switched the scratch check off" $?
 
 # Without a C.UTF-8 locale, git grep falls back to C and every UTF-8 leg above passes without testing anything. CI has one,
 # so there a missing one fails; a machine without one (macOS, Alpine, Git Bash) skips with a note, so the pre-push hook
