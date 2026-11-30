@@ -162,12 +162,16 @@ public sealed partial class ReleasePostTests
 
 	// The post WritePost writes for a description, and what the real check-blog-posts.sh says of it: RepoLinks runs on SanitizeMarkdown's
 	// output, so only the whole path shows what a post holds.
-	async Task<(string Post, int Exit, string Output)> WriteAndCheckPost(string body)
+	async Task<(string Post, int Exit, string Output)> WriteAndCheckPost(string body, string? title = null)
 	{
 		var root = LinkRepo();
 		File.Delete(Path.Join(root, "docs", "blogs", "2026-01-01-pr-1-older.md"));
 		var gh = new FakeGitHub();
 		gh.Pulls[42]["body"] = body;
+		if (title is not null)
+		{
+			gh.Pulls[42]["title"] = title;
+		}
 		ReleasePost.WritePost(gh, 42, "v1.2.3", root);
 		var post = Read(Directory.GetFiles(Path.Join(root, "docs", "blogs"), "*-pr-42-*.md").Single());
 
@@ -233,6 +237,19 @@ public sealed partial class ReleasePostTests
 		var (post, exit, output) = await WriteAndCheckPost(body);
 
 		Assert.Contains(expected.Replace("REPO", Repo, StringComparison.Ordinal), post);
+		Assert.True(exit == 0, $"check-blog-posts.sh exited {exit}:\n{output}");
+	}
+
+	// A PR title with a repo-relative link (#99). RenderPost writes it into the front matter's post_title as written, since only the
+	// sections go through RepoLinks, and check-blog-posts.sh's prose() skips the front matter, which is YAML and never renders as a link.
+	[Theory]
+	[InlineData("docs: update [guide](docs/guide.md)")]
+	[InlineData("fix: handle [x](src/A.cs)")]
+	public async Task WritePost_LinkInTheTitle_PassesCheckBlogPostsSh(string title)
+	{
+		var (post, exit, output) = await WriteAndCheckPost("A description.", title);
+
+		Assert.Contains($"post_title: \"{title}\"", post);
 		Assert.True(exit == 0, $"check-blog-posts.sh exited {exit}:\n{output}");
 	}
 
