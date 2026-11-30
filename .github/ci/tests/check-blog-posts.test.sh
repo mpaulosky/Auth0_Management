@@ -16,7 +16,11 @@
 #     absolute one (/docs/...) fails; ../adr/... passes when the record exists. Links inside code spans and fenced
 #     blocks (``` with no other ` after it on the line, or ~~~) aren't read; links inside <code> elements are. A
 #     backslash-escaped backtick (\`) doesn't open a code span. A code span can wrap onto the next lines of its
-#     paragraph; a blank line or a fence ends the paragraph, and a backtick still open there opens no span.
+#     paragraph; a blank line or a fence ends the paragraph, and a backtick still open there opens no span. Indented
+#     code (a line indented 4 or more columns where no paragraph is open) isn't read either; a 4-column line that
+#     continues a paragraph is.
+#   - .github/ci/check-blog-posts.sh --prose <file> prints <file> as the checks read it, without its code, so
+#     check-pr-description.sh reads PR text as this reads a post.
 #   - ADR paths: every docs/adr/NNNN-*.md a post names, linked or not, must be a record in <root>/docs/adr, as
 #     AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file (#30's post named an elided
 #     docs/adr/0004-...md).
@@ -200,6 +204,22 @@ expect_fail "a backtick a blank line leaves open opens no span, so the link afte
 expect_fail "a backtick a fence leaves open opens no span, so the link after the fence still fails" \
   "$(site fence-ends-span "$(printf 'Calls %sx\n%s\ncode\n%s\nThen [y](missing.md)%s.' "$TICK" "$FENCE" "$FENCE" "$TICK")")" \
   "the link (missing.md)"
+# Indented code is code, as ReleasePost.RepoLinks reads it, so the text in it is left as written there and isn't read
+# here. A 4-column line that continues a paragraph, and the line after indented code, are prose.
+expect_pass "a link-shaped call in indented code isn't a link" \
+  "$(site indented "$(printf 'Before.\n\n    handlers[i](args)\n\n\tmap[k](v)\n\nAfter.')")"
+expect_fail "a link on a 4-column line that continues a paragraph still fails" \
+  "$(site indented-continues "$(printf 'Before\n    [y](missing.md)')")" "the link (missing.md)"
+expect_fail "a link on the line after indented code still fails" \
+  "$(site after-indented "$(printf 'Before.\n\n    code\n[y](missing.md)')")" "the link (missing.md)"
+printf 'Run %s[A](a.md)%s, then:\n\n    [B](b.md)\n\n%s\n[C](c.md)\n%s\nSee [D](d.md).\n' "$TICK" "$TICK" "$FENCE" "$FENCE" > "$TMP/prose.md"
+OUTPUT="$(cd "$TMP" && bash "$SCRIPT" --prose "$TMP/prose.md" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 0 && "$OUTPUT" == *"[D](d.md)"* && "$OUTPUT" != *a.md* && "$OUTPUT" != *b.md* && "$OUTPUT" != *c.md* ]]; then
+  pass "--prose prints a file without its code spans, indented code and fences"
+else
+  fail "--prose prints a file without its code spans, indented code and fences" "exit $STATUS, want 0 and only [D](d.md)"
+fi
 
 # Substrings aren't the term: a post lists every file its PR changed, so a path that only holds an old script's name
 # inside a longer word passes (#31's review). The old names themselves still fail.

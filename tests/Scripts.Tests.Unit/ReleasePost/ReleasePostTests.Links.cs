@@ -71,6 +71,35 @@ public sealed partial class ReleasePostTests
 	public void RepoLinks_LinkOutsideACodeSpan_IsRelinked(string text, string expected) =>
 			Assert.Equal(expected, ReleasePost.RepoLinks(text, LinkRepo(), RepoUrl));
 
+	[Theory]
+	// Indented code is code, at the top level or in a list item, so the link-shaped text in it stays as written.
+	[InlineData("Before.\n\n    [A](src/A.cs)")]
+	[InlineData("Before.\n\n\t[A](src/A.cs)\n\n    [B](src/A.cs)")]
+	[InlineData("- An item\n\n      [A](src/A.cs)")]
+	public void RepoLinks_LinkInIndentedCode_IsLeftAsWritten(string text) =>
+			Assert.Equal(text, ReleasePost.RepoLinks(text, LinkRepo(), RepoUrl));
+
+	[Theory]
+	// A line indented 4 columns that continues a paragraph is prose, and so is a list item's later paragraph and the line after indented code.
+	[InlineData("Before\n    [A](src/A.cs)", "Before\n    [A](https://github.com/o/r/blob/main/src/A.cs)")]
+	[InlineData("- An item\n\n    [A](src/A.cs)", "- An item\n\n    [A](https://github.com/o/r/blob/main/src/A.cs)")]
+	[InlineData("Before.\n\n    code\n[A](src/A.cs)", "Before.\n\n    code\n[A](https://github.com/o/r/blob/main/src/A.cs)")]
+	public void RepoLinks_IndentedProse_IsRelinked(string text, string expected) =>
+			Assert.Equal(expected, ReleasePost.RepoLinks(text, LinkRepo(), RepoUrl));
+
+	// The post fences a description's indented code, and the link-shaped text in it stays as written there too.
+	[Fact]
+	public void RenderPost_LinkInIndentedCode_IsLeftAsWritten()
+	{
+		var root = LinkRepo();
+		var gh = new FakeGitHub();
+		gh.Pulls[42]["body"] = "Before.\n\n    [A](src/A.cs)\n\nAfter.";
+		ReleasePost.WritePost(gh, 42, "v1.2.3", root);
+		var text = Read(Directory.GetFiles(Path.Join(root, "docs", "blogs"), "*-pr-42-*.md").Single());
+		Assert.Contains("\n[A](src/A.cs)\n", text);
+		Assert.DoesNotContain("blob/main/src/A.cs", text);
+	}
+
 	// A link to an ADR that isn't a record links where it would be on GitHub; the PR description check stops the name before the merge.
 	[Fact]
 	public void RepoLinks_LinkToAMissingAdr_LinksTheFileOnGitHub() =>

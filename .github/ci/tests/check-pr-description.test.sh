@@ -15,8 +15,12 @@
 #     The output names the part that holds the term.
 #   - ADR paths: every docs/adr/NNNN-*.md they name, linked or not, must be a record in <root>/docs/adr (default <root>:
 #     the repo the script is in), as AdrLinkTests and check-blog-posts.sh require of the post (#30's post named an
-#     elided docs/adr/0004-...md). A repo-relative link isn't checked further: ReleasePost.RepoLinks rewrites it so it
-#     resolves from docs/blogs/.
+#     elided docs/adr/0004-...md). A repo-relative link in prose isn't checked further: ReleasePost.RepoLinks rewrites
+#     it so it resolves from docs/blogs/.
+#   - ADR links in code: RepoLinks leaves code as written, and AdrLinkTests.MarkdownFiles_RelativeAdrLinks_
+#     ResolveFromTheLinkingFile reads the post with its code, so a relative link to an adr/ record (its pattern) inside
+#     a code span, one that wraps over lines, a fence or indented code must resolve from docs/blogs/ as written. Code is
+#     what check-blog-posts.sh --prose drops.
 #   - No PR is exempt, Dependabot's and the release workflow's included.
 #   - Exit 0 when all of it passes, 1 when a part fails, 2 when PR_NUMBER isn't a number.
 #
@@ -118,6 +122,39 @@ expect_fail "a description naming a missing docs/adr/ record fails" \
 expect_fail "a commit subject naming a missing docs/adr/ record fails" \
   "$TITLE" "$CLEAN" "docs: Edit docs/adr/0099-missing.md" "docs/adr/0099-missing.md"
 expect_fail "a link to a missing ADR record fails" "$TITLE" "See [it](docs/adr/0099-missing.md)." "" "docs/adr/0099-missing.md"
+
+# A relative ADR link inside code stays as written in the post, where AdrLinkTests reads it from docs/blogs/, so a
+# repo-relative one breaks main after the blog PR merges. One that resolves from docs/blogs/ is fine in code.
+TICK='`'
+FENCE='```'
+IN_CODE="is in code"
+expect_fail "a repo-relative ADR link in a code span fails, naming the part, the link and the code" \
+  "$TITLE" "See ${TICK}[ADR](docs/adr/0004-a-record.md)${TICK} now." "" \
+  pr-7-description.md "(docs/adr/0004-a-record.md)" "$IN_CODE"
+expect_fail "a repo-relative ADR link in a code span that wraps over lines fails" \
+  "$TITLE" "$(printf 'Run %sx\n[ADR](docs/adr/0004-a-record.md#context)%s now.' "$TICK" "$TICK")" "" \
+  "(docs/adr/0004-a-record.md#context)" "$IN_CODE"
+expect_fail "a repo-relative ADR link in a fence fails" \
+  "$TITLE" "$(printf 'Before.\n\n%stext\n[ADR](docs/adr/0004-a-record.md)\n%s\n' "$FENCE" "$FENCE")" "" \
+  "(docs/adr/0004-a-record.md)" "$IN_CODE"
+expect_fail "a repo-relative ADR link in indented code fails" \
+  "$TITLE" "$(printf 'Before.\n\n    [ADR](docs/adr/0004-a-record.md)\n')" "" "(docs/adr/0004-a-record.md)" "$IN_CODE"
+expect_fail "an adr/ link in a code span fails" \
+  "$TITLE" "See ${TICK}[ADR](adr/0004-a-record.md)${TICK}." "" "(adr/0004-a-record.md)" "$IN_CODE"
+expect_fail "a repo-relative ADR link in a commit subject's code span fails, naming the commits" \
+  "$TITLE" "$CLEAN" "docs: Link ${TICK}[ADR](docs/adr/0004-a-record.md)${TICK}" pr-7-commits.md "$IN_CODE"
+expect_fail "the same ADR link in prose and in code fails" \
+  "$TITLE" "See [ADR](docs/adr/0004-a-record.md), written ${TICK}[ADR](docs/adr/0004-a-record.md)${TICK}." "" "$IN_CODE"
+expect_pass "a repo-relative ADR link in prose passes beside code, which RepoLinks rewrites in the post" \
+  "$TITLE" "$(printf 'See [ADR](docs/adr/0004-a-record.md) and %sx%s.\n\n%s\nrun\n%s\n' "$TICK" "$TICK" "$FENCE" "$FENCE")" ""
+expect_pass "an ADR link in code that resolves from docs/blogs/ passes" \
+  "$TITLE" "See ${TICK}[ADR](../adr/0004-a-record.md)${TICK}." ""
+run "$TITLE" "See ${TICK}[ADR](docs/adr/0004-a-record.md)${TICK}." ""
+if grep -qF -e pr-7-title.md -e pr-7-commits.md <<< "$OUTPUT"; then
+  fail "only the part that holds the ADR link in code is named" "the output names a clean part"
+else
+  pass "only the part that holds the ADR link in code is named"
+fi
 
 OUTPUT="$(cd "$TMP" && PR_NUMBER=x PR_TITLE="$TITLE" PR_BODY="" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
 STATUS=$?
