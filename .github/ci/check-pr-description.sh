@@ -52,12 +52,16 @@ if ! terms="$(bash "$HERE/tests/config-pins.test.sh" --terms-only "$scratch")"; 
   failed=1
 fi
 
-# matches <perl-regex> <file>: grep -oP's matches, one per line, in MATCHES. A grep that fails (status 2; 1 is no
-# match) fails the check, so an error can't read as a clean part.
+# matches <perl-regex> <file>: grep -oP's matches, one per line, sorted and unique through sort -u, in MATCHES. A grep
+# that fails (status 2; 1 is no match) or a sort that fails fails the check, so an error can't read as a clean part.
 matches() {
   MATCHES="$(grep -oP -- "$1" "$2")"
   if (($? > 1)); then
     echo "::error::grep failed on ${2#"$scratch"/}, so the check can't read it"
+    exit 1
+  fi
+  if ! MATCHES="$(sort -u <<< "$MATCHES")"; then
+    echo "::error::sort failed on ${2#"$scratch"/}, so the check can't read it"
     exit 1
   fi
 }
@@ -72,7 +76,7 @@ for part in "$scratch"/docs/blogs/*.md; do
       echo "${part#"$scratch"/}: docs/adr/$record names no record in docs/adr"
       failed=1
     fi
-  done < <(sort -u <<< "$MATCHES")
+  done <<< "$MATCHES"
 done
 
 # The repo-relative ADR links (Q45 A). RepoLinks rewrites a relative link in the post's prose so it resolves from
@@ -98,7 +102,7 @@ for part in "$scratch"/docs/blogs/*.md; do
     target="${target//[^A-Za-z0-9._\/-]/?}"
     echo "${part#"$scratch"/}: a repo-relative ADR $kind ($target), which the post may keep as written, where it doesn't resolve. Use the ADR's full GitHub URL or name it in words."
     failed=1
-  done < <(sort -u <<< "$MATCHES")
+  done <<< "$MATCHES"
 done
 
 # Any other relative link to an adr/ record (AdrLinkTests' RelativeAdrLinkPattern), wherever it is, must resolve from
@@ -112,7 +116,7 @@ for part in "$scratch"/docs/blogs/*.md; do
     [[ -f "$(realpath -m -- "$ROOT/docs/blogs/$target")" ]] && continue
     echo "${part#"$scratch"/}: the link ($target) doesn't resolve from docs/blogs/, where the post's links are read"
     failed=1
-  done < <(sort -u <<< "$MATCHES")
+  done <<< "$MATCHES"
 done
 
 if ((failed)); then
