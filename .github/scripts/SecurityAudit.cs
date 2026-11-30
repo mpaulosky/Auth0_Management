@@ -243,8 +243,10 @@ static class SecurityAudit
 		var environments = gh.Get("environments?per_page=100");
 		return
 		[
-			Alerts(gh, "Dependabot alerts", "dependabot/alerts?state=open&per_page=100", "Dependabot alerts: read", "dependabot", site),
-			Alerts(gh, "Code scanning alerts", "code-scanning/alerts?state=open&per_page=100", "Code scanning alerts: read", "code-scanning", site),
+			Alerts(gh, "Dependabot alerts", "dependabot", "auto_dismissed,dismissed", DependabotReasons, "Dependabot alerts: read", site,
+					Field(baseline, "dismissedAlerts", "dependabot")),
+			Alerts(gh, "Code scanning alerts", "code-scanning", "dismissed", CodeScanningReasons, "Code scanning alerts: read", site,
+					Field(baseline, "dismissedAlerts", "codeScanning")),
 			SecretScanning(gh, baseline),
 			Branch(gh, baseline, branch),
 			Actions(gh, Field(baseline, "actions")),
@@ -254,23 +256,56 @@ static class SecurityAudit
 		];
 	}
 
+	// The dismissed_reason values GitHub gives (Dependabot's, and code scanning's).
+	static readonly string[] DependabotReasons = ["fix_started", "inaccurate", "no_bandwidth", "not_used", "tolerable_risk"];
+	static readonly string[] CodeScanningReasons = ["false positive", "won't fix", "used in tests"];
+
 	// Each open alert is its number and a link to it on the Security tab (security/{kind}/{number}), built from the repository, not read from
 	// html_url. GitHub shows the alert itself only to those who may see it.
-	static AuditSection Alerts(IAuditGitHub gh, string title, string path, string permission, string kind, string? site)
+	//
+	// A dismissed alert leaves the open list, so the dismissed ones (in dismissedStates) are read too (#78). They're counted by reason, from
+	// GitHub's set (reasons) or as auto-dismissed, and any other reason is counted as another, never printed. One the baseline's allowed list
+	// doesn't name is a finding, by its number and link only, as an open alert is. One it names that's no longer dismissed isn't.
+	static AuditSection Alerts(IAuditGitHub gh, string title, string kind, string dismissedStates, string[] reasons, string permission, string? site,
+			JsonNode? allowed)
 	{
-		var response = gh.Get(path, list: true);
-		if (response.Status != 200)
-			return new(title, [], [Unread($"the open {title.ToLowerInvariant()}", response, permission)]);
-		var alerts = Items(response.Body);
+		List<string> state = [];
+		List<string> findings = [];
 		var tab = site is null ? ", on the repository's Security tab" : $": {site}/security";
-		string Describe(JsonNode? alert) => (Number(alert, "number"), site) switch
+		string Link(long? number, string which, string unlisted) => (number, site) switch
 		{
-			({ } number, { }) => $"Open alert {number}: {site}/security/{kind}/{number}.",
-			({ } number, null) => $"Open alert {number}, on the repository's Security tab.",
-			(null, { }) => $"An open alert with no number: {site}/security/{kind}.",
-			(null, null) => "An open alert with no number, on the repository's Security tab.",
+			({ } n, { }) => $"{which} alert {n}{unlisted}: {site}/security/{kind}/{n}.",
+			({ } n, null) => $"{which} alert {n}{unlisted}, on the repository's Security tab.",
+			(null, { }) => $"{(which == "Open" ? "An open" : "A dismissed")} alert with no number: {site}/security/{kind}.",
+			(null, null) => $"{(which == "Open" ? "An open" : "A dismissed")} alert with no number, on the repository's Security tab.",
 		};
-		return new(title, [alerts.Count == 0 ? "No open alerts." : $"{Count(alerts.Count, "open alert", "open alerts")}{tab}."], [.. alerts.Select(Describe)]);
+
+		var open = gh.Get($"{kind}/alerts?state=open&per_page=100", list: true);
+		if (open.Status != 200)
+			findings.Add(Unread($"the open {title.ToLowerInvariant()}", open, permission));
+		else
+		{
+			var alerts = Items(open.Body);
+			state.Add(alerts.Count == 0 ? "No open alerts." : $"{Count(alerts.Count, "open alert", "open alerts")}{tab}.");
+			findings.AddRange(alerts.Select(alert => Link(Number(alert, "number"), "Open", "")));
+		}
+
+		var dismissed = gh.Get($"{kind}/alerts?state={dismissedStates}&per_page=100", list: true);
+		if (dismissed.Status != 200)
+		{
+			findings.Add(Unread($"the dismissed {title.ToLowerInvariant()}", dismissed, permission));
+			return new(title, state, findings);
+		}
+		var gone = Items(dismissed.Body);
+		var listed = Items(allowed).Select(item => item is JsonValue scalar && scalar.TryGetValue<long>(out var number) ? number : (long?)null).OfType<long>().ToHashSet();
+		string Reason(JsonNode? alert) => Text(alert, "state") == "auto_dismissed" ? "auto-dismissed"
+				: Text(alert, "dismissed_reason") is { } reason && reasons.Contains(reason) ? Code(reason) : "for another reason";
+		state.Add(gone.Count == 0 ? "No dismissed alerts."
+				: $"{Count(gone.Count, "dismissed alert", "dismissed alerts")}: "
+						+ string.Join(", ", gone.GroupBy(Reason).OrderBy(group => group.Key, StringComparer.Ordinal).Select(group => $"{group.Count()} {group.Key}")) + ".");
+		findings.AddRange(gone.Where(alert => Number(alert, "number") is not { } number || !listed.Contains(number))
+				.Select(alert => Link(Number(alert, "number"), "Dismissed", ", which the baseline doesn't list")));
+		return new(title, state, findings);
 	}
 
 	static AuditSection SecretScanning(IAuditGitHub gh, JsonNode baseline)
