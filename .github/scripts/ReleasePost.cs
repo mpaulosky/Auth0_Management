@@ -1723,22 +1723,42 @@ static class ReleasePost
 	//   it, and any other tab becomes &#9;, which renders as the tab it was. Code spans holding a tab are <code> already (CodeSpanRisk).
 	// - MD009: trailing whitespace is dropped, except that two or more spaces after text, a hard break, are kept as exactly two.
 	// - MD018, MD020: a "#" run that starts the line's text without a space after it is escaped.
+	// Code span text is left alone, since a backslash or entity in it is literal and its spaces are its text. A span that crosses a line
+	// break is first joined onto one line (JoinCodeSpans), so no line starts or ends inside one and only its tabs need skipping.
 	public static string TidyLines(string markdown)
 	{
+		markdown = JoinCodeSpans(markdown);
+		var inSpan = new bool[markdown.Length];
+		foreach (var (start, end, _, _) in CodeSpans(markdown))
+			Array.Fill(inSpan, true, start, end - start);
 		var lines = markdown.Split('\n');
 		var code = CodeLines(lines);
+		var next = 0; // where the line after lines[i] starts in markdown
 		for (var i = 0; i < lines.Length; i++)
 		{
+			var lineStart = next;
+			next += lines[i].Length + 1;
 			if (code.Contains(i))
 				continue;
 			var line = lines[i];
 			var indent = SpacesOrTabsEnd(line, AfterContainers(line, 0));
-			line = ExpandTabs(line[..indent]) + line[indent..];
+			// The indentation is never span text, so expanding it shifts the span offsets of the rest by a known amount.
+			var expanded = ExpandTabs(line[..indent]);
+			var shift = expanded.Length - indent;
+			line = expanded + line[indent..];
 			indent = SpacesOrTabsEnd(line, AfterContainers(line, 0));
 
 			var content = line.TrimEnd(' ', '\t');
 			var hardBreak = content.Length > indent && line.EndsWith("  ", StringComparison.Ordinal);
-			line = content.Length <= indent ? content.TrimEnd(' ', '\t') : content[..indent] + content[indent..].Replace("\t", "&#9;", StringComparison.Ordinal);
+			if (content.Length <= indent)
+				line = content;
+			else
+			{
+				StringBuilder text = new(content, 0, indent, content.Length);
+				for (var pos = indent; pos < content.Length; pos++)
+					text.Append(content[pos] == '\t' && !inSpan[lineStart + pos - shift] ? "&#9;" : content[pos]);
+				line = text.ToString();
+			}
 			if (hardBreak)
 				line += "  ";
 
@@ -1747,6 +1767,30 @@ static class ReleasePost
 			lines[i] = line;
 		}
 		return string.Join("\n", lines);
+	}
+
+	// Markdown text with each code span that crosses a line break on one line: its text as CommonMark renders it (SpanText), between the
+	// same backtick runs. Spans in fenced code or HTML blocks are left as written.
+	static string JoinCodeSpans(string markdown)
+	{
+		var code = CodeLines(markdown.Split('\n'));
+		StringBuilder out_ = new();
+		var done = 0;
+		var line = 0; // the line at done
+		foreach (var (start, end, _, content) in CodeSpans(markdown))
+		{
+			if (!content!.Contains('\n'))
+				continue;
+			var first = line + markdown.AsSpan(done, start - done).Count('\n');
+			var last = first + markdown.AsSpan(start, end - start).Count('\n');
+			if (Enumerable.Range(first, last - first + 1).Any(code.Contains))
+				continue;
+			var ticks = (end - start - content.Length) / 2;
+			out_.Append(markdown, done, start - done).Append(markdown, start, ticks).Append(SpanText(content)).Append(markdown, end - ticks, ticks);
+			done = end;
+			line = last;
+		}
+		return out_.Append(markdown, done, markdown.Length - done).ToString();
 	}
 
 	static int SpacesOrTabsEnd(string line, int pos)
