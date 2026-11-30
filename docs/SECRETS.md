@@ -4,8 +4,10 @@ The workflows' secrets live in GitHub environments, not at repository level (#52
 read its secrets, so a workflow on a branch or in a pull request can't reach a secret its ref isn't allowed. A job reads a secret only when it
 names the environment that holds it. `GITHUB_TOKEN` is the one exception: GitHub issues it to every job, and no environment can hold it.
 
-Until both of #52's pull requests have merged, the repository-level copies still exist too. The owner deletes them then, and reruns each job
-below to show it reads its environment's copy.
+As of 2026-11-30, repository-level copies of `CLAUDE_CODE_OAUTH_TOKEN`, `RELEASE_PR_PAT` and `TEST_ENV` still exist. The owner deletes them
+once #52's first pull request (#81) has merged, then reruns a release or backfill, Claude Review, Test Suite, a pr-automerge merge and
+code-metrics publish, to show each reads its environment's copy. The change that drops them from `.github/security-audit.json` (#71) removes
+this paragraph.
 
 | Environment | Deployment branches | Secrets |
 | --- | --- | --- |
@@ -14,8 +16,10 @@ below to show it reads its environment's copy.
 | `ci` | `main`, `refs/pull/*/merge` | `TEST_ENV` |
 | `security-audit` | `main` | `SECURITY_AUDIT_TOKEN` |
 
-`EnvironmentSecretsTests` in `tests/Scripts.Tests.Unit/Ci/` holds the same map. It fails when a job reads a secret its environment doesn't hold,
-reads one outside any environment, or names an environment through an expression. Change both together.
+`EnvironmentSecretsTests` in `tests/Scripts.Tests.Unit/Ci/` holds the same map, and the exception below. It fails when a job reads a secret
+its environment doesn't hold, reads one outside any environment, or names an environment through an expression. It reads a secret's name in
+any case, as GitHub does (`SECRETS.X` and `secrets.x` are `secrets.X`). It also fails when this table and its map differ, so change both
+together.
 
 ## Who reads each secret
 
@@ -33,8 +37,9 @@ reads one outside any environment, or names an environment through an expression
 - **`TEST_ENV`** (`ci`): ci.yml's `test` job, which `load_test_env.cs` reads.
 - **`SECURITY_AUDIT_TOKEN`** (`security-audit`): security-audit.yml's `audit` job (#9).
 
-release.yml's `docs` job and backfill-blog-posts.yml's `backfill` job still read `ANTHROPIC_API_KEY`, which isn't set anywhere, so their posts
-have no AI summary. PR B removes those reads.
+**The one exception:** release.yml's `docs` job and backfill-blog-posts.yml's `backfill` job still read `ANTHROPIC_API_KEY`. No environment
+holds it and it isn't set anywhere, so their posts have no AI summary. The test lists these two reads, and no others, as exceptions. #52's
+PR B removes the reads and the exceptions.
 
 ## What each environment admits
 
@@ -48,8 +53,18 @@ have no AI summary. PR B removes those reads.
 - **`ci`, `main` and PR merge refs.** A push to main and every PR, a fork's or Dependabot's included, are admitted. A fork's PR gets no
   `TEST_ENV`. ci.yml dispatched from another branch is refused at its `test` job.
 
-Every job that names an environment adds a deployment to it, which shows in the repository's Environments list and on a PR's timeline. No
-environment has a required reviewer or a wait timer, so a deployment never waits for an approval.
+Every job that names an environment adds a deployment to it, which shows in the repository's Environments list. The `review` and `ci`
+deployments come from a PR's own runs, so they also show on its timeline. `release`'s and `security-audit`'s run on main, and show on no PR's.
+No environment has a required reviewer or a wait timer, so a deployment never waits for an approval.
+
+## What the environments don't limit
+
+- **A same-repository branch can read `review`'s and `ci`'s secrets.** A PR from a branch in this repository can edit a workflow, and its
+  run on `refs/pull/<number>/merge` is admitted to both. That is by design and the same exposure as before: only people with push access
+  can open such a branch.
+- **pr-automerge handles fork PRs' events while it holds `RELEASE_PR_PAT`.** Its `pull_request_target` runs use main's copy of the workflow
+  and run in `release`, for any PR, a fork's included. The job runs no code from the PR, but it reads the PR's title, body, labels and
+  branch name in the same job as the PAT. #83 tracks moving the PAT to a separate job.
 
 ## Rotating a secret
 
