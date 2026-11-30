@@ -4,8 +4,10 @@ The workflows' secrets live in GitHub environments, not at repository level (#52
 read its secrets, so a workflow on a branch or in a pull request can't reach a secret its ref isn't allowed. A job reads a secret only when it
 names the environment that holds it. `GITHUB_TOKEN` is the one exception: GitHub issues it to every job, and no environment can hold it.
 
-As of 2026-11-30, repository-level copies of `CLAUDE_CODE_OAUTH_TOKEN`, `RELEASE_PR_PAT` and `TEST_ENV` still exist. The owner deletes them
-once #52's first pull request (#81) has merged, then reruns a release or backfill, Claude Review, Test Suite, a pr-automerge merge and
+As of 2026-11-30, repository-level copies of `CLAUDE_CODE_OAUTH_TOKEN`, `RELEASE_PR_PAT` and `TEST_ENV` still exist. Merging #52's first
+pull request (#81) doesn't delete them. The owner deletes them only after its rollout's steps 2 to 4 pass: the merge's own release run on
+`push`, the first admitted `pull_request_target` run of pr-automerge's `merge-when-ready`, and reruns of Claude Review, Test Suite and
+code-metrics publish. Right after the delete, they rerun a release or backfill, Claude Review, Test Suite, a pr-automerge merge and
 code-metrics publish, to show each reads its environment's copy. The change that drops them from `.github/security-audit.json` (#85) removes
 this paragraph.
 
