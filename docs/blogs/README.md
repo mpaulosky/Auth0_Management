@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-11-30 | [fix(config-pins): Drop evil.com from the email allowlist, and use the reserved evil.example](2026-11-30-pr-97-fix-config-pins-drop-evil-com-from-the-email-allowlist-and-use-the-reserved-evil-example.md) | release,automation |
 | 2026-11-30 | [fix(release): Keep a PR's text from breaking its release post's checks](2026-11-30-pr-55-fix-release-keep-a-pr-s-text-from-breaking-its-release-post-s-checks.md) | release,automation |
 | 2026-11-30 | [fix(security-audit): Report dismissed alerts, and find any the baseline doesn't list](2026-11-30-pr-88-fix-security-audit-report-dismissed-alerts-and-find-any-the-baseline-doesn-t-list.md) | release,automation |
 | 2026-11-30 | [fix(release-post): Run the lint test's markdownlint-cli2 through node, so it runs on Windows (#70)](2026-11-30-pr-75-fix-release-post-run-the-lint-test-s-markdownlint-cli2-through-node-so-it-runs-on-windows-70.md) | release,automation |
