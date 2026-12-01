@@ -1,0 +1,4 @@
+cat <<'gh'
+gh
+export GH_REPO=o/r
+gh pr view 1

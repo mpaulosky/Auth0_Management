@@ -1,0 +1,6 @@
+export GH_REPO=o/r
+cat <<EOF
+$(
+  gh pr list
+)
+EOF

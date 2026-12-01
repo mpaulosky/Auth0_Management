@@ -1,0 +1,9 @@
+../scratch/0001:1: gh repo view
+../scratch/0002:1: gh repo view --json name
+../scratch/0003:1: gh repo
+../scratch/0004:2: gh repo view
+../scratch/0005:1: GH_REPO=o/r gh repo view --json name
+../scratch/0006:1: gh repo edit -R o/r --enable-auto-merge
+../scratch/0007:1: gh repo view --repo=o/r
+../scratch/0008:1: gh repo view "$repo"
+../scratch/0009:1: gh repo rename new-name

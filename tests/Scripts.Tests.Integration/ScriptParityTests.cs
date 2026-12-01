@@ -34,6 +34,19 @@ public sealed class CheckCentralPinsParityTests() : ScriptParityTests("check_cen
 	public Task CheckCentralPinsCli_RecordedCase_MatchesTheRecording(string name) => AssertMatchesTheRecordingAsync(name);
 }
 
+// check_gh_repo (#5), recorded from check_gh_repo.py at d294677 by .github/scripts/parity/check_gh_repo/record.sh: a case for each input the
+// pytest suite gave untold, untold_markdown, check_repo and main (each case's source file names the pytest rows it holds), and the odd
+// inputs (bytes that aren't UTF-8, NULs, CRLF, $-quoting, heredocs, shfmt's parse errors). Each case's setup.sh builds its files beside the
+// folder the checker runs in, from its fixture/, so the checker reads them as ../scratch. It needs shfmt v3.14 or a later v3 on PATH.
+public sealed class CheckGhRepoParityTests() : ScriptParityTests("check_gh_repo")
+{
+	public static TheoryData<string> Cases => CasesOf("check_gh_repo");
+
+	[Theory]
+	[MemberData(nameof(Cases))]
+	public Task CheckGhRepoCli_RecordedCase_MatchesTheRecording(string name) => AssertMatchesTheRecordingAsync(name);
+}
+
 public sealed class DetectChangesParityTests() : ScriptParityTests("detect_changes")
 {
 	public static TheoryData<string> Cases => CasesOf("detect_changes");

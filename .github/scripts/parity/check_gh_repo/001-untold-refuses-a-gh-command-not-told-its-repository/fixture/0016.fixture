@@ -1,0 +1,2 @@
+gh_() { (cd "$primary" && gh "$@"); }
+gh_ pr view 1

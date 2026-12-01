@@ -1,0 +1,5 @@
+../scratch/0001:1: bash <<< 'gh pr view 1'
+../scratch/0002:1: cat <<< 'gh pr view 1'
+../scratch/0003:1: cat <<EOF; gh pr list
+../scratch/0005:2: gh pr view 1
+../scratch/0006:4: gh pr list

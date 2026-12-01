@@ -1,0 +1,11 @@
+../scratch/0001:1: gh.exe pr view 1
+../scratch/0002:1: gh.exe issue list
+../scratch/0003:1: gh.exe repo view
+../scratch/0004:2: gh.exe repo view
+../scratch/0005:1: gh.exe "$@"
+../scratch/0006:1: gh.exe $sub view 1
+../scratch/0007:2: GH_REPO= gh.exe pr view 1
+../scratch/0008:1: gh.exe pr view 1
+../scratch/0009:1: echo "$(gh.exe pr view 1)"
+../scratch/0010:1: command -v gh.exe >/dev/null
+../scratch/0011:1: if command -v gh.exe

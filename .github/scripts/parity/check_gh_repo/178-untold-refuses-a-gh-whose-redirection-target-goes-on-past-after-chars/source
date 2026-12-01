@@ -1,0 +1,2 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_whose_redirection_target_goes_on_past_after_chars[text0-refused0]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_whose_redirection_target_goes_on_past_after_chars[text1-refused1]

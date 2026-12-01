@@ -1,0 +1,7 @@
+../scratch/0001:2: Open PRs: $(gh pr list --state open)
+../scratch/0002:2: Open PRs: `gh pr list`
+../scratch/0003:2: 	Open: $(gh pr list)
+../scratch/0004:2: Now: $(echo $(gh pr list))
+../scratch/0005:2: gh pr view 1
+../scratch/0006:2: gh pr view 1
+../scratch/0007:2: gh pr view 1

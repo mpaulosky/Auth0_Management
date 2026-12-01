@@ -1,0 +1,4 @@
+scripts/a: a symlink to nothing
+scripts/b: a symlink to nothing
+scripts/c: a symlink to nothing
+scripts/d: a symlink to nothing

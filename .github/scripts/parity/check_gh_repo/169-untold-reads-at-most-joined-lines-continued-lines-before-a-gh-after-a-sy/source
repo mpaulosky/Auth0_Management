@@ -1,0 +1,3 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_reads_at_most_joined_lines_continued_lines_before_a_gh_after_a_syntax_error[99-refused0]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_reads_at_most_joined_lines_continued_lines_before_a_gh_after_a_syntax_error[100-refused1]
+0003	.github/scripts/tests/test_check_gh_repo.py::test_untold_reads_at_most_joined_lines_continued_lines_before_a_gh_after_a_syntax_error[101-refused2]

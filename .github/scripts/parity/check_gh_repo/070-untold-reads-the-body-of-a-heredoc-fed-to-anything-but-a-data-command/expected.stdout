@@ -1,0 +1,9 @@
+../scratch/0001:2: subprocess.run(["gh", "pr", "list"])
+../scratch/0002:2: execSync("gh pr list")
+../scratch/0003:2: gh pr view 1
+../scratch/0004:2: gh pr view 1
+../scratch/0005:2: gh pr view 1
+../scratch/0006:2: gh pr view 1
+../scratch/0007:2: gh pr view 1
+../scratch/0008:2: gh pr view 1
+../scratch/0009:3: subprocess.run(['gh', 'pr', 'view', '1'])

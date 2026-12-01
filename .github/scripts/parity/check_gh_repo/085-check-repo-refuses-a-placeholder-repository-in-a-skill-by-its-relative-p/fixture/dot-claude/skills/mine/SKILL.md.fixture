@@ -1,0 +1,5 @@
+# Mine
+
+```bash
+gh issue list --repo <owner>/<repo>
+```

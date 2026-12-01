@@ -1,0 +1,5 @@
+if false; then
+time if x; then y; fi
+export GH_REPO=o/r
+fi
+gh pr view 1

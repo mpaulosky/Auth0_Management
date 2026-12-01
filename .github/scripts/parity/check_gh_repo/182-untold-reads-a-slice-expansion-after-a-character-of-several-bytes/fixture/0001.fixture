@@ -1,0 +1,4 @@
+echo é ${x:1:2}
+export GH_REPO=o/r
+echo ${y:2}; sudo gh pr view 1
+gh pr view 2

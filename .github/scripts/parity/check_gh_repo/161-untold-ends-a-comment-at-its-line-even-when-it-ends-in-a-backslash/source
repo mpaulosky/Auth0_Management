@@ -1,0 +1,5 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_ends_a_comment_at_its_line_even_when_it_ends_in_a_backslash[echo # GH_REPO=o/r \\\ngh pr view 1\n-refused0]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_ends_a_comment_at_its_line_even_when_it_ends_in_a_backslash[echo # c \\\\\\\ngh pr view 1\n-refused1]
+0003	.github/scripts/tests/test_check_gh_repo.py::test_untold_ends_a_comment_at_its_line_even_when_it_ends_in_a_backslash[x=1 # GH_REPO=o/r \\\nGH_TOKEN=t gh pr view 1\n-refused2]
+0004	.github/scripts/tests/test_check_gh_repo.py::test_untold_ends_a_comment_at_its_line_even_when_it_ends_in_a_backslash[export GH_REPO=o/r # \\\ngh pr view 1\n-refused3]
+0005	.github/scripts/tests/test_check_gh_repo.py::test_untold_ends_a_comment_at_its_line_even_when_it_ends_in_a_backslash[export GH_REPO=o/r\nsudo -E # \\\ngh pr view 1\n-refused4]

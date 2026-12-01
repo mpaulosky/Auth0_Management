@@ -1,0 +1,2 @@
+export GH_REPO=o/r
+runuser -l bob -c 'gh pr view 1'

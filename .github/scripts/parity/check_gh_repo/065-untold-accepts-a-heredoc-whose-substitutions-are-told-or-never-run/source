@@ -1,0 +1,7 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_accepts_a_heredoc_whose_substitutions_are_told_or_never_run[cat <<'EOF'\nOpen PRs: $(gh pr list)\nEOF\n]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_accepts_a_heredoc_whose_substitutions_are_told_or_never_run[cat <<"EOF"\nOpen PRs: `gh pr list`\nEOF\n]
+0003	.github/scripts/tests/test_check_gh_repo.py::test_untold_accepts_a_heredoc_whose_substitutions_are_told_or_never_run[cat <<\\EOF\nOpen PRs: $(gh pr list)\nEOF\n]
+0004	.github/scripts/tests/test_check_gh_repo.py::test_untold_accepts_a_heredoc_whose_substitutions_are_told_or_never_run[cat <<EOF\nOpen PRs: \\$(gh pr list)\nEOF\n]
+0005	.github/scripts/tests/test_check_gh_repo.py::test_untold_accepts_a_heredoc_whose_substitutions_are_told_or_never_run[export GH_REPO=o/r\ncat <<EOF\nOpen PRs: $(gh pr list)\nEOF\n]
+0006	.github/scripts/tests/test_check_gh_repo.py::test_untold_accepts_a_heredoc_whose_substitutions_are_told_or_never_run[cat <<EOF\nOpen PRs: $(GH_REPO=o/r gh pr list)\nEOF\n]
+0007	.github/scripts/tests/test_check_gh_repo.py::test_untold_accepts_a_heredoc_whose_substitutions_are_told_or_never_run[cat <<EOF\nOpen PRs: $(gh pr list) # gh-repo: ok\nEOF\n]

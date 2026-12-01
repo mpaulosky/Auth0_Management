@@ -17,3 +17,4 @@ A case that was dropped has `DROPPED` in the class column and its reason in the 
 | --- | --- | --- |
 | `pytest-map-workflows.tsv` | The workflow-structure suites, in `tests/Workflows.Tests` | #3, #117 |
 | `pytest-map-claude-review.tsv` | The `test_claude_review_*.py` step suites, in `tests/Workflows.Tests/ClaudeReview` | #4 |
+| `pytest-map-check-gh-repo.tsv` | `check_gh_repo.py` and ci.yml's gh-repo job, in `tests/Scripts.Tests.Unit/CheckGhRepo`, `tests/Scripts.Tests.Integration` and `tests/Workflows.Tests` | #5 |

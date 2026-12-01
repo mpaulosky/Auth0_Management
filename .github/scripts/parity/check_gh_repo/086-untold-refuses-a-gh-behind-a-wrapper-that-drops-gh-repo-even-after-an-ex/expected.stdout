@@ -1,0 +1,14 @@
+../scratch/0001:2: sudo gh pr view 1
+../scratch/0002:2: su -c 'gh pr view 1' bob
+../scratch/0003:2: ssh host gh pr view 1
+../scratch/0004:2: env -i gh pr view 1
+../scratch/0005:2: env -u GH_REPO gh pr view 1
+../scratch/0006:2: env -S 'gh pr view 1'
+../scratch/0007:2: doas gh pr view 1
+../scratch/0008:2: runuser -l bob -c 'gh pr view 1'
+../scratch/0009:2: pkexec gh pr view 1
+../scratch/0010:2: env --ignore-environment gh pr view 1
+../scratch/0011:2: env --unset=GH_REPO gh pr view 1
+../scratch/0012:2: true && sudo gh pr view 1
+../scratch/0013:2: sudo -u bob gh pr view 1
+../scratch/0014:2: ssh -o BatchMode=yes host 'gh pr view 1'

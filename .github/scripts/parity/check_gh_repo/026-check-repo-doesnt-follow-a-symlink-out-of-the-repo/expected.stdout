@@ -1,0 +1,2 @@
+scripts/link.sh: a symlink to a target outside the repo
+scripts/linked: a symlink to a target outside the repo

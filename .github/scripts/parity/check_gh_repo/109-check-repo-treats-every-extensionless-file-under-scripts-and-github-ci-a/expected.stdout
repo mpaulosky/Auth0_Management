@@ -1,0 +1,3 @@
+scripts/noext:2: gh pr view 1
+scripts/tests/noext:2: gh pr view 1
+.github/ci/noext:2: gh pr view 1

@@ -1,0 +1,7 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_takes_no_heredoc_from_a_quoted_or_commented_or_arithmetic_double_angle[printf '%s\\n' 'Example: cat <<true'\ngh pr list\ntrue\n-2]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_takes_no_heredoc_from_a_quoted_or_commented_or_arithmetic_double_angle[echo "cat <<true"\ngh pr list\ntrue\n-2]
+0003	.github/scripts/tests/test_check_gh_repo.py::test_untold_takes_no_heredoc_from_a_quoted_or_commented_or_arithmetic_double_angle[echo cat \\<<true\ngh pr list\ntrue\n-2]
+0004	.github/scripts/tests/test_check_gh_repo.py::test_untold_takes_no_heredoc_from_a_quoted_or_commented_or_arithmetic_double_angle[# cat <<true\ngh pr list\ntrue\n-2]
+0005	.github/scripts/tests/test_check_gh_repo.py::test_untold_takes_no_heredoc_from_a_quoted_or_commented_or_arithmetic_double_angle[echo ok # cat <<true\ngh pr list\ntrue\n-2]
+0006	.github/scripts/tests/test_check_gh_repo.py::test_untold_takes_no_heredoc_from_a_quoted_or_commented_or_arithmetic_double_angle[echo $((1 << 2))\ngh pr list\n2\n-2]
+0007	.github/scripts/tests/test_check_gh_repo.py::test_untold_takes_no_heredoc_from_a_quoted_or_commented_or_arithmetic_double_angle[(( x <<true ))\ngh pr list\ntrue\n-2]

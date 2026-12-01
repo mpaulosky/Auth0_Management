@@ -1,0 +1,4 @@
+.claude/skills/0001/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_a_code_element[Run <code>gh pr view 1</code> now.\n-1]
+.claude/skills/0002/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_a_code_element[Text\n<code>gh issue list</code>\n-2]
+.claude/skills/0003/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_a_code_element[Use <code>gh pr view 1 --repo o/r</code> or <code>gh pr list</code>.\n-1]
+.claude/skills/0004/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_a_code_element[<code class="sh">gh pr view 1</code>\n-1]

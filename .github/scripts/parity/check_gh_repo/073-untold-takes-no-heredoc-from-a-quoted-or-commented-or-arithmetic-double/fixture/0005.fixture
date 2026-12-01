@@ -1,0 +1,3 @@
+echo ok # cat <<true
+gh pr list
+true

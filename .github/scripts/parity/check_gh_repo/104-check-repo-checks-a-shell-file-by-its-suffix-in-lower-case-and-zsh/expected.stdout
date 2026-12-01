@@ -1,0 +1,5 @@
+scripts/up.SH:1: gh pr view 1
+scripts/x.BASH:1: gh pr view 1
+scripts/z.zsh:1: gh pr view 1
+.github/ci/up.SH:1: gh pr view 1
+.github/ci/z.zsh:1: gh pr view 1

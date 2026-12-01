@@ -1,0 +1,4 @@
+command -v gh >/dev/null 2>&1 &&
+  echo found
+export GH_REPO=o/r
+gh pr view 1

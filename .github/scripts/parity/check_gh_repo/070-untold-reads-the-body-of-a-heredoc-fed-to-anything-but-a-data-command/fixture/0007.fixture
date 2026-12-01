@@ -1,0 +1,3 @@
+cat <<'EOF' > "$out"
+gh pr view 1
+EOF
