@@ -6,7 +6,7 @@
 # Usage: bash .github/ci/check-blog-posts.sh [<root>]   (default <root>: this repo)
 # Checks <root>/docs/blogs/*.md. Exit 0 when every post passes (or there are none). Exit 1 when a post fails, its front
 # matter never closed or holding a '...' line included; when a post can't be read; when perl,
-# grep or sort fails reading one, or config-pins.test.sh can't run; when the posts can't be listed; when a post's name
+# grep or sort fails reading one, cp can't copy them for config-pins.test.sh, or it can't run; when the posts can't be listed; when a post's name
 # has a character outside [A-Za-z0-9._-]; or when there's no <root>/docs/blogs.
 set -uo pipefail
 
@@ -96,9 +96,13 @@ tool_failed=0
 declare -A unreadable=()
 
 # The forbidden terms: config-pins' own pins, run over a scratch repo that tracks only the posts, at their own paths.
+# A cp that fails is a tool failure: a post it didn't copy would skip the terms check unreported (#166). The error names
+# no post; cp's own, above it, names only posts that passed safe_name.
 mkdir -p "$scratch/docs/blogs"
-if ((${#posts[@]} > 0)); then
-  cp -- "${posts[@]}" "$scratch/docs/blogs/"
+if ((${#posts[@]} > 0)) && ! cp -- "${posts[@]}" "$scratch/docs/blogs/"; then
+  echo "::error::cp couldn't copy the posts into config-pins' scratch repo, so their terms weren't all checked."
+  failed=1
+  tool_failed=1
 fi
 git -C "$scratch" init -q && git -C "$scratch" add -A -- docs/blogs || exit 1
 # A term hit is exit 1 with a FAIL line; any other non-zero exit means the pins couldn't run, a tool failure.

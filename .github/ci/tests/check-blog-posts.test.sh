@@ -415,6 +415,17 @@ if [[ "$OUTPUT" == *"names a term the config pins forbid"* ]]; then
 else
   pass "a config-pins run that fails isn't reported as a term hit"
 fi
+# A cp that fails copying the posts into config-pins' scratch repo fails the check with its own error, as a tool
+# failure, rather than leaving a post it didn't copy out of the terms check unreported (#166). The shim fails the cp
+# whose argument is the scratch docs/blogs/ folder, the only one that ends in it, so no chmod is needed and the case
+# runs the same as root. The error names no post: a post's name is printed only once it passes safe_name.
+expect_shim_fail "a cp that fails copying the posts for config-pins fails the check" cp '*/docs/blogs/' \
+  "cp couldn't copy the posts into config-pins' scratch repo"
+if [[ "$OUTPUT" == *"2026-01-01-pr-1-post"* ]]; then
+  fail "a cp that fails copying the posts names no post" "the output names the post"
+else
+  pass "a cp that fails copying the posts names no post"
+fi
 # Exit 1 is a term hit only with a FAIL line: config-pins runs set -u, and a variable it can't read aborts it, with
 # exit 1 on some bash versions and no FAIL line.
 run_shimmed bash '*config-pins.test.sh' 1
