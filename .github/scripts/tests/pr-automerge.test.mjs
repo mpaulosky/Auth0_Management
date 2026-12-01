@@ -16,7 +16,7 @@ const PR_NODE_ID = "PR_kwDOdemo7";
 
 // Returns the body of the `script: |` block scalar with its indentation removed.
 // The first job's step holds it under an anchor (`script: &name |`); the other
-// job's step runs the same text through an alias (WorkflowHardeningTests in
+// job's step runs the same text through an alias (PrAutomergeJobsTests in
 // tests/Workflows.Tests checks both jobs run one script).
 function inlineScript() {
   const lines = readFileSync(WORKFLOW, "utf8").split("\n");
@@ -6426,4 +6426,155 @@ test("an undocumented exhausted loop is still documented at a restart when the n
 
   assert.equal(result.exhaustionPosts.length, 1, result.logs.join("\n"));
   assert.deepEqual(result.merges, [], result.logs.join("\n"));
+});
+
+// ── #83: judge-pr-event's GITHUB_TOKEN work for #122 and #142 (Mal's W1 on #159) ──
+// Each case runs on a PR event (judge-pr-event, no PAT) and on the default workflow_run (merge-when-ready). It asserts
+// what the PR event does with GITHUB_TOKEN, and what it leaves to the PAT's job: a named leftForPat call, or nothing.
+
+const onBothEvents = async (pr, events = [], options = {}) =>
+  [await evaluate(pr, events, { ...options, prEvent: true }), await evaluate(pr, events, options)];
+// The PAT calls a PR event left to merge-when-ready's next run, by what leftForPat named.
+const leftToPat = ({ logs }) =>
+  logs.map((line) => line.match(/^Leaving (.+) for PR #7 to the next run with RELEASE_PR_PAT/)?.[1]).filter(Boolean);
+const recordedAsk = () => commentsOf(askedBy(ACTIONS, 3600));
+
+test("a PR event documents an exhausted loop's unreviewed head whose ask is on record, with no PAT call left over", async () => {
+  // Asked long ago, nothing pending: Copilot can't review the head, so the record (UNREVIEWED_MARKER) goes up now.
+  const [onPr, onRun] = await onBothEvents(readyPr({ copilotReviews: exhaustedCopilot(), comments: recordedAsk() }));
+
+  patless(onPr);
+  for (const result of [onPr, onRun]) {
+    const why = result.logs.join("\n");
+    assert.deepEqual(result.asked, [], why);
+    assert.deepEqual(result.requests, [], why);
+    assert.equal(result.exhaustionPosts.length, 1, why);
+    assert.ok(result.exhaustionPosts[0].body.includes(UNREVIEWED_MARKER), result.exhaustionPosts[0].body);
+    heldUnreviewed(result);
+    assert.deepEqual(leftToPat(result), [], why);
+  }
+});
+
+test("a PR event waits, with the pending-Copilot notice, at an exhausted loop whose ask is on record and whose request is pending", async () => {
+  const pr = readyPr({ copilotReviews: exhaustedCopilot(), comments: recordedAsk(), reviewRequests: COPILOT_PENDING });
+  const [onPr, onRun] = await onBothEvents(pr);
+
+  patless(onPr);
+  for (const result of [onPr, onRun]) {
+    assert.deepEqual(result.exhaustionPosts, [], result.logs.join("\n"));
+    assert.deepEqual(result.requests, [], result.logs.join("\n"));
+    heldUnreviewed(result, { pending: true });
+    assert.deepEqual(leftToPat(result), [], result.logs.join("\n"));
+  }
+});
+
+test("a PR event takes review:claude off at an exhausted loop's third round, documents it, and leaves the merge to the PAT's job", async () => {
+  const [onPr, onRun] = await onBothEvents(exhaustedClaudeReviewed(COPILOT_GONE()), [claudeLabelled(ADDED_AT)]);
+
+  patless(onPr);
+  for (const result of [onPr, onRun]) {
+    const why = result.logs.join("\n");
+    assert.deepEqual(result.removedLabels, claudeLabelRemoval, why);
+    assert.ok(result.logs.some((line) => line.includes("Review loop exhausted (3 dirty rounds in a row)")), why);
+    assert.equal(result.exhaustionPosts.length, 1, why);
+  }
+  assert.deepEqual(onPr.merges, []);
+  assert.deepEqual(leftToPat(onPr), ["the merge"], onPr.logs.join("\n"));
+  assert.equal(onRun.merges.length, 1, onRun.logs.join("\n"));
+});
+
+test("a PR event takes review:claude off at Claude's review cap and gives the cap's notice, with nothing left to the PAT", async () => {
+  // d n d: three paid reviews, two rounds. The head is unreviewed and Copilot can't review it: a person decides.
+  const [onPr, onRun] = await onBothEvents(claudeLoop("d n d"), [claudeLabelled(ADDED_AT)]);
+
+  patless(onPr);
+  for (const result of [onPr, onRun]) {
+    const why = result.logs.join("\n");
+    assert.deepEqual(result.removedLabels, claudeLabelRemoval, why);
+    assert.ok(result.logs.some((line) => line.includes(CAP_LOG)), why);
+    assert.ok(result.logs.some((line) => line.startsWith(CAP_NOTICE)), why);
+    assert.deepEqual(result.addedLabels, [], why);
+    assert.deepEqual(result.exhaustionPosts, [], why);
+    assert.deepEqual(result.merges, [], why);
+    assert.deepEqual(leftToPat(result), [], why);
+  }
+});
+
+test("a PR event takes review:claude off after a clean review of the head, and leaves the merge to the PAT's job", async () => {
+  const [onPr, onRun] = await onBothEvents(reAddPr([dirty("one"), { oid: HEAD, clean: true }]));
+
+  patless(onPr);
+  for (const result of [onPr, onRun]) {
+    const why = result.logs.join("\n");
+    assert.deepEqual(result.removedLabels, claudeLabelRemoval, why);
+    assert.ok(result.logs.some((line) => line.includes(`Claude's review of ${HEAD} came back clean`)), why);
+  }
+  assert.deepEqual(onPr.merges, []);
+  assert.deepEqual(leftToPat(onPr), ["the merge"], onPr.logs.join("\n"));
+  assert.equal(onRun.merges.length, 1, onRun.logs.join("\n"));
+});
+
+test("a PR event leaves a writer's re-added review:claude on after a clean review, and leaves the merge to the PAT's job", async () => {
+  // The re-add asks for a re-review, so the old clean review doesn't take the label off; it still covers the head.
+  const [onPr, onRun] = await onBothEvents(reAddPr([dirty("one"), { oid: HEAD, clean: true }]), cleanThenReAdded());
+
+  patless(onPr);
+  for (const result of [onPr, onRun]) {
+    const why = result.logs.join("\n");
+    assert.deepEqual(result.removedLabels, [], why);
+    assert.ok(!result.logs.some((line) => line.includes("came back clean")), why);
+    assert.deepEqual(result.addedLabels, [], why);
+  }
+  assert.deepEqual(onPr.merges, []);
+  assert.deepEqual(leftToPat(onPr), ["the merge"], onPr.logs.join("\n"));
+  assert.equal(onRun.merges.length, 1, onRun.logs.join("\n"));
+});
+
+test("a PR event leaves a writer's restart of an exhausted loop alone: no label off, no second record, nothing for the PAT", async () => {
+  const pr = readyPr({ copilotReviews: copilotReviewsOf(...oldRounds(), newRound("four", 0)), comments: documented(), labels: labelled(CLAUDE_LABEL) });
+  const [onPr, onRun] = await onBothEvents(pr, readded());
+
+  patless(onPr);
+  for (const result of [onPr, onRun]) {
+    const why = result.logs.join("\n");
+    assert.deepEqual(result.removedLabels, [], why);
+    assert.deepEqual(result.exhaustionPosts, [], why);
+    assert.deepEqual(result.merges, [], why);
+    assert.ok(result.logs.some((line) => line.includes("no Copilot or Claude review of " + HEAD)), why);
+  }
+  assert.deepEqual(leftToPat(onPr), [], onPr.logs.join("\n"));
+});
+
+test("a PR event posts Dependabot's hold comment once with GITHUB_TOKEN, and leaves nothing to the PAT's job", async () => {
+  const [onPr, onRun] = await onBothEvents(unarmedDependabotPr("dependabot"), [], { prCommits: DEPENDABOT_COMMITS });
+  patless(onPr);
+  assertHeld(onPr, "PR event");
+  assertHeld(onRun, "workflow_run");
+  assert.deepEqual(leftToPat(onPr), [], onPr.logs.join("\n"));
+
+  // Held already: no second comment.
+  const held = unarmedDependabotPr("dependabot", { comments: commentsOf(holdNodeBy(ACTIONS)) });
+  const [again] = await onBothEvents(held, [], { prCommits: DEPENDABOT_COMMITS, comments: [holdCommentBy("github-actions[bot]")] });
+  patless(again);
+  assert.deepEqual(again.holdPosts, [], again.logs.join("\n"));
+  assert.deepEqual(leftToPat(again), [], again.logs.join("\n"));
+});
+
+test("a PR event takes Dependabot's hold comment down once auto-merge is armed, and leaves a BEHIND PR's rebase to the PAT's job", async () => {
+  const record = { ...holdNodeBy(ACTIONS), databaseId: 4242 };
+  for (const mergeStateStatus of ["CLEAN", "BEHIND"]) {
+    const armed = dependabotPr({ mergeStateStatus, comments: commentsOf(record) });
+    const [onPr, onRun] = await onBothEvents(armed, [], { prCommits: DEPENDABOT_COMMITS });
+
+    patless(onPr);
+    for (const result of [onPr, onRun]) {
+      const why = `${mergeStateStatus}\n${result.logs.join("\n")}`;
+      assert.deepEqual(result.deletedComments, [{ owner: OWNER, repo: "demo", comment_id: 4242 }], why);
+      assert.deepEqual(result.holdPosts, [], why);
+      assert.deepEqual(result.merges, [], why);
+    }
+    assert.deepEqual(onPr.posted, [], mergeStateStatus);
+    assert.deepEqual(leftToPat(onPr), mergeStateStatus === "BEHIND" ? ["the update from main"] : [], onPr.logs.join("\n"));
+    assert.equal(onRun.posted.length, mergeStateStatus === "BEHIND" ? 1 : 0, onRun.logs.join("\n"));
+  }
 });

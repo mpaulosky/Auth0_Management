@@ -361,6 +361,22 @@ public partial class EnvironmentSecretsTests
 	[InlineData("github.event_name == 'pull_request_target' && (a)", false)]
 	[InlineData("github.event_name != 'pull_request_target' && (a", false)]
 	[InlineData("", false)]
+	// River on #159: a parenthesis inside a quoted string is text, not grouping, so it neither closes the guard's
+	// operand early nor keeps it open.
+	[InlineData("github.event_name != 'pull_request_target' && (x != '(') || (y != ')')", false)]
+	[InlineData("github.event_name != 'pull_request_target' && (x != \"(\") || (y != \")\")", false)]
+	[InlineData("github.event_name != 'pull_request_target' && (x != 'it''s (') || (y != ')')", false)]
+	[InlineData("github.event_name != 'pull_request_target' && (github.head_ref != ')(')", true)]
+	[InlineData("github.event_name != 'pull_request_target' && (x != 'it''s )')", true)]
+	[InlineData("github.event_name != 'pull_request_target' && (x != \")(\")", true)]
+	[InlineData("${{ github.event_name != 'pull_request_target' && (x != '}} ${{') }}", true)]
+	// A string left open hides where the operand ends.
+	[InlineData("github.event_name != 'pull_request_target' && (x != 'a)", false)]
+	[InlineData("github.event_name != 'pull_request_target' && (x != \"a)", false)]
+	// Two ${{ }} in one if: isn't one expression, however its parentheses pair up; nor is a ${{ }} with text after it.
+	[InlineData("${{ github.event_name != 'pull_request_target' && (a }} || ${{ b) }}", false)]
+	[InlineData("${{ github.event_name != 'pull_request_target' }} && (a)", false)]
+	[InlineData("github.event_name != 'pull_request_target' && (a }} || ${{ b)", false)]
 	public void ExcludesPullRequestTarget_ReadsOnlyATopLevelGuard(string condition, bool excludes) =>
 			Assert.Equal(excludes, ExcludesPullRequestTarget(condition));
 
@@ -368,6 +384,7 @@ public partial class EnvironmentSecretsTests
 	[InlineData("pull_request_target", "", "    environment: release\n", true)]
 	[InlineData("pull_request_target", "", "", true)]
 	[InlineData("pull_request_target", "    if: github.event_name != 'pull_request_target' && (true)\n", "    environment: release\n", false)]
+	[InlineData("pull_request_target", "    if: github.event_name != 'pull_request_target' && (x != '(') || (y != ')')\n", "    environment: release\n", true)]
 	[InlineData("push", "", "    environment: release\n", false)]
 	public void PullRequestTargetFailures_PlantedJob_FindsAnEnvironmentOrASecret(string trigger, string condition, string environment, bool found)
 	{
