@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><UsesTestEnv>true</UsesTestEnv></PropertyGroup>
+  <Import Project="OptOut.props" />
+</Project>

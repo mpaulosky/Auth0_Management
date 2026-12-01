@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace Baseline;
@@ -50,99 +51,17 @@ static class DiscoverTests
 	static string Text(XElement element) =>
 			string.Concat(element.Nodes().TakeWhile(node => node is not XElement).OfType<XText>().Select(text => text.Value));
 
-	// The property that opts a project in to the TEST_ENV secret (#118). Unlike IsTestProject, it fails closed on a Condition this can't
-	// evaluate, since counting one as holding would hand the secret to every project under it.
-	const string UsesTestEnvProperty = "UsesTestEnv";
-
-	// Whether a Condition of a shape ConditionHolds reads may hold for MSBuild where ConditionHolds says it doesn't, or the other way round.
-	// For UsesTestEnv such a Condition counts as one this can't evaluate. ConditionHolds compares text ordinally, and MSBuild doesn't always:
-	// - An operand holding any '$', '@' or '%' isn't literal text to MSBuild: a property reference ('$(ExcludedProject)'), an item or
-	//   metadata reference ('@(Excluded)', '%(Excluded.Identity)', which MSBuild rejects there) or a %XX escape ('Excl%75ded', which MSBuild
-	//   reads as 'Excluded'), so '$(MSBuildProjectName)' != 'Excl%75ded' would hold for every project, the excluded one too (#127).
-	// - An operand or project name holding a character outside printable ASCII: StartsWith and EndsWith compare by culture, which skips a
-	//   soft hyphen (U+00AD) or a zero-width joiner and weighs a combining accent, and == folds case ordinally, where ConditionHolds
-	//   lowercases as Python does (the Kelvin sign U+212A lowercases to 'k') (#132).
-	// - A StartsWith or EndsWith that some culture answers otherwise, even in ASCII: Danish reads 'Aa' as one letter, so 'Aardvark.Tests'
-	//   doesn't start with 'A' there. MSBuild uses the culture it runs under, so every culture this knows must agree with the ordinal answer.
-	//   Contains is ordinal in MSBuild too.
-	// - An == or != whose operand reads as a number or a boolean: MSBuild compares two numbers as numbers ('1.0' == '1') and two booleans
-	//   as booleans ('On' == 'yes').
-	static bool CannotEvaluateExactly(string condition, string name)
-	{
-		condition = Py.Strip(condition);
-		if (NameMethod.Match(condition) is { Success: true } method)
-		{
-			var (function, text) = (method.Groups[2].Value, method.Groups[3].Value);
-			return !Literal(text) || !PrintableAscii(name)
-					|| function != "Contains" && CultureMayDiffer(name, text, function == "StartsWith", Collations.Value);
-		}
-		if (NameComparison.Match(condition) is { Success: true } comparison)
-		{
-			var text = comparison.Groups[2].Value;
-			return !Literal(text) || !PrintableAscii(name) || ReadsAsNumberOrBoolean(text);
-		}
-		return false;
-	}
-
-	static bool PrintableAscii(string text) => !text.AsSpan().ContainsAnyExceptInRange(' ', '~');
-
-	// Text MSBuild reads literally and compares as ConditionHolds does: printable ASCII with no '$', '@' or '%'.
-	static bool Literal(string text) => PrintableAscii(text) && text.AsSpan().IndexOfAny('$', '@', '%') < 0;
-
-	// Every culture .NET knows but the invariant one. In .NET's invariant globalization mode that is none.
-	static readonly Lazy<CompareInfo[]> Collations = new(() =>
-			[.. CultureInfo.GetCultures(CultureTypes.AllCultures).Where(culture => culture.Name != "").Select(culture => culture.CompareInfo)]);
-
-	// Whether some culture in collations answers name.StartsWith(text) (prefix) or name.EndsWith(text) otherwise than the ordinal
-	// comparison does. With no cultures to ask, that's unknown, so true.
-	internal static bool CultureMayDiffer(string name, string text, bool prefix, IReadOnlyCollection<CompareInfo> collations)
-	{
-		if (collations.Count == 0)
-			return true;
-		var ordinal = prefix ? name.StartsWith(text, StringComparison.Ordinal) : name.EndsWith(text, StringComparison.Ordinal);
-		return collations.Any(collation =>
-				(prefix ? collation.IsPrefix(name, text, CompareOptions.None) : collation.IsSuffix(name, text, CompareOptions.None)) != ordinal);
-	}
-
-	static readonly string[] Booleans = ["true", "false", "on", "off", "yes", "no"];
-
-	// Whether MSBuild might read text as a number (decimal, or hex with 0x) or a boolean (true, on, yes, false, off, no, each optionally
-	// negated with !, in any case). Broader than MSBuild's own test, so a near miss counts too.
-	static bool ReadsAsNumberOrBoolean(string text)
-	{
-		var trimmed = text.Trim();
-		var unsigned = trimmed.TrimStart('+', '-');
-		return double.TryParse(trimmed, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out _)
-				|| unsigned.Length > 2 && unsigned[0] == '0' && unsigned[1] is 'x' or 'X' && !unsigned.AsSpan(2).ContainsAnyExcept("0123456789abcdefABCDEF")
-				|| Booleans.Contains(trimmed.TrimStart('!'), StringComparer.OrdinalIgnoreCase);
-	}
-
 	// Whether element's Condition, if any, holds for project name on IsTestProject. One this can't evaluate counts as holding, logged as a
 	// notice.
-	static bool Applies(XElement element, string name, string property, string path, TextWriter log)
+	static bool Applies(XElement element, string name, string path, TextWriter log)
 	{
 		if (element.Attribute("Condition")?.Value is not { } condition)
 			return true;
 		if (ConditionHolds(condition, name) is { } holds)
 			return holds;
-		Script.Write(log, $"::notice::{name}: can't evaluate Condition \"{condition}\" on {property} in {path}; counting it as holding\n");
+		Script.Write(log, $"::notice::{name}: can't evaluate Condition \"{condition}\" on IsTestProject in {path}; counting it as holding\n");
 		return true;
 	}
-
-	// Whether element's Condition, if any, holds for project name on UsesTestEnv: null when this can't evaluate it exactly, as when
-	// ConditionHolds can't read it or MSBuild might read it otherwise (CannotEvaluateExactly).
-	static bool? HoldsExactly(XElement element, string name) =>
-			element.Attribute("Condition")?.Value is not { } condition ? true
-			: CannotEvaluateExactly(condition, name) ? null
-			: ConditionHolds(condition, name);
-
-	// The value text holds as MSBuild reads a boolean: true or false in any ASCII case, compared as OrdinalIgnoreCase does, or null for any
-	// other text. MSBuild keeps the whitespace around a property's value, so ' true ' is neither.
-	static bool? ExactBoolean(string text) =>
-			!PrintableAscii(text) ? null
-			: string.Equals(text, "true", StringComparison.OrdinalIgnoreCase) ? true
-			: string.Equals(text, "false", StringComparison.OrdinalIgnoreCase) ? false
-			: null;
 
 	// A file's text as UTF-8, a byte that isn't UTF-8 read as U+FFFD, and with sig a leading byte order mark dropped (Python's utf-8-sig).
 	static string ReadText(string path, bool sig = false)
@@ -153,58 +72,28 @@ static class DiscoverTests
 		return new UTF8Encoding(false, false).GetString(bytes);
 	}
 
-	// The IsTestProject value a file sets for project name (its last one that applies), or null if it sets none.
-	public static bool? DeclaredIsTestProject(string path, string name, TextWriter log) => Declared(path, name, "IsTestProject", log).Value;
+	// A project file's root element.
+	static XElement Load(string path) => XElement.Parse(ReadText(path, sig: true), LoadOptions.PreserveWhitespace);
 
-	// The true or false value a file sets for project name in the boolean property (its last one that applies), or null if it sets none,
-	// and, for UsesTestEnv, whether a declaration of it may apply under a Condition this can't evaluate exactly, or sets a value that isn't
-	// exactly true or false (Unevaluable). MSBuild may apply the first, and reads the second as something other than true, such as an empty
-	// opt-out (<UsesTestEnv></UsesTestEnv>, $(NoSecret)), so either makes UsesTestEnv false wherever it sits, logged as a warning: skipping
-	// it would leave an earlier or inherited true in effect (#132). One whose group's or own Condition exactly doesn't hold can't apply.
-	// IsTestProject reads only a true or false value, trimmed, in any case, and skips any other.
-	static (bool? Value, bool Unevaluable) Declared(string path, string name, string property, TextWriter log)
+	// The IsTestProject value a file sets for project name (its last one that applies), or null if it sets none. A value is read trimmed,
+	// in any case, and one other than true or false is skipped.
+	public static bool? DeclaredIsTestProject(string path, string name, TextWriter log)
 	{
-		var tag = Py.Lower(property);
-		var project = XElement.Parse(ReadText(path, sig: true), LoadOptions.PreserveWhitespace);
 		bool? value = null;
-		var unevaluable = false;
-		foreach (var group in project.Elements())
+		foreach (var group in Load(path).Elements())
 		{
 			if (LocalName(group) != "propertygroup")
 				continue;
 			foreach (var element in group.Elements())
 			{
-				if (LocalName(element) != tag)
+				var text = Py.Lower(Py.Strip(Text(element)));
+				if (LocalName(element) != "istestproject" || text is not ("true" or "false"))
 					continue;
-				if (property != UsesTestEnvProperty)
-				{
-					var text = Py.Lower(Py.Strip(Text(element)));
-					if (text is ("true" or "false") && Applies(group, name, property, path, log) && Applies(element, name, property, path, log))
-						value = text == "true";
-					continue;
-				}
-				var (groupHolds, holds) = (HoldsExactly(group, name), HoldsExactly(element, name));
-				if (groupHolds == false || holds == false)
-					continue;
-				if (groupHolds is null || holds is null)
-				{
-					unevaluable = true;
-					foreach (var (conditioned, held) in new[] { (group, groupHolds), (element, holds) })
-						if (held is null)
-							Script.Write(log, $"::warning::{name}: can't evaluate Condition \"{conditioned.Attribute("Condition")!.Value}\" on {property} "
-									+ $"in {path}; counting {property} as false\n");
-					continue;
-				}
-				if (ExactBoolean(Text(element)) is not { } exact)
-				{
-					unevaluable = true;
-					Script.Write(log, $"::warning::{name}: can't read the value of {property} in {path} as true or false; counting {property} as false\n");
-					continue;
-				}
-				value = exact;
+				if (Applies(group, name, path, log) && Applies(element, name, path, log))
+					value = text == "true";
 			}
 		}
-		return (value, unevaluable);
+		return value;
 	}
 
 	// The nearest Directory.Build.props in folder or above it, up to root, or null.
@@ -224,40 +113,114 @@ static class DiscoverTests
 	// pathlib's .stem of a name ending in .csproj: the name without it, or the whole name when that is all it is.
 	static string Stem(string name) => name == ".csproj" ? name : name[..^".csproj".Length];
 
-	// Whether IsTestProject resolves to true for this project, as discover_tests.cs's header describes.
-	public static bool IsTestProject(string csproj, string root, TextWriter log) => Resolves(csproj, root, "IsTestProject", log);
-
-	// Whether the boolean property resolves to true for this project: the .csproj's own value, then the nearest Directory.Build.props and
-	// the ones it imports, as discover_tests.cs's header describes for IsTestProject. Unset anywhere, it's false. UsesTestEnv reads every
-	// file the project inherits, past the one whose value wins, and is false when any holds a declaration it can't evaluate exactly.
-	static bool Resolves(string csproj, string root, string property, TextWriter log)
+	// Whether IsTestProject resolves to true for this project, as discover_tests.cs's header describes: the .csproj's own value, then the
+	// nearest Directory.Build.props and the ones it imports. Unset anywhere, it's false.
+	public static bool IsTestProject(string csproj, string root, TextWriter log)
 	{
 		var name = Stem(Path.GetFileName(csproj));
-		bool? value = null;
-		var unevaluable = false;
-		foreach (var file in Inherited(csproj, root))
-		{
-			var declared = Declared(file, name, property, log);
-			value ??= declared.Value;
-			unevaluable |= declared.Unevaluable;
-			if (value is not null && property != UsesTestEnvProperty)
-				break;
-		}
-		return value == true && !unevaluable;
-	}
-
-	// The .csproj, then the nearest Directory.Build.props above it and each one it imports in turn, up to root.
-	static IEnumerable<string> Inherited(string csproj, string root)
-	{
-		yield return csproj;
+		if (DeclaredIsTestProject(csproj, name, log) is { } own)
+			return own;
 		var props = NearestProps(Path.GetDirectoryName(csproj)!, root);
 		while (props is not null)
 		{
-			yield return props;
+			if (DeclaredIsTestProject(props, name, log) is { } value)
+				return value;
 			var folder = Path.GetDirectoryName(props)!;
 			if (folder == root || !ImportsParentProps.IsMatch(ReadText(props)))
-				yield break;
+				return false;
 			props = NearestProps(Path.GetDirectoryName(folder) ?? folder, root);
+		}
+		return false;
+	}
+
+	// The property that opts a project in to the TEST_ENV secret (#118), as LocalName gives it.
+	const string UsesTestEnvTag = "usestestenv";
+
+	// The files beside a project's .csproj that MSBuild may read UsesTestEnv from: these in its folder and each one above it, up to root.
+	static readonly string[] BuildFiles = ["Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"];
+
+	// An Import of the next Directory.Build.props or .targets up, which UsesTestEnv's check reads anyway, as each one up to root.
+	static readonly Regex ImportsNextFileUp =
+			new(@"\A\s*\$\(\[MSBuild\]::GetPathOfFileAbove\('Directory\.Build\.(props|targets)',\s*'\$\(MSBuildThisFileDirectory\)\.\./'\)\)\s*\z", RegexOptions.CultureInvariant);
+
+	// Whether element has an attribute named name, in any case.
+	static bool Has(XElement element, string name) => element.Attributes().Any(attribute => Py.Lower(attribute.Name.LocalName) == name);
+
+	// Whether the project opts in to the TEST_ENV secret: only when its own .csproj holds one plain <UsesTestEnv>true</UsesTestEnv> (true in
+	// any ASCII case) in an unconditioned top-level PropertyGroup, as discover_tests.cs's header describes. Any other UsesTestEnv its build
+	// may read, and any Import in the .csproj, makes it false, each logged as a warning naming the file and the reason.
+	public static bool UsesTestEnv(string csproj, string root, TextWriter log)
+	{
+		var name = Stem(Path.GetFileName(csproj));
+		var project = Load(csproj);
+		List<(string Path, string Reason)> problems = [];
+		if (project.Descendants().Any(element => LocalName(element) == "import"))
+			problems.Add((csproj, "there's an Import"));
+		var declarations = project.Descendants().Where(element => LocalName(element) == UsesTestEnvTag).ToList();
+		var reasons = declarations.Select(declaration => NotPlain(declaration, project)).OfType<string>().Distinct().ToList();
+		problems.AddRange(reasons.Select(reason => (csproj, reason)));
+		if (reasons.Count == 0 && declarations.Count > 1)
+			problems.Add((csproj, "UsesTestEnv is set more than once"));
+		foreach (var file in FilesAround(csproj, root, problems))
+		{
+			if (Load(file).Descendants().Any(element => LocalName(element) == UsesTestEnvTag))
+				problems.Add((file, "UsesTestEnv is set outside the project's .csproj"));
+		}
+		foreach (var (path, reason) in problems)
+			Script.Write(log, $"::warning::{name}: {reason} in {path}; counting UsesTestEnv as false\n");
+		return problems.Count == 0 && declarations is [var only] && PlainBoolean(only) == true;
+	}
+
+	// Why a UsesTestEnv declaration isn't one the rule honours, or null when it is: a plain true or false in an unconditioned PropertyGroup
+	// that is a child of the project's root. One in a Choose, a Target or an item, or one whose value MSBuild may read otherwise, isn't.
+	static string? NotPlain(XElement declaration, XElement project) =>
+			declaration.Parent is not { } group || LocalName(group) != "propertygroup" || group.Parent != project ? "UsesTestEnv isn't in a top-level PropertyGroup"
+			: Has(group, "condition") ? "UsesTestEnv's PropertyGroup has a Condition"
+			: Has(declaration, "condition") ? "UsesTestEnv has a Condition"
+			: PlainBoolean(declaration) is null ? "UsesTestEnv's value isn't plain true or false"
+			: null;
+
+	// The value of a declaration that holds only the text true or false, in any ASCII case as MSBuild compares them, or null for any other:
+	// one with whitespace around the value, a property reference, an element, a comment or a CDATA section in it, or no value at all.
+	static bool? PlainBoolean(XElement declaration) =>
+			declaration.Nodes().ToList() is [XText { NodeType: XmlNodeType.Text } text] && Ascii.IsValid(text.Value)
+					? string.Equals(text.Value, "true", StringComparison.OrdinalIgnoreCase) ? true
+					: string.Equals(text.Value, "false", StringComparison.OrdinalIgnoreCase) ? false
+					: null
+			: null;
+
+	// The files other than the .csproj that MSBuild may read the project's properties from: its .csproj.user, the BuildFiles in its folder and
+	// each one up to root, and each file one of those imports by a plain path, in turn. An Import of anything else, which this can't follow,
+	// is added to problems; the one of the next Directory.Build.props or .targets up is skipped, as that file is read anyway.
+	static List<string> FilesAround(string csproj, string root, List<(string Path, string Reason)> problems)
+	{
+		List<string> files = [];
+		HashSet<string> seen = [];
+		void Add(string file)
+		{
+			if (!File.Exists(file) || !seen.Add(file))
+				return;
+			files.Add(file);
+			foreach (var import in Load(file).Descendants().Where(element => LocalName(element) == "import"))
+			{
+				var project = import.Attribute("Project")?.Value ?? "";
+				if (ImportsNextFileUp.IsMatch(project))
+					continue;
+				if (project == "" || Has(import, "sdk") || project.AsSpan().IndexOfAny("$@%*?;") >= 0)
+					problems.Add((file, $"can't follow the Import of \"{project}\""));
+				else
+					Add(Path.GetFullPath(project.Trim().Replace('\\', '/'), Path.GetDirectoryName(file)!));
+			}
+		}
+		Add(csproj + ".user");
+		var folder = Path.GetDirectoryName(csproj)!;
+		while (true)
+		{
+			foreach (var name in BuildFiles)
+				Add(Path.Join(folder, name));
+			if (folder == root || Path.GetDirectoryName(folder) is not { } parent)
+				return files;
+			folder = parent;
 		}
 	}
 
@@ -272,7 +235,7 @@ static class DiscoverTests
 		var prebuild = isE2e || usesPlaywright;
 		return new MatrixEntry(csproj[(root.EndsWith('/') ? root.Length : root.Length + 1)..], folder,
 				lowered.Replace('.', '-').Replace('_', '-'), prebuild, prebuild, usesPlaywright, isE2e ? "normal" : "minimal",
-				Resolves(csproj, root, UsesTestEnvProperty, log));
+				UsesTestEnv(csproj, root, log));
 	}
 
 	// pathlib's folder.glob("**/*.csproj"): every entry whose name ends in .csproj in folder and each folder under it, a symlink to a

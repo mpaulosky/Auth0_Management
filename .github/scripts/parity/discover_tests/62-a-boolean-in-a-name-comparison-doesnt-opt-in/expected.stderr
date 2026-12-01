@@ -1,2 +1,0 @@
-^::warning::App\.Tests: can't evaluate Condition "'\$\(MSBuildProjectName\)' != 'yes'" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting UsesTestEnv as false$
-^::warning::On: can't evaluate Condition "'\$\(MSBuildProjectName\)' != 'yes'" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting UsesTestEnv as false$

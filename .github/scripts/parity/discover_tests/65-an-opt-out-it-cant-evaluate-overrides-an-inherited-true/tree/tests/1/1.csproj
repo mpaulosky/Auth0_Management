@@ -1,3 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><UsesTestEnv Condition="'$(MSBuildProjectName)' == '1'">false</UsesTestEnv></PropertyGroup>
-</Project>

@@ -1,0 +1,1 @@
+^::warning::App\.Tests: UsesTestEnv is set more than once in /.*/tests/App\.Tests/App\.Tests\.csproj; counting UsesTestEnv as false$

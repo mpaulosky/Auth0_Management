@@ -1,0 +1,1 @@
+^::warning::App\.Tests: UsesTestEnv is set outside the project's \.csproj in /.*/tests/Directory\.Build\.targets; counting UsesTestEnv as false$

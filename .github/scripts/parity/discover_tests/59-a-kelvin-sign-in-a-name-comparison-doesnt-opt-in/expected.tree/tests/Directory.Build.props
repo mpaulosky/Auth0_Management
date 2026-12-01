@@ -1,4 +1,0 @@
-<Project>
-  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
-  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Kelvin.Tests'"><UsesTestEnv>true</UsesTestEnv></PropertyGroup>
-</Project>

@@ -1,0 +1,1 @@
+^::warning::App\.Tests: UsesTestEnv has a Condition in /.*/tests/App\.Tests/App\.Tests\.csproj; counting UsesTestEnv as false$

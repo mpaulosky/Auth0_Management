@@ -236,12 +236,41 @@ public sealed class DiscoverTestsTests : IDisposable
 				"\"build_before_test\": true, \"no_build\": true, \"requires_playwright\": true, \"verbosity\": \"normal\", \"uses_test_env\": false}]}", DiscoverTests.Matrix([entry]));
 	}
 
-	// Issue #118: ci.yml loads the TEST_ENV secret only for a matrix entry whose uses_test_env is true. A project opts in with
-	// <UsesTestEnv>true</UsesTestEnv>, resolved as IsTestProject is; one that sets nothing gets no secret.
+	// Issue #118: ci.yml loads the TEST_ENV secret only for a matrix entry whose uses_test_env is true. The rule (#132, owner decision
+	// d1607253): a project opts in only with one plain <UsesTestEnv>true</UsesTestEnv> in an unconditioned top-level PropertyGroup of its
+	// own .csproj. Any other UsesTestEnv the project's build may read, and any Import in the .csproj, makes it false with a warning naming
+	// the file. One that sets nothing gets no secret.
 	const string UsesTestEnv = "<UsesTestEnv>true</UsesTestEnv>";
 
-	static Dictionary<string, bool> UsesTestEnvByName(string root) =>
-			DiscoverTests.Discover(root, new StringWriter()).Entries.ToDictionary(entry => entry.TestName, entry => entry.UsesTestEnv);
+	static Dictionary<string, bool> UsesTestEnvByName(string root, TextWriter? log = null) =>
+			DiscoverTests.Discover(root, log ?? new StringWriter()).Entries.ToDictionary(entry => entry.TestName, entry => entry.UsesTestEnv);
+
+	// Writes tests/App.Tests/App.Tests.csproj under root: a PropertyGroup setting IsTestProject, then inner as the rest of the Project.
+	static string AppCsproj(string root, string inner)
+	{
+		var path = Path.Join(root, "tests", "App.Tests", "App.Tests.csproj");
+		WriteFile(path, $"<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>{True}</PropertyGroup>\n  {inner}\n</Project>\n");
+		return path;
+	}
+
+	// App.Tests's uses_test_env, and what discovery logged.
+	static (bool Uses, string Log) AppUsesTestEnv(string root)
+	{
+		var log = new StringWriter();
+		var entry = Assert.Single(DiscoverTests.Discover(root, log).Entries);
+		return (entry.UsesTestEnv, log.ToString());
+	}
+
+	static string Warning(string root, string file, string reason) =>
+			$"::warning::App.Tests: {reason} in {Path.GetFullPath(Path.Join(PyPath.Resolve(root), file))}; counting UsesTestEnv as false\n";
+
+	const string OutsideTheCsproj = "UsesTestEnv is set outside the project's .csproj";
+
+	const string NotPlain = "UsesTestEnv's value isn't plain true or false";
+
+	const string NotTopLevel = "UsesTestEnv isn't in a top-level PropertyGroup";
+
+	const string OptOut = "<Project>\n  <PropertyGroup><UsesTestEnv>false</UsesTestEnv></PropertyGroup>\n</Project>\n";
 
 	[Fact]
 	public void UsesTestEnv_ProjectSettingNothing_IsFalse()
@@ -256,310 +285,139 @@ public sealed class DiscoverTestsTests : IDisposable
 	{
 		Project(tmp, "App.Tests", True + UsesTestEnv);
 		Project(tmp, "Other.Tests", True);
-
-		Assert.Equal(new Dictionary<string, bool> { ["App.Tests"] = true, ["Other.Tests"] = false }, UsesTestEnvByName(tmp));
-	}
-
-	[Fact]
-	public void UsesTestEnv_SetInDirectoryBuildPropsAndOverriddenInACsproj_ResolvesAsIsTestProjectDoes()
-	{
-		PropsFile(Path.Join(tmp, "tests"), True, When("$(MSBuildProjectName.EndsWith('.Tests'))", UsesTestEnv));
-		Project(tmp, "App.Tests");
-		Project(tmp, "Opted.Out.Tests", "<UsesTestEnv>false</UsesTestEnv>");
-		Project(tmp, "App.Smoke");
-
-		Assert.Equal(new Dictionary<string, bool> { ["App.Smoke"] = false, ["App.Tests"] = true, ["Opted.Out.Tests"] = false }, UsesTestEnvByName(tmp));
-	}
-
-	// MSBuild reads an empty value, or a property reference this can't resolve ($(NoSecret) is empty when unset), as an empty UsesTestEnv:
-	// an opt-out, where skipping the declaration would leave the inherited true in effect. It keeps the whitespace around a value, so
-	// ' true ' is neither true nor false to it. Any declaration that may apply whose value isn't exactly true or false, in any case, makes
-	// UsesTestEnv false, even where a later one sets true, with a warning naming its file (#132, River's review).
-	[Theory]
-	[InlineData("<UsesTestEnv></UsesTestEnv>", "tests/App.Tests/App.Tests.csproj")]
-	[InlineData("<UsesTestEnv />", "tests/App.Tests/App.Tests.csproj")]
-	[InlineData("<UsesTestEnv>$(NoSecret)</UsesTestEnv>", "tests/App.Tests/App.Tests.csproj")]
-	[InlineData("<UsesTestEnv>yes</UsesTestEnv>", "tests/App.Tests/App.Tests.csproj")]
-	[InlineData("<UsesTestEnv> true </UsesTestEnv>", "tests/App.Tests/App.Tests.csproj")]
-	[InlineData("<UsesTestEnv>\n    true\n  </UsesTestEnv>", "tests/App.Tests/App.Tests.csproj")]
-	[InlineData("<UsesTestEnv> false </UsesTestEnv>", "tests/App.Tests/App.Tests.csproj")]
-	[InlineData("<UsesTestEnv>true</UsesTestEnv><UsesTestEnv>$(NoSecret)</UsesTestEnv><UsesTestEnv>true</UsesTestEnv>", "tests/App.Tests/App.Tests.csproj")]
-	[InlineData("", "tests/Directory.Build.props")]
-	public void UsesTestEnv_DeclarationThatMayApplyWithAValueOtherThanTrueOrFalse_IsFalseAndWarns(string csproj, string declaredIn)
-	{
-		var tests = Path.Join(tmp, "tests");
-		PropsFile(tests, True + UsesTestEnv + (csproj == "" ? "<UsesTestEnv>$(NoSecret)</UsesTestEnv>" : ""));
-		Project(tmp, "App.Tests", csproj);
 		var log = new StringWriter();
 
-		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
-
-		Assert.False(entry.UsesTestEnv);
-		var file = Path.Join(PyPath.Resolve(tmp), declaredIn);
-		Assert.Equal($"::warning::App.Tests: can't read the value of UsesTestEnv in {file} as true or false; counting UsesTestEnv as false\n",
-				log.ToString());
+		Assert.Equal(new Dictionary<string, bool> { ["App.Tests"] = true, ["Other.Tests"] = false }, UsesTestEnvByName(tmp, log));
+		Assert.Equal("", log.ToString());
 	}
 
-	// MSBuild compares true and false case-insensitively ('$(UsesTestEnv)' == 'true' holds for True), so either in any case counts, with no
-	// warning.
+	// MSBuild compares true and false case-insensitively ('$(UsesTestEnv)' == 'true' holds for True), so a plain declaration of either in any
+	// case is read as MSBuild reads it, with no warning. A plain false is an opt-out, not a problem.
 	[Theory]
+	[InlineData("true", true)]
 	[InlineData("True", true)]
 	[InlineData("TRUE", true)]
-	[InlineData("False", false)]
+	[InlineData("false", false)]
 	[InlineData("FALSE", false)]
-	public void UsesTestEnv_TrueOrFalseInAnyCase_IsReadAsMSBuildReadsIt(string value, bool expected)
+	public void UsesTestEnv_PlainDeclarationInTheCsproj_IsReadWithNoWarning(string value, bool expected)
 	{
-		PropsFile(Path.Join(tmp, "tests"), True + (expected ? "" : UsesTestEnv));
-		Project(tmp, "App.Tests", $"<UsesTestEnv>{value}</UsesTestEnv>");
-		var log = new StringWriter();
+		AppCsproj(tmp, $"<PropertyGroup><UsesTestEnv>{value}</UsesTestEnv></PropertyGroup>");
 
-		Assert.Equal(expected, Assert.Single(DiscoverTests.Discover(tmp, log).Entries).UsesTestEnv);
-		Assert.Equal("", log.ToString());
+		Assert.Equal((expected, ""), AppUsesTestEnv(tmp));
 	}
 
-	// A declaration that exactly can't apply counts for nothing, whatever its value.
+	// Any other form, in the .csproj or a file its build reads, makes UsesTestEnv false with a warning naming the file and the reason, even
+	// beside a plain true. The first four are River's fail-open forms at ea31c40 (decision ba324a3b), which discovery missed by reading only
+	// top-level PropertyGroups of the .csproj and the Directory.Build.props chain: a Choose, an Import, a Directory.Build.targets and a
+	// value holding an element. The rest are the earlier ones: a Condition, a property reference, an empty or padded value.
+	[Theory]
+	// River's four.
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup><Choose><When Condition=\"'$(Configuration)' != ''\"><PropertyGroup><UsesTestEnv>false</UsesTestEnv></PropertyGroup></When></Choose>",
+			"", "", "tests/App.Tests/App.Tests.csproj", NotTopLevel)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup><Import Project=\"OptOut.props\" />",
+			"tests/App.Tests/OptOut.props", OptOut, "tests/App.Tests/App.Tests.csproj", "there's an Import")]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>",
+			"tests/Directory.Build.targets", OptOut, "tests/Directory.Build.targets", OutsideTheCsproj)]
+	[InlineData("<PropertyGroup><UsesTestEnv>true<Value /></UsesTestEnv></PropertyGroup>", "", "", "tests/App.Tests/App.Tests.csproj", NotPlain)]
+	// The earlier ones.
+	[InlineData("<PropertyGroup><UsesTestEnv Condition=\"'$(MSBuildProjectName)' == 'App.Tests'\">true</UsesTestEnv></PropertyGroup>",
+			"", "", "tests/App.Tests/App.Tests.csproj", "UsesTestEnv has a Condition")]
+	[InlineData($"<PropertyGroup Condition=\"$(MSBuildProjectName.EndsWith('.Tests'))\">{UsesTestEnv}</PropertyGroup>",
+			"", "", "tests/App.Tests/App.Tests.csproj", "UsesTestEnv's PropertyGroup has a Condition")]
+	[InlineData("<PropertyGroup><UsesTestEnv>$(WantsSecret)</UsesTestEnv></PropertyGroup>", "", "", "tests/App.Tests/App.Tests.csproj", NotPlain)]
+	[InlineData("<PropertyGroup><UsesTestEnv></UsesTestEnv></PropertyGroup>", "", "", "tests/App.Tests/App.Tests.csproj", NotPlain)]
+	[InlineData("<PropertyGroup><UsesTestEnv /></PropertyGroup>", "", "", "tests/App.Tests/App.Tests.csproj", NotPlain)]
+	[InlineData("<PropertyGroup><UsesTestEnv> true </UsesTestEnv></PropertyGroup>", "", "", "tests/App.Tests/App.Tests.csproj", NotPlain)]
+	[InlineData("<PropertyGroup><UsesTestEnv>\n    true\n  </UsesTestEnv></PropertyGroup>", "", "", "tests/App.Tests/App.Tests.csproj", NotPlain)]
+	// More of each kind.
+	[InlineData("<PropertyGroup><UsesTestEnv>yes</UsesTestEnv></PropertyGroup>", "", "", "tests/App.Tests/App.Tests.csproj", NotPlain)]
+	[InlineData("<PropertyGroup><UsesTestEnv>tr<!-- -->ue</UsesTestEnv></PropertyGroup>", "", "", "tests/App.Tests/App.Tests.csproj", NotPlain)]
+	[InlineData("<PropertyGroup><UsesTestEnv><![CDATA[true]]></UsesTestEnv></PropertyGroup>", "", "", "tests/App.Tests/App.Tests.csproj", NotPlain)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}{UsesTestEnv}</PropertyGroup>", "", "", "tests/App.Tests/App.Tests.csproj", "UsesTestEnv is set more than once")]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup><PropertyGroup><UsesTestEnv>false</UsesTestEnv></PropertyGroup>",
+			"", "", "tests/App.Tests/App.Tests.csproj", "UsesTestEnv is set more than once")]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup><Target Name=\"Opt\"><PropertyGroup><UsesTestEnv>false</UsesTestEnv></PropertyGroup></Target>",
+			"", "", "tests/App.Tests/App.Tests.csproj", NotTopLevel)]
+	[InlineData($"<ItemGroup><Setting Include=\"x\">{UsesTestEnv}</Setting></ItemGroup>", "", "", "tests/App.Tests/App.Tests.csproj", NotTopLevel)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup><ImportGroup><Import Project=\"OptOut.props\" /></ImportGroup>",
+			"tests/App.Tests/OptOut.props", OptOut, "tests/App.Tests/App.Tests.csproj", "there's an Import")]
+	[InlineData("", "tests/Directory.Build.props", $"<Project>\n  <PropertyGroup>{UsesTestEnv}</PropertyGroup>\n</Project>\n", "tests/Directory.Build.props", OutsideTheCsproj)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/Directory.Build.props", OptOut, "tests/Directory.Build.props", OutsideTheCsproj)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/Directory.Build.props", OptOut, "tests/App.Tests/Directory.Build.props", OutsideTheCsproj)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "Directory.Build.targets", OptOut, "Directory.Build.targets", OutsideTheCsproj)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "Directory.Packages.props", OptOut, "Directory.Packages.props", OutsideTheCsproj)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/App.Tests.csproj.user", OptOut, "tests/App.Tests/App.Tests.csproj.user", OutsideTheCsproj)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/Directory.Build.props",
+			"<Project>\n  <Import Project=\"$(SharedProps)\" />\n</Project>\n", "tests/Directory.Build.props", "can't follow the Import of \"$(SharedProps)\"")]
+	public void UsesTestEnv_AnyOtherForm_IsFalseAndWarns(string inner, string otherFile, string otherText, string warnedFile, string reason)
+	{
+		AppCsproj(tmp, inner);
+		if (otherFile != "")
+			WriteFile(Path.Join(tmp, otherFile), otherText);
+
+		var (uses, log) = AppUsesTestEnv(tmp);
+
+		Assert.False(uses);
+		Assert.Equal(Warning(tmp, warnedFile, reason), log);
+	}
+
+	// A file that a Directory.Build.props, .targets or Directory.Packages.props imports by a plain path is read too, and so is one it imports.
 	[Fact]
-	public void UsesTestEnv_ValueOtherThanTrueOrFalseUnderAConditionThatDoesntHold_LeavesTheOptIn()
+	public void UsesTestEnv_SetInAFileAPropsImports_IsFalseAndWarns()
 	{
-		PropsFile(Path.Join(tmp, "tests"), True + UsesTestEnv, When("'$(MSBuildProjectName)' == 'Other.Tests'", "<UsesTestEnv></UsesTestEnv>"));
-		Project(tmp, "App.Tests");
-		var log = new StringWriter();
+		AppCsproj(tmp, $"<PropertyGroup>{UsesTestEnv}</PropertyGroup>");
+		WriteFile(Path.Join(tmp, "tests", "Directory.Build.props"), "<Project>\n  <Import Project=\"../build/Shared.props\" />\n</Project>\n");
+		WriteFile(Path.Join(tmp, "build", "Shared.props"), "<Project>\n  <Import Project=\"Secrets.props\" />\n</Project>\n");
+		WriteFile(Path.Join(tmp, "build", "Secrets.props"), OptOut);
 
-		Assert.True(Assert.Single(DiscoverTests.Discover(tmp, log).Entries).UsesTestEnv);
-		Assert.Equal("", log.ToString());
+		var (uses, log) = AppUsesTestEnv(tmp);
+
+		Assert.False(uses);
+		Assert.Equal(Warning(tmp, "build/Secrets.props", OutsideTheCsproj), log);
 	}
 
-	// IsTestProject fails open on a Condition this can't evaluate, but UsesTestEnv loads a secret, so it fails closed: the 'Or' below opts in
-	// neither project, and a warning names each project, the Condition and the file (#127, W1).
+	// Controls: a plain true beside what the rule doesn't count stays true, with no warning. A props or targets that sets other properties
+	// or reads UsesTestEnv in a Condition, one importing the next Directory.Build.props up (each one up to the root is read anyway), an
+	// import cycle, a Choose that doesn't set UsesTestEnv, and a .user file that doesn't.
 	[Fact]
-	public void UsesTestEnv_ConditionItCannotEvaluate_CountsAsNotHoldingAndWarns()
+	public void UsesTestEnv_PlainTrueBesideFilesThatDontSetIt_IsTrueWithNoWarning()
 	{
-		const string Or = "'$(MSBuildProjectName)' == 'A.Tests' Or '$(MSBuildProjectName)' == 'Z.Tests'";
-		var tests = Path.Join(tmp, "tests");
-		PropsFile(tests, "", When("$(MSBuildProjectName.Contains('.Tests'))", True) + "\n  " + When(Or, UsesTestEnv));
-		Project(tmp, "A.Tests");
-		Project(tmp, "B.Tests");
-		var log = new StringWriter();
+		AppCsproj(tmp, $"<PropertyGroup>{UsesTestEnv}</PropertyGroup><Choose><When Condition=\"'$(Configuration)' == 'Debug'\"><PropertyGroup><Optimize>false</Optimize></PropertyGroup></When></Choose>");
+		WriteFile(Path.Join(tmp, "Directory.Build.props"), "<Project>\n  <Import Project=\"Directory.Build.props\" />\n  <PropertyGroup><Nullable>enable</Nullable></PropertyGroup>\n</Project>\n");
+		WriteFile(Path.Join(tmp, "tests", "Directory.Build.props"), $"<Project>\n  {ImportParent}\n  <PropertyGroup>{True}</PropertyGroup>\n</Project>\n");
+		WriteFile(Path.Join(tmp, "tests", "Directory.Build.targets"),
+				$"<Project>\n  <Import Project=\"$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))\" />\n"
+				+ "  <PropertyGroup Condition=\"'$(UsesTestEnv)' == 'true'\"><Live>yes</Live></PropertyGroup>\n</Project>\n");
+		WriteFile(Path.Join(tmp, "tests", "App.Tests", "App.Tests.csproj.user"), "<Project>\n  <PropertyGroup><X>1</X></PropertyGroup>\n</Project>\n");
 
-		var uses = DiscoverTests.Discover(tmp, log).Entries.ToDictionary(entry => entry.TestName, entry => entry.UsesTestEnv);
-
-		Assert.Equal(new Dictionary<string, bool> { ["A.Tests"] = false, ["B.Tests"] = false }, uses);
-		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
-		foreach (var name in new[] { "A.Tests", "B.Tests" })
-			Assert.Contains($"::warning::{name}: can't evaluate Condition \"{Or}\" on UsesTestEnv in {props}; counting UsesTestEnv as false\n", log.ToString());
-		Assert.DoesNotContain("::notice::", log.ToString());
+		Assert.Equal((true, ""), AppUsesTestEnv(tmp));
 	}
 
-	// A property reference other than $(MSBuildProjectName) in a Condition's operand is one discovery can't resolve. Read as literal
-	// text, '$(MSBuildProjectName)' != '$(ExcludedProject)' holds for every project, the excluded one too, so on UsesTestEnv it counts as
-	// unevaluable, which makes UsesTestEnv false, with a warning (#127, Copilot's thread on DiscoverTests.cs).
-	[Theory]
-	[InlineData("'$(MSBuildProjectName)' != '$(ExcludedProject)'")]
-	[InlineData("'$(MSBuildProjectName)' == '$(IncludedProject)'")]
-	[InlineData("!$(MSBuildProjectName.StartsWith('$(ExcludedPrefix)'))")]
-	[InlineData("$(MSBuildProjectName.Contains('$(IncludedPart)'))")]
-	public void UsesTestEnv_ConditionWithAnUnresolvedPropertyReference_CountsAsNotHoldingAndWarns(string condition)
-	{
-		var tests = Path.Join(tmp, "tests");
-		PropsFile(tests, True, When(condition, UsesTestEnv));
-		Project(tmp, "App.Tests");
-		var log = new StringWriter();
-
-		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
-
-		Assert.False(entry.UsesTestEnv);
-		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
-		Assert.Equal($"::warning::App.Tests: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting UsesTestEnv as false\n",
-				log.ToString());
-	}
-
-	// MSBuild reads more than $(...) in an operand: it decodes a %XX escape ('Excl%75ded' is 'Excluded'), and an @(Item) or %(Meta) there
-	// is an error (MSB4099, MSB4191). Discovery reads all of them as literal text, so on UsesTestEnv an operand holding any '$', '@' or '%'
-	// counts as unevaluable, which makes UsesTestEnv false, with a warning (#127, River's review). A bare '$' counts too.
-	[Theory]
-	[InlineData("'$(MSBuildProjectName)' != 'Excl%75ded'")]
-	[InlineData("!$(MSBuildProjectName.StartsWith('Excl%75'))")]
-	[InlineData("'$(MSBuildProjectName)' != '@(Excluded)'")]
-	[InlineData("!$(MSBuildProjectName.EndsWith('@(Excluded)'))")]
-	[InlineData("'$(MSBuildProjectName)' != '%(Excluded.Identity)'")]
-	[InlineData("$(MSBuildProjectName.Contains('%(Included.Identity)'))")]
-	[InlineData("'$(MSBuildProjectName)' != 'Excl$ded'")]
-	public void UsesTestEnv_ConditionWithAnEscapeOrItemOrMetadataReference_CountsAsNotHoldingAndWarns(string condition)
-	{
-		var tests = Path.Join(tmp, "tests");
-		PropsFile(tests, True, When(condition, UsesTestEnv));
-		Project(tmp, "App.Tests");
-		var log = new StringWriter();
-
-		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
-
-		Assert.False(entry.UsesTestEnv);
-		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
-		Assert.Equal($"::warning::App.Tests: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting UsesTestEnv as false\n",
-				log.ToString());
-	}
-
-	// Discovery compares ordinally, MSBuild doesn't always: StartsWith and EndsWith compare by the current culture, which skips a soft hyphen
-	// (U+00AD) or a zero-width joiner and weighs a combining accent, and == folds case ordinally, where discovery lowercases the way Python
-	// does (the Kelvin sign U+212A lowercases to 'k'). So on UsesTestEnv a Condition whose operand or project name holds any character
-	// outside printable ASCII counts as unevaluable, which makes UsesTestEnv false, with a warning (#132, River's review).
-	[Theory]
-	[InlineData("!$(MSBuildProjectName.StartsWith('Excl­uded'))", "Excluded.Tests")]
-	[InlineData("!$(MSBuildProjectName.EndsWith('clu‍ded.Tests'))", "Excluded.Tests")]
-	[InlineData("$(MSBuildProjectName.Contains('é'))", "App.Tests")]
-	[InlineData("'$(MSBuildProjectName)' == 'Kelvin.Tests'", "Kelvin.Tests")]
-	[InlineData("'$(MSBuildProjectName)' != 'Excl­uded.Tests'", "Excluded.Tests")]
-	[InlineData("'$(MSBuildProjectName)' != 'Excluded.Tests\u007F'", "Excluded.Tests")]
-	[InlineData("'$(MSBuildProjectName)' == 'kelvin.tests'", "Kelvin.Tests")]
-	[InlineData("!$(MSBuildProjectName.StartsWith('Excluded'))", "Excl­uded.Tests")]
-	[InlineData("$(MSBuildProjectName.StartsWith('Excluded'))", "Excluded́.Tests")]
-	[InlineData("$(MSBuildProjectName.Contains('.Tests'))", "Excl­uded.Tests")]
-	public void UsesTestEnv_ConditionWithANonAsciiOperandOrName_CountsAsNotHoldingAndWarns(string condition, string project)
-	{
-		var tests = Path.Join(tmp, "tests");
-		PropsFile(tests, True, When(condition, UsesTestEnv));
-		Project(tmp, project);
-		var log = new StringWriter();
-
-		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
-
-		Assert.False(entry.UsesTestEnv);
-		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
-		Assert.Equal($"::warning::{project}: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting UsesTestEnv as false\n",
-				log.ToString());
-	}
-
-	// MSBuild's == and != compare two numbers as numbers ('1.0' == '1', '0x10' == '16', and NaN equals nothing) and two booleans as booleans
-	// ('On' == 'yes', 'true' == '!false'), where discovery compares text. So on UsesTestEnv a name comparison whose operand reads as a number
-	// or a boolean counts as unevaluable, which makes UsesTestEnv false, with a warning (#132).
-	[Theory]
-	[InlineData("'$(MSBuildProjectName)' != '1'", "1.0")]
-	[InlineData("'$(MSBuildProjectName)' != '16'", "0x10")]
-	[InlineData("'$(MSBuildProjectName)' != '0x10'", "16")]
-	[InlineData("'$(MSBuildProjectName)' == 'NaN'", "NaN")]
-	[InlineData("'$(MSBuildProjectName)' != 'yes'", "On")]
-	[InlineData("'$(MSBuildProjectName)' != '!false'", "true")]
-	public void UsesTestEnv_NameComparisonWithANumberOrBooleanOperand_CountsAsNotHoldingAndWarns(string condition, string project)
-	{
-		var tests = Path.Join(tmp, "tests");
-		PropsFile(tests, True, When(condition, UsesTestEnv));
-		Project(tmp, project);
-		var log = new StringWriter();
-
-		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
-
-		Assert.False(entry.UsesTestEnv);
-		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
-		Assert.Equal($"::warning::{project}: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting UsesTestEnv as false\n",
-				log.ToString());
-	}
-
-	// StartsWith and EndsWith compare by the culture MSBuild runs under, and some cultures read printable ASCII differently: Danish reads
-	// 'Aa' as one letter, so 'Aardvark.Tests' doesn't start with 'A' there, and Czech reads 'Ch' as one. On UsesTestEnv such a method counts
-	// as unevaluable when any culture's answer differs from the ordinal one (#132).
-	[Theory]
-	[InlineData("$(MSBuildProjectName.StartsWith('A'))", "Aardvark.Tests")]
-	[InlineData("$(MSBuildProjectName.StartsWith('C'))", "Chat.Tests")]
-	[InlineData("$(MSBuildProjectName.EndsWith('l'))", "Tests.Wall")]
-	public void UsesTestEnv_NameMethodSomeCultureReadsOtherwise_CountsAsNotHoldingAndWarns(string condition, string project)
-	{
-		var tests = Path.Join(tmp, "tests");
-		PropsFile(tests, True, When(condition, UsesTestEnv));
-		Project(tmp, project);
-		var log = new StringWriter();
-
-		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
-
-		Assert.False(entry.UsesTestEnv);
-		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
-		Assert.Equal($"::warning::{project}: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting UsesTestEnv as false\n",
-				log.ToString());
-	}
-
-	// An opt-out whose Condition discovery can't evaluate exactly may apply for MSBuild, so skipping it would leave an earlier or inherited
-	// true in effect and hand the secret to a project MSBuild opts out. Any UsesTestEnv declaration that may apply with such a Condition, in
-	// the project or anything it inherits, makes UsesTestEnv false, whatever it sets and wherever it sits, with a warning naming its file
-	// (#132, Copilot's thread on DiscoverTests.cs). '1' reads as a number to MSBuild, so the name comparison with it can't be evaluated.
-	const string NumberCondition = "'$(MSBuildProjectName)' == '1'";
-
-	const string OrCondition = "'$(MSBuildProjectName)' == 'A.Tests' Or '$(MSBuildProjectName)' == 'Z.Tests'";
-
-	static string Group(string body) => $"<PropertyGroup>{body}</PropertyGroup>";
-
-	static void Xml(string path, string groups) => WriteFile(path, $"<Project>\n  {groups}\n</Project>\n");
-
-	[Theory]
-	[InlineData("", $"<PropertyGroup>{True}{UsesTestEnv}</PropertyGroup><PropertyGroup Condition=\"{NumberCondition}\"><UsesTestEnv>false</UsesTestEnv></PropertyGroup>",
-			"", "1", "tests/Directory.Build.props", NumberCondition)]
-	[InlineData("", $"<PropertyGroup>{True}{UsesTestEnv}<UsesTestEnv Condition=\"{NumberCondition}\">false</UsesTestEnv></PropertyGroup>",
-			"", "1", "tests/Directory.Build.props", NumberCondition)]
-	[InlineData("", $"<PropertyGroup>{True}{UsesTestEnv}</PropertyGroup>",
-			$"<UsesTestEnv Condition=\"{NumberCondition}\">false</UsesTestEnv>", "1", "tests/1/1.csproj", NumberCondition)]
-	[InlineData($"<PropertyGroup>{True}{UsesTestEnv}</PropertyGroup>", $"{ImportParent}<PropertyGroup Condition=\"{NumberCondition}\"><UsesTestEnv>false</UsesTestEnv></PropertyGroup>",
-			"", "1", "tests/Directory.Build.props", NumberCondition)]
-	[InlineData("", $"<PropertyGroup>{True}</PropertyGroup><PropertyGroup Condition=\"{NumberCondition}\"><UsesTestEnv>false</UsesTestEnv></PropertyGroup>",
-			UsesTestEnv, "1", "tests/Directory.Build.props", NumberCondition)]
-	[InlineData("", $"<PropertyGroup>{True}</PropertyGroup><PropertyGroup Condition=\"{NumberCondition}\">{UsesTestEnv}</PropertyGroup><PropertyGroup><UsesTestEnv>false</UsesTestEnv></PropertyGroup>",
-			"", "1", "tests/Directory.Build.props", NumberCondition)]
-	[InlineData("", $"<PropertyGroup>{True}{UsesTestEnv}</PropertyGroup><PropertyGroup Condition=\"{OrCondition}\"><UsesTestEnv>false</UsesTestEnv></PropertyGroup>",
-			"", "A.Tests", "tests/Directory.Build.props", OrCondition)]
-	public void UsesTestEnv_DeclarationThatMayApplyWithAConditionItCannotEvaluate_IsFalseAndWarns(
-			string parentProps, string props, string csproj, string project, string declaredIn, string condition)
-	{
-		if (parentProps != "")
-			Xml(Path.Join(tmp, "Directory.Build.props"), parentProps);
-		Xml(Path.Join(tmp, "tests", "Directory.Build.props"), props);
-		Project(tmp, project, csproj);
-		var log = new StringWriter();
-
-		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
-
-		Assert.False(entry.UsesTestEnv);
-		var file = Path.Join(PyPath.Resolve(tmp), declaredIn);
-		Assert.Equal($"::warning::{project}: can't evaluate Condition \"{condition}\" on UsesTestEnv in {file}; counting UsesTestEnv as false\n",
-				log.ToString());
-	}
-
-	// A declaration that can't apply, because its group's or its own Condition exactly doesn't hold, can't block the opt-in, whatever else
-	// it holds, and logs nothing.
-	[Theory]
-	[InlineData($"<PropertyGroup Condition=\"'$(MSBuildProjectName)' == 'Other.Tests'\"><UsesTestEnv Condition=\"{NumberCondition}\">false</UsesTestEnv></PropertyGroup>")]
-	[InlineData($"<PropertyGroup Condition=\"{NumberCondition}\"><UsesTestEnv Condition=\"$(MSBuildProjectName.EndsWith('.Unit'))\">false</UsesTestEnv></PropertyGroup>")]
-	public void UsesTestEnv_DeclarationThatCannotApply_LeavesTheOptIn(string optOut)
-	{
-		Xml(Path.Join(tmp, "tests", "Directory.Build.props"), Group(True + UsesTestEnv) + optOut);
-		Project(tmp, "App.Tests");
-		var log = new StringWriter();
-
-		Assert.True(Assert.Single(DiscoverTests.Discover(tmp, log).Entries).UsesTestEnv);
-		Assert.Equal("", log.ToString());
-	}
-
-	// What every culture reads as the ordinal comparison does is still evaluated, with no warning, and so is an ASCII name compared with an
-	// ASCII operand that is neither a number nor a boolean, whatever its case.
-	[Theory]
-	[InlineData("$(MSBuildProjectName.StartsWith('A'))", "Bee.Tests", false)]
-	[InlineData("$(MSBuildProjectName.StartsWith('App'))", "App.Tests", true)]
-	[InlineData("$(MSBuildProjectName.EndsWith('.Tests'))", "App.Tests", true)]
-	[InlineData("'$(MSBuildProjectName)' == 'APP.tests'", "App.Tests", true)]
-	[InlineData("'$(MSBuildProjectName)' != 'App 1.Tests'", "App.Tests", true)]
-	public void UsesTestEnv_AsciiConditionEveryCultureAgreesOn_IsEvaluated(string condition, string project, bool expected)
-	{
-		PropsFile(Path.Join(tmp, "tests"), True, When(condition, UsesTestEnv));
-		Project(tmp, project);
-		var log = new StringWriter();
-
-		Assert.Equal(expected, Assert.Single(DiscoverTests.Discover(tmp, log).Entries).UsesTestEnv);
-		Assert.Equal("", log.ToString());
-	}
-
-	// With no culture but the ordinal one to ask (.NET's invariant globalization mode), whether a culture reads StartsWith or EndsWith otherwise
-	// is unknown, so it counts as one that might.
+	// A file above the root is never read, as for IsTestProject.
 	[Fact]
-	public void CultureMayDiffer_NoCulturesToAsk_IsTrue()
+	public void UsesTestEnv_SetAboveTheRoot_IsNotRead()
 	{
-		Assert.True(DiscoverTests.CultureMayDiffer("App.Tests", ".Tests", prefix: false, []));
-		Assert.True(DiscoverTests.CultureMayDiffer("App.Tests", "App", prefix: true, []));
+		var root = Path.Join(tmp, "repo");
+		AppCsproj(root, $"<PropertyGroup>{UsesTestEnv}</PropertyGroup>");
+		WriteFile(Path.Join(tmp, "Directory.Build.targets"), OptOut);
+
+		Assert.Equal((true, ""), AppUsesTestEnv(root));
+	}
+
+	// Each project is judged on its own: a props setting UsesTestEnv warns for each project under it, and a project elsewhere keeps its opt-in.
+	[Fact]
+	public void UsesTestEnv_SetInAPropsOverSomeProjects_WarnsForEachOfThemOnly()
+	{
+		Project(tmp, "App.Tests", True + UsesTestEnv);
+		WriteFile(Path.Join(tmp, "tests", "Live", "Directory.Build.props"), $"<Project>\n  <PropertyGroup>{UsesTestEnv}</PropertyGroup>\n</Project>\n");
+		WriteFile(Path.Join(tmp, "tests", "Live", "A.Tests", "A.Tests.csproj"), $"<Project>\n  <PropertyGroup>{True}</PropertyGroup>\n</Project>\n");
+		WriteFile(Path.Join(tmp, "tests", "Live", "B.Tests", "B.Tests.csproj"), $"<Project>\n  <PropertyGroup>{True}</PropertyGroup>\n</Project>\n");
+		var log = new StringWriter();
+
+		Assert.Equal(new Dictionary<string, bool> { ["App.Tests"] = true, ["A.Tests"] = false, ["B.Tests"] = false }, UsesTestEnvByName(tmp, log));
+		var props = Path.Join(PyPath.Resolve(tmp), "tests", "Live", "Directory.Build.props");
+		Assert.Equal($"::warning::A.Tests: {OutsideTheCsproj} in {props}; counting UsesTestEnv as false\n"
+				+ $"::warning::B.Tests: {OutsideTheCsproj} in {props}; counting UsesTestEnv as false\n", log.ToString());
 	}
 
 	// IsTestProject keeps reading a non-ASCII operand or name ordinally, as it did before.
@@ -608,14 +466,18 @@ public sealed class DiscoverTestsTests : IDisposable
 	// Those are UI.Tests.Integration, which hosts the UI's Program, and UI.Tests.E2E, which starts the UI through the AppHost. Adding
 	// UsesTestEnv to any other project, or dropping it from one of these, fails here. Judged by project and variable names, never values.
 	// AppHost.Tests.Integration starts the AppHost and requests "/", but it tests the AppHost's wiring, so it doesn't opt in (owner
-	// decision 4bbec7f9). A follow-up moves that UI-facing test into UI.Tests.E2E.
+	// decision 4bbec7f9). A follow-up moves that UI-facing test into UI.Tests.E2E. Both opt in with the one plain declaration the rule
+	// honours, so discovery logs nothing for the repo (#132).
 	[Fact]
 	public void Repo_TestProjectsUsingTestEnv_AreTheOnesWhoseSubjectIsTheUi()
 	{
-		var uses = UsesTestEnvByName(Repo.Root);
+		var log = new StringWriter();
+
+		var uses = UsesTestEnvByName(Repo.Root, log);
 
 		Assert.Equal(["UI.Tests.E2E", "UI.Tests.Integration"],
 				uses.Where(entry => entry.Value).Select(entry => entry.Key).Order(StringComparer.Ordinal));
+		Assert.Equal("", log.ToString());
 	}
 
 	// tests/Workflows.Tests (#3, PR #115) runs workflow steps, which can read the test host's environment through /proc/$PPID/environ, so

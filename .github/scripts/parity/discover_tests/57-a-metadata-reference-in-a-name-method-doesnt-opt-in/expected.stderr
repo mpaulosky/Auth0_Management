@@ -1,2 +1,0 @@
-^::warning::A\.Tests: can't evaluate Condition "\$\(MSBuildProjectName\.Contains\('%\(Included\.Identity\)'\)\)" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting UsesTestEnv as false$
-^::warning::B\.Tests: can't evaluate Condition "\$\(MSBuildProjectName\.Contains\('%\(Included\.Identity\)'\)\)" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting UsesTestEnv as false$
