@@ -13,6 +13,39 @@ public class RequiredToolsTests
 		Assert.True(File.Exists(bash), bash);
 	}
 
+	// A file named for the tool, earlier on PATH, that can't be executed: the shell passes it by, and so does Require.
+	[Theory]
+	[InlineData("bash")]
+	[InlineData("git")]
+	public void Require_ANonExecutableFileEarlierOnPath_IsPassedBy(string tool)
+	{
+		using var folder = new TempFolder();
+		var shadow = folder.File(tool);
+		File.WriteAllText(shadow, "#!/bin/sh\nexit 1\n");
+		File.SetUnixFileMode(shadow, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+		var path = folder.Path + System.IO.Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
+
+		var found = RequiredTools.Require(tool, path);
+
+		Assert.NotEqual(shadow, found);
+		Assert.Equal(RequiredTools.Require(tool), found);
+	}
+
+	[Fact]
+	public void Require_OnlyNonExecutableFilesOnPath_FailsNamingItAndHowToInstallIt()
+	{
+		using var folder = new TempFolder();
+		var shadow = folder.File("jq");
+		File.WriteAllText(shadow, "");
+		File.SetUnixFileMode(shadow, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+		var failure = Record.Exception(() => RequiredTools.Require("jq", folder.Path));
+
+		Assert.NotNull(failure);
+		Assert.Contains("jq ", failure.Message, StringComparison.Ordinal);
+		Assert.Contains("install", failure.Message, StringComparison.OrdinalIgnoreCase);
+	}
+
 	[Theory]
 	[InlineData("python3")]
 	[InlineData("jq")]

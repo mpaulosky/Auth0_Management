@@ -107,6 +107,23 @@ public class StepsTests
 		Assert.NotEqual(0, result.ExitCode);
 	}
 
+	// A link outside the repository to a folder under it: the ceiling is set from where the link leads, so git, which works from the
+	// physical directory, still stops before the repository.
+	[Fact]
+	public void RunStep_AWorkingDirectoryLinkedToAFolderUnderARepo_DoesNotFindIt()
+	{
+		using var folder = new TempFolder();
+		var repo = folder.Folder("outer/repo");
+		Assert.Equal(0, Processes.Run("git", ["init", "-q"], GitEnvironment.Isolated(folder.Folder("home")), workingDirectory: repo).ExitCode);
+		var child = folder.Folder("outer/repo/child");
+		var alias = folder.File("alias");
+		Directory.CreateSymbolicLink(alias, child);
+
+		var result = Steps.RunStep(Step("git rev-parse --show-toplevel\n"), NoEnv, workingDirectory: alias);
+
+		Assert.True(result.ExitCode != 0, $"git found {result.Stdout.TrimEnd('\n')} above {alias}");
+	}
+
 	[Fact]
 	public void RunStep_GitInAStep_RunsNoHooks()
 	{

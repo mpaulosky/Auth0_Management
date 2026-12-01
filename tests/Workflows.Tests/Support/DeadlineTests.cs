@@ -37,7 +37,7 @@ public sealed class DeadlineTests
 	}
 
 	[Fact]
-	public void RunStep_AnOrphanHoldingStdout_FailsAtTheDeadline()
+	public void RunStep_AnOrphanHoldingStdout_FailsAtTheDeadlineAndKillsTheOrphan()
 	{
 		using var folder = new TempFolder();
 		var pidFile = folder.File("orphan.pid");
@@ -45,17 +45,20 @@ public sealed class DeadlineTests
 		{
 			var watch = Stopwatch.StartNew();
 
-			// The subshell exits at once, so its sleep is reparented and nothing under the step is left to kill, but it still holds stdout.
+			// The subshell exits at once, so its sleep is reparented out of the step's process tree, but it stays in the step's process
+			// group and still holds stdout: the deadline kills the group, so the orphan goes with it.
 			var failure = Record.Exception(() => Steps.RunStep(Step("(sleep 300 & echo $! > \"$PID_FILE\")\necho done\n"),
 				new Dictionary<string, string> { ["PID_FILE"] = pidFile }, deadline: Deadline));
 
 			Assert.True(watch.Elapsed < Ceiling, $"it took {watch.Elapsed} to stop");
 			Assert.NotNull(failure);
 			Assert.Contains("deadline", failure.Message, StringComparison.Ordinal);
+			var orphan = ReadPid(pidFile);
+			Assert.False(IsRunning(orphan), $"the step's orphan {orphan} is still running");
 		}
 		finally
 		{
-			// Nothing else will: the deadline's kill can't reach a reparented process.
+			// A fallback, so a regression doesn't leave the orphan running for five minutes.
 			if (File.Exists(pidFile))
 				Kill(ReadPid(pidFile));
 		}
