@@ -72,17 +72,26 @@ internal static class Processes
 			throw new ArgumentException($"{folder} is in the checkout, {Repo.Root}; run in a temp folder instead", paramName);
 	}
 
-	// path made absolute with every symbolic link along it followed, as realpath does; parts that don't exist are kept as written.
+	// path made absolute with every symbolic link along it followed, as realpath does: each part in turn, so a ".." after a link climbs
+	// from where the link leads, as the kernel does, not from where the link sits. Parts that don't exist are kept as written.
 	static string Resolved(string path, int depth = 0)
 	{
 		if (depth > 40)
 			throw new IOException($"too many levels of symbolic links resolving {path}");
 		var current = "/";
-		foreach (var part in System.IO.Path.GetFullPath(path).Split('/', StringSplitOptions.RemoveEmptyEntries))
+		var absolute = System.IO.Path.IsPathRooted(path) ? path : System.IO.Path.Combine(Directory.GetCurrentDirectory(), path);
+		foreach (var part in absolute.Split('/', StringSplitOptions.RemoveEmptyEntries))
 		{
+			if (part == ".")
+				continue;
+			if (part == "..")
+			{
+				current = System.IO.Path.GetDirectoryName(current) ?? "/";
+				continue;
+			}
 			var next = System.IO.Path.Combine(current, part);
-			var target = new DirectoryInfo(next).LinkTarget is null ? null : Directory.ResolveLinkTarget(next, returnFinalTarget: true);
-			current = target is null ? next : Resolved(target.FullName, depth + 1);
+			var target = new DirectoryInfo(next).LinkTarget;
+			current = target is null ? next : Resolved(System.IO.Path.Combine(current, target), depth + 1);
 		}
 		return current;
 	}
