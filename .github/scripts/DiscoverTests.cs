@@ -122,8 +122,18 @@ static class DiscoverTests
 	public static bool IsTestProject(string csproj, string root, TextWriter log)
 	{
 		var name = Stem(Path.GetFileName(csproj));
-		if (DeclaredIsTestProject(csproj, name, log) is { } own)
-			return own;
+		// A .csproj that isn't XML fails discovery here, the first file read for it (#164).
+		bool? own;
+		try
+		{
+			own = DeclaredIsTestProject(csproj, name, log);
+		}
+		catch (XmlException error)
+		{
+			throw NotXml(csproj, error);
+		}
+		if (own.HasValue)
+			return own.Value;
 		var props = NearestProps(Path.GetDirectoryName(csproj)!, root);
 		while (props is not null)
 		{

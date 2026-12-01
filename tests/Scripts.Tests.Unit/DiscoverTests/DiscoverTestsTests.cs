@@ -558,6 +558,37 @@ public sealed class DiscoverTestsTests : IDisposable
 		Assert.StartsWith($"XmlException: {Path.GetFullPath(Path.Join(PyPath.Resolve(tmp), file))} isn't XML: ", stderr.ToString(), StringComparison.Ordinal);
 	}
 
+	// #164: a .csproj under tests/ that isn't XML, the first file IsTestProject reads, fails discovery naming it too. context "after" adds
+	// a test project sorted before it, so an entry already found can't reach stdout; "props" adds a tests/Directory.Build.props that sets
+	// IsTestProject true, which IsTestProject never gets to. The nested path is a project in a folder under tests/.
+	[Theory]
+	[InlineData("tests/App.Tests/App.Tests.csproj", "", "--list")]
+	[InlineData("tests/App.Tests/App.Tests.csproj", "", "--output")]
+	[InlineData("tests/Unit/App.Tests/App.Tests.csproj", "", "--list")]
+	[InlineData("tests/Unit/App.Tests/App.Tests.csproj", "", "--output")]
+	[InlineData("tests/Zed.Tests/Zed.Tests.csproj", "after", "--list")]
+	[InlineData("tests/Zed.Tests/Zed.Tests.csproj", "after", "--output")]
+	[InlineData("tests/App.Tests/App.Tests.csproj", "props", "--list")]
+	[InlineData("tests/App.Tests/App.Tests.csproj", "props", "--output")]
+	public void Run_CsprojThatIsntXml_FailsNamingIt(string file, string context, string mode)
+	{
+		if (context == "after")
+			Project(tmp, "App.Tests", True);
+		if (context == "props")
+			Props(Path.Join(tmp, "tests"), True);
+		WriteFile(Path.Join(tmp, file), "<Project>");
+		var matrix = Path.Join(tmp, "github-output");
+		string[] args = mode == "--list" ? ["--root", tmp, "--list"] : ["--root", tmp, "--output", matrix];
+		StringWriter stdout = new(), stderr = new();
+
+		var code = Script.Run((output, errors) => DiscoverTests.Run(args, output, errors), stdout, stderr);
+
+		Assert.Equal(1, code);
+		Assert.Equal("", stdout.ToString());
+		Assert.False(File.Exists(matrix));
+		Assert.StartsWith($"XmlException: {Path.GetFullPath(Path.Join(PyPath.Resolve(tmp), file))} isn't XML: ", stderr.ToString(), StringComparison.Ordinal);
+	}
+
 	// Mal's at 845a374, through an Import: a file a props imports by a plain path is held to the same Sdk rule.
 	[Fact]
 	public void UsesTestEnv_SdkInAFileAPropsImports_IsFalseAndWarns()
