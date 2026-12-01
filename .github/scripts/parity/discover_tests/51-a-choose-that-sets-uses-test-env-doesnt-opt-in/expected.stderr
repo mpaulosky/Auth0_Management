@@ -1,0 +1,1 @@
+^::warning::App\.Tests: UsesTestEnv isn't in a top-level PropertyGroup in /.*/tests/App\.Tests/App\.Tests\.csproj; counting UsesTestEnv as false$

@@ -1,0 +1,1 @@
+^::warning::App\.Tests: there's a Directory\.Build\.rsp, whose switches MSBuild reads in /.*/tests/App\.Tests/Directory\.Build\.rsp; counting UsesTestEnv as false$

@@ -1,0 +1,1 @@
+^::warning::App\.Tests: can't follow the Import of "\$\(\[MSBuild\]::GetPathOfFileAbove\('Directory\.Build\.targets', '\$\(MSBuildThisFileDirectory\)\.\./'\)\)" in /.*/build/nested/Shared\.props; counting UsesTestEnv as false$
