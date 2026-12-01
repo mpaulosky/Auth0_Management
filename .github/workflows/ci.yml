@@ -79,9 +79,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # detect_changes.cs is a C# file-based app, so every PR, a docs-only one too, sets up the SDK
-      # global.json names and pays a first build of it (about 12 s on a fresh runner). It is built in a step of its own and then run with
-      # --no-build, so the run's log holds only what the script prints.
+      # detect_changes.cs is a C# file-based app, so every PR, a docs-only one too, installs the SDK that global.json
+      # pins and builds the script (about 12 s on a fresh runner). The next step builds it, and the step after runs it
+      # with --no-build, so that step's log holds only what the script prints.
       - name: Setup .NET
         if: github.event_name == 'pull_request'
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -279,7 +279,8 @@ jobs:
             echo "::error::${BASE_REF}'s .github/scripts/check_gh_repo.cs at ${BASE_SHA} didn't build, so its rules can't be checked."
             exit 1
           fi
-          # Run from $tmp, not the PR's checkout, so no program the PR holds can be found in the cwd (#165's H1: a planted ./shfmt).
+          # Run from $tmp, not the PR's checkout. .NET's Process.Start looks for a bare program name in the cwd before PATH, so
+          # run from the checkout, a PR could plant an executable ./shfmt that the checker would run in place of the pinned one.
           (cd "$tmp" && dotnet "$tmp/out/check_gh_repo.dll" --repo "$GITHUB_WORKSPACE")
 
   build:
@@ -353,8 +354,9 @@ jobs:
           dotnet build "$SOLUTION_FILE" --configuration Release
           --no-restore -warnaserror
 
-  # Unit tests for the Python in .github/scripts and for the workflows they
-  # read, and ruff over the repo's Python. The C# scripts' tests, among them
+  # Interim, until #6 removes it: ruff over the repo's Python, and pytest over
+  # .github/scripts/tests while any Python test is left there (#5 ported the
+  # last suite, so it now collects none). The C# scripts' tests, among them
   # the gh check's (check_gh_repo.cs) and the gh-repo job's, are separate .NET
   # test projects. Deliberately not a required status check on main's ruleset.
   python-tests:
@@ -387,10 +389,15 @@ jobs:
 
       # Interim, until #6 removes this job: once every suite is ported to xUnit (#5 ported the last), pytest collects
       # nothing and exits 5. That passes only while .github/scripts/tests holds no test file, by the glob the pre-push
-      # hook's 78-pytest.sh skips on: with one there, pytest stopped finding it, and the step fails. Any other failure
-      # still fails the step.
+      # hook's 78-pytest.sh skips on: with one there, pytest stopped finding it, and the step fails. With no
+      # .github/scripts/tests at all (git drops an emptied folder), pytest would exit 4, so the step passes without it.
+      # Any other failure still fails the step.
       - name: Run pytest
         run: |
+          if [[ ! -d .github/scripts/tests ]]; then
+            echo "There's no .github/scripts/tests: no Python tests are left, they're all ported to xUnit."
+            exit 0
+          fi
           status=0
           python -m pytest .github/scripts/tests || status=$?
           if [[ $status -eq 5 ]]; then

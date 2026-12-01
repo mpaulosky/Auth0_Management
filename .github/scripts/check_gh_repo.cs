@@ -177,7 +177,7 @@ namespace Baseline.GhRepo
 				var inRepo = CheckRepo(args[1]);
 				if (inRepo.Count > 0)
 				{
-					stdout.Write(string.Join("\n", inRepo) + "\n");
+					stdout.Write(string.Join("\n", inRepo.Select(Text.NotALogCommand)) + "\n");
 					stderr.Write(Hint + "\n");
 				}
 				return inRepo.Count > 0 ? 1 : 0;
@@ -195,7 +195,7 @@ namespace Baseline.GhRepo
 					found.AddRange(CallUntold(path));
 			}
 			if (found.Count > 0)
-				stdout.Write(string.Join("\n", found) + "\n");
+				stdout.Write(string.Join("\n", found.Select(Text.NotALogCommand)) + "\n");
 			return found.Count > 0 ? 1 : 0;
 		}
 
@@ -238,7 +238,7 @@ namespace Baseline.GhRepo
 						continue;
 					var lines = checkedKind == "markdown" ? UntoldMarkdown(path) : CallUntold(path);
 					var shownPath = Text.ForLog(path);
-					found.AddRange(lines.Select(line => Text.ForLog(real) + (line.Length > shownPath.Length ? line[shownPath.Length..] : "")));
+					found.AddRange(lines.Select(line => Text.NotALogCommand(Text.ForLog(real) + (line.Length > shownPath.Length ? line[shownPath.Length..] : ""))));
 				}
 			}
 			return found;
@@ -1998,10 +1998,11 @@ namespace Baseline.GhRepo
 	// Python's string operations the checker relies on, where .NET's differ.
 	static class Text
 	{
-		// The text with its control characters escaped (\r, \n, \x1b...), tab kept.
+		// The text with its control characters escaped (\r, \n, \x1b...), tab kept, and each ##[ written #\x23[.
 		//
 		// A line or a file name comes from the PR. A raw \r or \n in it printed to the Actions log would let the rest of it start a workflow
-		// command (::error::, ::stop-commands::).
+		// command (::error::, ::stop-commands::). The runner also reads the older form, ##[name]data, anywhere in a line
+		// (ActionCommand.TryParse), so that is escaped wherever it is. Here the port departs from the Python, which printed both as they are.
 		public static string ForLog(string text)
 		{
 			var shown = new StringBuilder(text.Length);
@@ -2014,8 +2015,15 @@ namespace Baseline.GhRepo
 					shown.Append(UnicodeEscape(codePoint));
 				index += units - 1;
 			}
-			return shown.ToString();
+			return shown.Replace("##[", "#\\x23[").ToString();
 		}
+
+		// The line, or ./ and the line when it would start a workflow command: the runner trims a line's leading blanks, then reads one that
+		// starts with :: as a command (ActionCommand.TryParseV2). Every reported line starts with a path, which ./ leaves naming the same
+		// file. A file is reported by its real path, which a symlink in scope can point anywhere in the repo, and the directory mode's . root
+		// gives bare names. The Python printed such a line as it is.
+		public static string NotALogCommand(string line) =>
+			line.TrimStart().StartsWith("::", StringComparison.Ordinal) ? "./" + line : line;
 
 		// What Python's unicode_escape codec writes for a character that isn't printable.
 		static string UnicodeEscape(int codePoint) => codePoint switch

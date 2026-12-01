@@ -530,4 +530,63 @@ public sealed partial class CheckGhRepoTests
 
 		Assert.Equal(["scripts/a\\r::error::b: a symlink to nothing"], Check(repo));
 	}
+
+	// A file is reported by its real path, so a symlink in scope can name a file anywhere in the repo. One whose name, leading blanks
+	// aside, starts with :: would start a workflow command (the runner trims the line's start, then looks for ::), so it's printed as
+	// ./<name>. The Python printed the name as it is: this is a deliberate change from it (parity case 206).
+	public static TheoryData<string> CheckRepoATargetNamedLikeAWorkflowCommandIsPrintedAsADotPathCases => new()
+	{
+		"::error::spoofed.md",
+		"::add-mask::x.md",
+		" ::warning::x.md",
+		"\t::stop-commands::x.md",
+	};
+
+	[Theory]
+	[MemberData(nameof(CheckRepoATargetNamedLikeAWorkflowCommandIsPrintedAsADotPathCases))]
+	public void CheckRepo_ATargetNamedLikeAWorkflowCommand_IsPrintedAsADotPath(string name)
+	{
+		var repo = MakeRepo(Path.Join(tmp, "repo"), new() { [name] = "```bash\ngh pr view 1\n```\n", ["scripts/ok.sh"] = ToldScript });
+		Link(Path.Join(repo, "scripts", "x.md"), Path.Join("..", name));
+
+		var found = Assert.Single(Check(repo));
+
+		Assert.Equal($"./{name}:2: gh pr view 1", found);
+		Assert.False(found.TrimStart().StartsWith("::", StringComparison.Ordinal), found);
+	}
+
+	// The runner's older command form, ##[name]data, is read anywhere in a line, so a file name or a line that holds ##[ prints it as
+	// #\x23[, in the escapes' style.
+	[Fact]
+	public void CheckRepo_AFileNameOrLineHoldingTheOlderCommandForm_PrintsItEscaped()
+	{
+		var repo = MakeRepo(Path.Join(tmp, "repo"), new() { ["scripts/##[warning]x.sh"] = "gh pr view 1 # ##[error]spoofed\n" });
+
+		var found = Assert.Single(Check(repo));
+
+		Assert.Equal("scripts/#\\x23[warning]x.sh:1: gh pr view 1 # #\\x23[error]spoofed", found);
+	}
+
+	public static TheoryData<string, string> TextNotALogCommandCases => new()
+	{
+		{ "::error::x.sh:1: gh", "./::error::x.sh:1: gh" },
+		{ " \t::error::x", "./ \t::error::x" },
+		{ "scripts/::error::x.sh:1: gh", "scripts/::error::x.sh:1: gh" },
+		{ ":x.sh:1: gh", ":x.sh:1: gh" },
+		{ "./::x", "./::x" },
+	};
+
+	// Every line main prints passes through it, the directory mode's too, where a root of . reports a file by its bare name.
+	[Theory]
+	[MemberData(nameof(TextNotALogCommandCases))]
+	public void Text_NotALogCommand_PrefixesALineThatWouldStartOne(string line, string expected)
+	{
+		Assert.Equal(expected, Text.NotALogCommand(line));
+	}
+
+	[Fact]
+	public void Text_ForLog_EscapesTheOlderCommandFormAnywhere()
+	{
+		Assert.Equal("a#\\x23[error]b ##\\x23[x] #\\x23[", Text.ForLog("a##[error]b ###[x] ##["));
+	}
 }

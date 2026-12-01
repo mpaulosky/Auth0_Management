@@ -10,7 +10,8 @@
 # LC_ALL=C.UTF-8, PYTHONUTF8=1, TZ=UTC and NO_COLOR=1 alone. It writes:
 #
 #   expected.code    the exit code
-#   expected.stdout  stdout, byte for byte
+#   expected.stdout  stdout, byte for byte; python.stdout instead in a case with a diverges file, which says why the port's output
+#                    differs from the Python's there on purpose (case 206: a line that would be a workflow command)
 #   expected.stderr  a pattern per stderr line: the line escaped and anchored, check_gh_repo.py matched as check_gh_repo.(py|cs), and an
 #                    OSError's [Errno n] text in parentheses matched as any text, since .NET words it otherwise
 #   expected.calls   empty: the checker runs no gh
@@ -62,7 +63,13 @@ for name in "${cases[@]}"; do
 	(cd "$run/cwd" && env -i PATH="$search" LC_ALL=C.UTF-8 PYTHONUTF8=1 TZ=UTC NO_COLOR=1 \
 		"$python" -I "$checker" "${args[@]}" > "$run/stdout" 2> "$run/stderr") || code=$?
 	printf '%s\n' "$code" > "$case_folder/expected.code"
-	cp -- "$run/stdout" "$case_folder/expected.stdout"
+	# A case with a diverges file is one where the port departs from the Python on purpose: its expected.stdout is written by hand, and
+	# the Python's stdout is kept beside it as python.stdout.
+	if [[ -f "$case_folder/diverges" ]]; then
+		cp -- "$run/stdout" "$case_folder/python.stdout"
+	else
+		cp -- "$run/stdout" "$case_folder/expected.stdout"
+	fi
 	: > "$case_folder/expected.calls"
 	: > "$case_folder/expected.stderr"
 	while IFS= read -r line || [[ -n "$line" ]]; do

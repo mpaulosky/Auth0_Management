@@ -56,6 +56,19 @@ public sealed partial class CheckGhRepoTests
 		Assert.DoesNotContain("   at ", stderr, StringComparison.Ordinal);
 	}
 
+	// The directory mode's . root reports a file by its bare name, so main prints no line that would start a workflow command.
+	[Fact]
+	public void MainDirectoryMode_AFindingThatWouldStartAWorkflowCommand_IsPrintedAsADotPath()
+	{
+		MakeRepo(tmp, new() { ["x.sh"] = UntoldScript });
+		var checker = new GhRepoChecker { UntoldFile = _ => ["::error::x.sh:1: gh pr view 1", " ::warning::y.sh:1: gh pr view 1"] };
+
+		var (code, stdout, _) = Run(checker, tmp);
+
+		Assert.Equal(1, code);
+		Assert.Equal("./::error::x.sh:1: gh pr view 1\n./ ::warning::y.sh:1: gh pr view 1\n", stdout);
+	}
+
 	[Fact]
 	public void Main_ADecodeError_Exits2AndEscapesWhatItPrints()
 	{

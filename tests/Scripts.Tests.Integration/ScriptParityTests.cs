@@ -37,7 +37,9 @@ public sealed class CheckCentralPinsParityTests() : ScriptParityTests("check_cen
 // check_gh_repo (#5), recorded from check_gh_repo.py at d294677 by .github/scripts/parity/check_gh_repo/record.sh: a case for each input the
 // pytest suite gave untold, untold_markdown, check_repo and main (each case's source file names the pytest rows it holds), and the odd
 // inputs (bytes that aren't UTF-8, NULs, CRLF, $-quoting, heredocs, shfmt's parse errors). Each case's setup.sh builds its files beside the
-// folder the checker runs in, from its fixture/, so the checker reads them as ../scratch. It needs shfmt v3.14 or a later v3 on PATH.
+// folder the checker runs in, from its fixture/, so the checker reads them as ../scratch. It needs shfmt v3.14 or a later v3 on PATH. A case
+// with a diverges file (206) is where the port departs from the Python on purpose: its expected.stdout is written by hand, and the
+// file says why.
 public sealed class CheckGhRepoParityTests() : ScriptParityTests("check_gh_repo")
 {
 	public static TheoryData<string> Cases => CasesOf("check_gh_repo");
