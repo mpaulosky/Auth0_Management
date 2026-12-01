@@ -171,6 +171,23 @@ public sealed partial class ReleasePostTests
 	}
 
 	[Theory]
+	// CommonMark counts a line blank only when it holds nothing but spaces and tabs. A first line of NBSP, \f, \v, U+0085, U+2028 or \x1c
+	// isn't blank, so it opens a paragraph and the indented line after it continues that paragraph: indented code can't interrupt one.
+	[InlineData("\u00a0\n    code", "\u00a0\n    code\n\n")]
+	[InlineData("\f\n    code", "\f\n    code\n\n")]
+	[InlineData("\v\n    code", "\v\n    code\n\n")]
+	[InlineData("\u0085\n    code", "\u0085\n    code\n\n")]
+	[InlineData("\u2028\n    code", "\u2028\n    code\n\n")]
+	[InlineData("\x1c\n    code", "\x1c\n    code\n\n")]
+	// The line's trailing spaces are cut to two, a hard break, as TidyLines cuts them anywhere (MD009): the line is still a paragraph.
+	[InlineData("\u00a0   \n    code", "\u00a0  \n    code\n\n")]
+	public void RenderPost_DescriptionOpeningWithAWhitespaceLineThatIsNotBlank_KeepsTheIndentedLineInAParagraph(string body, string expected)
+	{
+		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = body }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
+		Assert.Equal(expected, DescriptionSection(post));
+	}
+
+	[Theory]
 	// The end is stripped as before: the last line's trailing whitespace goes, along with the blank lines after it.
 	[InlineData("Some text.  ", "Some text.\n\n")]
 	[InlineData("Some text. \n\t\n ", "Some text.\n\n")]

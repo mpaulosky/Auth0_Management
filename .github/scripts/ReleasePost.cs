@@ -2073,11 +2073,13 @@ static class ReleasePost
 
 	// The text without its blank lines at the start and its whitespace at the end, its lines joined with "\n". The first line that isn't
 	// blank is kept whole: its indentation is what makes it indented code (#69), so stripping the whole text would turn it into a paragraph.
+	// A blank line holds only spaces and tabs, as CommonMark has it: a line of NBSP or \f opens a paragraph, and the indented line after it
+	// continues that paragraph rather than starting code. The end trim strips all whitespace, so an all-whitespace text still comes back empty.
 	static string TrimBlankLines(string text)
 	{
 		var lines = LineEnding.Split(text);
 		var start = 0;
-		while (start < lines.Length && Py.Strip(lines[start]).Length == 0)
+		while (start < lines.Length && lines[start].Trim(' ', '\t').Length == 0)
 			start++;
 		var kept = string.Join("\n", lines[start..]);
 		var end = kept.Length;
