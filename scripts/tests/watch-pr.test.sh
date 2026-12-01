@@ -19,7 +19,16 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 unset GITHUB_REPOSITORY WATCH_PR_MARKER WATCH_PR_INTERVAL WATCH_PR_TIMEOUT WATCH_PR_BUDGET GH_REPO
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/watch-pr.sh"
-work="$(mktemp -d)"
+# Two checked steps, and the trap only after both (#105): a failed mktemp -d or cd stops the suite before it writes anywhere.
+tmp="$(mktemp -d)" || {
+  echo "::error::could not make a scratch directory"
+  exit 1
+}
+work="$(cd -P -- "$tmp" && pwd -P)" || {
+  echo "::error::could not enter the scratch directory $tmp"
+  rm -rf "$tmp"
+  exit 1
+}
 trap 'command rm -rf "$work"' EXIT
 mkdir "$work/no-template"
 export GIT_TEMPLATE_DIR="$work/no-template"
