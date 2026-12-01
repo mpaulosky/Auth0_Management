@@ -528,8 +528,8 @@ public partial class EnvironmentSecretsTests
 
 		Assert.DoesNotContain(options, option => option.StartsWith("-v ", StringComparison.Ordinal) || option.StartsWith("--volume", StringComparison.Ordinal));
 		Assert.All(mounts, mount => Assert.Equal("type=bind", mount[0]));
-		Assert.DoesNotContain(mounts, mount => mount.Any(part => part.Contains("WORKSPACE", StringComparison.OrdinalIgnoreCase)
-			|| part.Contains("github.workspace", StringComparison.Ordinal) || part.Contains(".git", StringComparison.Ordinal)));
+		Assert.DoesNotContain(mounts, mount => mount.Any(part => (part.StartsWith("src=", StringComparison.Ordinal) || part.StartsWith("source=", StringComparison.Ordinal))
+			&& (part.Contains("WORKSPACE", StringComparison.OrdinalIgnoreCase) || part.Contains(".git", StringComparison.Ordinal))));
 		Assert.Equal(["src=\"$report\"", "src=\"$output\""], mounts.Where(mount => !mount.Contains("readonly")).Select(mount => mount[1]));
 		Assert.Equal(["src=\"$source\""], mounts.Where(mount => mount.Contains("readonly")).Select(mount => mount[1]));
 

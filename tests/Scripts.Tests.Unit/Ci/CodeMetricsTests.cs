@@ -13,8 +13,8 @@ namespace Baseline.Tests;
 // wherever it's added, fails here. A step the walk can't be sure of (if:, continue-on-error: or an expression in env:) still runs, and
 // must leave the files as they were; anything else the walk can't model fails it (#119's reviews, Mal).
 // Since #96 the action is no uses: step. build checks it out from dotnet/samples, builds its image, removes the checkout, and runs the
-// image with docker run on the whole workspace, in the step whose id is dotnet-code-metrics. The walk goes up to that step, and measures
-// every project file in the folder, so a project the action's checkout leaves behind is measured too.
+// image with docker run on a read-only copy of the whole workspace less .git (#143), in the step whose id is dotnet-code-metrics. The walk
+// goes up to that step, and measures every project file in the folder, so a project the action's checkout leaves behind is measured too.
 public partial class CodeMetricsTests
 {
 	const string MetricsStepId = "dotnet-code-metrics";

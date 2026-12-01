@@ -101,13 +101,18 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf -- .github/scripts/parity
-      # The container gets the workspace and one output file, nothing else:
-      # no ACTIONS_* variable, no docker socket, no network, no capability,
-      # and the runner's user, not root. It writes CODE_METRICS.md into the
-      # workspace and its outputs into the file, a UTF-8 BOM first. The step
-      # reads back only whether updated-metrics is True and writes its own
-      # true or false, so none of the action's text leaves the step. build
-      # still exports only updated, publish checks the artifact, and
+      # The container gets no part of the workspace (#143, River): it runs
+      # as the runner's user, so with the checkout writable it could plant a
+      # core.fsmonitor in .git/config, which checkout's post step runs on
+      # the host holding the runtime token. It reads a fresh copy of the
+      # checkout without .git, read-only, and writes only an empty report
+      # folder, where the action writes CODE_METRICS.md (into its dir, the
+      # only place it writes), and the output file, a UTF-8 BOM first. The
+      # action reads no git metadata. No ACTIONS_* variable, no docker
+      # socket, no network, no capability, and the runner's user, not root.
+      # The step reads back only whether updated-metrics is True and writes
+      # its own true or false, so none of the action's text leaves the step.
+      # build still exports only updated, publish checks the artifact, and
       # RELEASE_PR_PAT stays in a separate job.
       - name: .NET code metrics
         id: dotnet-code-metrics
@@ -117,6 +122,10 @@ jobs:
           BRANCH: ${{ github.ref }}
         run: |
           set -euo pipefail
+          source="$RUNNER_TEMP/code-metrics-source"
+          report="$RUNNER_TEMP/code-metrics-report"
+          mkdir -- "$source" "$report" "$report/workspace"
+          tar -C "$GITHUB_WORKSPACE" --exclude=.git -cf - . | tar -C "$source" -xf -
           output="$(mktemp -p "$RUNNER_TEMP" code-metrics-output.XXXXXX)"
           user="$(id -u):$(id -g)"
           docker run --rm \
@@ -127,29 +136,30 @@ jobs:
             --env HOME=/tmp \
             --env DOTNET_CLI_HOME=/tmp \
             --env GITHUB_OUTPUT=/github/output \
-            --mount type=bind,src="$GITHUB_WORKSPACE",dst=/github/workspace \
+            --mount type=bind,src="$report",dst=/github/report \
+            --mount type=bind,src="$source",dst=/github/report/workspace,readonly \
             --mount type=bind,src="$output",dst=/github/output \
-            --workdir /github/workspace \
+            --workdir /github/report \
             code-metrics:acb39ce \
-            -o "$OWNER" -n "$REPOSITORY" -b "$BRANCH" -d ./ -w /github/workspace
+            -o "$OWNER" -n "$REPOSITORY" -b "$BRANCH" -d ./ -w /github/report/workspace
           updated=false
           if grep -aqE $'^(\xef\xbb\xbf)?updated-metrics=True\r?$' "$output"; then
             updated=true
           fi
           echo "updated-metrics=$updated" >> "$GITHUB_OUTPUT"
 
-      # The container wrote the workspace as the runner's user, so it could
-      # leave CODE_METRICS.md as a symlink (to /proc/self/environ, say) that
-      # upload-artifact would follow on the host, holding the runtime token.
-      # Take it only as a regular file of at most 1 MiB, and copy it out of
-      # the workspace without following a link. The container has exited.
+      # The container wrote the report folder as the runner's user, so it
+      # could leave CODE_METRICS.md as a symlink (to /proc/self/environ, say)
+      # that upload-artifact would follow on the host, holding the runtime
+      # token. Take it only as a regular file of at most 1 MiB, and copy it
+      # out of the folder without following a link. The container has exited.
       - name: Check CODE_METRICS.md
         # publish has a step of the same name; the tests find this one by id.
         id: check-code-metrics
         if: ${{ inputs.publish && github.ref == 'refs/heads/main' && steps.dotnet-code-metrics.outputs.updated-metrics == 'true' }}
         run: |
           set -euo pipefail
-          file="$GITHUB_WORKSPACE/CODE_METRICS.md"
+          file="$RUNNER_TEMP/code-metrics-report/CODE_METRICS.md"
           if [[ -L "$file" || ! -f "$file" ]]; then
             echo "::error::CODE_METRICS.md isn't a regular file."
             exit 1
