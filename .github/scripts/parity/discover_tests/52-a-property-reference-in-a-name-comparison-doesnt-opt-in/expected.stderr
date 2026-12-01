@@ -1,2 +1,2 @@
-^::warning::A\.Tests: can't evaluate Condition "'\$\(MSBuildProjectName\)' != '\$\(ExcludedProject\)'" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting it as not holding$
-^::warning::B\.Tests: can't evaluate Condition "'\$\(MSBuildProjectName\)' != '\$\(ExcludedProject\)'" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting it as not holding$
+^::warning::A\.Tests: can't evaluate Condition "'\$\(MSBuildProjectName\)' != '\$\(ExcludedProject\)'" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting UsesTestEnv as false$
+^::warning::B\.Tests: can't evaluate Condition "'\$\(MSBuildProjectName\)' != '\$\(ExcludedProject\)'" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting UsesTestEnv as false$

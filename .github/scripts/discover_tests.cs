@@ -26,8 +26,11 @@
 // 'x' (or !=). This repo's root Directory.Build.props sets IsTestProject only where $(MSBuildProjectName.Contains('.Tests')), so a helper
 // library under tests/ whose name lacks .Tests stays out. Any other Condition is logged (on stderr with --list), and the two properties
 // fall back differently. On IsTestProject it's a notice and counts as holding, so a project isn't dropped from the tests. On UsesTestEnv
-// it's a warning and counts as not holding, so the secret isn't handed to every project under a Condition this can't read, such as an
-// 'Or' or $(Configuration). That fallback is the only guard on the opt-in in a repo without a test pinning which projects set it.
+// it's a warning and makes the project's UsesTestEnv false, whatever value it sets and wherever it sits in the project or the props it
+// inherits, so the secret isn't handed to every project under a Condition this can't read, such as an 'Or' or $(Configuration), and an
+// opt-out under one isn't skipped, leaving an earlier or inherited true in effect (#132). A declaration under a Condition that exactly
+// doesn't hold can't apply and counts for nothing. That fallback is the only guard on the opt-in in a repo without a test pinning which
+// projects set it.
 // On UsesTestEnv, one of those shapes whose x holds any '$', '@' or '%' can't be read either: a property reference ('$(ExcludedProject)'),
 // an item or metadata reference ('@(Excluded)', '%(Excluded.Identity)') or a %XX escape ('Excl%75ded', which MSBuild reads as 'Excluded').
 // x would be compared as literal text, so a != would hold for the excluded project too. Nor can one whose x or project name holds a

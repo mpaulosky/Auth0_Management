@@ -1,0 +1,1 @@
+^::warning::1: can't evaluate Condition "'\$\(MSBuildProjectName\)' == '1'" on UsesTestEnv in /.*/tests/1/1\.csproj; counting UsesTestEnv as false$

@@ -1,2 +1,2 @@
-^::warning::Kelvin\.Tests: can't evaluate Condition "'\$\(MSBuildProjectName\)' == 'Kelvin\.Tests'" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting it as not holding$
-^::warning::Other\.Tests: can't evaluate Condition "'\$\(MSBuildProjectName\)' == 'Kelvin\.Tests'" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting it as not holding$
+^::warning::Kelvin\.Tests: can't evaluate Condition "'\$\(MSBuildProjectName\)' == 'Kelvin\.Tests'" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting UsesTestEnv as false$
+^::warning::Other\.Tests: can't evaluate Condition "'\$\(MSBuildProjectName\)' == 'Kelvin\.Tests'" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting UsesTestEnv as false$

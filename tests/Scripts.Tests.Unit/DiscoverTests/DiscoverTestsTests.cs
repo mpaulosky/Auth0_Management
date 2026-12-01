@@ -296,7 +296,7 @@ public sealed class DiscoverTestsTests : IDisposable
 		Assert.Equal(new Dictionary<string, bool> { ["A.Tests"] = false, ["B.Tests"] = false }, uses);
 		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
 		foreach (var name in new[] { "A.Tests", "B.Tests" })
-			Assert.Contains($"::warning::{name}: can't evaluate Condition \"{Or}\" on UsesTestEnv in {props}; counting it as not holding\n", log.ToString());
+			Assert.Contains($"::warning::{name}: can't evaluate Condition \"{Or}\" on UsesTestEnv in {props}; counting UsesTestEnv as false\n", log.ToString());
 		Assert.DoesNotContain("::notice::", log.ToString());
 	}
 
@@ -319,7 +319,7 @@ public sealed class DiscoverTestsTests : IDisposable
 
 		Assert.False(entry.UsesTestEnv);
 		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
-		Assert.Equal($"::warning::App.Tests: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting it as not holding\n",
+		Assert.Equal($"::warning::App.Tests: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting UsesTestEnv as false\n",
 				log.ToString());
 	}
 
@@ -345,7 +345,7 @@ public sealed class DiscoverTestsTests : IDisposable
 
 		Assert.False(entry.UsesTestEnv);
 		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
-		Assert.Equal($"::warning::App.Tests: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting it as not holding\n",
+		Assert.Equal($"::warning::App.Tests: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting UsesTestEnv as false\n",
 				log.ToString());
 	}
 
@@ -375,7 +375,7 @@ public sealed class DiscoverTestsTests : IDisposable
 
 		Assert.False(entry.UsesTestEnv);
 		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
-		Assert.Equal($"::warning::{project}: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting it as not holding\n",
+		Assert.Equal($"::warning::{project}: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting UsesTestEnv as false\n",
 				log.ToString());
 	}
 
@@ -400,7 +400,7 @@ public sealed class DiscoverTestsTests : IDisposable
 
 		Assert.False(entry.UsesTestEnv);
 		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
-		Assert.Equal($"::warning::{project}: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting it as not holding\n",
+		Assert.Equal($"::warning::{project}: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting UsesTestEnv as false\n",
 				log.ToString());
 	}
 
@@ -422,8 +422,67 @@ public sealed class DiscoverTestsTests : IDisposable
 
 		Assert.False(entry.UsesTestEnv);
 		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
-		Assert.Equal($"::warning::{project}: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting it as not holding\n",
+		Assert.Equal($"::warning::{project}: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting UsesTestEnv as false\n",
 				log.ToString());
+	}
+
+	// An opt-out whose Condition discovery can't evaluate exactly may apply for MSBuild, so skipping it would leave an earlier or inherited
+	// true in effect and hand the secret to a project MSBuild opts out. Any UsesTestEnv declaration that may apply with such a Condition, in
+	// the project or anything it inherits, makes UsesTestEnv false, whatever it sets and wherever it sits, with a warning naming its file
+	// (#132, Copilot's thread on DiscoverTests.cs). '1' reads as a number to MSBuild, so the name comparison with it can't be evaluated.
+	const string NumberCondition = "'$(MSBuildProjectName)' == '1'";
+
+	const string OrCondition = "'$(MSBuildProjectName)' == 'A.Tests' Or '$(MSBuildProjectName)' == 'Z.Tests'";
+
+	static string Group(string body) => $"<PropertyGroup>{body}</PropertyGroup>";
+
+	static void Xml(string path, string groups) => WriteFile(path, $"<Project>\n  {groups}\n</Project>\n");
+
+	[Theory]
+	[InlineData("", $"<PropertyGroup>{True}{UsesTestEnv}</PropertyGroup><PropertyGroup Condition=\"{NumberCondition}\"><UsesTestEnv>false</UsesTestEnv></PropertyGroup>",
+			"", "1", "tests/Directory.Build.props", NumberCondition)]
+	[InlineData("", $"<PropertyGroup>{True}{UsesTestEnv}<UsesTestEnv Condition=\"{NumberCondition}\">false</UsesTestEnv></PropertyGroup>",
+			"", "1", "tests/Directory.Build.props", NumberCondition)]
+	[InlineData("", $"<PropertyGroup>{True}{UsesTestEnv}</PropertyGroup>",
+			$"<UsesTestEnv Condition=\"{NumberCondition}\">false</UsesTestEnv>", "1", "tests/1/1.csproj", NumberCondition)]
+	[InlineData($"<PropertyGroup>{True}{UsesTestEnv}</PropertyGroup>", $"{ImportParent}<PropertyGroup Condition=\"{NumberCondition}\"><UsesTestEnv>false</UsesTestEnv></PropertyGroup>",
+			"", "1", "tests/Directory.Build.props", NumberCondition)]
+	[InlineData("", $"<PropertyGroup>{True}</PropertyGroup><PropertyGroup Condition=\"{NumberCondition}\"><UsesTestEnv>false</UsesTestEnv></PropertyGroup>",
+			UsesTestEnv, "1", "tests/Directory.Build.props", NumberCondition)]
+	[InlineData("", $"<PropertyGroup>{True}</PropertyGroup><PropertyGroup Condition=\"{NumberCondition}\">{UsesTestEnv}</PropertyGroup><PropertyGroup><UsesTestEnv>false</UsesTestEnv></PropertyGroup>",
+			"", "1", "tests/Directory.Build.props", NumberCondition)]
+	[InlineData("", $"<PropertyGroup>{True}{UsesTestEnv}</PropertyGroup><PropertyGroup Condition=\"{OrCondition}\"><UsesTestEnv>false</UsesTestEnv></PropertyGroup>",
+			"", "A.Tests", "tests/Directory.Build.props", OrCondition)]
+	public void UsesTestEnv_DeclarationThatMayApplyWithAConditionItCannotEvaluate_IsFalseAndWarns(
+			string parentProps, string props, string csproj, string project, string declaredIn, string condition)
+	{
+		if (parentProps != "")
+			Xml(Path.Join(tmp, "Directory.Build.props"), parentProps);
+		Xml(Path.Join(tmp, "tests", "Directory.Build.props"), props);
+		Project(tmp, project, csproj);
+		var log = new StringWriter();
+
+		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
+
+		Assert.False(entry.UsesTestEnv);
+		var file = Path.Join(PyPath.Resolve(tmp), declaredIn);
+		Assert.Equal($"::warning::{project}: can't evaluate Condition \"{condition}\" on UsesTestEnv in {file}; counting UsesTestEnv as false\n",
+				log.ToString());
+	}
+
+	// A declaration that can't apply, because its group's or its own Condition exactly doesn't hold, can't block the opt-in, whatever else
+	// it holds, and logs nothing.
+	[Theory]
+	[InlineData($"<PropertyGroup Condition=\"'$(MSBuildProjectName)' == 'Other.Tests'\"><UsesTestEnv Condition=\"{NumberCondition}\">false</UsesTestEnv></PropertyGroup>")]
+	[InlineData($"<PropertyGroup Condition=\"{NumberCondition}\"><UsesTestEnv Condition=\"$(MSBuildProjectName.EndsWith('.Unit'))\">false</UsesTestEnv></PropertyGroup>")]
+	public void UsesTestEnv_DeclarationThatCannotApply_LeavesTheOptIn(string optOut)
+	{
+		Xml(Path.Join(tmp, "tests", "Directory.Build.props"), Group(True + UsesTestEnv) + optOut);
+		Project(tmp, "App.Tests");
+		var log = new StringWriter();
+
+		Assert.True(Assert.Single(DiscoverTests.Discover(tmp, log).Entries).UsesTestEnv);
+		Assert.Equal("", log.ToString());
 	}
 
 	// What every culture reads as the ordinal comparison does is still evaluated, with no warning, and so is an ASCII name compared with an

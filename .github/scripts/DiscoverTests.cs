@@ -117,23 +117,24 @@ static class DiscoverTests
 				|| Booleans.Contains(trimmed.TrimStart('!'), StringComparer.OrdinalIgnoreCase);
 	}
 
-	// Whether element's Condition, if any, holds for project name. One this can't evaluate counts as holding for IsTestProject, logged as a
-	// notice, and as not holding for UsesTestEnv, logged as a warning. For UsesTestEnv, a Condition MSBuild might read otherwise than
-	// ConditionHolds does (CannotEvaluateExactly) can't be evaluated either.
+	// Whether element's Condition, if any, holds for project name on IsTestProject. One this can't evaluate counts as holding, logged as a
+	// notice.
 	static bool Applies(XElement element, string name, string property, string path, TextWriter log)
 	{
 		if (element.Attribute("Condition")?.Value is not { } condition)
 			return true;
-		if ((property != UsesTestEnvProperty || !CannotEvaluateExactly(condition, name)) && ConditionHolds(condition, name) is { } holds)
+		if (ConditionHolds(condition, name) is { } holds)
 			return holds;
-		if (property == UsesTestEnvProperty)
-		{
-			Script.Write(log, $"::warning::{name}: can't evaluate Condition \"{condition}\" on {property} in {path}; counting it as not holding\n");
-			return false;
-		}
 		Script.Write(log, $"::notice::{name}: can't evaluate Condition \"{condition}\" on {property} in {path}; counting it as holding\n");
 		return true;
 	}
+
+	// Whether element's Condition, if any, holds for project name on UsesTestEnv: null when this can't evaluate it exactly, as when
+	// ConditionHolds can't read it or MSBuild might read it otherwise (CannotEvaluateExactly).
+	static bool? HoldsExactly(XElement element, string name) =>
+			element.Attribute("Condition")?.Value is not { } condition ? true
+			: CannotEvaluateExactly(condition, name) ? null
+			: ConditionHolds(condition, name);
 
 	// A file's text as UTF-8, a byte that isn't UTF-8 read as U+FFFD, and with sig a leading byte order mark dropped (Python's utf-8-sig).
 	static string ReadText(string path, bool sig = false)
@@ -145,14 +146,18 @@ static class DiscoverTests
 	}
 
 	// The IsTestProject value a file sets for project name (its last one that applies), or null if it sets none.
-	public static bool? DeclaredIsTestProject(string path, string name, TextWriter log) => Declared(path, name, "IsTestProject", log);
+	public static bool? DeclaredIsTestProject(string path, string name, TextWriter log) => Declared(path, name, "IsTestProject", log).Value;
 
-	// The true or false value a file sets for project name in the boolean property (its last one that applies), or null if it sets none.
-	static bool? Declared(string path, string name, string property, TextWriter log)
+	// The true or false value a file sets for project name in the boolean property (its last one that applies), or null if it sets none,
+	// and, for UsesTestEnv, whether a declaration of it may apply under a Condition this can't evaluate exactly (Unevaluable). MSBuild may
+	// apply such a declaration, so whatever it sets and wherever it sits, it makes UsesTestEnv false, logged as a warning: skipping an opt-out
+	// would leave an earlier or inherited true in effect (#132). One whose group's or own Condition exactly doesn't hold can't apply.
+	static (bool? Value, bool Unevaluable) Declared(string path, string name, string property, TextWriter log)
 	{
 		var tag = Py.Lower(property);
 		var project = XElement.Parse(ReadText(path, sig: true), LoadOptions.PreserveWhitespace);
 		bool? value = null;
+		var unevaluable = false;
 		foreach (var group in project.Elements())
 		{
 			if (LocalName(group) != "propertygroup")
@@ -162,11 +167,28 @@ static class DiscoverTests
 				var text = Py.Lower(Py.Strip(Text(element)));
 				if (LocalName(element) != tag || text is not ("true" or "false"))
 					continue;
-				if (Applies(group, name, property, path, log) && Applies(element, name, property, path, log))
-					value = text == "true";
+				if (property != UsesTestEnvProperty)
+				{
+					if (Applies(group, name, property, path, log) && Applies(element, name, property, path, log))
+						value = text == "true";
+					continue;
+				}
+				var (groupHolds, holds) = (HoldsExactly(group, name), HoldsExactly(element, name));
+				if (groupHolds == false || holds == false)
+					continue;
+				if (groupHolds is null || holds is null)
+				{
+					unevaluable = true;
+					foreach (var (conditioned, held) in new[] { (group, groupHolds), (element, holds) })
+						if (held is null)
+							Script.Write(log, $"::warning::{name}: can't evaluate Condition \"{conditioned.Attribute("Condition")!.Value}\" on {property} "
+									+ $"in {path}; counting {property} as false\n");
+					continue;
+				}
+				value = text == "true";
 			}
 		}
-		return value;
+		return (value, unevaluable);
 	}
 
 	// The nearest Directory.Build.props in folder or above it, up to root, or null.
@@ -190,23 +212,37 @@ static class DiscoverTests
 	public static bool IsTestProject(string csproj, string root, TextWriter log) => Resolves(csproj, root, "IsTestProject", log);
 
 	// Whether the boolean property resolves to true for this project: the .csproj's own value, then the nearest Directory.Build.props and
-	// the ones it imports, as discover_tests.cs's header describes for IsTestProject. Unset anywhere, it's false.
+	// the ones it imports, as discover_tests.cs's header describes for IsTestProject. Unset anywhere, it's false. UsesTestEnv reads every
+	// file the project inherits, past the one whose value wins, and is false when any holds a declaration it can't evaluate exactly.
 	static bool Resolves(string csproj, string root, string property, TextWriter log)
 	{
 		var name = Stem(Path.GetFileName(csproj));
-		if (Declared(csproj, name, property, log) is { } own)
-			return own;
+		bool? value = null;
+		var unevaluable = false;
+		foreach (var file in Inherited(csproj, root))
+		{
+			var declared = Declared(file, name, property, log);
+			value ??= declared.Value;
+			unevaluable |= declared.Unevaluable;
+			if (value is not null && property != UsesTestEnvProperty)
+				break;
+		}
+		return value == true && !unevaluable;
+	}
+
+	// The .csproj, then the nearest Directory.Build.props above it and each one it imports in turn, up to root.
+	static IEnumerable<string> Inherited(string csproj, string root)
+	{
+		yield return csproj;
 		var props = NearestProps(Path.GetDirectoryName(csproj)!, root);
 		while (props is not null)
 		{
-			if (Declared(props, name, property, log) is { } value)
-				return value;
+			yield return props;
 			var folder = Path.GetDirectoryName(props)!;
 			if (folder == root || !ImportsParentProps.IsMatch(ReadText(props)))
-				return false;
+				yield break;
 			props = NearestProps(Path.GetDirectoryName(folder) ?? folder, root);
 		}
-		return false;
 	}
 
 	// The matrix entry for one test project. UsesTestEnv is the project's opt-in to the TEST_ENV secret (#118).

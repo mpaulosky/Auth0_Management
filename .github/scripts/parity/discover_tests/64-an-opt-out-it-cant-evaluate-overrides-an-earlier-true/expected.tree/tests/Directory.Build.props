@@ -1,0 +1,4 @@
+<Project>
+  <PropertyGroup><IsTestProject>true</IsTestProject><UsesTestEnv>true</UsesTestEnv></PropertyGroup>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == '1'"><UsesTestEnv>false</UsesTestEnv></PropertyGroup>
+</Project>

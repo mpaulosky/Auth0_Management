@@ -1,1 +1,1 @@
-^::warning::Aardvark\.Tests: can't evaluate Condition "\$\(MSBuildProjectName\.StartsWith\('A'\)\)" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting it as not holding$
+^::warning::Aardvark\.Tests: can't evaluate Condition "\$\(MSBuildProjectName\.StartsWith\('A'\)\)" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting UsesTestEnv as false$
