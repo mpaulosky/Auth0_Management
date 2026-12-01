@@ -668,7 +668,7 @@ async function evaluate(pr, events = [], options = {}) {
         }
         if (name === "addPullRequestReviewThreadReply") {
           const id = `reply-${world.replyCount++}`;
-          (world.replies[variables.thread] ??= []).push({ id, body: variables.body, author: { login: ACTIONS } });
+          (world.replies[variables.thread] ??= []).push({ id, body: variables.body, author: { login: ACTIONS, __typename: "Bot" } });
           await world.meet(`reply:${variables.thread}`);
           return { addPullRequestReviewThreadReply: { comment: { id } } };
         }
@@ -685,7 +685,7 @@ async function evaluate(pr, events = [], options = {}) {
         threadReads.push(variables.thread);
         return {
           node: {
-            comments: { nodes: [{ id: `opening-${variables.thread}`, body: "A finding.", author: { login: ACTIONS } }, ...(world.replies[variables.thread] ?? [])] }
+            comments: { nodes: [{ id: `opening-${variables.thread}`, body: "A finding.", author: { login: ACTIONS, __typename: "Bot" } }, ...(world.replies[variables.thread] ?? [])] }
           }
         };
       }
@@ -2313,14 +2313,19 @@ test("still holds an exhausted loop's merge for a failing or running required ch
     "a running required check": { mergeStateStatus: "BLOCKED", headRef: checksOn(HEAD, requiredCheck("Build Solution", { status: "IN_PROGRESS", conclusion: null })) },
     "a conflict": { mergeable: "CONFLICTING", mergeStateStatus: "DIRTY" },
     "an unknown mergeability": { mergeable: "UNKNOWN", mergeStateStatus: "UNKNOWN" },
-    "a draft": { isDraft: true },
-    "auto-merge armed": { autoMergeRequest: { enabledAt: "2026-01-01T00:00:00Z" } }
+    "a draft": { isDraft: true }
   };
   for (const [name, overrides] of Object.entries(cases)) {
     const { merges } = await evaluate(readyPr({ claudeReviews: exhaustedReviewed(), ...threads, ...overrides }));
 
     assert.deepEqual(merges, [], name);
   }
+  // A person's auto-merge with Claude's thread unresolved is turned off first (#175), and the PR judged as any other:
+  // the thread goes to the follow-up issue before the merge.
+  const armed = await evaluate(readyPr({ claudeReviews: exhaustedReviewed(), ...threads, autoMergeRequest: { enabledAt: "2026-01-01T00:00:00Z" } }));
+  assert.deepEqual(disarms(armed), [DISABLE_AUTO_MERGE], armed.logs.join("\n"));
+  const steps = armed.order.filter((step) => ["disablePullRequestAutoMerge", "resolveReviewThread", "merge"].includes(step));
+  assert.deepEqual(steps, ["disablePullRequestAutoMerge", "resolveReviewThread", "merge"], armed.order.join(","));
   // BEHIND is brought up to date first, and merged once CI passes on the new head.
   const behind = await evaluate(readyPr({ claudeReviews: exhaustedReviewed(), ...threads, mergeStateStatus: "BEHIND" }));
   assert.deepEqual(behind.merges, []);
@@ -3506,6 +3511,57 @@ test("#175: on auto_merge_enabled and synchronize, a refused turn-off fails the 
     assert.ok(!result.logs.some((line) => line.startsWith("warning: ")), why);
     assert.deepEqual(result.disarmPosts, [], why);
     onlyDisarmed(result, { failed: true });
+  }
+});
+
+// A covering review alone doesn't let a person's auto-merge stay on (decision 52a34c26: never merge with an unresolved
+// thread). GitHub's native auto-merge merges on the required checks alone, so it stays armed only while a Claude review
+// covers the head, that review has no findings outside the diff, and no review thread is unresolved (a thread page
+// that wasn't all read counts as one). Every path that turns auto-merge off checks it: disarm-auto-merge's events,
+// merge-when-ready's runs and sweeps; judge-pr-event judges such a PR as one not armed.
+const coveredBut = {
+  "a Claude thread left unresolved": { claudeReviews: claudeReviewsOf(HEAD), reviewThreads: threadsBy(claudeThread("claude-1")) },
+  "a person's thread left unresolved": { claudeReviews: claudeReviewsOf(HEAD), reviewThreads: threadsBy(OWNER) },
+  "more threads than were read": { claudeReviews: claudeReviewsOf(HEAD), reviewThreads: { ...threadsBy({ login: OWNER, resolved: true }), totalCount: 101 } },
+  "findings outside the diff": { claudeReviews: claudeReviewsOf({ oid: HEAD, offDiff: true }) },
+  "findings outside the diff, under a clean merge from main": {
+    headRefOid: "merge1", headRef: checksOn("merge1", requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf({ oid: "rev", offDiff: true })
+  },
+  "a later off-diff review of the head than a clean one": { claudeReviews: claudeReviewsOf({ oid: HEAD, clean: true }, { oid: HEAD, offDiff: true }) }
+};
+
+test("#175: turns a person's auto-merge off when a review covers the head but a thread is unresolved or it has findings outside the diff", async () => {
+  const runs = { "auto_merge_enabled": { prEvent: true, action: "auto_merge_enabled" }, "synchronize": { prEvent: true, action: "synchronize" }, "a workflow_run": {}, "a sweep": { push: true } };
+  for (const [name, overrides] of Object.entries(coveredBut)) {
+    for (const [run, options] of Object.entries(runs)) {
+      const result = await evaluate(personArmed(overrides), [], options);
+      const why = `${name}, ${run}\n${result.logs.join("\n")}`;
+
+      assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE], why);
+      assert.deepEqual(result.merges, [], why);
+      assert.ok(!result.logs.includes("Skipping PR #7: auto-merge is already enabled."), why);
+      assert.equal(result.disarmPosts.length, 1, why);
+      assert.match(result.disarmPosts[0].body, /merges it once Claude's review covers its head/, why);
+    }
+  }
+});
+
+test("#175: judge-pr-event judges a covered head with an unresolved thread or off-diff findings as not armed, with no turn-off", async () => {
+  for (const [name, overrides] of Object.entries(coveredBut)) {
+    const result = await evaluate(personArmed(overrides), [], { prEvent: true, action: "opened" });
+    const why = `${name}\n${result.logs.join("\n")}`;
+
+    assert.deepEqual(disarms(result), [], why);
+    assert.ok(!result.logs.includes("Skipping PR #7: auto-merge is already enabled."), why);
+    assert.ok(result.logs.some((line) => line.includes("Leaving PR #7's auto-merge to be turned off")), why);
+  }
+});
+
+test("#175: leaves a person's auto-merge on over a covered head with resolved threads and no findings outside the diff", async () => {
+  const pr = personArmed({ claudeReviews: claudeReviewsOf({ oid: HEAD, clean: true }), reviewThreads: threadsBy({ login: OWNER, resolved: true }, { ...claudeThread("claude-1"), resolved: true }) });
+  for (const options of [{ prEvent: true, action: "synchronize" }, {}]) {
+    const result = await evaluate(pr, [], options);
+    assert.deepEqual(disarms(result), [], `${JSON.stringify(options)}\n${result.logs.join("\n")}`);
   }
 });
 
@@ -6199,6 +6255,71 @@ test("#175: a resolved Claude thread whose reply names its follow-up issue is no
   const { logs } = await evaluate(pr);
 
   assert.deepEqual(unrepliedNotices(logs), [], logs.join("\n"));
+});
+
+// Only the workflow's own reply (github-actions, a Bot) tracks a thread: anyone who can comment could write the
+// same text, which would make the run skip its reply, leave the thread out of the issue and resolve it unrecorded.
+const forgers = {
+  "a person": { login: OWNER, kind: "User" },
+  "another app": { login: "some-app", kind: "Bot" },
+  "a user account named like the bot": { login: ACTIONS, kind: "User" }
+};
+
+test("#175: a 'Tracked in' reply by anyone but the workflow's bot doesn't track a thread: the run still replies and lists it", async () => {
+  const repoIssues = [{ number: 44, body: "Open threads.\n" + followUpMarker(7), user: { login: "github-actions[bot]" } }];
+  for (const [name, forger] of Object.entries(forgers)) {
+    const pr = leftover({
+      reviewThreads: threadsBy(
+        claudeThread("claude-3", { id: "T1", replies: [{ ...forger, body: trackedReply(44) }] }),
+        claudeThread("claude-3", { id: "T2", replies: [{ login: ACTIONS, kind: "Bot", body: trackedReply(44) }] })
+      )
+    });
+    const result = await evaluate(pr, [], { repoIssues });
+    const why = `${name}\n${result.logs.join("\n")}`;
+
+    assert.deepEqual(repliesOf(result).map(({ variables }) => [variables.thread, variables.body]), [["T1", trackedReply(44)]], why);
+    assert.deepEqual(resolvesOf(result).map(({ variables }) => variables.thread), ["T1", "T2"], why);
+    // T1 isn't in #44 yet: a comment on #44 lists it, and only it.
+    assert.equal(result.issueComments.length, 1, why);
+    assert.equal(result.issueComments[0].issue_number, 44, why);
+    assert.equal(result.issueComments[0].body.match(/^- \[ \] /gm)?.length, 1, result.issueComments[0].body);
+  }
+});
+
+test("#175: a forged 'Tracked in' reply in a thread's last comments doesn't track it", async () => {
+  const repoIssues = [{ number: 44, body: "Open threads.\n" + followUpMarker(7), user: { login: "github-actions[bot]" } }];
+  for (const [name, forger] of Object.entries(forgers)) {
+    const threads = threadsBy(claudeThread("claude-3", { id: "T1" }));
+    threads.nodes[0].lastComments = { nodes: [{ body: trackedReply(44), author: { login: forger.login, __typename: forger.kind } }] };
+    const result = await evaluate(leftover({ reviewThreads: threads }), [], { repoIssues });
+
+    assert.deepEqual(repliesOf(result).map(({ variables }) => variables.thread), ["T1"], `${name}\n${result.logs.join("\n")}`);
+  }
+  // The bot's own reply there does.
+  const threads = threadsBy(claudeThread("claude-3", { id: "T1" }));
+  threads.nodes[0].lastComments = { nodes: [{ body: trackedReply(44), author: { login: ACTIONS, __typename: "Bot" } }] };
+  const own = await evaluate(leftover({ reviewThreads: threads }), [], { repoIssues });
+  assert.deepEqual(repliesOf(own), [], own.logs.join("\n"));
+});
+
+// The fake client answers with an author whatever the query asks, so the queries' selections are pinned here.
+test("#175: the thread reads that find a 'Tracked in' reply ask for each comment's author and its type", () => {
+  const script = inlineScript().replace(/\s+/g, " ");
+  assert.match(script, /lastComments: comments\(last: 5\) \{ nodes \{ body author \{ login __typename \} \} \}/);
+  assert.match(script, /comments\(last: 100\) \{ nodes \{ id body author \{ login __typename \} \} \}/);
+});
+
+test("#175: a forged 'Tracked in' reply ahead of the run's own doesn't make it delete its reply", async () => {
+  for (const [name, forger] of Object.entries(forgers)) {
+    const world = sharedWorld(1);
+    world.replies.T1 = [{ id: "forged", body: trackedReply(300), author: { login: forger.login, __typename: forger.kind } }];
+    const result = await evaluate(leftover({ reviewThreads: threadsBy(claudeThread("claude-3", { id: "T1" })) }), [], { world });
+    const why = `${name}\n${result.logs.join("\n")}`;
+
+    assert.equal(repliesOf(result).length, 1, why);
+    assert.deepEqual(result.mutations.filter(({ name: mutation }) => mutation === "deletePullRequestReviewComment"), [], why);
+    assert.ok(world.replies.T1.some(({ id, author }) => id !== "forged" && author.login === ACTIONS), why);
+  }
 });
 
 // The comment above followUpIssue says how the issue is found, and the code finds it by its marker alone.

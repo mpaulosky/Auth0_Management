@@ -1286,7 +1286,10 @@ jobs:
           CALL_TIMEOUT = 15   # seconds per page, so the pages fit in the step's minute
           MAX_BYTES = 60_000  # about 15,000 tokens
           MAX_BODY = 3_000    # per comment
-          REVIEWERS = {"github-actions"}  # Claude Review's bot; GraphQL logins drop [bot]
+          # Claude Review's bot; GraphQL logins drop [bot]. PR Auto-Merge's "Tracked in #N" reply, from the same bot on
+          # a thread an exhausted loop sent to its follow-up issue, counts too, on purpose: the thread is tracked in that
+          # issue, so a later loop's review treats it as decided rather than raising it again.
+          REVIEWERS = {"github-actions"}
           # The PR's author as GraphQL names it, read with the threads, so it compares with the replies' logins:
           # the event's REST login differs for an app (some-app[bot]) and for the Copilot coding agent (Copilot,
           # where GraphQL says copilot-swe-agent). A login alone doesn't tell an app from a user account of the

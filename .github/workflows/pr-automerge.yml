@@ -594,7 +594,7 @@ jobs:
                              }
                            }
                            lastComments: comments(last: 5) {
-                             nodes { body }
+                             nodes { body author { login __typename } }
                            }
                          }
                        }
@@ -688,9 +688,14 @@ jobs:
             }
 
             // Whether a comment is the reply that sends a thread to a follow-up
-            // issue (issue given: that issue).
+            // issue (issue given: that issue). Only this workflow's own reply
+            // counts (github-actions, a Bot; GraphQL drops "[bot]"): anyone who
+            // can comment can write the same text, which would make a run skip
+            // its reply, leave the thread out of the issue and resolve it with
+            // no record.
             function trackedIn(comment, issue = null) {
-              const body = comment?.body ?? "";
+              if (comment?.author?.__typename !== "Bot" || comment.author.login !== "github-actions") return false;
+              const body = comment.body ?? "";
               return issue === null ? /^Tracked in #\d+; resolving here/.test(body) : body.startsWith(trackedReply(issue));
             }
 
@@ -822,6 +827,10 @@ jobs:
             // merge. All with GITHUB_TOKEN (issues: write, pull-requests: write),
             // so a PR event's run does it too (#83). Returns how many it moved,
             // or null when a write or that read failed, which holds the merge.
+            // claude-review.yml counts the "Tracked in #N" reply as a reviewer
+            // reply (it is github-actions'), so a later loop's review treats
+            // the thread as decided. That's intended: the thread is tracked in
+            // the follow-up issue.
             async function moveClaudeThreads(pullNumber, pr) {
               const threads = pr.reviewThreads.nodes.filter((thread) => !thread.isResolved && isClaudeThread(thread.comments?.nodes?.[0]));
               if (threads.length === 0) return 0;
@@ -838,7 +847,7 @@ jobs:
                     const own = reply?.addPullRequestReviewThreadReply?.comment?.id;
                     const read = await github.graphql(
                       `query($thread: ID!) {
-                         node(id: $thread) { ... on PullRequestReviewThread { comments(last: 100) { nodes { id body } } } }
+                         node(id: $thread) { ... on PullRequestReviewThread { comments(last: 100) { nodes { id body author { login __typename } } } } }
                        }`,
                       { thread: thread.id }
                     );
@@ -2326,28 +2335,64 @@ jobs:
               });
             }
 
-            // Whether a person's auto-merge may stay on over the PR's head: a
-            // Claude review covers it (reviewCovering, a clean merge from
-            // main onto a reviewed head included), or it's a bot docs PR
-            // (isBotDocsPr; Dependabot's are the caller's). A merge check or a
-            // commit read that fails counts as no cover and no bot PR: the
-            // turn-off fails closed.
-            async function autoMergeMayStay(pullNumber, pr) {
-              const covering = await reviewCovering(pr.headRefOid, reviewState(pr).reviewedCommits, pr.baseRefName).catch(() => null);
-              return Boolean(covering) || (await isBotDocsPr(pullNumber, pr).catch(() => false));
+            // Why a person's auto-merge can't stay on over the PR's head, or
+            // null when it may. GitHub's native auto-merge merges on the
+            // required checks alone, so no rule of this run's (an unresolved
+            // thread holds the merge, decision 52a34c26; Claude's findings
+            // outside the diff hold it) gets a say once it's armed. It stays on
+            // only while a Claude review covers the head (reviewCovering, a
+            // clean merge from main onto a reviewed head included), Claude's
+            // latest review of that commit has no findings outside the diff,
+            // and no review thread is unresolved (more threads than one page
+            // counts as one), or for a bot docs PR (isBotDocsPr; Dependabot's
+            // are the caller's). A merge check or a commit read that fails
+            // counts as no cover and no bot PR: the turn-off fails closed.
+            // Returns { log, sentence }: the reason for the run's log, and for
+            // the notice on the PR.
+            async function autoMergeHold(pullNumber, pr) {
+              const head = pr.headRefOid;
+              const { claudeReviews, reviewedCommits } = reviewState(pr);
+              const covering = await reviewCovering(head, reviewedCommits, pr.baseRefName).catch(() => null);
+              const review = covering ? claudeReviews.findLast((found) => found.commit?.oid === covering) : undefined;
+              const threads = pr.reviewThreads;
+              const unresolved = threads.totalCount > threads.nodes.length || threads.nodes.some((thread) => !thread.isResolved);
+              const offDiff = (review?.body ?? "").split("\n")[1] === OFF_DIFF_MARKER;
+              if (covering && !unresolved && !offDiff) {
+                return null;
+              }
+              if (await isBotDocsPr(pullNumber, pr).catch(() => false)) {
+                return null;
+              }
+              const short = `\`${head.slice(0, 7)}\``;
+              if (!covering) {
+                return {
+                  log: `no Claude review covers ${head}`,
+                  sentence: `No Claude review covers the head ${short}, and only Claude's review of the head lets a PR merge.`
+                };
+              }
+              if (unresolved) {
+                return {
+                  log: `a review covers ${head}, but a review thread is unresolved`,
+                  sentence: `A review thread on the head ${short} is unresolved, and an unresolved thread holds the merge.`
+                };
+              }
+              return {
+                log: `Claude's review covering ${head} has findings outside the diff`,
+                sentence: `Claude's review covering the head ${short} has findings outside the diff, which hold the merge until a push gets a fresh review.`
+              };
             }
 
             // GitHub's native auto-merge merges a PR once its required checks
             // pass, and none of them is Claude's, so a PR a person armed would
-            // merge with no Claude review of its head (#175). While no Claude
-            // review covers the head (reviewCovering), this turns auto-merge
+            // merge with no Claude review of its head (#175), or with a thread
+            // unresolved. While autoMergeHold holds it, this turns auto-merge
             // off with GITHUB_TOKEN, which takes contents: write and
             // pull-requests: write: disarm-auto-merge and merge-when-ready
             // hold both, and judge-pr-event, which holds contents: read,
             // never calls it.
             // It posts one notice per head; the caller (but disarmOnEvent)
             // then judges the PR as any other, so it merges
-            // here once a review covers its head. Returns whether
+            // here once a review covers its head and nothing holds it. Returns whether
             // auto-merge stays on for the caller's judging: false when this
             // turned it off, or tried and failed (the run fails; the PR is
             // still judged as any other, so Claude is called in, and the
@@ -2357,7 +2402,8 @@ jobs:
             // starts one run, which turns it off again with no second notice.
             async function disarmUnreviewedAutoMerge(pullNumber, pr) {
               const head = pr.headRefOid;
-              if (await autoMergeMayStay(pullNumber, pr)) {
+              const hold = await autoMergeHold(pullNumber, pr);
+              if (!hold) {
                 return true;
               }
               try {
@@ -2375,12 +2421,12 @@ jobs:
                 }
                 // A refusal fails the run, so it shows red and the next run
                 // tries again.
-                core.setFailed(`Couldn't turn off PR #${pullNumber}'s auto-merge, though no Claude review covers ${head}: ${error.message}`);
+                core.setFailed(`Couldn't turn off PR #${pullNumber}'s auto-merge, though ${hold.log}: ${error.message}`);
                 return false;
               }
               core.notice(
-                `PR #${pullNumber}: turned auto-merge off, as no Claude review covers ${head} (#175). ` +
-                "It merges here once one does."
+                `PR #${pullNumber}: turned auto-merge off, as ${hold.log} (#175). ` +
+                "It merges here once a review covers its head and nothing holds it."
               );
               const marker = `<!-- pr-automerge:auto-merge-off ${head} -->`;
               const posted = pr.comments.nodes.some((comment) => {
@@ -2393,9 +2439,9 @@ jobs:
                     repo,
                     issue_number: pullNumber,
                     body:
-                      "**PR Auto-Merge turned auto-merge off.** No Claude review covers the head " +
-                      `\`${head.slice(0, 7)}\`, and only Claude's review of the head lets a PR merge. ` +
-                      "PR Auto-Merge merges it once Claude's review covers its head, so there's no need to " +
+                      `**PR Auto-Merge turned auto-merge off.** ${hold.sentence} ` +
+                      "PR Auto-Merge merges it once Claude's review covers its head, with no thread unresolved and no " +
+                      "finding outside the diff, so there's no need to " +
                       `arm auto-merge again: until then it's turned off each time.\n\n${marker}`
                   });
                 } catch (error) {
@@ -2490,10 +2536,11 @@ jobs:
               // event. It judges the PR as one not armed.
               if (pr.autoMergeRequest && !DEPENDABOT_PR_AUTHORS.includes(pr.author?.login)) {
                 if (prEvent) {
-                  if (!(await autoMergeMayStay(pullNumber, pr))) {
+                  const hold = await autoMergeHold(pullNumber, pr);
+                  if (hold) {
                     core.info(
                       `Leaving PR #${pullNumber}'s auto-merge to be turned off by disarm-auto-merge or merge-when-ready: ` +
-                      `no Claude review covers ${pr.headRefOid}.`
+                      `${hold.log}.`
                     );
                     pr = { ...pr, autoMergeRequest: null };
                   }
