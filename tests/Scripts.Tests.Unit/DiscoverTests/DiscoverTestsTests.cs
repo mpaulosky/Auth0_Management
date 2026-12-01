@@ -529,6 +529,35 @@ public sealed class DiscoverTestsTests : IDisposable
 		Assert.StartsWith($"XmlException: {Path.GetFullPath(Path.Join(PyPath.Resolve(tmp), file))} isn't XML: ", stderr.ToString(), StringComparison.Ordinal);
 	}
 
+	// #154: a Directory.Build.props that IsTestProject reads, before the UsesTestEnv walk ever runs, fails discovery naming it too. The
+	// .csproj sets no IsTestProject, so IsTestProject reads the nearest props, and through importer's ImportParent the next one up.
+	[Theory]
+	[InlineData("tests/App.Tests/Directory.Build.props", "", "--list")]
+	[InlineData("tests/App.Tests/Directory.Build.props", "", "--output")]
+	[InlineData("tests/Directory.Build.props", "", "--list")]
+	[InlineData("tests/Directory.Build.props", "", "--output")]
+	[InlineData("Directory.Build.props", "", "--list")]
+	[InlineData("Directory.Build.props", "", "--output")]
+	[InlineData("Directory.Build.props", "tests", "--list")]
+	[InlineData("Directory.Build.props", "tests", "--output")]
+	public void Run_PropsIsTestProjectReadsThatIsntXml_FailsNamingIt(string file, string importer, string mode)
+	{
+		Project(tmp, "App.Tests");
+		if (importer != "")
+			PropsFile(Path.Join(tmp, importer), "", ImportParent);
+		WriteFile(Path.Join(tmp, file), "<Project>");
+		var matrix = Path.Join(tmp, "github-output");
+		string[] args = mode == "--list" ? ["--root", tmp, "--list"] : ["--root", tmp, "--output", matrix];
+		StringWriter stdout = new(), stderr = new();
+
+		var code = Script.Run((output, errors) => DiscoverTests.Run(args, output, errors), stdout, stderr);
+
+		Assert.Equal(1, code);
+		Assert.Equal("", stdout.ToString());
+		Assert.False(File.Exists(matrix));
+		Assert.StartsWith($"XmlException: {Path.GetFullPath(Path.Join(PyPath.Resolve(tmp), file))} isn't XML: ", stderr.ToString(), StringComparison.Ordinal);
+	}
+
 	// Mal's at 845a374, through an Import: a file a props imports by a plain path is held to the same Sdk rule.
 	[Fact]
 	public void UsesTestEnv_SdkInAFileAPropsImports_IsFalseAndWarns()
