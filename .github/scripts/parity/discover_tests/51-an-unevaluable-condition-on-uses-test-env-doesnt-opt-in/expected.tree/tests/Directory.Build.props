@@ -1,0 +1,4 @@
+<Project>
+  <PropertyGroup Condition="$(MSBuildProjectName.Contains('.Tests'))"><IsTestProject>true</IsTestProject></PropertyGroup>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'A.Tests' Or '$(MSBuildProjectName)' == 'Z.Tests'"><UsesTestEnv>true</UsesTestEnv></PropertyGroup>
+</Project>

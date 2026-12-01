@@ -86,4 +86,24 @@ public partial class CiScriptStepsTests
 		Assert.Equal("test", job);
 		Assert.Equal("dotnet run --no-build --file .github/scripts/load_test_env.cs -- --output \"$GITHUB_ENV\"", run.Trim());
 	}
+
+	// Issue #118: the test job loads TEST_ENV, and builds its loader, only for a matrix entry whose uses_test_env is true, the flag
+	// discover_tests.cs emits for a project that opts in with <UsesTestEnv>true</UsesTestEnv>. tests/Workflows.Tests doesn't, so its job
+	// skips both steps. Each step's if names the flag exactly, as a bare value, so a renamed flag or a widened if fails here.
+	[Theory]
+	[InlineData("Build the test secrets loader")]
+	[InlineData("Load test secrets")]
+	public void CiWorkflow_TestEnvSteps_RunOnlyWhenTheMatrixEntryUsesTestEnv(string name)
+	{
+		var yaml = new YamlStream();
+		yaml.Load(new StringReader(Repo.Workflow("ci.yml")));
+		var test = (YamlMappingNode)((YamlMappingNode)((YamlMappingNode)yaml.Documents[0].RootNode).Children[new YamlScalarNode("jobs")]).Children[new YamlScalarNode("test")];
+		var step = Assert.Single(((YamlSequenceNode)test.Children[new YamlScalarNode("steps")]).Children.Cast<YamlMappingNode>(),
+				each => each.Children.TryGetValue(new YamlScalarNode("name"), out var value) && ((YamlScalarNode)value).Value == name);
+
+		Assert.True(step.Children.TryGetValue(new YamlScalarNode("if"), out var condition), $"'{name}' has no if");
+		Assert.Equal("${{ matrix.uses_test_env }}", ((YamlScalarNode)condition).Value);
+		Assert.Contains("\"uses_test_env\": ", DiscoverTests.Matrix([new MatrixEntry("tests/A.Tests/A.Tests.csproj", "A.Tests", "a-tests", false, false, false, "minimal")]),
+				StringComparison.Ordinal);
+	}
 }

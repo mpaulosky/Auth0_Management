@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-01 | [fix(ci): Load TEST_ENV only for test projects that opt in (#118)](2026-12-01-pr-127-fix-ci-load-test-env-only-for-test-projects-that-opt-in-118.md) | release,automation |
 | 2026-11-30 | [fix(ci): Fail the config pin whose git grep fails, and exit 2 (#94)](2026-11-30-pr-126-fix-ci-fail-the-config-pin-whose-git-grep-fails-and-exit-2-94.md) | release,automation |
 | 2026-11-30 | [fix(ci): Stop expose-dnx.test.sh without a scratch directory, before it can delete its folder](2026-11-30-pr-106-fix-ci-stop-expose-dnx-test-sh-without-a-scratch-directory-before-it-can-delete-its-folder.md) | release,automation |
 | 2026-11-30 | [fix: Skip the front matter when check-blog-posts.sh reads a post's links](2026-11-30-pr-120-fix-skip-the-front-matter-when-check-blog-posts-sh-reads-a-post-s-links.md) | release,automation |
