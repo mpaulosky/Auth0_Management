@@ -38,7 +38,8 @@ else
 fi
 
 # The last suites were ported to xUnit (#5): with no test file left, pytest would collect nothing and exit 5, so the step
-# skips instead, until #6 removes it.
+# skips instead, until #6 removes it. The glob looks in the top folder only, where every test file has been; pytest would
+# also collect from subfolders, but none holds a test file.
 shopt -s nullglob
 suites=(.github/scripts/tests/test_*.py .github/scripts/tests/*_test.py)
 shopt -u nullglob

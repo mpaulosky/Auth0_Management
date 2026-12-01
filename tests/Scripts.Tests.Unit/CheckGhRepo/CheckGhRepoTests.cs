@@ -134,7 +134,6 @@ public abstract partial class CheckGhRepoFixture : IDisposable
 	// which is read rather than run, and never opens the file it runs for writing.
 	protected static string LinkFakeShfmt(string path, string body)
 	{
-		Assert.SkipWhen(OperatingSystem.IsWindows(), "a fake shfmt is a sh script");
 		Write(path + ".sh", body);
 		File.CreateSymbolicLink(path, Repo.Path("tests", "Scripts.Tests.Unit", "CheckGhRepo", "FakeShfmt", "shfmt"));
 		return path;
