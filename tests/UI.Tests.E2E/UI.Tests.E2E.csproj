@@ -8,7 +8,7 @@
 
 	<!-- CI loads the TEST_ENV secret into this project's job (discover_tests.cs, #118): WebAppFixture takes the Auth0 settings from
 	     the environment when it has them, and the sign-in tests run against that tenant instead of skipping. Only this project and
-	     UI.Tests.Integration get it, as DiscoverTestsTests.Repo_TestProjectsUsingTestEnv_AreTheOnesThatRunAgainstTheUi pins. -->
+	     UI.Tests.Integration get it, as DiscoverTestsTests.Repo_TestProjectsUsingTestEnv_AreTheOnesWhoseSubjectIsTheUi pins. -->
 	<PropertyGroup>
 		<UsesTestEnv>true</UsesTestEnv>
 	</PropertyGroup>

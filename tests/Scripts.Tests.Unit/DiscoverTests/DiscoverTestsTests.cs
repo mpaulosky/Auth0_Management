@@ -306,7 +306,7 @@ public sealed class DiscoverTestsTests : IDisposable
 	// AppHost.Tests.Integration starts the AppHost and requests "/", but it tests the AppHost's wiring, so it doesn't opt in (owner
 	// decision 4bbec7f9). A follow-up moves that UI-facing test into UI.Tests.E2E.
 	[Fact]
-	public void Repo_TestProjectsUsingTestEnv_AreTheOnesThatRunAgainstTheUi()
+	public void Repo_TestProjectsUsingTestEnv_AreTheOnesWhoseSubjectIsTheUi()
 	{
 		var uses = UsesTestEnvByName(Repo.Root);
 
