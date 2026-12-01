@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-01 | [fix(ci): Guard the other suites' scratch directories (#105)](2026-12-01-pr-136-fix-ci-guard-the-other-suites-scratch-directories-105.md) | release,automation |
 | 2026-12-01 | [test(workflows): Add tests/Workflows.Tests and port the workflow-structure pytest suites](2026-12-01-pr-115-test-workflows-add-tests-workflows-tests-and-port-the-workflow-structure-pytest-suites.md) | release,automation |
 | 2026-12-01 | [fix: Skip the parity fixtures when code-metrics measures the projects (#111)](2026-12-01-pr-119-fix-skip-the-parity-fixtures-when-code-metrics-measures-the-projects-111.md) | release,automation |
 | 2026-12-01 | [fix(ci): Load TEST_ENV only for test projects that opt in (#118)](2026-12-01-pr-127-fix-ci-load-test-env-only-for-test-projects-that-opt-in-118.md) | release,automation |
