@@ -527,12 +527,13 @@ public partial class EnvironmentSecretsTests
 	// #143 round 1 (Mal): the container runs as the runner's user with the workspace writable, so it could leave CODE_METRICS.md as a
 	// symlink, to /proc/self/environ say, which upload-artifact would follow on the host while holding the runtime token. So build takes
 	// the file only as a regular file of at most 1 MiB, copies it out of the workspace without following a link, and uploads the copy.
+	// Workflows.Tests' CodeMetricsCheckTests runs the check's script, under the deadline Processes.Run gives every process.
 	[Fact]
 	public void CodeMetrics_Upload_TakesTheCheckedCopy()
 	{
 		var build = Assert.Single(Jobs("code-metrics.yml"), job => job.Id == "build").Body;
 		var steps = Steps(build);
-		var check = Assert.Single(steps, step => Text(step, "name") == "Check CODE_METRICS.md");
+		var check = Assert.Single(steps, step => Text(step, "id") == "check-code-metrics");
 		var upload = Assert.Single(steps, step => Text(step, "name") == "Upload CODE_METRICS.md");
 
 		Assert.True(steps.IndexOf(MetricsStep()) < steps.IndexOf(check) && steps.IndexOf(check) < steps.IndexOf(upload));
@@ -540,85 +541,6 @@ public partial class EnvironmentSecretsTests
 		Assert.Null(Child(check, "env"));
 		Assert.Null(Child(check, "continue-on-error"));
 		Assert.Equal("${{ runner.temp }}/code-metrics/CODE_METRICS.md", Text(Child(upload, "with"), "path"));
-	}
-
-	// The check step's own script, run with bash on a scratch workspace holding each kind of CODE_METRICS.md.
-	[Theory]
-	[InlineData("regular", true)]
-	[InlineData("symlink", false)]
-	[InlineData("symlink to a regular file", false)]
-	[InlineData("missing", false)]
-	[InlineData("directory", false)]
-	[InlineData("fifo", false)]
-	[InlineData("over 1 MiB", false)]
-	[InlineData("exactly 1 MiB", true)]
-	public void CodeMetrics_Check_TakesOnlyARegularFileUpTo1MiB(string kind, bool taken)
-	{
-		var build = Assert.Single(Jobs("code-metrics.yml"), job => job.Id == "build").Body;
-		var script = Text(Assert.Single(Steps(build), step => Text(step, "name") == "Check CODE_METRICS.md"), "run");
-		var root = Directory.CreateTempSubdirectory("code-metrics-check.").FullName;
-		try
-		{
-			var workspace = Directory.CreateDirectory(Path.Join(root, "workspace")).FullName;
-			var temp = Directory.CreateDirectory(Path.Join(root, "temp")).FullName;
-			var secret = Path.Join(root, "environ");
-			File.WriteAllText(secret, "ACTIONS_RUNTIME_TOKEN=leaked");
-			var file = Path.Join(workspace, "CODE_METRICS.md");
-			switch (kind)
-			{
-				case "regular": File.WriteAllText(file, "# Code Metrics\n"); break;
-				case "symlink": File.CreateSymbolicLink(file, "/proc/self/environ"); break;
-				case "symlink to a regular file": File.CreateSymbolicLink(file, secret); break;
-				case "missing": break;
-				case "directory": Directory.CreateDirectory(file); break;
-				case "fifo": Assert.Equal(0, RunBash($"mkfifo -- '{file}'", root, []).Exit); break;
-				case "over 1 MiB": File.WriteAllBytes(file, new byte[1048577]); break;
-				case "exactly 1 MiB": File.WriteAllBytes(file, new byte[1048576]); break;
-			}
-
-			var (exit, error) = RunBash(script, workspace, new() { ["GITHUB_WORKSPACE"] = workspace, ["RUNNER_TEMP"] = temp });
-
-			var copy = Path.Join(temp, "code-metrics", "CODE_METRICS.md");
-			if (taken)
-			{
-				Assert.True(exit == 0, error);
-				Assert.False(new FileInfo(copy).LinkTarget is not null, "the copy is a link");
-				Assert.Equal(File.ReadAllBytes(file), File.ReadAllBytes(copy));
-			}
-			else
-			{
-				Assert.NotEqual(0, exit);
-				Assert.Contains("::error::", error + "", StringComparison.Ordinal);
-				Assert.False(Path.Exists(copy) || new FileInfo(copy).LinkTarget is not null, "a copy was made");
-			}
-		}
-		finally
-		{
-			Directory.Delete(root, true);
-		}
-	}
-
-	// Runs a script with bash -e -u -o pipefail in a cleared environment (PATH and the given variables), and returns its exit code and
-	// what it printed, stdout and stderr together, since the runner shows both.
-	static (int Exit, string Output) RunBash(string script, string folder, Dictionary<string, string> env)
-	{
-		var start = new System.Diagnostics.ProcessStartInfo("bash", ["--noprofile", "--norc", "-e", "-u", "-o", "pipefail", "-c", script])
-		{
-			WorkingDirectory = folder,
-			RedirectStandardOutput = true,
-			RedirectStandardError = true,
-			UseShellExecute = false,
-		};
-		var path = Environment.GetEnvironmentVariable("PATH") ?? "";
-		start.Environment.Clear();
-		start.Environment["PATH"] = path;
-		foreach (var (key, value) in env)
-			start.Environment[key] = value;
-		using var bash = System.Diagnostics.Process.Start(start)!;
-		var error = bash.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-		var output = bash.StandardOutput.ReadToEnd();
-		bash.WaitForExit();
-		return (bash.ExitCode, output + error.Result);
 	}
 
 	[Fact]
