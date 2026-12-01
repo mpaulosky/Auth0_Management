@@ -1,0 +1,16 @@
+diff --git a/build.sh b/build.sh
+new file mode 120000
+index 0000000..4050d61
+--- /dev/null
++++ b/build.sh
+@@ -0,0 +1 @@
++../logs/setup.log
+\ No newline at end of file
+diff --git a/old-link.sh b/old-link.sh
+deleted file mode 120000
+index 4050d61..0000000
+--- a/old-link.sh
++++ /dev/null
+@@ -1 +0,0 @@
+-../logs/setup.log
+\ No newline at end of file

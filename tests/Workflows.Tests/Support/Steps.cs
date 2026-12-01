@@ -73,6 +73,7 @@ internal static partial class Steps
 	/// GIT_CEILING_DIRECTORIES set to the working directory's parent (where it leads, every link followed, as git sees it), with the test's env on top. The test host's environment isn't
 	/// inherited. The working directory is work/ unless the test names one; Processes.Run refuses one in the checkout.
 	/// </para>
+	/// <para>A run of one of claude-review.yml's recorded steps is recorded, or checked against its recording (<see cref="StepRecordings"/>).</para>
 	/// </summary>
 	public static ProcessResult RunStep(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin = null,
 		string? workingDirectory = null, TimeSpan? deadline = null)
@@ -95,9 +96,12 @@ internal static partial class Steps
 			environment[name] = value;
 		RequireJq(step, environment.GetValueOrDefault("PATH", ""));
 
-		return heredoc.Success
+		var recording = StepRecordings.Start(step, env, stdin, folder);
+		var result = heredoc.Success
 			? Processes.Run("python3", ["-I", "-"], environment, heredoc.Groups["body"].Value, folder, deadline)
 			: Processes.Run("bash", ["-e", "-o", "pipefail", "-c", step.Run], environment, stdin ?? "", folder, deadline);
+		recording?.Finish(result);
+		return result;
 	}
 
 	/// <summary>

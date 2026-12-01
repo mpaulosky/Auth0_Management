@@ -1,0 +1,65 @@
+threads<<EOF_<R1>
+RESOLVED-THREADS-<R2>
+- src/App.cs:12, raised by Claude Review, resolved by owner:
+    Finding.
+  (11 earlier replies not shown)
+  Reply from author:
+    Reply 12.
+  Reply from author:
+    Reply 13.
+  Reply from author:
+    Reply 14.
+  Reply from author:
+    Reply 15.
+  Reply from author:
+    Reply 16.
+  Reply from author:
+    Reply 17.
+  Reply from author:
+    Reply 18.
+  Reply from author:
+    Reply 19.
+  Reply from author:
+    Reply 20.
+  Reply from author:
+    Reply 21.
+  Reply from author:
+    Reply 22.
+  Reply from author:
+    Reply 23.
+  Reply from author:
+    Reply 24.
+  Reply from author:
+    Reply 25.
+  Reply from author:
+    Reply 26.
+  Reply from author:
+    Reply 27.
+  Reply from author:
+    Reply 28.
+  Reply from author:
+    Reply 29.
+  Reply from author:
+    Reply 30.
+  Reply from author:
+    Reply 31.
+  Reply from author:
+    Reply 32.
+  Reply from author:
+    Reply 33.
+  Reply from author:
+    Reply 34.
+  Reply from author:
+    Reply 35.
+  Reply from author:
+    Reply 36.
+  Reply from author:
+    Reply 37.
+  Reply from author:
+    Reply 38.
+  Reply from author:
+    Reply 39.
+  Reply from author:
+    Reply 40.
+RESOLVED-THREADS-<R2>
+EOF_<R1>

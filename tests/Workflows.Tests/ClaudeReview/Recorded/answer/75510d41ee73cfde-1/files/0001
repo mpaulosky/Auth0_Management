@@ -1,0 +1,6 @@
+findings<<EOF_<R1>
+{"overview": "Claude Review read this PR's diff in 4 batches, a review each.\n\n**Batch 1 of 4**\n\ns", "not_reviewed": "**Batch 2 of 4**\n\nThis batch's review ended without an answer, so its pieces weren't reviewed.\n\n**Batch 3 of 4**\n\nThis batch's review ended without an answer, so its pieces weren't reviewed.\n\n**Batch 4 of 4**\n\nThis batch's review ended without an answer, so its pieces weren't reviewed.", "findings": [{"path": "a.py", "line": 3, "body": "x"}]}
+EOF_<R1>
+redacted<<EOF_<R2>
+0
+EOF_<R2>

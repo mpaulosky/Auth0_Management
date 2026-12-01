@@ -1,0 +1,11 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+new file mode 100644
+index 0000000..d547aba
+--- /dev/null
++++ b/.github/workflows/ci.yml
+@@ -0,0 +1,5 @@
++jobs:
++  b:
++    steps:
++      - uses: org/.github@v1
++      - uses: owner/repo/.github/actions/setup@v2

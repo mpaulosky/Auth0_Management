@@ -1,0 +1,67 @@
+threads<<EOF_<R1>
+RESOLVED-THREADS-<R2>
+- src/App.cs:12, raised by Claude Review, resolved by owner:
+    Long finding.
+  (7 earlier replies not shown)
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    r
+  Reply from author:
+    Latest.
+- src/App.cs:12, raised by Claude Review, resolved by owner:
+    Short finding.
+RESOLVED-THREADS-<R2>
+EOF_<R1>

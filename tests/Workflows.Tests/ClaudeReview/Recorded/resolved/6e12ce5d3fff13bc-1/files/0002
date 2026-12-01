@@ -1,0 +1,8 @@
+threads<<EOF_<R1>
+RESOLVED-THREADS-<R2>
+- src/App.cs:12, raised by Claude Review, resolved by owner:
+    Finding.
+  Reply from owner:
+    Accepted because the issue asks for it.
+RESOLVED-THREADS-<R2>
+EOF_<R1>

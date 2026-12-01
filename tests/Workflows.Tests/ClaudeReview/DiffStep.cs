@@ -280,6 +280,8 @@ internal sealed class DiffRepo : IDisposable
 	{
 		Path = scratch.Folder("repo");
 		env = GitEnvironment.Isolated(scratch.Folder("home"));
+		// One date for every commit, so each commit's hash, which a GitShim log holds, is the same on every run (its recording, #7).
+		env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = "2026-01-01T00:00:00Z";
 		Git("init", "-q", "-b", "main");
 		Base = Commit(new() { ["README.md"] = "readme\n" });
 	}

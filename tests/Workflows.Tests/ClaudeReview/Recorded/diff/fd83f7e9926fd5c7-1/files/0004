@@ -1,0 +1,497 @@
+diff --git a/a/out/b.txt b/a/out/b.txt
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/a/out/b.txt
+@@ -0,0 +1 @@
++x
+diff --git a/bin/Debug/app.dll.config b/bin/Debug/app.dll.config
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/bin/Debug/app.dll.config
+@@ -0,0 +1 @@
++x
+diff --git a/build.log b/build.log
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/build.log
+@@ -0,0 +1 @@
++x
+diff --git a/coverage/lcov.info b/coverage/lcov.info
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/coverage/lcov.info
+@@ -0,0 +1 @@
++x
+diff --git a/deps/.gitignore b/deps/.gitignore
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/.gitignore
+@@ -0,0 +1 @@
++x
+diff --git a/deps/Cargo.lock b/deps/Cargo.lock
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/Cargo.lock
+@@ -0,0 +1 @@
++x
+diff --git a/deps/GNAVI.xml b/deps/GNAVI.xml
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/GNAVI.xml
+@@ -0,0 +1 @@
++x
+diff --git a/deps/GPR b/deps/GPR
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/GPR
+@@ -0,0 +1 @@
++x
+diff --git a/deps/Gemfile.lock b/deps/Gemfile.lock
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/Gemfile.lock
+@@ -0,0 +1 @@
++x
+diff --git a/deps/Jpkg b/deps/Jpkg
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/Jpkg
+@@ -0,0 +1 @@
++x
+diff --git a/deps/Manifest.toml b/deps/Manifest.toml
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/Manifest.toml
+@@ -0,0 +1 @@
++x
+diff --git a/deps/Mason.toml b/deps/Mason.toml
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/Mason.toml
+@@ -0,0 +1 @@
++x
+diff --git a/deps/Package.resolved b/deps/Package.resolved
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/Package.resolved
+@@ -0,0 +1 @@
++x
+diff --git a/deps/PacletInfo.m b/deps/PacletInfo.m
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/PacletInfo.m
+@@ -0,0 +1 @@
++x
+diff --git a/deps/Pipfile.lock b/deps/Pipfile.lock
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/Pipfile.lock
+@@ -0,0 +1 @@
++x
+diff --git a/deps/Podfile.lock b/deps/Podfile.lock
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/Podfile.lock
+@@ -0,0 +1 @@
++x
+diff --git a/deps/Project.toml b/deps/Project.toml
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/Project.toml
+@@ -0,0 +1 @@
++x
+diff --git a/deps/baseline.st b/deps/baseline.st
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/baseline.st
+@@ -0,0 +1 @@
++x
+diff --git a/deps/box.json b/deps/box.json
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/box.json
+@@ -0,0 +1 @@
++x
+diff --git a/deps/build.gradle b/deps/build.gradle
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/build.gradle
+@@ -0,0 +1 @@
++x
+diff --git a/deps/build.gradle.kts b/deps/build.gradle.kts
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/build.gradle.kts
+@@ -0,0 +1 @@
++x
+diff --git a/deps/build.sbt b/deps/build.sbt
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/build.sbt
+@@ -0,0 +1 @@
++x
+diff --git a/deps/composer.lock b/deps/composer.lock
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/composer.lock
+@@ -0,0 +1 @@
++x
+diff --git a/deps/conanfile.txt b/deps/conanfile.txt
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/conanfile.txt
+@@ -0,0 +1 @@
++x
+diff --git a/deps/cpanfile b/deps/cpanfile
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/cpanfile
+@@ -0,0 +1 @@
++x
+diff --git a/deps/deps.edn b/deps/deps.edn
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/deps.edn
+@@ -0,0 +1 @@
++x
+diff --git a/deps/dub.json b/deps/dub.json
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/dub.json
+@@ -0,0 +1 @@
++x
+diff --git a/deps/dub.sdl b/deps/dub.sdl
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/dub.sdl
+@@ -0,0 +1 @@
++x
+diff --git a/deps/elm.json b/deps/elm.json
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/elm.json
+@@ -0,0 +1 @@
++x
+diff --git a/deps/fpm.toml b/deps/fpm.toml
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/fpm.toml
+@@ -0,0 +1 @@
++x
+diff --git a/deps/go.sum b/deps/go.sum
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/go.sum
+@@ -0,0 +1 @@
++x
+diff --git a/deps/info.rkt b/deps/info.rkt
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/info.rkt
+@@ -0,0 +1 @@
++x
+diff --git a/deps/info.ss b/deps/info.ss
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/info.ss
+@@ -0,0 +1 @@
++x
+diff --git a/deps/jest.config.js b/deps/jest.config.js
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/jest.config.js
+@@ -0,0 +1 @@
++x
+diff --git a/deps/mix.lock b/deps/mix.lock
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/mix.lock
+@@ -0,0 +1 @@
++x
+diff --git a/deps/next.config.js b/deps/next.config.js
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/next.config.js
+@@ -0,0 +1 @@
++x
+diff --git a/deps/nimble b/deps/nimble
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/nimble
+@@ -0,0 +1 @@
++x
+diff --git a/deps/opam b/deps/opam
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/opam
+@@ -0,0 +1 @@
++x
+diff --git a/deps/pack.pl b/deps/pack.pl
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/pack.pl
+@@ -0,0 +1 @@
++x
+diff --git a/deps/package-lock.json b/deps/package-lock.json
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/package-lock.json
+@@ -0,0 +1 @@
++x
+diff --git a/deps/paket.lock b/deps/paket.lock
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/paket.lock
+@@ -0,0 +1 @@
++x
+diff --git a/deps/pubspec.lock b/deps/pubspec.lock
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/pubspec.lock
+@@ -0,0 +1 @@
++x
+diff --git a/deps/rebar.config b/deps/rebar.config
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/rebar.config
+@@ -0,0 +1 @@
++x
+diff --git a/deps/renv.lock b/deps/renv.lock
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/renv.lock
+@@ -0,0 +1 @@
++x
+diff --git a/deps/requirements.txt b/deps/requirements.txt
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/requirements.txt
+@@ -0,0 +1 @@
++x
+diff --git a/deps/rockspec b/deps/rockspec
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/rockspec
+@@ -0,0 +1 @@
++x
+diff --git a/deps/shard.yml b/deps/shard.yml
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/shard.yml
+@@ -0,0 +1 @@
++x
+diff --git a/deps/stack.yaml b/deps/stack.yaml
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/stack.yaml
+@@ -0,0 +1 @@
++x
+diff --git a/deps/tailwind.config.js b/deps/tailwind.config.js
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/tailwind.config.js
+@@ -0,0 +1 @@
++x
+diff --git a/deps/tsconfig.json b/deps/tsconfig.json
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/tsconfig.json
+@@ -0,0 +1 @@
++x
+diff --git a/deps/yarn.lock b/deps/yarn.lock
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/deps/yarn.lock
+@@ -0,0 +1 @@
++x
+diff --git a/dist/app.js b/dist/app.js
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/dist/app.js
+@@ -0,0 +1 @@
++x
+diff --git a/logo.svg b/logo.svg
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/logo.svg
+@@ -0,0 +1 @@
++x
+diff --git a/logs/app.log b/logs/app.log
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/logs/app.log
+@@ -0,0 +1 @@
++x
+diff --git a/nb/report.ipynb.raw.html b/nb/report.ipynb.raw.html
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/nb/report.ipynb.raw.html
+@@ -0,0 +1 @@
++x
+diff --git a/node_modules/a/index.js b/node_modules/a/index.js
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/node_modules/a/index.js
+@@ -0,0 +1 @@
++x
+diff --git a/out/Main.class.txt b/out/Main.class.txt
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/out/Main.class.txt
+@@ -0,0 +1 @@
++x
+diff --git a/pnpm.lock b/pnpm.lock
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/pnpm.lock
+@@ -0,0 +1 @@
++x
+diff --git a/src/App/bin/Release/x.json b/src/App/bin/Release/x.json
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/src/App/bin/Release/x.json
+@@ -0,0 +1 @@
++x
+diff --git a/src/app.py b/src/app.py
+new file mode 100644
+index 0000000..b917a72
+--- /dev/null
++++ b/src/app.py
+@@ -0,0 +1 @@
++print(1)
+diff --git a/src/generated/Api.cs b/src/generated/Api.cs
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/src/generated/Api.cs
+@@ -0,0 +1 @@
++x
+diff --git a/sub/poetry.lock b/sub/poetry.lock
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/sub/poetry.lock
+@@ -0,0 +1 @@
++x
+diff --git a/svc/go.sum b/svc/go.sum
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/svc/go.sum
+@@ -0,0 +1 @@
++x
+diff --git a/target/generated-sources/A.java b/target/generated-sources/A.java
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/target/generated-sources/A.java
+@@ -0,0 +1 @@
++x
+diff --git a/types/index.d.ts b/types/index.d.ts
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/types/index.d.ts
+@@ -0,0 +1 @@
++x
+diff --git a/vendor/lib/x.go b/vendor/lib/x.go
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/vendor/lib/x.go
+@@ -0,0 +1 @@
++x
+diff --git a/web/app.bundle.js b/web/app.bundle.js
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/web/app.bundle.js
+@@ -0,0 +1 @@
++x
+diff --git a/web/dist/x/y.js b/web/dist/x/y.js
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/web/dist/x/y.js
+@@ -0,0 +1 @@
++x
+diff --git a/web/img/icon.svg b/web/img/icon.svg
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/web/img/icon.svg
+@@ -0,0 +1 @@
++x
+diff --git a/web/site.min.js b/web/site.min.js
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/web/site.min.js
+@@ -0,0 +1 @@
++x
+diff --git a/web/site.min.js.map b/web/site.min.js.map
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/web/site.min.js.map
+@@ -0,0 +1 @@
++x

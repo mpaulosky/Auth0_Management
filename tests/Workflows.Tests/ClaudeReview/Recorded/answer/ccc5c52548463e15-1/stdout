@@ -1,0 +1,5 @@
+::warning::Claude Review didn't read all of diff pieces 003.diff, so the review holds the merge. Their files:
+::stop-commands::<R1>
+  003.diff  40 lines  read in batch 2 of 2
+    source  src/003.diff.py
+::<R1>::

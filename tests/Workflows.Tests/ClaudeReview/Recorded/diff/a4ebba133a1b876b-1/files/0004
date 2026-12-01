@@ -1,0 +1,11 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+new file mode 100644
+index 0000000..4eb3886
+--- /dev/null
++++ b/.github/workflows/ci.yml
+@@ -0,0 +1,5 @@
++jobs:
++  c:
++    steps:
++      - run: python3 .github/scripts/detect_changes.py
++      - run: bash ./.config/lint.sh

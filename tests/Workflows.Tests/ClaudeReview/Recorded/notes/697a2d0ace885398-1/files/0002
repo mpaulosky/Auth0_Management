@@ -1,0 +1,5 @@
+notes<<EOF_<R1>
+REVIEW-NOTES-<R2>
+  - R3: kept
+REVIEW-NOTES-<R2>
+EOF_<R1>

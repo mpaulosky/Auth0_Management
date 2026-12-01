@@ -1,0 +1,3 @@
+::warning::Claude Review didn't read all of diff pieces 001.diff, 002.diff, 003.diff, 004.diff, so the review holds the merge. Their files:
+::stop-commands::<R1>
+::<R1>::

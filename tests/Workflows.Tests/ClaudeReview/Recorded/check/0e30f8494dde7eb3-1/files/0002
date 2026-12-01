@@ -1,0 +1,2 @@
+["api","repos/octo/demo/pulls/7","--jq",".head.sha"]
+["api","--paginate","--slurp","repos/octo/demo/pulls/7/reviews"]

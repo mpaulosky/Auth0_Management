@@ -1,0 +1,20 @@
+==> a/config.py (changed in this PR) <==
+     1	x = 1
+==> z/config.json (changed in this PR) <==
+     1	{}
+==> src/user0.py (names a/config.py) <==
+     1	import config
+==> src/user1.py (names a/config.py) <==
+     1	import config
+==> src/user2.py (names a/config.py) <==
+     1	import config
+==> src/user3.py (names a/config.py) <==
+     1	import config
+==> src/user4.py (names a/config.py) <==
+     1	import config
+==> src/user5.py (names a/config.py) <==
+     1	import config
+==> src/user6.py (names a/config.py) <==
+     1	import config
+==> src/user7.py (names a/config.py) <==
+     1	import config

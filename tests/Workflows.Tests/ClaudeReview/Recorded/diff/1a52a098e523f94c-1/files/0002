@@ -1,0 +1,9 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 078f420..f6244a0 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -3,3 +3,4 @@ jobs:
+     steps:
+       - uses:
+           anthropics/act@v1
++      - run: echo hi

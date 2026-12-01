@@ -1,0 +1,14 @@
+diff --git a/a/config.py b/a/config.py
+new file mode 100644
+index 0000000..7d4290a
+--- /dev/null
++++ b/a/config.py
+@@ -0,0 +1 @@
++x = 1
+diff --git a/z/config.json b/z/config.json
+new file mode 100644
+index 0000000..0967ef4
+--- /dev/null
++++ b/z/config.json
+@@ -0,0 +1 @@
++{}

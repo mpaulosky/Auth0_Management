@@ -1,0 +1,10 @@
+The PR's diff of 4 file(s) in 1 piece(s). For each piece: its name, lines, and whether the prompt asks you to read it; then, indented, each file's diff it holds, by kind and path as git prints it (quoted when unusual). Files Copilot code review excludes come next, in no piece; last, under held, the files that hold the merge for a person.
+001.diff	15 lines	read
+	deleted	.github/workflows/ci.yml
+	deleted	src/Result.cs
+excluded (Copilot doesn't review these)
+	excluded	notes/ci.log
+	excluded	old/Result.cs.map
+held	(nobody reads these here, so they hold the merge for a person)
+	excluded	notes/ci.log
+	excluded	old/Result.cs.map

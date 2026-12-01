@@ -1,0 +1,13 @@
+==> tests/fixtures/pointer.txt (changed in this PR) <==
+     1	An example:
+     2	version https://git-lfs.github.com/spec/v1
+     3	oid sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+     4	size 42
+==> docs/lfs.md (changed in this PR) <==
+     1	# LFS
+     2	
+     3	A pointer reads:
+     4	
+     5	version https://git-lfs.github.com/spec/v1
+     6	oid sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+     7	size 42

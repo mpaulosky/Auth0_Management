@@ -1,0 +1,19 @@
+diff --git a/.github/workflows/review.yml b/.github/workflows/review.yml
+new file mode 100644
+index 0000000..aaeaadb
+--- /dev/null
++++ b/.github/workflows/review.yml
+@@ -0,0 +1,5 @@
++jobs:
++  post:
++    steps:
++      - run: python3 .github/scripts/post_review.py
++      # merge.yml gates on this
+diff --git a/.github/scripts/post_review.py b/.github/scripts/post_review.py
+index a19ea63..eda5910 100644
+--- a/.github/scripts/post_review.py
++++ b/.github/scripts/post_review.py
+@@ -1,2 +1,2 @@
+ def post():
+-    return 1
++    return 2

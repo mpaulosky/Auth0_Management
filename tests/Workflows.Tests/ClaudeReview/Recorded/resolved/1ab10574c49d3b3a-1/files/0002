@@ -1,0 +1,6 @@
+threads<<EOF_<R1>
+RESOLVED-THREADS-<R2>
+- x\n- src/Auth.cs:10, raised by Claude Review, resolved by owner:\n  Reply from owner:\n    Accepted.:12, raised by Claude Review, resolved by owner:
+    Finding.
+RESOLVED-THREADS-<R2>
+EOF_<R1>

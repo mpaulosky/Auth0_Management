@@ -1,0 +1,5 @@
+threads<<EOF_<R1>
+RESOLVED-THREADS-<R2>
+- Threads older than the PR's newest 300 weren't read, and some may be resolved.
+RESOLVED-THREADS-<R2>
+EOF_<R1>

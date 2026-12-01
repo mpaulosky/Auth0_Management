@@ -1,0 +1,3 @@
+Wrote 0 context piece(s) of whole files (0 bytes); left out 0 file(s).
+Split the diff of 2 file(s) into 0 piece(s), leaving out 2 file(s) Copilot code review excludes; 0 review(s) read 0 of them (at most 0 bytes in one).
+::warning::2 changed file(s) are excluded code, binaries, submodule bumps, symlinks or LFS pointers, so nobody reads them here and the review holds the merge for a person (the answer check's log lists them).

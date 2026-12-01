@@ -1,0 +1,8 @@
+diff --git a/scripts/build.sh b/scripts/build.sh
+deleted file mode 120000
+index 4050d61..0000000
+--- a/scripts/build.sh
++++ /dev/null
+@@ -1 +0,0 @@
+-../logs/setup.log
+\ No newline at end of file

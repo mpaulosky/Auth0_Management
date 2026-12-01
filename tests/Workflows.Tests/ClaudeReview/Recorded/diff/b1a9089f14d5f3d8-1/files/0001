@@ -1,0 +1,22 @@
+==> .github/workflows/review.yml (changed in this PR) <==
+     1	jobs:
+     2	  r:
+     3	    steps:
+     4	      - uses: anthropics/act@v1 # pinned
+     5	      - uses: someone/absent@v2
+     6	      - run: python3 src/util.py
+==> tests/test_review.py (changed in this PR) <==
+     1	def test(): pass
+==> _actions/anthropics/act/v1/src/github/authorize.ts (source of anthropics/act, which .github/workflows/review.yml pins) <==
+     1	export function authorize() {}
+==> _actions/anthropics/act/v1/src/github/token.ts (source of anthropics/act, which .github/workflows/review.yml pins) <==
+     1	export const token = 1
+==> _actions/anthropics/act/v1/src/github/validation/actor.ts (source of anthropics/act, which .github/workflows/review.yml pins) <==
+     1	export function checkHumanActor() {}
+==> _actions/anthropics/act/v1/action.yml (source of anthropics/act, which .github/workflows/review.yml pins) <==
+     1	runs:
+     2	  using: node24
+==> docs/review.md (changed in this PR) <==
+     1	# Review
+==> src/util.py (named by .github/workflows/review.yml) <==
+     1	u = 1

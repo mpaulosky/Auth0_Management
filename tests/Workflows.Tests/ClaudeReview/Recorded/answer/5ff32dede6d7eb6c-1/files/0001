@@ -1,0 +1,6 @@
+findings<<EOF_<R1>
+{"summary": "A JWT starts eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJnaXRodWIifQ, e.g. [redacted]", "findings": []}
+EOF_<R1>
+redacted<<EOF_<R2>
+1
+EOF_<R2>

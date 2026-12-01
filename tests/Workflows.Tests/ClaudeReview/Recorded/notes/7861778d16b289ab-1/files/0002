@@ -1,0 +1,6 @@
+notes<<EOF_<R1>
+REVIEW-NOTES-<R2>
+  EOF_0123456789abcdef
+  R3: still inside
+REVIEW-NOTES-<R2>
+EOF_<R1>

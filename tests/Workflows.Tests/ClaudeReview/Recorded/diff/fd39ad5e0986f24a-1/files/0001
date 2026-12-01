@@ -1,0 +1,9 @@
+==> .github/workflows/ci.yml (changed in this PR) <==
+     1	jobs:
+     2	  b:
+     3	    steps:
+     4	      - uses: anthropics/act@v1
+     5	        with:
+     6	          prompt: |
+     7	            Review it.
+     8	      # new note

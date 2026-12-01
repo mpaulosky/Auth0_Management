@@ -1,0 +1,10 @@
+diff --git a/.github/actions/x/action.yml b/.github/actions/x/action.yml
+new file mode 100644
+index 0000000..c3b3d6f
+--- /dev/null
++++ b/.github/actions/x/action.yml
+@@ -0,0 +1,4 @@
++runs:
++  steps:
++    - uses: ../leak@..
++    - uses: anthropics/act/../..@v1

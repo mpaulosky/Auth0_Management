@@ -1,0 +1,17 @@
+The PR's diff of 9 file(s) in 0 piece(s). For each piece: its name, lines, and whether the prompt asks you to read it; then, indented, each file's diff it holds, by kind and path as git prints it (quoted when unusual). Files Copilot code review excludes come next, in no piece; last, under held, the files that hold the merge for a person.
+excluded (Copilot doesn't review these)
+	excluded	coverage/clover.xml
+	excluded	coverage/cobertura-coverage.xml
+	excluded	coverage/index.html
+	excluded	coverage/lcov.info
+	excluded	coverage/pom.xml
+	excluded	packages/coverage/package.json
+	excluded	src/app/coverage/policy.rb
+	excluded	tools/coverage/requirements.txt
+	excluded	web/coverage/coverage-final.json
+held	(nobody reads these here, so they hold the merge for a person)
+	excluded	coverage/index.html
+	excluded	coverage/pom.xml
+	excluded	packages/coverage/package.json
+	excluded	src/app/coverage/policy.rb
+	excluded	tools/coverage/requirements.txt

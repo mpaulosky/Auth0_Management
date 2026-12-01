@@ -1,0 +1,35 @@
+diff --git a/.github/actions/foo/build.log b/.github/actions/foo/build.log
+deleted file mode 100644
+index 587be6b..0000000
+--- a/.github/actions/foo/build.log
++++ /dev/null
+@@ -1 +0,0 @@
+-x
+diff --git a/build.log b/build.log
+deleted file mode 100644
+index 587be6b..0000000
+--- a/build.log
++++ /dev/null
+@@ -1 +0,0 @@
+-x
+diff --git a/dist/app.js b/dist/app.js
+deleted file mode 100644
+index 587be6b..0000000
+--- a/dist/app.js
++++ /dev/null
+@@ -1 +0,0 @@
+-x
+diff --git a/next.config.js b/next.config.js
+deleted file mode 100644
+index 2dc0033..0000000
+--- a/next.config.js
++++ /dev/null
+@@ -1 +0,0 @@
+-module.exports = {headers}
+diff --git a/src/app.py b/src/app.py
+deleted file mode 100644
+index 587be6b..0000000
+--- a/src/app.py
++++ /dev/null
+@@ -1 +0,0 @@
+-x

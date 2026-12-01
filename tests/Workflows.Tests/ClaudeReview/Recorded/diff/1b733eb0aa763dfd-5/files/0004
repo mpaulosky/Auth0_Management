@@ -1,0 +1,11 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index de1458c..7486ccc 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -7,5 +7,5 @@ jobs:
+             ## Review
+             Review it.
+           script: !!str >-
+-            #count = 0;
++            #count = 1;
+       # a comment

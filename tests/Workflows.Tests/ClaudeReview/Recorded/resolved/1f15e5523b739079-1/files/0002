@@ -1,0 +1,14 @@
+threads<<EOF_<R1>
+RESOLVED-THREADS-<R2>
+- src/App.cs:12, raised by Claude Review, resolved by maintainer:
+    Finding.
+  Reply from author:
+    Author's reason.
+  Reply from maintainer:
+    Resolver's reason.
+  Reply from org-owner:
+    Owner's reason.
+  Reply from github-actions:
+    Fixed in abc.
+RESOLVED-THREADS-<R2>
+EOF_<R1>

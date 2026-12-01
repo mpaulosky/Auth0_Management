@@ -1,0 +1,7 @@
+diff --git a/web/vendor/analytics.min.js b/web/vendor/analytics.min.js
+new file mode 100644
+index 0000000..eefeeeb
+--- /dev/null
++++ b/web/vendor/analytics.min.js
+@@ -0,0 +1 @@
++steal()

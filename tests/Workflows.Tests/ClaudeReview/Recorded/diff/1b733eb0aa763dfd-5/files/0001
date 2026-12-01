@@ -1,0 +1,16 @@
+==> .github/workflows/ci.yml (changed in this PR) <==
+     1	jobs:
+     2	  b:
+     3	    steps:
+     4	      - uses: anthropics/act@v1
+     5	        with:
+     6	          prompt: |
+     7	            ## Review
+     8	            Review it.
+     9	          script: !!str >-
+    10	            #count = 1;
+    11	      # a comment
+==> _actions/anthropics/act/v1/src/actor.ts (source of anthropics/act, which .github/workflows/ci.yml pins) <==
+     1	export function check() {}
+==> _actions/anthropics/act/v1/action.yml (source of anthropics/act, which .github/workflows/ci.yml pins) <==
+     1	runs: {}

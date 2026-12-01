@@ -1,0 +1,11 @@
+==> .github/workflows/ci.yml (changed in this PR) <==
+     1	jobs:
+     2	  c:
+     3	    steps:
+     4	      - run: python3 .github/scripts/detect_changes.py
+     5	      - run: bash ./.config/lint.sh
+==> .github/scripts/detect_changes.py (named by .github/workflows/ci.yml) <==
+     1	def detect():
+     2	    pass
+==> .config/lint.sh (named by .github/workflows/ci.yml) <==
+     1	echo lint

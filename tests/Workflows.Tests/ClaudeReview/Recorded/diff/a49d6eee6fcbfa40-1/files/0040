@@ -1,0 +1,67 @@
+The PR's diff of 33 file(s) in 33 piece(s). For each piece: its name, lines, and whether the prompt asks you to read it; then, indented, each file's diff it holds, by kind and path as git prints it (quoted when unusual). Files Copilot code review excludes come next, in no piece; last, under held, the files that hold the merge for a person.
+001.diff	906 lines	read in batch 1 of 4
+	docs	docs/f00.md
+002.diff	906 lines	read in batch 1 of 4
+	docs	docs/f01.md
+003.diff	906 lines	read in batch 1 of 4
+	docs	docs/f02.md
+004.diff	906 lines	read in batch 1 of 4
+	docs	docs/f03.md
+005.diff	906 lines	read in batch 1 of 4
+	docs	docs/f04.md
+006.diff	906 lines	read in batch 1 of 4
+	docs	docs/f05.md
+007.diff	906 lines	read in batch 1 of 4
+	docs	docs/f06.md
+008.diff	906 lines	read in batch 1 of 4
+	docs	docs/f07.md
+009.diff	906 lines	read in batch 2 of 4
+	docs	docs/f08.md
+010.diff	906 lines	read in batch 2 of 4
+	docs	docs/f09.md
+011.diff	906 lines	read in batch 2 of 4
+	docs	docs/f10.md
+012.diff	906 lines	read in batch 2 of 4
+	docs	docs/f11.md
+013.diff	906 lines	read in batch 2 of 4
+	docs	docs/f12.md
+014.diff	906 lines	read in batch 2 of 4
+	docs	docs/f13.md
+015.diff	906 lines	read in batch 2 of 4
+	docs	docs/f14.md
+016.diff	906 lines	read in batch 2 of 4
+	docs	docs/f15.md
+017.diff	906 lines	read in batch 3 of 4
+	docs	docs/f16.md
+018.diff	906 lines	read in batch 3 of 4
+	docs	docs/f17.md
+019.diff	906 lines	read in batch 3 of 4
+	docs	docs/f18.md
+020.diff	906 lines	read in batch 3 of 4
+	docs	docs/f19.md
+021.diff	906 lines	read in batch 3 of 4
+	docs	docs/f20.md
+022.diff	906 lines	read in batch 3 of 4
+	docs	docs/f21.md
+023.diff	906 lines	read in batch 3 of 4
+	docs	docs/f22.md
+024.diff	906 lines	read in batch 3 of 4
+	docs	docs/f23.md
+025.diff	956 lines	read in batch 4 of 4
+	docs	docs/g00.md
+026.diff	956 lines	read in batch 4 of 4
+	docs	docs/g01.md
+027.diff	956 lines	read in batch 4 of 4
+	docs	docs/g02.md
+028.diff	956 lines	read in batch 4 of 4
+	docs	docs/g03.md
+029.diff	956 lines	read in batch 4 of 4
+	docs	docs/g04.md
+030.diff	956 lines	read in batch 4 of 4
+	docs	docs/g05.md
+031.diff	956 lines	read in batch 4 of 4
+	docs	docs/g06.md
+032.diff	956 lines	not read
+	docs	docs/g07.md
+033.diff	456 lines	not read
+	docs	docs/g08.md

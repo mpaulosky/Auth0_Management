@@ -1,0 +1,7 @@
+diff --git a/public/logo.svg b/public/logo.svg
+deleted file mode 100644
+index efa5fce..0000000
+--- a/public/logo.svg
++++ /dev/null
+@@ -1 +0,0 @@
+-<svg><script>x()</script></svg>

@@ -1,0 +1,3 @@
+notes<<EOF_<R1>
+None: the PR's description isn't taken as decisions (not from this repository's owner, or the PR comes from a fork).
+EOF_<R1>

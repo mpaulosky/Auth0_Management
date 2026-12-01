@@ -1,0 +1,30 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+deleted file mode 100644
+index 9aa4fbd..0000000
+--- a/.github/workflows/ci.yml
++++ /dev/null
+@@ -1,2 +0,0 @@
+-on: push
+-jobs: {}
+diff --git a/notes/ci.log b/notes/ci.log
+new file mode 100644
+index 0000000..9aa4fbd
+--- /dev/null
++++ b/notes/ci.log
+@@ -0,0 +1,2 @@
++on: push
++jobs: {}
+diff --git a/old/Result.cs.map b/old/Result.cs.map
+new file mode 100644
+index 0000000..7092720
+--- /dev/null
++++ b/old/Result.cs.map
+@@ -0,0 +1 @@
++class Result {}
+diff --git a/src/Result.cs b/src/Result.cs
+deleted file mode 100644
+index 7092720..0000000
+--- a/src/Result.cs
++++ /dev/null
+@@ -1 +0,0 @@
+-class Result {}

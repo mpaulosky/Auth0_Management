@@ -1,0 +1,28 @@
+diff --git a/Cargo.lock b/Cargo.lock
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/Cargo.lock
+@@ -0,0 +1 @@
++x
+diff --git a/package-lock.json b/package-lock.json
+new file mode 100644
+index 0000000..0967ef4
+--- /dev/null
++++ b/package-lock.json
+@@ -0,0 +1 @@
++{}
+diff --git a/svc/go.sum b/svc/go.sum
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/svc/go.sum
+@@ -0,0 +1 @@
++x
+diff --git a/web/yarn.lock b/web/yarn.lock
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/web/yarn.lock
+@@ -0,0 +1 @@
++x

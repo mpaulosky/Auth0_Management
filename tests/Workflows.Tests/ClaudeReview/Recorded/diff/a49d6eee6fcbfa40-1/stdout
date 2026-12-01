@@ -1,0 +1,3 @@
+Wrote 6 context piece(s) of whole files (202536 bytes); left out 27 file(s).
+Split the diff of 33 file(s) into 33 piece(s), leaving out 0 file(s) Copilot code review excludes; 4 review(s) read 31 of them (at most 272811 bytes in one).
+::warning::The diff is past what 4 reviews read; pieces 032.diff 033.diff aren't asked for, so the review holds the merge for a person to review them (the answer check's log lists their files).

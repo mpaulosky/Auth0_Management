@@ -1,0 +1,2 @@
+::warning::Claude Review's batch 2 of 3 ended without a review (Review step: failure), so its pieces hold the merge for a person to review them. It hit its spending or turn cap, and a rerun would most likely stop there again.
+::warning::Claude Review's batch 3 of 3 ended without a review (Review step: failure), so its pieces hold the merge for a person to review them. Rerun this workflow once a usage limit has reset to review them.

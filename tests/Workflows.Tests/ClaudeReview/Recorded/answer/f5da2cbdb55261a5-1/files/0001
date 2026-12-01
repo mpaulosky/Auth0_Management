@@ -1,0 +1,6 @@
+findings<<EOF_<R1>
+{"overview": "o", "changes": ["c"], "advisory": ["v"], "not_reviewed": "n", "files": [{"path": "a.py", "description": "d"}], "findings": [{"path": "a.py", "line": 1, "severity": "medium", "body": "**T**\n\nb"}]}
+EOF_<R1>
+redacted<<EOF_<R2>
+0
+EOF_<R2>

@@ -1,0 +1,1 @@
+Workflows.Tests.ClaudeReview.ReviewNotesTests.NotesStep_ACutThroughAMultibyteCharacter_DropsTheCharacterAndKeepsTheRest(character: "é")

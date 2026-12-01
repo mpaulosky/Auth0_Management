@@ -1,0 +1,18 @@
+diff --git a/fonts/a.woff2 b/fonts/a.woff2
+new file mode 100644
+index 0000000..823bddb
+--- /dev/null
++++ b/fonts/a.woff2
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:9999999999999999999999999999999999999999999999999999999999999999
++size 42
+diff --git a/web/img/hero.png b/web/img/hero.png
+new file mode 100644
+index 0000000..001f695
+--- /dev/null
++++ b/web/img/hero.png
+@@ -0,0 +1,3 @@
++version https://git-lfs.github.com/spec/v1
++oid sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
++size 42

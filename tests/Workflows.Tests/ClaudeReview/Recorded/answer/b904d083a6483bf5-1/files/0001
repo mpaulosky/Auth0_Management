@@ -1,0 +1,6 @@
+findings<<EOF_<R1>
+{"summary": "s", "findings": [{"path": "a.py", "line": 1, "body": "one"}, {"path": "a.py", "line": 1, "body": "one"}]}
+EOF_<R1>
+redacted<<EOF_<R2>
+0
+EOF_<R2>

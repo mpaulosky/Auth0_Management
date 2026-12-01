@@ -1,0 +1,7 @@
+diff --git a/src/app.py b/src/app.py
+deleted file mode 100644
+index 587be6b..0000000
+--- a/src/app.py
++++ /dev/null
+@@ -1 +0,0 @@
+-x

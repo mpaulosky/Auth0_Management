@@ -1,0 +1,4 @@
+==> _actions/anthropics/act/v1/src/actor.ts (source of anthropics/act, which .github/workflows/ci.yml pins) <==
+     1	export function check() {}
+==> _actions/anthropics/act/v1/action.yml (source of anthropics/act, which .github/workflows/ci.yml pins) <==
+     1	runs: {}

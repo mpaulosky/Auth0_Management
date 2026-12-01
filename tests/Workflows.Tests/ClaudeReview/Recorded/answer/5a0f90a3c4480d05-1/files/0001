@@ -1,0 +1,6 @@
+findings<<EOF_<R2>
+{"overview": "Claude Review read this PR's diff in 2 batches, a review each.\n\n**Batch 1 of 2**\n\ns\n\n**Batch 2 of 2**\n\ns", "findings": [{"path": "a.py", "line": 3, "body": "x"}, {"path": "diff", "line": 0, "severity": "high", "body": "Claude Review didn't read all of diff pieces 002.diff: they're past what 4 reviews read, their batch's review ended without an answer, or a Read of them failed or came back in part. The log of the review job's \"Check Claude's answer for secrets\" step lists their files. Review those files yourself, then merge by hand."}]}
+EOF_<R2>
+redacted<<EOF_<R3>
+0
+EOF_<R3>

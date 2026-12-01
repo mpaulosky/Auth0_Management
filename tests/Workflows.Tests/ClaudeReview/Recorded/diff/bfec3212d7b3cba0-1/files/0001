@@ -1,0 +1,8 @@
+diff --git a/scripts/build.sh b/scripts/build.sh
+new file mode 100644
+index 0000000..6b9c118
+Binary files /dev/null and b/scripts/build.sh differ
+diff --git a/img/a.png b/img/a.png
+deleted file mode 100644
+index 6b9c118..0000000
+Binary files a/img/a.png and /dev/null differ
