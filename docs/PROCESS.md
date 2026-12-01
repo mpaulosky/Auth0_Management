@@ -88,13 +88,14 @@ post, word for word. Keep it current: after every follow-up commit, update it so
   `PREPUSH_ONLY=10,30` (some steps only) and `PREPUSH_FAST=1` (no tests or coverage) are for a run by hand,
   `.github/hooks/pre-push < /dev/null`; a real push with either set is refused.
 - **Merge `main` rather than rebase** a pushed branch: a rebase needs `git push --force-with-lease`, and its rebased commits are new
-  to Copilot, Claude Review and PR Auto-Merge (each counts as a new round to review, where a merge of `main` never does).
+  to Claude Review and PR Auto-Merge (each counts as a new round to review, where a merge of `main` never does).
 - **Required checks:** Build Solution, Test Suite, Branch name, PR title, actionlint, zizmor, shellcheck, markdownlint
   and yamllint. A docs-only PR skips the build and tests, and so does a Dependabot GitHub Actions bump; a skipped check
   counts as passing.
-- **Copilot reviews every push**, drafts included. Fix a thread you agree with in the branch's worktree, push the fix, then reply
+- **Claude Review is the only AI reviewer** (#175): Copilot code review isn't used in this repository, and a Copilot review
+  counts for nothing. Fix a thread you agree with in the branch's worktree, push the fix, then reply
   naming the fixing commit by its short SHA (7 characters) and saying what changed (`Fixed in 1a2b3c4: <what changed>.`), so the PR
-  documents its fixes. Resolve it if Copilot or Claude Review opened it; leave a person's thread for them. A Copilot or Claude Review
+  documents its fixes. Resolve it if Claude Review opened it; leave a person's thread for them. A Claude Review
   thread resolved without a reply is flagged in PR Auto-Merge's log, but it doesn't hold the merge. Don't resolve a thread
   before the push: PR Auto-Merge merges once the last thread is resolved, fix or not. On every other thread, whoever
   opened it (one you decline, one raising a finding someone accepted, one waiting on a person's decision), reply only
@@ -103,24 +104,28 @@ post, word for word. Keep it current: after every follow-up commit, update it so
   posts with `<!-- claude-session -->`: it posts with the owner's token, so nothing else tells its comments from the
   owner's. When a reviewer on GitHub finds a problem the pre-push hook missed, fix it with a lesson, so the next branch
   catches it locally: add a test, or a check in `.github/ci/tests/`.
-- **PR Auto-Merge squash-merges** a same-repo PR once its checks pass, Copilot has reviewed its latest commit and every
-  thread is resolved. It asks Copilot for a review of the PR once; where Copilot can't review a head (a quota note, or a request that didn't
-  register, which it reads back, or 30 seconds after the ask with no review or request showing), it adds `review:claude` itself and accepts Claude's review instead.
-  Copilot isn't asked again for that PR.
+- **PR Auto-Merge squash-merges** a same-repo PR once its checks pass, Claude Review has reviewed its latest commit and every
+  thread is resolved. To a ready PR whose head no Claude review covers it adds `review:claude` itself, which starts that
+  review; `review:claude` starts a review of the head whoever adds it. PR Auto-Merge never asks Copilot for a review.
+  GitHub's native auto-merge would merge on the required checks alone, so PR Auto-Merge turns off a person's auto-merge
+  and posts one notice per head, until a Claude review covers the head with no unresolved thread and no finding outside
+  the diff. It then merges the PR itself, so there's no need to arm auto-merge again. The release-notes and blog-backfill
+  docs PRs and Dependabot's PRs keep their auto-merge: by the owner's decision (5ba93c16) bot PRs need no Claude review.
   A round is a review of a commit of yours (a merge of `main` into the PR is never one), and it is dirty when it raised
   a thread or a finding outside the diff. Every new commit nobody reviewed gets a review, until three dirty rounds in a
   row exhaust the loop (a clean round starts the count over). Only that exhausts it.
   Then PR Auto-Merge takes `review:claude` off, posts one
   comment on the PR (once it is ready) saying what ended the loop, whether its head was reviewed, and listing every thread and finding still
-  open, and merges the PR once its required checks pass and it has no conflict, if a review covers its head. The threads Copilot and Claude Review
-  opened don't hold it, so answer them on the merged PR in a follow-up; a thread opened by a person still does, and the
-  comment says which. A head no review covers still holds the merge at exhaustion, as at the cap: PR Auto-Merge doesn't
+  open, and merges the PR once its required checks pass and it has no conflict, if a review covers its head. The threads Claude Review
+  opened and left unresolved go to one follow-up issue (labelled `squad`, `type:chore` and the PR's `squad:<member>`):
+  PR Auto-Merge replies on each "Tracked in #N; resolving here so the PR can merge." and resolves it. Any other thread
+  (a person's, or another bot's) is never moved and still holds the merge, and the comment says which: while one is
+  open, the comment is posted at once and the PR isn't brought up to date.
+  Whenever unresolved threads hold the merge, PR Auto-Merge puts `review:changes` on the PR, so the squad sees there are
+  threads to fix, and takes it off once none is unresolved. A head no review covers still holds the merge at exhaustion, as at the cap: PR Auto-Merge doesn't
   call Claude in or bring the PR up to date, posts the comment at once and a notice, and the PR waits for a person. When
   a review covers the head after that, PR Auto-Merge posts a new comment saying so, with the threads open then, before
-  it merges. If
-  Copilot was never asked to review the PR, PR Auto-Merge asks it once first, and while Copilot's request for the head
-  is pending the PR waits for that review, with a notice. To start a new loop on a PR that is still open and where
-  Copilot can't review the head, add `review:claude` again, as a login with write access to the repository, or review
+  it merges. To start a new loop on a PR that is still open, add `review:claude` again, as a login with write access to the repository, or review
   and merge it by hand; PR Auto-Merge never adds the label while that comment is the newest word.
   Claude's review cap is apart from that: once Claude Review has posted three reviews in this review loop (each paid
   review counts, clean or dirty, a re-review and a review of a merge commit included), PR Auto-Merge takes
@@ -130,13 +135,10 @@ post, word for word. Keep it current: after every follow-up commit, update it so
   PR Auto-Merge also takes `review:claude` off as soon as Claude's review of the head comes back clean (no thread, no
   finding outside the diff; an advisory doesn't count), so a later push or ready-for-review starts no paid round by
   itself. A new commit nobody reviewed gets the label back while the loop isn't exhausted and the cap isn't reached.
-  `review:claude` is ignored while Copilot can review: it calls Claude in only where Copilot can't (its quota note
-  is on the head, or its request didn't register), and PR Auto-Merge takes the label off at once otherwise, whoever
-  added it.
 - **A ready PR is kept up to date.** When `main` moves on, PR Auto-Merge merges `main` into a PR that is otherwise ready
   (Dependabot rebases its own on request). The merge from `main` needs no new review when it is exactly what merging
   `main` gives and no file was changed on both sides; otherwise (a conflict resolved, a file both sides changed, or a
-  change of its own) it waits for a new review: Copilot's, or `review:claude` where Copilot can't review it. If the label
+  change of its own) it waits for a new Claude review, and PR Auto-Merge adds `review:claude` for it. If the label
   is already on, Claude reviews the push itself, unless a bot or app pushed it; then remove and re-add the label.
 - **A draft is never merged.** Open a PR as a draft to hold it back, and mark it ready when it is.
 - **Merging is squash only.** Nobody merges by hand except a fork's PR, which the maintainer merges.
