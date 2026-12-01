@@ -503,6 +503,7 @@ async function evaluate(pr, events = [], options = {}) {
         if (params.issue_number !== 7 && (params.body ?? "").startsWith("More of Claude Review's threads")) {
           order.push("issue-comment");
           issueComments.push(params);
+          (world.issueComments[params.issue_number] ??= []).push({ body: params.body, user: { login: "github-actions[bot]" } });
           return { data: { id: 6000 + issueComments.length - 1 } };
         }
         // The comment that closes a run's own follow-up issue as a duplicate of an earlier one.
@@ -744,6 +745,11 @@ async function evaluate(pr, events = [], options = {}) {
         issueListRequests.push(params);
         return [...repoIssues, ...world.issues.map((issue) => ({ ...issue }))];
       }
+      // A follow-up issue's comments: those a repoIssues entry gives ({ comments }), then the ones GITHUB_TOKEN made.
+      if (method === rest.issues.listComments && params.issue_number !== 7) {
+        const given = repoIssues.find(({ number }) => number === params.issue_number)?.comments ?? [];
+        return [...given, ...(world.issueComments[params.issue_number] ?? [])];
+      }
       if (method === rest.issues.listComments) {
         commentRequests.push(params);
         if (allCommentsError) {
@@ -906,15 +912,19 @@ async function evaluate(pr, events = [], options = {}) {
 
 // What runs that judge one PR at once share (evaluate's world): the follow-up issues opened, numbered from 300, and
 // each thread's replies. meet(name) holds a run until `parties` runs have reached the same name, so two runs both list
-// the issues before either opens one, and both reply on a thread before either reads it again.
-function sharedWorld(parties = 2) {
+// the issues before either opens one, and both reply on a thread before either reads it again. meets: the names that
+// hold runs (all, unset), for runs that don't all reach the same names, such as runs that see different threads.
+function sharedWorld(parties = 2, meets = null) {
   const meetings = new Map();
   return {
     issues: [],
     nextIssue: 300,
+    // The comments GITHUB_TOKEN made on each follow-up issue, by its number, as issues.listComments lists them.
+    issueComments: {},
     replies: {},
     replyCount: 0,
     meet(name) {
+      if (meets && !meets.includes(name)) return Promise.resolve();
       let meeting = meetings.get(name);
       if (!meeting) {
         let release;
@@ -6219,6 +6229,62 @@ test("#175: two runs that judge an exhausted PR at once leave one follow-up issu
   });
   for (const run of runs) {
     assert.equal(run.merges.length, 1, run.logs.join("\n"));
+  }
+});
+
+// One issue per PR with every leftover thread listed (decision ac4bb248). A thread is listed when its link is in the
+// issue's body or in one of github-actions' comments on it, so a retry after a failed reply (no "Tracked in" reply yet)
+// adds only the threads the issue lacks, and a person's comment that names a link lists nothing.
+const T1_URL = "https://github.com/octo/demo/pull/7#discussion_r11";
+const T2_URL = "https://github.com/octo/demo/pull/7#discussion_r12";
+const listing = (url) => `- [ ] \`src/x.cs:1\`: A finding. (${url})`;
+const issue44 = (body, comments = []) => [{ number: 44, body: `Open threads.\n${body}\n${followUpMarker(7)}`, user: { login: "github-actions[bot]" }, comments }];
+const BOT_USER = { login: "github-actions[bot]" };
+
+test("#175: a retry after a failed reply adds to the follow-up issue only the threads it doesn't list yet", async () => {
+  const cases = {
+    "both in the body": [issue44(`${listing(T1_URL)}\n${listing(T2_URL)}`), []],
+    "one in the body, one in the bot's comment": [issue44(listing(T1_URL), [{ body: `More.\n${listing(T2_URL)}`, user: BOT_USER }]), []],
+    "one in the body only": [issue44(listing(T1_URL)), [T2_URL]],
+    "one in the body, one in a person's comment": [issue44(listing(T1_URL), [{ body: listing(T2_URL), user: { login: OWNER } }]), [T2_URL]],
+    "none listed": [issue44(""), [T1_URL, T2_URL]]
+  };
+  for (const [name, [repoIssues, added]] of Object.entries(cases)) {
+    const result = await evaluate(leftover(), [], { repoIssues });
+    const why = `${name}\n${result.logs.join("\n")}`;
+
+    assert.deepEqual(result.createdIssues, [], why);
+    const bodies = result.issueComments.map(({ body }) => body).join("\n");
+    assert.equal(result.issueComments.length, added.length > 0 ? 1 : 0, why);
+    for (const url of [T1_URL, T2_URL]) {
+      assert.equal(bodies.includes(`(${url})`), added.includes(url), `${name}: ${url}\n${bodies}`);
+    }
+    assert.deepEqual(repliesOf(result).map(({ variables }) => variables.body), [trackedReply(44), trackedReply(44)], why);
+    assert.equal(result.merges.length, 1, why);
+  }
+});
+
+// Two runs can judge one PR from different snapshots: one sees T1, the other T1 and T2. Whichever issue survives, it
+// lists both before the other is closed, so no thread is resolved with a link to an issue that doesn't list it.
+test("#175: runs that see different threads leave one follow-up issue listing every thread either saw", { timeout: 10000 }, async () => {
+  const one = () => leftover({ reviewThreads: threadsBy(claudeThread("claude-3", { id: "T1", path: "src/a.cs", line: 4, url: T1_URL })) });
+  for (const order of [[one, leftover], [leftover, one]]) {
+    // Both list the issues before either opens one, and both reach T1's reply; only one sees T2.
+    const world = sharedWorld(2, ["create", "reply:T1"]);
+    const runs = await Promise.all(order.map((pr) => evaluate(pr(), [], { world })));
+    const logs = runs.flatMap(({ logs }) => logs).join("\n");
+
+    const open = world.issues.filter(({ state }) => state !== "closed");
+    assert.equal(open.length, 1, logs);
+    const [survivor] = open;
+    const text = [survivor.body, ...(world.issueComments[survivor.number] ?? []).map(({ body }) => body)].join("\n");
+    for (const url of [T1_URL, T2_URL]) {
+      assert.ok(text.includes(`(${url})`), `#${survivor.number} lacks ${url}\n${text}`);
+      assert.equal(text.split(`(${url})`).length - 1, 1, `#${survivor.number} lists ${url} once\n${text}`);
+    }
+    for (const replies of Object.values(world.replies)) {
+      assert.deepEqual([...new Set(replies.map(({ body }) => body))], [trackedReply(survivor.number)], logs);
+    }
   }
 });
 

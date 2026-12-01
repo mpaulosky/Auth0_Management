@@ -747,11 +747,12 @@ jobs:
             // reply is read for it): the lowest-numbered issue github-actions
             // opened with the PR's marker in its body, else a new one listing
             // threads. A comment on an existing issue lists the threads it
-            // doesn't name yet. Several runs can judge one PR at once (workflow_run
+            // doesn't list yet (listMissing). Several runs can judge one PR at once (workflow_run
             // completions, the sweep, judge-pr-event), and each can list no
             // issue and open one: so a run that opened one lists them again,
-            // and when a lower-numbered one has the marker too, it closes its
-            // own as a duplicate of that one and returns that one. A failed
+            // and when a lower-numbered one has the marker too, it lists its
+            // threads missing there, then closes its own as a duplicate of
+            // that one and returns that one. A failed
             // close only warns. Returns the issue's number.
             async function followUpIssue(pullNumber, pr, threads) {
               const marker = followUpMarker(pullNumber);
@@ -768,18 +769,40 @@ jobs:
                   .filter((issue) => !issue.pull_request && issue.user?.login === "github-actions[bot]" && (issue.body ?? "").includes(marker))
                   .sort((a, b) => a.number - b.number);
               };
-              const found = (await markedIssues())[0];
-              if (found) {
-                const fresh = untracked(found.number);
+              // Lists on issue the threads it doesn't list yet (decision
+              // ac4bb248: every leftover thread listed). A thread is listed
+              // when its link is in the issue's body or in one of
+              // github-actions' comments on it, or when it has the reply naming
+              // the issue: a reply can fail after the issue was written, so the
+              // replies alone would list a retry's threads again, and two runs
+              // can see different threads.
+              const listMissing = async (issue) => {
+                const comments = await github.paginate(github.rest.issues.listComments, {
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  per_page: 100
+                });
+                const own = comments.filter((comment) => comment.user?.login === "github-actions[bot]").map((comment) => comment.body ?? "");
+                const text = [issue.body ?? "", ...own].join("\n");
+                const listed = (thread) => {
+                  const url = thread.comments?.nodes?.[0]?.url;
+                  return Boolean(url && text.includes(`(${url})`));
+                };
+                const fresh = untracked(issue.number).filter((thread) => !listed(thread));
                 if (fresh.length > 0) {
                   await github.rest.issues.createComment({
                     owner,
                     repo,
-                    issue_number: found.number,
+                    issue_number: issue.number,
                     body: `More of Claude Review's threads on PR #${pullNumber} were left unresolved:\n\n` +
                       fresh.map(followUpBullet).join("\n")
                   });
                 }
+              };
+              const found = (await markedIssues())[0];
+              if (found) {
+                await listMissing(found);
                 return found.number;
               }
               const members = pr.labels.nodes.map((label) => label.name).filter((name) => /^squad:[\w.-]+$/.test(name));
@@ -799,6 +822,12 @@ jobs:
               if (!first || first.number >= data.number) {
                 return data.number;
               }
+              // The run that opened first may have seen other threads: list
+              // this run's missing ones there before closing its own, so no
+              // thread is resolved with a link to an issue that doesn't list
+              // it. A failure here throws, before the close: the merge holds
+              // and the next run lists them on first.
+              await listMissing(first);
               try {
                 await github.rest.issues.createComment({
                   owner,
