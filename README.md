@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.56](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.56) | 2026-12-01 | fix(ci): Fail an unreadable blog post with its own error (#93) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-161-fix-ci-fail-an-unreadable-blog-post-with-its-own-error-93.md) |
 | [v0.0.55](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.55) | 2026-12-01 | fix(ci): Run code-metrics' action in a sandboxed container from a digest-pinned image (#96) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-143-fix-ci-run-code-metrics-action-in-a-sandboxed-container-from-a-digest-pinned-image-96.md) |
 | [v0.0.54](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.54) | 2026-12-01 | fix(ci): Run pr-automerge's PR events in a job that holds no RELEASE_PR_PAT | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-159-fix-ci-run-pr-automerge-s-pr-events-in-a-job-that-holds-no-release-pr-pat.md) |
 | [v0.0.53](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.53) | 2026-12-01 | fix(ci): Fail discovery on a walked build file that isn't XML however it's reached (#155) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-157-fix-ci-fail-discovery-on-a-walked-build-file-that-isn-t-xml-however-it-s-reached-155.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.49](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.49) | 2026-12-01 | chore(config-pins): Make accidental pin rewrites fail loudly, and use a reserved lookalike host (#123) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-145-chore-config-pins-make-accidental-pin-rewrites-fail-loudly-and-use-a-reserved-lookalike-host-123.md) |
 | [v0.0.48](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.48) | 2026-12-01 | fix(pr-automerge): Hold an exhausted loop's merge of a head no review covers | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-142-fix-pr-automerge-hold-an-exhausted-loop-s-merge-of-a-head-no-review-covers.md) |
 | [v0.0.47](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.47) | 2026-12-01 | fix(pr-automerge): Take review:claude off at Claude's 3rd round on a PR or a clean review of the head | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-122-fix-pr-automerge-take-review-claude-off-at-claude-s-3rd-round-on-a-pr-or-a-clean-review-of-the-head.md) |
-| [v0.0.46](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.46) | 2026-12-01 | test(e2e): Move the AppHost's GET / test into UI.Tests.E2E (#137) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-139-test-e2e-move-the-apphost-s-get-test-into-ui-tests-e2e-137.md) |
 
 <!-- RELEASES_END -->
 

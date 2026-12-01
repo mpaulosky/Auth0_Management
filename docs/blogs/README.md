@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-01 | [fix(ci): Fail an unreadable blog post with its own error (#93)](2026-12-01-pr-161-fix-ci-fail-an-unreadable-blog-post-with-its-own-error-93.md) | release,automation |
 | 2026-12-01 | [fix(ci): Run code-metrics' action in a sandboxed container from a digest-pinned image (#96)](2026-12-01-pr-143-fix-ci-run-code-metrics-action-in-a-sandboxed-container-from-a-digest-pinned-image-96.md) | release,automation |
 | 2026-12-01 | [fix(ci): Run pr-automerge's PR events in a job that holds no RELEASE_PR_PAT](2026-12-01-pr-159-fix-ci-run-pr-automerge-s-pr-events-in-a-job-that-holds-no-release-pr-pat.md) | release,automation |
 | 2026-12-01 | [fix(ci): Fail discovery on a walked build file that isn't XML however it's reached (#155)](2026-12-01-pr-157-fix-ci-fail-discovery-on-a-walked-build-file-that-isn-t-xml-however-it-s-reached-155.md) | release,automation |
