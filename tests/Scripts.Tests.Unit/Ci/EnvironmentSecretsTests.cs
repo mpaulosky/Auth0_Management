@@ -480,10 +480,11 @@ public partial class EnvironmentSecretsTests
 	[GeneratedRegex(@"^\s*FROM\s+(?<image>\S+)", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
 	private static partial Regex FromLine();
 
-	// The metrics container gets the workspace and one output file, and nothing else: no ACTIONS_* variable, no docker socket or other
-	// volume, no --privileged or added capability, and no network. Every option is one this list knows, so a new one fails here.
+	// The metrics container gets a read-only copy of the checkout, an empty report folder and one output file, and nothing else: no
+	// ACTIONS_* variable, no docker socket or other volume, no --privileged or added capability, and no network. Every option is one this
+	// list knows, so a new one fails here.
 	[Fact]
-	public void CodeMetrics_Metrics_RunsTheImage_WithOnlyTheWorkspaceAndAnOutputFile()
+	public void CodeMetrics_Metrics_RunsTheImage_WithACopyOfTheCheckoutReadOnly_AReportFolderAndAnOutputFile()
 	{
 		var step = MetricsStep();
 		var (options, image, _) = DockerRun(Text(step, "run"));
@@ -500,15 +501,47 @@ public partial class EnvironmentSecretsTests
 			"--env HOME=/tmp",
 			"--env DOTNET_CLI_HOME=/tmp",
 			"--env GITHUB_OUTPUT=/github/output",
-			"--mount type=bind,src=\"$GITHUB_WORKSPACE\",dst=/github/workspace",
+			"--mount type=bind,src=\"$report\",dst=/github/report",
+			"--mount type=bind,src=\"$source\",dst=/github/report/workspace,readonly",
 			"--mount type=bind,src=\"$output\",dst=/github/output",
-			"--workdir /github/workspace",
+			"--workdir /github/report",
 		], options);
 		Assert.DoesNotContain(Scalars(step), text => text.Contains("ACTIONS_", StringComparison.OrdinalIgnoreCase));
 		Assert.DoesNotContain(Scalars(step), text => text.Contains("docker.sock", StringComparison.OrdinalIgnoreCase));
 	}
 
-	// The action's arguments, as its action.yml passed them. The dir is the whole workspace, which CodeMetricsTests' walk measures.
+	// #143 (River): with the workspace mounted read-write, .git included, the container, running as the runner's user, could plant a
+	// core.fsmonitor in .git/config, and actions/checkout's post step runs git submodule foreach on the host, which runs it holding
+	// ACTIONS_RUNTIME_TOKEN and the docker group. The same holds for anything else in the workspace the host runs or reads as config later
+	// (.github, the hooks path, NuGet.config, global.json, the caches' folders). So no mount is the workspace or under it: the container
+	// reads a fresh copy without .git, read-only, and may write only the empty report folder, where the action writes CODE_METRICS.md
+	// (it writes it into its dir and nowhere else), and the output file. Workflows.Tests' CodeMetricsContainerTests runs the step with a
+	// docker that writes every mount it can, and checks the hook never runs on the host.
+	[Fact]
+	public void CodeMetrics_Metrics_MountsNoPartOfTheWorkspace_AndWritesOnlyTheReportFolderAndOutputFile()
+	{
+		var run = Text(MetricsStep(), "run");
+		var (options, _, _) = DockerRun(run);
+		var mounts = options.Where(option => option.StartsWith("--mount ", StringComparison.Ordinal))
+			.Select(option => option["--mount ".Length..].Split(',')).ToList();
+		var lines = run.Split('\n').Select(line => line.Trim()).ToList();
+
+		Assert.DoesNotContain(options, option => option.StartsWith("-v ", StringComparison.Ordinal) || option.StartsWith("--volume", StringComparison.Ordinal));
+		Assert.All(mounts, mount => Assert.Equal("type=bind", mount[0]));
+		Assert.DoesNotContain(mounts, mount => mount.Any(part => part.Contains("WORKSPACE", StringComparison.OrdinalIgnoreCase)
+			|| part.Contains("github.workspace", StringComparison.Ordinal) || part.Contains(".git", StringComparison.Ordinal)));
+		Assert.Equal(["src=\"$report\"", "src=\"$output\""], mounts.Where(mount => !mount.Contains("readonly")).Select(mount => mount[1]));
+		Assert.Equal(["src=\"$source\""], mounts.Where(mount => mount.Contains("readonly")).Select(mount => mount[1]));
+
+		// Both folders are new under RUNNER_TEMP (mkdir without -p fails on one that exists), and the copy leaves out every .git.
+		Assert.Contains("source=\"$RUNNER_TEMP/code-metrics-source\"", lines);
+		Assert.Contains("report=\"$RUNNER_TEMP/code-metrics-report\"", lines);
+		Assert.Contains("mkdir -- \"$source\" \"$report\" \"$report/workspace\"", lines);
+		Assert.Contains("tar -C \"$GITHUB_WORKSPACE\" --exclude=.git -cf - . | tar -C \"$source\" -xf -", lines);
+	}
+
+	// The action's arguments, as its action.yml passed them. The dir is the report folder, which holds the copy of the whole checkout
+	// (CodeMetricsTests' walk measures the checkout), and the workspace the copy, so the report's paths are the checkout's.
 	[Fact]
 	public void CodeMetrics_Metrics_PassesTheActionsArguments()
 	{
@@ -516,7 +549,7 @@ public partial class EnvironmentSecretsTests
 		var (_, _, arguments) = DockerRun(Text(step, "run"));
 		var env = Child(step, "env");
 
-		Assert.Equal(["-o", "\"$OWNER\"", "-n", "\"$REPOSITORY\"", "-b", "\"$BRANCH\"", "-d", "./", "-w", "/github/workspace"], arguments);
+		Assert.Equal(["-o", "\"$OWNER\"", "-n", "\"$REPOSITORY\"", "-b", "\"$BRANCH\"", "-d", "./", "-w", "/github/report/workspace"], arguments);
 		Assert.Equal("${{ github.repository_owner }}", Text(env, "OWNER"));
 		Assert.Equal("${{ github.repository }}", Text(env, "REPOSITORY"));
 		Assert.Equal("${{ github.ref }}", Text(env, "BRANCH"));

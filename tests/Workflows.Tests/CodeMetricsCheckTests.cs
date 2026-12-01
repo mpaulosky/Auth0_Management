@@ -2,9 +2,9 @@ using Workflows.Tests.Support;
 
 namespace Workflows.Tests;
 
-// code-metrics.yml's "Check CODE_METRICS.md" (#96, #143 round 1, Mal). The metrics container runs as the runner's user with the workspace
-// writable, so it could leave CODE_METRICS.md as a symlink, to /proc/self/environ say, which upload-artifact would follow on the host
-// while it holds the runtime token. The step takes the file only as a regular file of at most 1 MiB and copies it to RUNNER_TEMP without
+// code-metrics.yml's "Check CODE_METRICS.md" (#96, #143 round 1, Mal). The metrics container runs as the runner's user and writes
+// CODE_METRICS.md into the report folder under RUNNER_TEMP (#143, River: no part of the workspace is mounted), so it could leave it as a
+// symlink, to /proc/self/environ say, which upload-artifact would follow on the host while it holds the runtime token. The step takes the file only as a regular file of at most 1 MiB and copies it to RUNNER_TEMP without
 // following a link; the upload takes the copy (EnvironmentSecretsTests.CodeMetrics_Upload_TakesTheCheckedCopy pins that).
 //
 // Each case runs the step's own script with Steps.RunStep, so the run has a deadline that kills it: a fifo blocks cp when the check
@@ -29,9 +29,10 @@ public class CodeMetricsCheckTests
 		using var folder = new TempFolder();
 		var workspace = folder.Folder("workspace");
 		var temp = folder.Folder("temp");
+		var report = Directory.CreateDirectory(Path.Combine(temp, "code-metrics-report")).FullName;
 		var secret = folder.File("environ");
 		File.WriteAllText(secret, "ACTIONS_RUNTIME_TOKEN=leaked");
-		var file = Path.Combine(workspace, "CODE_METRICS.md");
+		var file = Path.Combine(report, "CODE_METRICS.md");
 		switch (kind)
 		{
 			case "regular": File.WriteAllText(file, "# Code Metrics\n"); break;
