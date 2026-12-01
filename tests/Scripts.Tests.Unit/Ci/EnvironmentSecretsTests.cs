@@ -454,16 +454,171 @@ public partial class EnvironmentSecretsTests
 	// #96: the test job builds and runs what it restores, and a leg whose project opts in to TEST_ENV does so holding the secret. The NuGet
 	// cache is shared with every workflow on main, which run third-party actions that get the Actions runtime token and can save an entry
 	// under the exact key ci.yml computes from the checkout. So a leg that loads TEST_ENV restores from nuget.org and skips the cache, on
-	// the same flag that gates the secret.
+	// the same flag that gates the secret. The rule is about any cache, not one action: an actions/cache step (restore and save too), or
+	// any step whose with: turns on a cache, such as setup-dotnet's or setup-node's cache: (Mal, #143 round 1).
+	const string NoTestEnvGate = "${{ !matrix.uses_test_env }}";
+
 	[Fact]
 	public void Ci_Test_SkipsTheNuGetCache_InALegThatHoldsTestEnv()
 	{
-		var test = Assert.Single(Jobs("ci.yml"), job => job.Id == "test").Body;
-		var caches = Steps(test).Where(step => Uses(step).StartsWith("actions/cache", StringComparison.Ordinal)).ToList();
+		var test = TestJob(Root("ci.yml"));
 
-		Assert.NotEmpty(caches);
-		Assert.All(caches, cache => Assert.Equal("${{ !matrix.uses_test_env }}", Text(cache, "if")));
+		Assert.Contains(Steps(test), step => Uses(step).StartsWith("actions/cache@", StringComparison.Ordinal));
+		Assert.Empty(UngatedCaches(test));
 		Assert.Equal("${{ matrix.uses_test_env }}", Text(Assert.Single(Steps(test), step => Text(step, "name") == "Load test secrets"), "if"));
+	}
+
+	// Edits that bring a shared cache back into a leg holding TEST_ENV, each made on the real ci.yml: UngatedCaches names the step.
+	[Theory]
+	[InlineData("setup-dotnet with cache: true", "Setup .NET")]
+	[InlineData("setup-node with cache: pnpm", "Setup Node")]
+	[InlineData("actions/cache/restore step", "Restore a cache")]
+	[InlineData("cache step without its if", "Cache NuGet packages")]
+	[InlineData("cache step gated on another flag", "Cache NuGet packages")]
+	public void UngatedCaches_AnEditThatCachesInATestEnvLeg_IsFound(string mutant, string step)
+	{
+		var test = TestJob(Root("ci.yml"));
+		var steps = (YamlSequenceNode)Child(test, "steps")!;
+		var setup = Assert.Single(Steps(test), each => Uses(each).StartsWith("actions/setup-dotnet@", StringComparison.Ordinal));
+		var cache = Assert.Single(Steps(test), each => Text(each, "name") == "Cache NuGet packages");
+		switch (mutant)
+		{
+			case "setup-dotnet with cache: true":
+				((YamlMappingNode)Child(setup, "with")!).Add("cache", "true");
+				break;
+			case "setup-node with cache: pnpm":
+				var node = new YamlMappingNode { { "name", "Setup Node" }, { "uses", "actions/setup-node@v6" } };
+				node.Add("with", new YamlMappingNode { { "cache", "pnpm" } });
+				steps.Children.Insert(steps.Children.IndexOf(setup) + 1, node);
+				break;
+			case "actions/cache/restore step":
+				var restore = new YamlMappingNode { { "name", "Restore a cache" }, { "uses", "actions/cache/restore@v5" } };
+				restore.Add("with", new YamlMappingNode { { "path", "x" }, { "key", "y" } });
+				steps.Children.Insert(steps.Children.IndexOf(setup) + 1, restore);
+				break;
+			case "cache step without its if":
+				Assert.True(cache.Children.Remove(new YamlScalarNode("if")));
+				break;
+			case "cache step gated on another flag":
+				cache.Children[new YamlScalarNode("if")] = new YamlScalarNode("${{ !matrix.requires_playwright }}");
+				break;
+			default:
+				Assert.Fail($"no mutant named {mutant}");
+				break;
+		}
+
+		Assert.Contains(step, UngatedCaches(test));
+	}
+
+	static YamlMappingNode TestJob(YamlMappingNode root) => Assert.Single(Jobs(root), job => job.Id == "test").Body;
+
+	// The names of the test job's steps that cache without the TEST_ENV gate: an actions/cache step of any kind, or a step whose with:
+	// sets cache or a cache-* input to anything but false or empty.
+	static List<string> UngatedCaches(YamlMappingNode test) =>
+			[.. Steps(test).Where(step => Caches(step) && Text(step, "if") != NoTestEnvGate)
+				.Select(step => Text(step, "name") is { Length: > 0 } name ? name : Uses(step))];
+
+	static bool Caches(YamlMappingNode step) =>
+			Uses(step).StartsWith("actions/cache@", StringComparison.Ordinal) || Uses(step).StartsWith("actions/cache/", StringComparison.Ordinal)
+			|| (Child(step, "with") is YamlMappingNode with && with.Children.Any(pair =>
+				((YamlScalarNode)pair.Key).Value is { } key && (key == "cache" || key.StartsWith("cache-", StringComparison.Ordinal))
+				&& !(pair.Value is YamlScalarNode { Value: null or "" or "false" })));
+
+	// #143 round 1 (Mal): the container runs as the runner's user with the workspace writable, so it could leave CODE_METRICS.md as a
+	// symlink, to /proc/self/environ say, which upload-artifact would follow on the host while holding the runtime token. So build takes
+	// the file only as a regular file of at most 1 MiB, copies it out of the workspace without following a link, and uploads the copy.
+	[Fact]
+	public void CodeMetrics_Upload_TakesTheCheckedCopy()
+	{
+		var build = Assert.Single(Jobs("code-metrics.yml"), job => job.Id == "build").Body;
+		var steps = Steps(build);
+		var check = Assert.Single(steps, step => Text(step, "name") == "Check CODE_METRICS.md");
+		var upload = Assert.Single(steps, step => Text(step, "name") == "Upload CODE_METRICS.md");
+
+		Assert.True(steps.IndexOf(MetricsStep()) < steps.IndexOf(check) && steps.IndexOf(check) < steps.IndexOf(upload));
+		Assert.Equal(Text(upload, "if"), Text(check, "if"));
+		Assert.Null(Child(check, "env"));
+		Assert.Null(Child(check, "continue-on-error"));
+		Assert.Equal("${{ runner.temp }}/code-metrics/CODE_METRICS.md", Text(Child(upload, "with"), "path"));
+	}
+
+	// The check step's own script, run with bash on a scratch workspace holding each kind of CODE_METRICS.md.
+	[Theory]
+	[InlineData("regular", true)]
+	[InlineData("symlink", false)]
+	[InlineData("symlink to a regular file", false)]
+	[InlineData("missing", false)]
+	[InlineData("directory", false)]
+	[InlineData("fifo", false)]
+	[InlineData("over 1 MiB", false)]
+	[InlineData("exactly 1 MiB", true)]
+	public void CodeMetrics_Check_TakesOnlyARegularFileUpTo1MiB(string kind, bool taken)
+	{
+		var build = Assert.Single(Jobs("code-metrics.yml"), job => job.Id == "build").Body;
+		var script = Text(Assert.Single(Steps(build), step => Text(step, "name") == "Check CODE_METRICS.md"), "run");
+		var root = Directory.CreateTempSubdirectory("code-metrics-check.").FullName;
+		try
+		{
+			var workspace = Directory.CreateDirectory(Path.Join(root, "workspace")).FullName;
+			var temp = Directory.CreateDirectory(Path.Join(root, "temp")).FullName;
+			var secret = Path.Join(root, "environ");
+			File.WriteAllText(secret, "ACTIONS_RUNTIME_TOKEN=leaked");
+			var file = Path.Join(workspace, "CODE_METRICS.md");
+			switch (kind)
+			{
+				case "regular": File.WriteAllText(file, "# Code Metrics\n"); break;
+				case "symlink": File.CreateSymbolicLink(file, "/proc/self/environ"); break;
+				case "symlink to a regular file": File.CreateSymbolicLink(file, secret); break;
+				case "missing": break;
+				case "directory": Directory.CreateDirectory(file); break;
+				case "fifo": Assert.Equal(0, RunBash($"mkfifo -- '{file}'", root, []).Exit); break;
+				case "over 1 MiB": File.WriteAllBytes(file, new byte[1048577]); break;
+				case "exactly 1 MiB": File.WriteAllBytes(file, new byte[1048576]); break;
+			}
+
+			var (exit, error) = RunBash(script, workspace, new() { ["GITHUB_WORKSPACE"] = workspace, ["RUNNER_TEMP"] = temp });
+
+			var copy = Path.Join(temp, "code-metrics", "CODE_METRICS.md");
+			if (taken)
+			{
+				Assert.True(exit == 0, error);
+				Assert.False(new FileInfo(copy).LinkTarget is not null, "the copy is a link");
+				Assert.Equal(File.ReadAllBytes(file), File.ReadAllBytes(copy));
+			}
+			else
+			{
+				Assert.NotEqual(0, exit);
+				Assert.Contains("::error::", error + "", StringComparison.Ordinal);
+				Assert.False(Path.Exists(copy) || new FileInfo(copy).LinkTarget is not null, "a copy was made");
+			}
+		}
+		finally
+		{
+			Directory.Delete(root, true);
+		}
+	}
+
+	// Runs a script with bash -e -u -o pipefail in a cleared environment (PATH and the given variables), and returns its exit code and
+	// what it printed, stdout and stderr together, since the runner shows both.
+	static (int Exit, string Output) RunBash(string script, string folder, Dictionary<string, string> env)
+	{
+		var start = new System.Diagnostics.ProcessStartInfo("bash", ["--noprofile", "--norc", "-e", "-u", "-o", "pipefail", "-c", script])
+		{
+			WorkingDirectory = folder,
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+			UseShellExecute = false,
+		};
+		var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+		start.Environment.Clear();
+		start.Environment["PATH"] = path;
+		foreach (var (key, value) in env)
+			start.Environment[key] = value;
+		using var bash = System.Diagnostics.Process.Start(start)!;
+		var error = bash.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+		var output = bash.StandardOutput.ReadToEnd();
+		bash.WaitForExit();
+		return (bash.ExitCode, output + error.Result);
 	}
 
 	[Fact]
