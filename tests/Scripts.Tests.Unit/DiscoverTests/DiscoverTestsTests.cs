@@ -478,21 +478,34 @@ public sealed class DiscoverTestsTests : IDisposable
 	}
 
 	// Claude's at 7d92a79: a file the walk reads itself (not through an Import) that isn't XML fails discovery, as the header says, rather
-	// than turning UsesTestEnv off: MSBuild fails on it too, so the job fails loudly, naming the file, and appends no matrix.
+	// than turning UsesTestEnv off: MSBuild fails on it too, so the job fails loudly, naming the file, and appends no matrix. Simon's at
+	// b752342 (Mal): an ancestor Directory.Build.props, the file Claude's thread names, in tests/ and at the root, and the root .targets.
 	[Theory]
-	[InlineData("tests/App.Tests/App.Tests.csproj.user")]
-	[InlineData("tests/Directory.Build.targets")]
-	[InlineData("Directory.Packages.props")]
-	public void Run_WalkedFileThatIsntXml_FailsNamingIt(string file)
+	[InlineData("tests/App.Tests/App.Tests.csproj.user", "--list")]
+	[InlineData("tests/App.Tests/App.Tests.csproj.user", "--output")]
+	[InlineData("tests/Directory.Build.props", "--list")]
+	[InlineData("tests/Directory.Build.props", "--output")]
+	[InlineData("Directory.Build.props", "--list")]
+	[InlineData("Directory.Build.props", "--output")]
+	[InlineData("tests/Directory.Build.targets", "--list")]
+	[InlineData("tests/Directory.Build.targets", "--output")]
+	[InlineData("Directory.Build.targets", "--list")]
+	[InlineData("Directory.Build.targets", "--output")]
+	[InlineData("Directory.Packages.props", "--list")]
+	[InlineData("Directory.Packages.props", "--output")]
+	public void Run_WalkedFileThatIsntXml_FailsNamingIt(string file, string mode)
 	{
 		AppCsproj(tmp, $"<PropertyGroup>{UsesTestEnv}</PropertyGroup>");
 		WriteFile(Path.Join(tmp, file), "<Project>");
+		var matrix = Path.Join(tmp, "github-output");
+		string[] args = mode == "--list" ? ["--root", tmp, "--list"] : ["--root", tmp, "--output", matrix];
 		StringWriter stdout = new(), stderr = new();
 
-		var code = Script.Run((output, errors) => DiscoverTests.Run(["--root", tmp, "--list"], output, errors), stdout, stderr);
+		var code = Script.Run((output, errors) => DiscoverTests.Run(args, output, errors), stdout, stderr);
 
 		Assert.Equal(1, code);
 		Assert.Equal("", stdout.ToString());
+		Assert.False(File.Exists(matrix));
 		Assert.StartsWith($"XmlException: {Path.GetFullPath(Path.Join(PyPath.Resolve(tmp), file))} isn't XML: ", stderr.ToString(), StringComparison.Ordinal);
 	}
 
