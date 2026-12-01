@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.51">v0.0.51</a></td>
+                <td>2026-12-01</td>
+                <td>chore(tests): Port the remaining workflow-structure suites to Workflows.Tests</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-152-chore-tests-port-the-remaining-workflow-structure-suites-to-workflows-tests.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.50">v0.0.50</a></td>
                 <td>2026-12-01</td>
                 <td>chore(tests): Port the claude-review step suites to Workflows.Tests</td>
@@ -282,12 +288,6 @@
                 <td>fix(ci): Load TEST_ENV only for test projects that opt in (#118)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-127-fix-ci-load-test-env-only-for-test-projects-that-opt-in-118.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.41">v0.0.41</a></td>
-                <td>2026-11-30</td>
-                <td>fix(ci): Fail the config pin whose git grep fails, and exit 2 (#94)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-126-fix-ci-fail-the-config-pin-whose-git-grep-fails-and-exit-2-94.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.51</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-152-chore-tests-port-the-remaining-workflow-structure-suites-to-workflows-tests.md">chore(tests): Port the remaining workflow-structure suites to Workflows.Tests</a></h3>
+              <p class="post-excerpt">Part of #2. Seven workflow-structure suites, added after #2 was written, still run under pytest, so #6 can&#x27;t remove it. This PR moves them to xUnit v3 in tests/Workflows.Tests, as #117 asks, and…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/152">PR #152</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.50</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-127-fix-ci-load-test-env-only-for-test-projects-that-opt-in-118.md">fix(ci): Load TEST_ENV only for test projects that opt in (#118)</a></h3>
               <p class="post-excerpt">CI&#x27;s test job now loads the TEST_ENV secret only for the tests whose subject is the UI: UI.Tests.E2E and UI.Tests.Integration. Every other test project&#x27;s job, including tests/Workflows.Tests (PR…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/127">PR #127</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.41</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-126-fix-ci-fail-the-config-pin-whose-git-grep-fails-and-exit-2-94.md">fix(ci): Fail the config pin whose git grep fails, and exit 2 (#94)</a></h3>
-              <p class="post-excerpt">config-pins.test.sh ran each term pin&#x27;s git grep with || true, so a grep that failed read as no hits and the pin passed. A git built without PCRE exits 128 on git grep -P, which would pass every…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/126">PR #126</a></p>
             </article>
           </li>
         </ul>
