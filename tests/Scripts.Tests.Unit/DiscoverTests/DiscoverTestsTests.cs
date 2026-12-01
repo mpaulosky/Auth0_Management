@@ -465,9 +465,9 @@ public sealed class DiscoverTestsTests : IDisposable
 	// The owner's rule for #118: TEST_ENV goes only to the tests whose subject is the UI, and no other project gets it.
 	// Those are UI.Tests.Integration, which hosts the UI's Program, and UI.Tests.E2E, which starts the UI through the AppHost. Adding
 	// UsesTestEnv to any other project, or dropping it from one of these, fails here. Judged by project and variable names, never values.
-	// AppHost.Tests.Integration starts the AppHost and requests "/", but it tests the AppHost's wiring, so it doesn't opt in (owner
-	// decision 4bbec7f9). A follow-up moves that UI-facing test into UI.Tests.E2E. Both opt in with the one plain declaration the rule
-	// honours, so discovery logs nothing for the repo (#132).
+	// AppHost.Tests.Integration builds the AppHost's model but requests no page from the website: its subject is the AppHost's wiring, so
+	// it doesn't opt in (owner decision 4bbec7f9). Its GET / test now lives in UI.Tests.E2E (#137). Both opt in with the one plain
+	// declaration the rule honours, so discovery logs nothing for the repo (#132).
 	[Fact]
 	public void Repo_TestProjectsUsingTestEnv_AreTheOnesWhoseSubjectIsTheUi()
 	{
