@@ -180,6 +180,9 @@ const UNREVIEWED_MARKER = "<!-- pr-automerge:exhausted-unreviewed -->";
 // The comment PR Auto-Merge posts, once per PR, on a Dependabot PR whose
 // auto-merge isn't armed: a person reviews and merges that one.
 const DEPENDABOT_HOLD_MARKER = "<!-- pr-automerge:dependabot-hold -->";
+// The notice of a person's auto-merge this run turned off, one per head (#175).
+const DISARMED_MARKER = "<!-- pr-automerge:auto-merge-off";
+const disarmedMarker = (head) => `${DISARMED_MARKER} ${head} -->`;
 // When a comment this run posts is shown as created: after every default review time.
 const POSTED_AT = "2026-06-01T00:00:00Z";
 
@@ -434,6 +437,8 @@ async function evaluate(pr, events = [], options = {}) {
   const exhaustionPosts = [];
   // The Dependabot hold comments GITHUB_TOKEN posted.
   const holdPosts = [];
+  // The notices GITHUB_TOKEN posted on turning a person's auto-merge off (#175).
+  const disarmPosts = [];
   const deletedComments = [];
   // What a read shows once this run has acted: its own exhaustion comments.
   const withRunsOwnWrites = (snapshot) => {
@@ -504,6 +509,12 @@ async function evaluate(pr, events = [], options = {}) {
           order.push("hold");
           holdPosts.push(params);
           return { data: { id: 7000 + holdPosts.length - 1 } };
+        }
+        // The notice that this run turned a person's auto-merge off (#175).
+        if ((params.body ?? "").includes(DISARMED_MARKER)) {
+          order.push("disarm-notice");
+          disarmPosts.push(params);
+          return { data: { id: 3000 + disarmPosts.length - 1 } };
         }
         // The exhaustion record.
         if ((params.body ?? "").includes(EXHAUSTED_MARKER)) {
@@ -693,6 +704,10 @@ async function evaluate(pr, events = [], options = {}) {
       clientCall("token", methodNames.get(method) ?? "unknown paginate method");
       if (method === rest.pulls.listCommits) {
         assert.equal(params.pull_number, 7);
+        // An Error in place of the list is thrown by the read.
+        if (prCommits instanceof Error) {
+          throw prCommits;
+        }
         return prCommits;
       }
       if (method === rest.pulls.list) {
@@ -878,7 +893,7 @@ async function evaluate(pr, events = [], options = {}) {
     merges, updates, posted, logs, eventRequests, queries, patTokens, calls, graphqlRequests, rulesRequests, removedLabels,
     addedLabels, listRequests, runRequests, headRunRequests, asked, requests, order, exhaustionPosts, deletedComments,
     permissionRequests, commentRequests, addedLabelAt, holdPosts, context, createdIssues, issueComments, mutations,
-    changesLabelAdds, createdLabels, issueListRequests, closedIssues, duplicateComments, threadReads
+    changesLabelAdds, createdLabels, issueListRequests, closedIssues, duplicateComments, threadReads, disarmPosts
   };
 }
 
@@ -3133,9 +3148,10 @@ test("updates a BEHIND PR once a failed optional check's rerun passes", async ()
 test("still updates a PR with native auto-merge armed past a failed optional check", async () => {
   // GitHub merges it on its required checks alone, so the failure holds nothing.
   const headRef = checksOn(HEAD, requiredCheck("Build Solution"), requiredCheck("Coverage", { isRequired: false, conclusion: "FAILURE" }));
-  const pr = readyPr({ mergeStateStatus: "BEHIND", autoMergeRequest: { enabledAt: "now" }, claudeReviews: claudeReviewsOf(), headRef });
+  // release.yml's PR, which stays armed unreviewed (#175).
+  const pr = readyPr({ mergeStateStatus: "BEHIND", autoMergeRequest: { enabledAt: "now" }, claudeReviews: claudeReviewsOf(), headRef, headRefName: "docs/release-notes" });
 
-  assert.equal((await evaluate(pr)).updates.length, 1);
+  assert.equal((await evaluate(pr, [], { prCommits: BOT_DOCS_COMMITS })).updates.length, 1);
 });
 
 test("reads the head's checks from headRef, not the last commit listed", async () => {
@@ -3188,7 +3204,7 @@ test("warns, but doesn't fail, when update-branch fails otherwise", async () => 
 
 test("brings a PR with native auto-merge armed up to date without a review", async () => {
   const pr = readyPr({ mergeStateStatus: "BEHIND", autoMergeRequest: { enabledAt: "now" }, claudeReviews: claudeReviewsOf(), headRefName: "docs/release-notes" });
-  const { updates, merges } = await evaluate(pr);
+  const { updates, merges } = await evaluate(pr, [], { prCommits: BOT_DOCS_COMMITS });
 
   assert.equal(updates.length, 1);
   assert.deepEqual(merges, []);
@@ -3200,6 +3216,153 @@ test("leaves a PR with native auto-merge armed alone when it's up to date", asyn
   assert.deepEqual(updates, []);
   assert.deepEqual(merges, []);
   assert.ok(logs.some((line) => line.includes("auto-merge is already enabled")), logs.join("\n"));
+});
+
+// ── #175: a person's auto-merge waits for Claude's review of the head ────────
+// GitHub's native auto-merge merges once the required checks pass, and none of them is Claude's, so a PR a person armed
+// would merge with no Claude review of its head. While no Claude review covers the head, the run turns auto-merge off
+// with GITHUB_TOKEN, posts one notice per head, and judges the PR as any other, so it merges here once a review covers
+// its head. The bot docs PRs (release.yml's and backfill-blog-posts.yml's) and Dependabot's stay armed: the owner decides
+// those.
+
+const DISABLE_AUTO_MERGE = { name: "disablePullRequestAutoMerge", variables: { pullRequestId: PR_NODE_ID } };
+const disarms = ({ mutations }) => mutations.filter(({ name }) => name === DISABLE_AUTO_MERGE.name);
+// A PR a person armed, whose head only Copilot reviewed (Claude reviewed nothing, so nothing covers it).
+const personArmed = (overrides = {}) => readyPr({ autoMergeRequest: { enabledAt: "now" }, claudeReviews: claudeReviewsOf(), ...overrides });
+// release.yml's docs PR: its branch, and every commit github-actions[bot]'s but a merge from main.
+const BOT_DOCS_COMMITS = [
+  { sha: "bot1", parents: [{ sha: "base0" }], author: { login: "github-actions[bot]" } },
+  { sha: HEAD, parents: [{ sha: "bot1" }, { sha: "main2" }], author: { login: OWNER } }
+];
+const botDocsArmed = (overrides = {}) => personArmed({ headRefName: "docs/release-notes", ...overrides });
+
+test("#175: turns off a person's auto-merge while no Claude review covers the head, on a PR event, a workflow_run and a sweep", async () => {
+  for (const options of [{ prEvent: true }, {}, { push: true }]) {
+    const result = await evaluate(personArmed(), [], options);
+    const why = `${JSON.stringify(options)}\n${result.logs.join("\n")}`;
+
+    assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE], why);
+    assert.deepEqual(result.merges, [], why);
+    assert.ok(!result.logs.includes("Skipping PR #7: auto-merge is already enabled."), why);
+    assert.ok(result.logs.some((line) => line.startsWith("notice: PR #7: turned auto-merge off") && line.includes(`no Claude review covers ${HEAD}`)), why);
+    assert.equal(result.disarmPosts.length, 1, why);
+    assert.equal(result.disarmPosts[0].issue_number, 7, why);
+    assert.ok(result.disarmPosts[0].body.endsWith(disarmedMarker(HEAD)), result.disarmPosts[0].body);
+    assert.match(result.disarmPosts[0].body, /merges it once Claude's review covers its head/);
+    // GITHUB_TOKEN's call: the pull_request_target job holds no PAT (#83).
+    assert.ok(!patCallsOf(result).includes("graphql"), why);
+  }
+});
+
+test("#175: judges a PR it turned auto-merge off on as any other: Claude is called in for the head", async () => {
+  const { addedLabels, merges, order } = await evaluate(personArmed({ headRef: checksOn(HEAD, requiredCheck("Build Solution", { completedAt: "2026-01-01T00:00:00Z" })) }));
+
+  assert.deepEqual(addedLabels, LABEL_FOR_CLAUDE);
+  assert.deepEqual(merges, []);
+  assert.ok(order.indexOf(DISABLE_AUTO_MERGE.name) < order.indexOf("disarm-notice"), order.join(","));
+});
+
+test("#175: turns off a stalled person's auto-merge too, rather than merging the unreviewed head (#163)", async () => {
+  const minutes = (n) => new Date(Date.now() - n * 60 * 1000).toISOString();
+  const pr = personArmed({
+    autoMergeRequest: { enabledAt: minutes(10) },
+    headRef: checksOn(HEAD, requiredCheck("Hook tests", { completedAt: minutes(9) }))
+  });
+  const result = await evaluate(pr);
+
+  assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE]);
+  assert.deepEqual(result.merges, []);
+  assert.ok(!result.logs.some((line) => line.includes("GitHub hasn't merged it, though it's CLEAN")), result.logs.join("\n"));
+});
+
+test("#175: turns auto-merge off on a later head no review covers, though Claude reviewed an earlier one", async () => {
+  const result = await evaluate(personArmed({ claudeReviews: claudeReviewsOf("one") }));
+
+  assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE]);
+});
+
+test("#175: turns auto-merge off when the merge check can't tell whether a review covers the head", async () => {
+  // The head isn't in the graph, so reading it throws: no cover, and the turn-off fails closed.
+  const result = await evaluate(personArmed({ headRefOid: "gone", headRef: checksOn("gone", requiredCheck("Build Solution")) }));
+
+  assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE], result.logs.join("\n"));
+  assert.deepEqual(result.merges, []);
+});
+
+test("#175: leaves auto-merge on when a Claude review covers the head: of the head, or under a clean merge from main", async () => {
+  const ofHead = await evaluate(personArmed({ claudeReviews: claudeReviewsOf(HEAD) }));
+  assert.deepEqual(disarms(ofHead), [], ofHead.logs.join("\n"));
+  assert.ok(ofHead.logs.includes("Skipping PR #7: auto-merge is already enabled."), ofHead.logs.join("\n"));
+
+  // graph()'s merge1: a clean merge of main1 onto rev, which Claude reviewed.
+  const underMerge = await evaluate(personArmed({ headRefOid: "merge1", headRef: checksOn("merge1", requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf("rev") }));
+  assert.deepEqual(disarms(underMerge), [], underMerge.logs.join("\n"));
+});
+
+test("#175: leaves the bot docs PRs and Dependabot's armed, unreviewed as they are", async () => {
+  const docs = await evaluate(botDocsArmed(), [], { prCommits: BOT_DOCS_COMMITS });
+  assert.deepEqual(disarms(docs), [], docs.logs.join("\n"));
+  assert.ok(docs.logs.includes("Skipping PR #7: auto-merge is already enabled."), docs.logs.join("\n"));
+  for (const branch of ["docs/backfill-blog-posts"]) {
+    const backfill = await evaluate(botDocsArmed({ headRefName: branch }), [], { prCommits: BOT_DOCS_COMMITS });
+    assert.deepEqual(disarms(backfill), [], branch);
+  }
+  // The branch is read from the PR, so the query asks for it.
+  assert.ok(docs.queries.some((query) => /\bheadRefName\b/.test(query)), docs.queries.join("\n"));
+
+  const dependabot = await evaluate(personArmed({ author: { login: "dependabot" } }), [], { prCommits: DEPENDABOT_COMMITS });
+  assert.deepEqual(disarms(dependabot), [], dependabot.logs.join("\n"));
+});
+
+test("#175: turns auto-merge off on a bot docs branch that a person's commit is on, or that has no commits listed", async () => {
+  const personsCommit = [...BOT_DOCS_COMMITS, { sha: "p1", parents: [{ sha: "bot1" }], author: { login: OWNER } }];
+  for (const [name, prCommits] of Object.entries({ "a person's commit": personsCommit, "no commits": [] })) {
+    const result = await evaluate(botDocsArmed(), [], { prCommits });
+    assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE], name);
+  }
+  // A commit list that can't be read isn't a bot's: the turn-off fails closed.
+  const unread = await evaluate(botDocsArmed(), [], { prCommits: new Error("Server error") });
+  assert.deepEqual(disarms(unread), [DISABLE_AUTO_MERGE], unread.logs.join("\n"));
+  // Another branch under docs/ is a person's.
+  const other = await evaluate(botDocsArmed({ headRefName: "docs/release-notes-2" }), [], { prCommits: BOT_DOCS_COMMITS });
+  assert.deepEqual(disarms(other), [DISABLE_AUTO_MERGE]);
+});
+
+test("#175: posts the notice once per head, however often a person arms the PR again", async () => {
+  const comments = commentsOf(commentBy(ACTIONS, 60, `**PR Auto-Merge turned auto-merge off.**\n\n${disarmedMarker(HEAD)}`));
+  const again = await evaluate(personArmed({ comments }));
+  assert.deepEqual(disarms(again), [DISABLE_AUTO_MERGE]);
+  assert.deepEqual(again.disarmPosts, []);
+
+  // Another login's comment with the marker, or one of an earlier head, isn't this run's notice.
+  for (const node of [commentBy("someone", 60, disarmedMarker(HEAD)), commentBy(ACTIONS, 60, disarmedMarker("older"))]) {
+    assert.equal((await evaluate(personArmed({ comments: commentsOf(node) }))).disarmPosts.length, 1, node.body);
+  }
+});
+
+test("#175: a failed turn-off is a warning, posts no notice and merges nothing, and the PR is still judged: Claude is called in", async () => {
+  const mutationErrors = { [DISABLE_AUTO_MERGE.name]: new Error("Resource not accessible by integration") };
+  const headRef = checksOn(HEAD, requiredCheck("Build Solution", { completedAt: "2026-01-01T00:00:00Z" }));
+  for (const options of [{ prEvent: true, mutationErrors }, { mutationErrors }]) {
+    const result = await evaluate(personArmed({ headRef }), [], options);
+    const why = result.logs.join("\n");
+
+    assert.ok(result.logs.some((line) => line.startsWith("warning: ") && line.includes("Couldn't turn off PR #7's auto-merge") && line.includes("Resource not accessible")), why);
+    assert.ok(!result.logs.some((line) => line.includes("turned auto-merge off")), why);
+    assert.deepEqual(result.disarmPosts, [], why);
+    assert.deepEqual(result.merges, [], why);
+    assert.ok(!result.logs.some((line) => line.startsWith("failed: ")), why);
+    assert.ok(!result.logs.includes("Skipping PR #7: auto-merge is already enabled."), why);
+    // The PAT's add, left to merge-when-ready on a PR event (#83).
+    assert.deepEqual(result.addedLabels, options.prEvent ? [] : LABEL_FOR_CLAUDE, why);
+  }
+});
+
+test("#175: runs judge-pr-event, which holds no PAT, on auto_merge_enabled, and no job on auto_merge_disabled", () => {
+  assert.ok(triggerTypes().includes("auto_merge_enabled"), triggerTypes().join(","));
+  // Its own turn-off sends auto_merge_disabled, which starts nothing, so the run can't loop on its own event.
+  assert.ok(!triggerTypes().includes("auto_merge_disabled"), triggerTypes().join(","));
+  assert.deepEqual(jobsFor({ action: "auto_merge_enabled" }), ["judge-pr-event"]);
 });
 
 // Dependabot's PR, armed by dependabot-auto-merge.yml.
@@ -5444,7 +5607,8 @@ test("leaves a stalled armed PR to GitHub when it isn't CLEAN and MERGEABLE, or 
 });
 
 test("holds a stalled armed PR to the merge's conditions: a review of the head, and no unresolved thread (#163)", async () => {
-  const unreviewed = await evaluate(armedPr({ claudeReviews: claudeReviewsOf() }));
+  // release.yml's PR, which stays armed unreviewed (#175).
+  const unreviewed = await evaluate(armedPr({ claudeReviews: claudeReviewsOf() }), [], { prCommits: BOT_DOCS_COMMITS });
   assert.deepEqual(unreviewed.merges, []);
   assert.ok(unreviewed.logs.some((line) => line.startsWith(STALL_NOTICE)), unreviewed.logs.join("\n"));
   assert.ok(unreviewed.logs.some((line) => line.includes(`no Claude review of ${HEAD}`)), unreviewed.logs.join("\n"));

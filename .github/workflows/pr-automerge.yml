@@ -133,7 +133,7 @@ name: PR Auto-Merge
 # merge to main (a release-blog PR's included) leaves the other open PRs
 # BEHIND. A PR that is otherwise ready (checks green, its head reviewed, and
 # either its threads resolved or the review loop exhausted), or that
-# has native auto-merge armed and green checks, is
+# has native auto-merge armed (and kept on, below) and green checks, is
 # brought up to date here: update-branch
 # pinned to its head, with RELEASE_PR_PAT, since a GITHUB_TOKEN push starts no
 # CI. Only ready PRs: an update reruns all of CI, and a PR still waiting on a
@@ -147,6 +147,20 @@ name: PR Auto-Merge
 # merges it, and nothing else. The comment waits until Dependabot Auto-Merge's
 # runs for the head have finished, so a PR it is about to arm gets none, and
 # it is deleted once the PR is seen armed, so a later disarm holds it again.
+#
+# GitHub's native auto-merge merges on the required checks alone, and none is
+# Claude's, so a PR a person arms would merge with no Claude review of its
+# head. While no Claude review covers the head, this run turns auto-merge off
+# (disablePullRequestAutoMerge, with GITHUB_TOKEN: either job, no PAT, #83),
+# on auto_merge_enabled and on every other run that judges the PR, a push
+# after arming included, and posts one notice per head, marked
+# <!-- pr-automerge:auto-merge-off -->. The PR is then judged as any other and
+# merges here once a review covers its head (#175). The docs PRs release.yml
+# and backfill-blog-posts.yml arm (their branch, every commit but a merge
+# github-actions[bot]'s) and Dependabot's stay armed: the owner leaves those
+# to GitHub. The turn-off's auto_merge_disabled starts no run, so the run
+# never answers itself; a person who arms the PR again starts one run, which
+# turns it off again and posts nothing more.
 #
 # zizmor flags pull_request_target and workflow_run as dangerous because they
 # run with write access on PR events. That is safe here: neither path checks
@@ -163,8 +177,12 @@ name: PR Auto-Merge
   pull_request_target:
     # labeled: an add of review:claude can restart an exhausted or capped
     # review loop, or come on top of one that is, which takes it off again
-    # (judge-pr-event's if: lets no other label in).
-    types: [opened, ready_for_review, reopened, edited, synchronize, labeled]
+    # (judge-pr-event's if: lets no other label in). auto_merge_enabled: a
+    # person's auto-merge on a head no Claude review covers is turned off at
+    # once (#175). That takes no PAT, so judge-pr-event makes it, and its run
+    # starts no workflow: a call it leaves to the PAT waits for a sweep. The
+    # turn-off's own auto_merge_disabled isn't listed, so it starts nothing.
+    types: [opened, ready_for_review, reopened, edited, synchronize, labeled, auto_merge_enabled]
     branches: [main]
   # GitHub sends no check_suite events for suites created by Actions, and
   # every required check comes from one of these workflows, so their
@@ -214,7 +232,9 @@ permissions: {}
 # workflow_run list above (PR Title on opened, edited, synchronize, reopened
 # and ready_for_review, Claude Review on labeled), whose completion runs
 # merge-when-ready for the PR's head (PrAutomergeTriggersTests checks it),
-# and the sweeps cover the rest. merge-when-ready takes every other event and
+# and the sweeps cover the rest. auto_merge_enabled starts none: its run
+# turns a person's auto-merge off, which needs no PAT, so it belongs here,
+# on the event, rather than waiting for merge-when-ready's next run. merge-when-ready takes every other event and
 # holds RELEASE_PR_PAT in release. Neither job's if: lets the other's events in.
 # The split keeps the PAT out of pull_request_target runs only. merge-when-ready
 # still reads what a PR's author controls (title, body, labels, branch name,
@@ -462,6 +482,7 @@ jobs:
                        isCrossRepository
                        baseRefName
                        headRefOid
+                       headRefName
                        mergeable
                        mergeStateStatus
                        author { login }
@@ -2268,6 +2289,92 @@ jobs:
               }
             }
 
+            // The docs PRs release.yml and backfill-blog-posts.yml open and arm
+            // for auto-merge: one of their branches, every commit on it
+            // github-actions[bot]'s (as both workflows commit) but a merge,
+            // which bringUpToDate makes. The owner leaves those to GitHub (#175).
+            const BOT_DOCS_BRANCHES = ["docs/release-notes", "docs/backfill-blog-posts"];
+            const BOT_DOCS_COMMIT_AUTHOR = "github-actions[bot]";
+            async function isBotDocsPr(pullNumber, pr) {
+              if (!BOT_DOCS_BRANCHES.includes(pr.headRefName)) {
+                return false;
+              }
+              const commits = await github.paginate(github.rest.pulls.listCommits, {
+                owner,
+                repo,
+                pull_number: pullNumber,
+                per_page: 100
+              });
+              return commits.length > 0 && commits.every((commit) => {
+                return (commit.parents?.length ?? 0) > 1 || commit.author?.login === BOT_DOCS_COMMIT_AUTHOR;
+              });
+            }
+
+            // GitHub's native auto-merge merges a PR once its required checks
+            // pass, and none of them is Claude's, so a PR a person armed would
+            // merge with no Claude review of its head (#175). While no Claude
+            // review covers the head (reviewCovering), this turns auto-merge
+            // off with GITHUB_TOKEN, in either job, and posts one notice per
+            // head; the caller then judges the PR as any other, so it merges
+            // here once a review covers its head. The bot docs PRs stay armed
+            // (isBotDocsPr), as Dependabot's do (the caller's). Returns whether
+            // auto-merge stays on for the caller's judging: false when this
+            // turned it off, or tried and failed (a warning; the PR is still
+            // judged as any other, so Claude is called in, and the next run
+            // tries again). A merge check or a commit read that fails counts
+            // as no cover and no bot PR: the turn-off fails closed.
+            // The turn-off sends auto_merge_disabled, which starts no run, so
+            // this never answers its own event; a person who arms the PR again
+            // starts one run, which turns it off again with no second notice.
+            async function disarmUnreviewedAutoMerge(pullNumber, pr) {
+              const head = pr.headRefOid;
+              const covering = await reviewCovering(head, reviewState(pr).reviewedCommits, pr.baseRefName).catch(() => null);
+              if (covering || (await isBotDocsPr(pullNumber, pr).catch(() => false))) {
+                return true;
+              }
+              try {
+                await github.graphql(
+                  `mutation DisableAutoMerge($pullRequestId: ID!) {
+                     disablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId }) {
+                       clientMutationId
+                     }
+                   }`,
+                  { pullRequestId: pr.id }
+                );
+              } catch (error) {
+                if (sweeping && endsRun(error)) {
+                  throw error;
+                }
+                core.warning(`Couldn't turn off PR #${pullNumber}'s auto-merge, though no Claude review covers ${head}: ${error.message}`);
+                return false;
+              }
+              core.notice(
+                `PR #${pullNumber}: turned auto-merge off, as no Claude review covers ${head} (#175). ` +
+                "It merges here once one does."
+              );
+              const marker = `<!-- pr-automerge:auto-merge-off ${head} -->`;
+              const posted = pr.comments.nodes.some((comment) => {
+                return comment.author?.login === "github-actions" && (comment.body ?? "").includes(marker);
+              });
+              if (!posted) {
+                try {
+                  await github.rest.issues.createComment({
+                    owner,
+                    repo,
+                    issue_number: pullNumber,
+                    body:
+                      "**PR Auto-Merge turned auto-merge off.** No Claude review covers the head " +
+                      `\`${head.slice(0, 7)}\`, and only Claude's review of the head lets a PR merge. ` +
+                      "PR Auto-Merge merges it once Claude's review covers its head, so there's no need to " +
+                      `arm auto-merge again: until then it's turned off each time.\n\n${marker}`
+                  });
+                } catch (error) {
+                  core.warning(`Couldn't post the auto-merge notice on PR #${pullNumber}: ${error.message}`);
+                }
+              }
+              return false;
+            }
+
             // labelTried: the outcome of the run's earlier attempt to take
             // review:claude off (labelRemoved), so a re-judge makes no second.
             async function mergeIfReady(pullNumber, { labelTried = null } = {}) {
@@ -2322,11 +2429,21 @@ jobs:
                 await setChangesLabel(pullNumber, pr, false);
               }
 
+              // A person's auto-merge on a head no Claude review covers is
+              // turned off first (#175), and the PR judged below as any other.
+              if (pr.autoMergeRequest && !DEPENDABOT_PR_AUTHORS.includes(pr.author?.login)) {
+                if (!(await disarmUnreviewedAutoMerge(pullNumber, pr))) {
+                  pr = { ...pr, autoMergeRequest: null };
+                }
+              }
+
               // release.yml and backfill-blog-posts.yml turn on auto-merge for
               // their own docs PRs, and dependabot-auto-merge.yml for
               // Dependabot's; GitHub merges those, so leave them alone, unless
               // GitHub's merge has stalled (below). But GitHub never brings one
               // up to date, so do that once its checks pass: it needs no review.
+              // A person's auto-merge stays on only over a head a Claude review
+              // covers (above).
               if (pr.autoMergeRequest) {
                 if (DEPENDABOT_PR_AUTHORS.includes(pr.author?.login)) {
                   await takeDownHold(pullNumber, pr);

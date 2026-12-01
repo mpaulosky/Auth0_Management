@@ -105,7 +105,10 @@ public class PrAutomergeTriggersTests
 
 	// #83: the pull_request_target job holds no PAT, so it leaves each call the PAT makes to merge-when-ready's next run. For a PR event
 	// to lead to the same merge, update or review request as before, each type it runs on must start a workflow on the workflow_run list
-	// on the same PR, whose completion runs merge-when-ready for the PR's head.
+	// on the same PR, whose completion runs merge-when-ready for the PR's head. auto_merge_enabled alone starts none (#175): its run's
+	// job, turning a person's auto-merge off on a head no Claude review covers, takes no PAT, and a PAT call it leaves waits for a sweep.
+	static readonly string[] UnfollowedTypes = ["auto_merge_enabled"];
+
 	[Fact]
 	public void PullRequestTargetTypes_EachStartAWorkflowOnTheWorkflowRunList()
 	{
@@ -116,7 +119,7 @@ public class PrAutomergeTriggersTests
 
 		Assert.NotEmpty(types);
 		var unfollowed = types.Where(type => !workflows.Any(pair => listed.Contains(DisplayName(pair.Key, pair.Value)) && RunsOnPullRequestIntoMain(pair.Value, type)));
-		Assert.Empty(unfollowed);
+		Assert.Equal(UnfollowedTypes, unfollowed);
 	}
 
 	[Theory]
