@@ -383,8 +383,17 @@ jobs:
       - name: Run ruff
         run: python -m ruff check --isolated --no-cache --select F,B --target-version py312 -- .github/scripts
 
+      # Interim, until #6 removes this job: once every suite is ported to xUnit (#5 ported the last), pytest collects
+      # nothing and exits 5, which passes here and nowhere else. Any other failure still fails the step.
       - name: Run pytest
-        run: python -m pytest .github/scripts/tests
+        run: |
+          status=0
+          python -m pytest .github/scripts/tests || status=$?
+          if [[ $status -eq 5 ]]; then
+            echo "No Python tests are left in .github/scripts/tests: they're all ported to xUnit."
+            exit 0
+          fi
+          exit "$status"
 
   # Tests for .github/hooks/pre-commit and .github/hooks/pre-push (its guards
   # and step runner) with fake steps, for the steps in .github/hooks/pre-push.d/
