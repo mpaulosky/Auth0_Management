@@ -509,6 +509,26 @@ public sealed class DiscoverTestsTests : IDisposable
 		Assert.StartsWith($"XmlException: {Path.GetFullPath(Path.Join(PyPath.Resolve(tmp), file))} isn't XML: ", stderr.ToString(), StringComparison.Ordinal);
 	}
 
+	// Claude's at c5df156: a file the walk reads itself fails discovery even when a file read before it imports it by a plain path, so the
+	// result doesn't hang on the order the walk reaches files in. importer imports file, which isn't XML.
+	[Theory]
+	[InlineData("tests/App.Tests/App.Tests.csproj.user", "../Directory.Build.targets", "tests/Directory.Build.targets")]
+	[InlineData("tests/App.Tests/App.Tests.csproj.user", "../Directory.Build.props", "tests/Directory.Build.props")]
+	[InlineData("tests/Directory.Build.props", "../Directory.Packages.props", "Directory.Packages.props")]
+	public void Run_WalkedFileThatIsntXmlImportedFirst_FailsNamingIt(string importer, string import, string file)
+	{
+		AppCsproj(tmp, $"<PropertyGroup>{UsesTestEnv}</PropertyGroup>");
+		WriteFile(Path.Join(tmp, importer), $"<Project>\n  <Import Project=\"{import}\" />\n</Project>\n");
+		WriteFile(Path.Join(tmp, file), "<Project>");
+		StringWriter stdout = new(), stderr = new();
+
+		var code = Script.Run((output, errors) => DiscoverTests.Run(["--root", tmp, "--list"], output, errors), stdout, stderr);
+
+		Assert.Equal(1, code);
+		Assert.Equal("", stdout.ToString());
+		Assert.StartsWith($"XmlException: {Path.GetFullPath(Path.Join(PyPath.Resolve(tmp), file))} isn't XML: ", stderr.ToString(), StringComparison.Ordinal);
+	}
+
 	// Mal's at 845a374, through an Import: a file a props imports by a plain path is held to the same Sdk rule.
 	[Fact]
 	public void UsesTestEnv_SdkInAFileAPropsImports_IsFalseAndWarns()
