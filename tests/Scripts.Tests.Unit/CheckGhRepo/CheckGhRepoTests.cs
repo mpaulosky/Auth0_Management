@@ -125,15 +125,19 @@ public abstract partial class CheckGhRepoFixture : IDisposable
 	protected static byte[] NulScript(byte[] tail) =>
 		[.. B("#!/usr/bin/env bash\n" + R("# padding ", 12) + "\necho start\0\n"), .. tail];
 
-	// A shfmt on PATH-free terms: a script at tmp/bin/shfmt with the given body.
-	protected string FakeShfmt(string body)
+	// A shfmt on PATH-free terms: tmp/bin/shfmt, running the given body.
+	protected string FakeShfmt(string body) => LinkFakeShfmt(Path.Join(tmp, "bin", "shfmt"), body);
+
+	// A fake shfmt at path that runs body: a link to the checked-in FakeShfmt/shfmt, which sources body from path + ".sh". Writing an
+	// executable and running it would race: a process forked for a parallel test, in the window before its exec, holds the write
+	// handle the write had open, and running the file then fails with ETXTBSY ("Text file busy"). The test host writes only the .sh,
+	// which is read rather than run, and never opens the file it runs for writing.
+	protected static string LinkFakeShfmt(string path, string body)
 	{
-		var fake = Write(Path.Join(tmp, "bin", "shfmt"), "#!/bin/sh\n" + body);
 		Assert.SkipWhen(OperatingSystem.IsWindows(), "a fake shfmt is a sh script");
-		if (!OperatingSystem.IsWindows())
-			File.SetUnixFileMode(fake, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead
-				| UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
-		return fake;
+		Write(path + ".sh", body);
+		File.CreateSymbolicLink(path, Repo.Path("tests", "Scripts.Tests.Unit", "CheckGhRepo", "FakeShfmt", "shfmt"));
+		return path;
 	}
 
 	// The full path of tool on PATH, as command -v finds it.

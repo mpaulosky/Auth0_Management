@@ -193,10 +193,7 @@ public sealed partial class CheckGhRepoTests
 	public void Main_ShfmtNotAWorkingV3Release_Fails(string script)
 	{
 		MakeRepo(tmp, new() { ["scripts/x.sh"] = ToldScript });
-		var fake = Write(Path.Join(tmp, "shfmt"), script);
-		Assert.SkipWhen(OperatingSystem.IsWindows(), "a fake shfmt is a sh script");
-		if (!OperatingSystem.IsWindows())
-			File.SetUnixFileMode(fake, (UnixFileMode)0b111_101_101);
+		var fake = LinkFakeShfmt(Path.Join(tmp, "shfmt"), script);
 
 		var (code, _, stderr) = Run(new GhRepoChecker { Shfmt = fake }, "--repo", tmp);
 
