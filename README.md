@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.49](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.49) | 2026-12-01 | chore(config-pins): Make accidental pin rewrites fail loudly, and use a reserved lookalike host (#123) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-145-chore-config-pins-make-accidental-pin-rewrites-fail-loudly-and-use-a-reserved-lookalike-host-123.md) |
 | [v0.0.48](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.48) | 2026-12-01 | fix(pr-automerge): Hold an exhausted loop's merge of a head no review covers | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-142-fix-pr-automerge-hold-an-exhausted-loop-s-merge-of-a-head-no-review-covers.md) |
 | [v0.0.47](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.47) | 2026-12-01 | fix(pr-automerge): Take review:claude off at Claude's 3rd round on a PR or a clean review of the head | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-122-fix-pr-automerge-take-review-claude-off-at-claude-s-3rd-round-on-a-pr-or-a-clean-review-of-the-head.md) |
 | [v0.0.46](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.46) | 2026-12-01 | test(e2e): Move the AppHost's GET / test into UI.Tests.E2E (#137) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-139-test-e2e-move-the-apphost-s-get-test-into-ui-tests-e2e-137.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.42](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.42) | 2026-12-01 | fix(ci): Load TEST_ENV only for test projects that opt in (#118) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-127-fix-ci-load-test-env-only-for-test-projects-that-opt-in-118.md) |
 | [v0.0.41](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.41) | 2026-11-30 | fix(ci): Fail the config pin whose git grep fails, and exit 2 (#94) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-126-fix-ci-fail-the-config-pin-whose-git-grep-fails-and-exit-2-94.md) |
 | [v0.0.40](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.40) | 2026-11-30 | fix(ci): Stop expose-dnx.test.sh without a scratch directory, before it can delete its folder | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-106-fix-ci-stop-expose-dnx-test-sh-without-a-scratch-directory-before-it-can-delete-its-folder.md) |
-| [v0.0.39](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.39) | 2026-11-30 | fix: Skip the front matter when check-blog-posts.sh reads a post's links | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-120-fix-skip-the-front-matter-when-check-blog-posts-sh-reads-a-post-s-links.md) |
 
 <!-- RELEASES_END -->
 
