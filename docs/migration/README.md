@@ -9,6 +9,7 @@ The columns, tab-separated:
 2. The xUnit class, with its namespace.
 3. The xUnit method.
 4. For a Theory, the row's arguments, comma-separated. Empty for a Fact.
+5. Only where the port changed the case's input: a note saying how. A row without one has four columns.
 
 A case that was dropped has `DROPPED` in the class column and its reason in the method column.
 
