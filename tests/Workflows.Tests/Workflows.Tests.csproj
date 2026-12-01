@@ -6,6 +6,7 @@
 	     coverage leaves out. Linux and macOS only: the steps need bash, and some need python3, jq, shfmt or git. -->
 
 	<ItemGroup>
+		<PackageReference Include="JsonSchema.Net" />
 		<PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
 		<!-- The report-trx option, the platform's TRX report, for running these suites by hand, for example to name a
 		     flaky test. The hook and CI write xunit's own TRX with the report-xunit-trx option. (XML comments cannot
