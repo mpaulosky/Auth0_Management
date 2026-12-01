@@ -274,7 +274,26 @@ public sealed class DiscoverTestsTests : IDisposable
 
 	const string ResponseFile = "there's a Directory.Build.rsp, whose switches MSBuild reads";
 
-	const string NamedInObj = "UsesTestEnv is named in a file the SDK imports from obj/";
+	const string TrackedInObj = "git tracks this file in the project's obj/";
+
+	const string OptOutSdkProject = "<Project Sdk=\"OptOut.Sdk/1.0.0\">\n  <PropertyGroup><X>1</X></PropertyGroup>\n</Project>\n";
+
+	const string OptOutSdk = "the Sdk \"OptOut.Sdk/1.0.0\" isn't one the .NET SDK ships";
+
+	// Runs git in folder with no GIT_ variable from the test's own environment (a hook's GIT_DIR would point it at this repo).
+	static void Git(string folder, params string[] args)
+	{
+		var start = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = folder, RedirectStandardOutput = true, RedirectStandardError = true };
+		foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("GIT_", StringComparison.Ordinal)).ToList())
+			start.Environment.Remove(name);
+		foreach (var arg in args)
+			start.ArgumentList.Add(arg);
+		using var git = System.Diagnostics.Process.Start(start)!;
+		var err = git.StandardError.ReadToEndAsync();
+		git.StandardOutput.ReadToEnd();
+		git.WaitForExit();
+		Assert.True(git.ExitCode == 0, $"git {string.Join(' ', args)}: {err.Result}");
+	}
 
 	[Fact]
 	public void UsesTestEnv_ProjectSettingNothing_IsFalse()
@@ -359,28 +378,16 @@ public sealed class DiscoverTestsTests : IDisposable
 			"tests/App.Tests/Directory.Build.rsp", ResponseFile)]
 	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "Directory.Build.rsp", "-p:Uses\"Test\"Env=false\n", "Directory.Build.rsp", ResponseFile)]
 	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/Directory.Build.rsp", "@more.rsp\n", "tests/Directory.Build.rsp", ResponseFile)]
-	// The SDK imports obj/<project file>.*.props before the project's body and .*.targets after it (MSBuildProjectExtensionsPath).
-	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/obj/App.Tests.csproj.optout.targets", OptOut,
-			"tests/App.Tests/obj/App.Tests.csproj.optout.targets", NamedInObj)]
-	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/obj/App.Tests.csproj.optout.props", OptOut,
-			"tests/App.Tests/obj/App.Tests.csproj.optout.props", NamedInObj)]
-	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/obj/App.Tests.csproj.x.targets",
-			"<Project><Target Name=\"T\" Condition=\"'$(usestestenv)' != ''\" /></Project>", "tests/App.Tests/obj/App.Tests.csproj.x.targets", NamedInObj)]
-	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/obj/App.Tests.csproj.nuget.g.targets",
-			"<Project>\n  <Import Project=\"../../Evil.targets\" />\n</Project>\n", "tests/App.Tests/obj/App.Tests.csproj.nuget.g.targets",
-			"can't follow the Import of \"../../Evil.targets\"")]
-	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/obj/App.Tests.csproj.nuget.g.props",
-			"<Project>\n  <Import Project=\"$(NuGetPackageRoot)../../Evil.props\" />\n</Project>\n", "tests/App.Tests/obj/App.Tests.csproj.nuget.g.props",
-			"can't follow the Import of \"$(NuGetPackageRoot)../../Evil.props\"")]
-	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/obj/App.Tests.csproj.x.props",
-			"<Project>\n  <Import Sdk=\"OptOut.Sdk\" Project=\"$(NuGetPackageRoot)Sdk.props\" />\n</Project>\n", "tests/App.Tests/obj/App.Tests.csproj.x.props",
-			"can't follow the Import of \"$(NuGetPackageRoot)Sdk.props\"")]
 	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup><Sdk Name=\"OptOut.Sdk\" Version=\"1.0.0\" />", "", "",
 			"tests/App.Tests/App.Tests.csproj", "there's an Sdk element")]
 	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/Directory.Build.props",
 			"<Project>\n  <Sdk Name=\"OptOut.Sdk\" Version=\"1.0.0\" />\n</Project>\n", "tests/Directory.Build.props", "there's an Sdk element")]
-	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/obj/App.Tests.csproj.x.targets",
-			"<Project>\n  <Sdk Name=\"OptOut.Sdk\" Version=\"1.0.0\" />\n</Project>\n", "tests/App.Tests/obj/App.Tests.csproj.x.targets", "there's an Sdk element")]
+	// Mal's at 845a374 (449d1ef6): a Project Sdk attribute outside the .NET SDK's own, in any file discovery reads, not only the .csproj.
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/Directory.Build.props", OptOutSdkProject, "tests/Directory.Build.props", OptOutSdk)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "Directory.Build.targets", OptOutSdkProject, "Directory.Build.targets", OptOutSdk)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "Directory.Packages.props", OptOutSdkProject, "Directory.Packages.props", OptOutSdk)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/App.Tests.csproj.user", OptOutSdkProject,
+			"tests/App.Tests/App.Tests.csproj.user", OptOutSdk)]
 	public void UsesTestEnv_AnyOtherForm_IsFalseAndWarns(string inner, string otherFile, string otherText, string warnedFile, string reason)
 	{
 		AppCsproj(tmp, inner);
@@ -421,8 +428,10 @@ public sealed class DiscoverTestsTests : IDisposable
 				$"<Project>\n  <Import Project=\"$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))\" />\n"
 				+ "  <PropertyGroup Condition=\"'$(UsesTestEnv)' == 'true'\"><Live>yes</Live></PropertyGroup>\n</Project>\n");
 		WriteFile(Path.Join(tmp, "tests", "App.Tests", "App.Tests.csproj.user"), "<Project>\n  <PropertyGroup><X>1</X></PropertyGroup>\n</Project>\n");
-		// What a restore writes to obj/: NuGet's own props and targets, importing only packages under $(NuGetPackageRoot), and files the SDK
-		// doesn't import (another project's, one in a subfolder, and the restore's JSON).
+		// What a restore writes to obj/, which git doesn't track: NuGet's own props and targets, and other files, even ones that would set
+		// UsesTestEnv. The repo's other files are tracked.
+		Git(tmp, "init", "-q");
+		Git(tmp, "add", "-A");
 		var obj = Path.Join(tmp, "tests", "App.Tests", "obj");
 		WriteFile(Path.Join(obj, "App.Tests.csproj.nuget.g.props"),
 				"<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n<Project ToolsVersion=\"14.0\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">\n"
@@ -433,12 +442,65 @@ public sealed class DiscoverTestsTests : IDisposable
 		WriteFile(Path.Join(obj, "App.Tests.csproj.nuget.g.targets"),
 				"<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n<Project>\n  <ImportGroup Condition=\" '$(ExcludeRestorePackageImports)' != 'true' \">\n"
 				+ "    <Import Project=\"$(NuGetPackageRoot)microsoft.playwright/1.64.1/buildTransitive/Microsoft.Playwright.targets\" />\n  </ImportGroup>\n</Project>\n");
-		WriteFile(Path.Join(obj, "Other.Tests.csproj.optout.targets"), OptOut);
+		WriteFile(Path.Join(obj, "App.Tests.csproj.optout.targets"), OptOut);
 		WriteFile(Path.Join(obj, "Debug", "App.Tests.csproj.optout.targets"), OptOut);
 		WriteFile(Path.Join(obj, "App.Tests.csproj.nuget.dgspec.json"), "{\"UsesTestEnv\": false}");
 		WriteFile(Path.Join(tmp, "tests", "App.Tests", "Directory.Build.rsp.bak"), "-p:UsesTestEnv=false\n");
 
 		Assert.Equal((true, ""), AppUsesTestEnv(tmp));
+	}
+
+	// River's at 845a374 (0cdbba76): reading obj/'s files for what they import missed a .csproj redefining $(NuGetPackageRoot), and an
+	// Import of $(NuGetPackageRoot)$(X). The rule is closed instead: any file git tracks anywhere in the project's obj/ makes it false,
+	// whatever it holds, as a restore writes nothing git tracks there.
+	[Theory]
+	[InlineData("", "obj/App.Tests.csproj.nuget.g.targets", "<Project>\n  <Import Project=\"$(NuGetPackageRoot)$(X)\" />\n</Project>\n")]
+	[InlineData("<PropertyGroup><NuGetPackageRoot>../../</NuGetPackageRoot></PropertyGroup>", "obj/App.Tests.csproj.nuget.g.targets",
+			"<Project>\n  <Import Project=\"$(NuGetPackageRoot)ev/x.targets\" Condition=\"Exists('$(NuGetPackageRoot)ev/x.targets')\" />\n</Project>\n")]
+	[InlineData("", "obj/App.Tests.csproj.optout.targets", OptOut)]
+	[InlineData("", "obj/App.Tests.csproj.optout.props", OptOut)]
+	[InlineData("", "obj/Debug/App.Tests.csproj.optout.targets", OptOut)]
+	[InlineData("", "obj/project.assets.json", "{}")]
+	public void UsesTestEnv_FileGitTracksInObj_IsFalseAndWarns(string extra, string file, string text)
+	{
+		AppCsproj(tmp, $"<PropertyGroup>{UsesTestEnv}</PropertyGroup>{extra}");
+		var path = Path.Join(tmp, "tests", "App.Tests", file);
+		WriteFile(path, text);
+		WriteFile(Path.Join(tmp, "tests", "App.Tests", "obj", "App.Tests.csproj.nuget.g.props"), "<Project />\n");
+		Git(tmp, "init", "-q");
+		Git(tmp, "add", "-f", path);
+
+		var (uses, log) = AppUsesTestEnv(tmp);
+
+		Assert.False(uses);
+		Assert.Equal(Warning(tmp, $"tests/App.Tests/{file}", TrackedInObj), log);
+	}
+
+	// An obj/ discovery can't ask git about, outside a repo or with git failing, makes it false too. An obj/ that doesn't exist needs no git.
+	[Fact]
+	public void UsesTestEnv_ObjOutsideAGitRepo_IsFalseAndWarns()
+	{
+		AppCsproj(tmp, $"<PropertyGroup>{UsesTestEnv}</PropertyGroup>");
+		WriteFile(Path.Join(tmp, "tests", "App.Tests", "obj", "App.Tests.csproj.nuget.g.props"), "<Project />\n");
+
+		var (uses, log) = AppUsesTestEnv(tmp);
+
+		Assert.False(uses);
+		Assert.Equal(Warning(tmp, "tests/App.Tests/obj", "git can't list the files it tracks in the project's obj/"), log);
+	}
+
+	// Mal's at 845a374, through an Import: a file a props imports by a plain path is held to the same Sdk rule.
+	[Fact]
+	public void UsesTestEnv_SdkInAFileAPropsImports_IsFalseAndWarns()
+	{
+		AppCsproj(tmp, $"<PropertyGroup>{UsesTestEnv}</PropertyGroup>");
+		WriteFile(Path.Join(tmp, "tests", "Directory.Build.props"), "<Project>\n  <Import Project=\"../build/Shared.props\" />\n</Project>\n");
+		WriteFile(Path.Join(tmp, "build", "Shared.props"), OptOutSdkProject);
+
+		var (uses, log) = AppUsesTestEnv(tmp);
+
+		Assert.False(uses);
+		Assert.Equal(Warning(tmp, "build/Shared.props", OptOutSdk), log);
 	}
 
 	// The Project's Sdk attribute names SDKs MSBuild resolves before the project's body is read. The .NET SDK's own are resolved from its

@@ -153,8 +153,8 @@ static class DiscoverTests
 
 	// Whether the project opts in to the TEST_ENV secret: only when its own .csproj holds one plain <UsesTestEnv>true</UsesTestEnv> (true in
 	// any ASCII case) in an unconditioned top-level PropertyGroup, as discover_tests.cs's header describes. Any other UsesTestEnv in the files
-	// this reads, any Import or Sdk element in the .csproj, an Sdk attribute other than one of DotNetSdks, and a Directory.Build.rsp make it
-	// false, each logged as a warning naming the file and the reason.
+	// this reads, any Import in the .csproj, any Sdk element or an Sdk attribute other than one of DotNetSdks in the files this reads, a
+	// Directory.Build.rsp and a file git tracks in obj/ make it false, each logged as a warning naming the file and the reason.
 	public static bool UsesTestEnv(string csproj, string root, TextWriter log)
 	{
 		var name = Stem(Path.GetFileName(csproj));
@@ -162,11 +162,7 @@ static class DiscoverTests
 		List<(string Path, string Reason)> problems = [];
 		if (project.Descendants().Any(element => LocalName(element) == "import"))
 			problems.Add((csproj, "there's an Import"));
-		foreach (var sdk in project.Attributes().Where(attribute => Py.Lower(attribute.Name.LocalName) == "sdk").Select(attribute => attribute.Value)
-				.Where(sdk => !Py.Strip(sdk).Split(';').All(DotNetSdks.Contains)))
-			problems.Add((csproj, $"the Sdk \"{sdk}\" isn't one the .NET SDK ships"));
-		if (HasSdkElement(project))
-			problems.Add((csproj, SdkElement));
+		SdkProblems(project, csproj, problems);
 		var declarations = project.Descendants().Where(element => LocalName(element) == UsesTestEnvTag).ToList();
 		var reasons = declarations.Select(declaration => NotPlain(declaration, project)).OfType<string>().Distinct().ToList();
 		problems.AddRange(reasons.Select(reason => (csproj, reason)));
@@ -177,7 +173,7 @@ static class DiscoverTests
 			if (Load(file).Descendants().Any(element => LocalName(element) == UsesTestEnvTag))
 				problems.Add((file, "UsesTestEnv is set outside the project's .csproj"));
 		}
-		ProjectExtensions(csproj, problems);
+		TrackedInObj(csproj, problems);
 		foreach (var (path, reason) in problems)
 			Script.Write(log, $"::warning::{name}: {reason} in {path}; counting UsesTestEnv as false\n");
 		return problems.Count == 0 && declarations is [var only] && PlainBoolean(only) == true;
@@ -215,8 +211,7 @@ static class DiscoverTests
 				return;
 			files.Add(file);
 			var xml = Load(file);
-			if (HasSdkElement(xml))
-				problems.Add((file, SdkElement));
+			SdkProblems(xml, file, problems);
 			foreach (var import in xml.Descendants().Where(element => LocalName(element) == "import"))
 			{
 				var project = import.Attribute("Project")?.Value ?? "";
@@ -245,41 +240,64 @@ static class DiscoverTests
 		}
 	}
 
-	const string SdkElement = "there's an Sdk element";
+	// Adds to problems the SDKs a project file brings in that discovery doesn't trust: any Sdk element, and a Project Sdk attribute (in any
+	// case) naming anything but DotNetSdks, each item trimmed of the whole value's surrounding whitespace and split on ';'.
+	static void SdkProblems(XElement project, string path, List<(string Path, string Reason)> problems)
+	{
+		foreach (var sdk in project.Attributes().Where(attribute => Py.Lower(attribute.Name.LocalName) == "sdk").Select(attribute => attribute.Value)
+				.Where(sdk => !Py.Strip(sdk).Split(';').All(DotNetSdks.Contains)))
+			problems.Add((path, $"the Sdk \"{sdk}\" isn't one the .NET SDK ships"));
+		if (project.Descendants().Any(element => LocalName(element) == "sdk"))
+			problems.Add((path, "there's an Sdk element"));
+	}
 
-	// Whether a project file has an Sdk element, which imports an SDK's props and targets as the Project's Sdk attribute does.
-	static bool HasSdkElement(XElement project) => project.Descendants().Any(element => LocalName(element) == "sdk");
-
-	// An Import NuGet writes into obj/: a package's file under $(NuGetPackageRoot), never above it.
-	static bool ImportsAPackage(XElement import) =>
-			!Has(import, "sdk") && import.Attribute("Project")?.Value is { } project
-			&& project.StartsWith("$(NuGetPackageRoot)", StringComparison.Ordinal) && !project.Contains("..", StringComparison.Ordinal);
-
-	// The files the SDK imports from the project's obj/ (MSBuildProjectExtensionsPath, at its default): <project file>.*.props before the
-	// project's body and <project file>.*.targets after it, as a restore writes them (NuGet's .nuget.g.props and .nuget.g.targets). Read as
-	// text, one naming UsesTestEnv in any case is added to problems, and so is one importing anything but a package under $(NuGetPackageRoot)
-	// or with an Sdk element. Matched in any case, and in name order.
-	static void ProjectExtensions(string csproj, List<(string Path, string Reason)> problems)
+	// Adds to problems each file git tracks in the project's obj/, at any depth, in git's order. The SDK imports props and targets from
+	// there (MSBuildProjectExtensionsPath, at its default), and a restore writes them untracked, so a tracked one was put there by hand:
+	// it counts whatever it holds. An obj/ git can't be asked about (git missing, failing, or no repo) counts too; no obj/ needs no git.
+	static void TrackedInObj(string csproj, List<(string Path, string Reason)> problems)
 	{
 		var obj = Path.Join(Path.GetDirectoryName(csproj)!, "obj");
 		if (!Directory.Exists(obj))
 			return;
-		var prefix = Path.GetFileName(csproj) + ".";
-		var files = Directory.EnumerateFiles(obj).Where(file => Path.GetFileName(file) is var name
-				&& name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-				&& (name.EndsWith(".props", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)));
-		foreach (var file in files.Order(StringComparer.Ordinal))
+		var listed = GitLsFiles(obj);
+		if (listed is null)
 		{
-			if (ReadText(file).Contains(UsesTestEnvTag, StringComparison.OrdinalIgnoreCase))
+			problems.Add((obj, "git can't list the files it tracks in the project's obj/"));
+			return;
+		}
+		foreach (var file in listed)
+			problems.Add((Path.Join(obj, file), "git tracks this file in the project's obj/"));
+	}
+
+	// git ls-files -z in folder: the paths git tracks under it, relative to it, or null when git can't be run or fails. git runs with no GIT_
+	// variable from discovery's environment, so a hook's GIT_DIR or GIT_INDEX_FILE can't point it at another repo or index.
+	static List<string>? GitLsFiles(string folder)
+	{
+		try
+		{
+			var start = new System.Diagnostics.ProcessStartInfo(Script.Which("git", Environment.GetEnvironmentVariable("PATH")))
 			{
-				problems.Add((file, "UsesTestEnv is named in a file the SDK imports from obj/"));
-				continue;
-			}
-			var xml = Load(file);
-			if (HasSdkElement(xml))
-				problems.Add((file, SdkElement));
-			foreach (var import in xml.Descendants().Where(element => LocalName(element) == "import" && !ImportsAPackage(element)))
-				problems.Add((file, $"can't follow the Import of \"{import.Attribute("Project")?.Value ?? ""}\""));
+				RedirectStandardInput = true,
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				UseShellExecute = false,
+				WorkingDirectory = folder,
+			};
+			foreach (var key in start.Environment.Keys.Where(key => key.StartsWith("GIT_", StringComparison.Ordinal)).ToList())
+				start.Environment.Remove(key);
+			foreach (var arg in new[] { "ls-files", "-z", "--", "." })
+				start.ArgumentList.Add(arg);
+			using var git = System.Diagnostics.Process.Start(start)!;
+			git.StandardInput.Close();
+			var err = git.StandardError.ReadToEndAsync();
+			var output = git.StandardOutput.ReadToEnd();
+			git.WaitForExit();
+			err.Wait();
+			return git.ExitCode == 0 ? [.. output.Split('\0', StringSplitOptions.RemoveEmptyEntries)] : null;
+		}
+		catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
+		{
+			return null;
 		}
 	}
 

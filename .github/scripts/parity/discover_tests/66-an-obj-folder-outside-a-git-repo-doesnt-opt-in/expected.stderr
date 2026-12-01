@@ -1,0 +1,1 @@
+^::warning::App\.Tests: git can't list the files it tracks in the project's obj/ in /.*/tests/App\.Tests/obj; counting UsesTestEnv as false$

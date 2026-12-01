@@ -1,0 +1,1 @@
+^::warning::App\.Tests: the Sdk "OptOut\.Sdk/1\.0\.0" isn't one the \.NET SDK ships in /.*/tests/Directory\.Build\.props; counting UsesTestEnv as false$
