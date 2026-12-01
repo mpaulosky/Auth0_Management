@@ -127,7 +127,7 @@ function claudeReviewsOf(...commits) {
 // is the opening comment's text; { path: null } and { line: null } leave the
 // place out (originalLine follows line unless given).
 function threadsBy(...authors) {
-  const nodes = authors.map((author) => {
+  const nodes = authors.map((author, index) => {
     // An author given as a bare login string has no options.
     const has = (key) => typeof author === "object" && author !== null && key in author;
     const login = author.login === null ? null : (author.login ?? author);
@@ -142,13 +142,16 @@ function threadsBy(...authors) {
         author: login === null ? null : { login, __typename: kind },
         pullRequestReview: review
       },
+      // A reply is a login, or { login, kind, body }.
       ...(author.replies ?? []).map((reply) => ({
         url: "https://github.com/octo/repo/pull/7#discussion_r2",
-        author: { login: reply, __typename: "User" },
+        ...(typeof reply === "object" && reply.body !== undefined ? { body: reply.body } : {}),
+        author: { login: reply.login ?? reply, __typename: reply.kind ?? "User" },
         pullRequestReview: null
       }))
     ];
     return {
+      id: author.id ?? `thread-${index}`,
       isResolved: author.resolved ?? false,
       path: has("path") ? author.path : "src/a.py",
       line: has("line") ? author.line : 12,
@@ -160,6 +163,8 @@ function threadsBy(...authors) {
 }
 
 const COPILOT = "copilot-pull-request-reviewer";
+// The label PR Auto-Merge puts on a PR whose unresolved review threads hold its merge (decision 52a34c26).
+const CHANGES_LABEL = "review:changes";
 // GraphQL reports github-actions[bot] without the "[bot]" suffix.
 const ACTIONS = "github-actions";
 const CLAUDE_MARKER = "<!-- claude-review -->";
@@ -346,8 +351,22 @@ async function evaluate(pr, events = [], options = {}) {
     // All of the PR's comments as REST lists them (the full read of an exhausted loop whose marker may have scrolled
     // off the last 100), and an error that read throws. Unset, the full read is `comments`.
     allComments,
-    allCommentsError
+    allCommentsError,
+    // The repo's issues as issues.listForRepo lists them (a follow-up issue a run made before), an error creating
+    // one, errors thrown by a GraphQL mutation by its name, and whether review:changes exists yet.
+    repoIssues = [],
+    issueCreateError,
+    mutationErrors = {},
+    changesLabelExists = true
   } = options;
+  // The follow-up issues and the comments on them GITHUB_TOKEN made, the GraphQL mutations (thread replies and
+  // resolves) in order, the review:changes adds and the labels created.
+  const createdIssues = [];
+  const issueComments = [];
+  const mutations = [];
+  const changesLabelAdds = [];
+  const createdLabels = [];
+  const issueListRequests = [];
   const rulesRequests = [];
   const permissionRequests = [];
   const commentRequests = [];
@@ -460,6 +479,12 @@ async function evaluate(pr, events = [], options = {}) {
       }),
       // GITHUB_TOKEN: the exhaustion record and the Dependabot hold.
       createComment: viaToken("issues.createComment", async (params) => {
+        // A comment on a follow-up issue, not on the PR.
+        if (params.issue_number !== 7 && (params.body ?? "").startsWith("More of Claude Review's threads")) {
+          order.push("issue-comment");
+          issueComments.push(params);
+          return { data: { id: 6000 + issueComments.length - 1 } };
+        }
         // Nor is the comment that holds a Dependabot PR for a person.
         if ((params.body ?? "").includes(DEPENDABOT_HOLD_MARKER)) {
           order.push("hold");
@@ -497,8 +522,36 @@ async function evaluate(pr, events = [], options = {}) {
           throw removeLabelError;
         }
       }),
-      // With the PAT: a label added with GITHUB_TOKEN starts no workflow.
-      addLabels: refusedByToken("issues.addLabels")
+      // With the PAT for review:claude: a label added with GITHUB_TOKEN starts no workflow. review:changes starts
+      // none and needs none, so GITHUB_TOKEN adds it.
+      addLabels: viaToken("issues.addLabels", async (params) => {
+        if (JSON.stringify(params.labels) !== JSON.stringify([CHANGES_LABEL])) {
+          throw new Error("issues.addLabels goes through the PAT client");
+        }
+        order.push("changes-label");
+        changesLabelAdds.push(params);
+      }),
+      getLabel: viaToken("issues.getLabel", async ({ name }) => {
+        if (name === CHANGES_LABEL && !changesLabelExists && createdLabels.length === 0) {
+          throw Object.assign(new Error("Not Found"), { status: 404 });
+        }
+        return { data: { name } };
+      }),
+      createLabel: viaToken("issues.createLabel", async (params) => {
+        createdLabels.push(params);
+      }),
+      create: viaToken("issues.create", async (params) => {
+        order.push("issue");
+        if (issueCreateError) {
+          throw issueCreateError;
+        }
+        createdIssues.push(params);
+        const number = 300 + createdIssues.length - 1;
+        return { data: { number, html_url: `https://github.com/octo/demo/issues/${number}` } };
+      }),
+      listForRepo: viaToken("issues.listForRepo", async () => {
+        throw new Error("issues.listForRepo is only called through paginate");
+      })
     },
     users: {
       getAuthenticated: refusedByToken("users.getAuthenticated")
@@ -563,6 +616,16 @@ async function evaluate(pr, events = [], options = {}) {
     rest,
     graphql: async (query, variables = {}) => {
       clientCall("token", "graphql");
+      // A mutation: a reply on a review thread, or its resolve.
+      if (/^\s*mutation\b/.test(query)) {
+        const name = query.match(/mutation[^{]*\{\s*(\w+)/)?.[1];
+        mutations.push({ name, variables });
+        order.push(name);
+        if (mutationErrors[name]) {
+          throw mutationErrors[name];
+        }
+        return {};
+      }
       queries.push(query);
       const number = variables.number;
       if (readErrors.includes(number)) {
@@ -609,6 +672,10 @@ async function evaluate(pr, events = [], options = {}) {
           throw eventsError;
         }
         return eventSets[Math.min(eventRequests.length - 1, eventSets.length - 1)];
+      }
+      if (method === rest.issues.listForRepo) {
+        issueListRequests.push(params);
+        return repoIssues;
       }
       if (method === rest.issues.listComments) {
         commentRequests.push(params);
@@ -765,7 +832,8 @@ async function evaluate(pr, events = [], options = {}) {
   return {
     merges, updates, posted, logs, eventRequests, queries, patTokens, calls, graphqlRequests, rulesRequests, removedLabels,
     addedLabels, listRequests, runRequests, headRunRequests, asked, requests, order, exhaustionPosts, deletedComments,
-    permissionRequests, commentRequests, addedLabelAt, holdPosts, context
+    permissionRequests, commentRequests, addedLabelAt, holdPosts, context, createdIssues, issueComments, mutations,
+    changesLabelAdds, createdLabels, issueListRequests
   };
 }
 
@@ -902,7 +970,7 @@ test("merges a reviewed head at an exhausted loop (d d d) with Claude's threads 
   assert.equal(merges.length, 1, logs.join("\n"));
   assert.equal(exhaustionPosts.length, 1);
   assert.ok(!logs.some((line) => line.startsWith(EXHAUSTED_NOTICE)), logs.join("\n"));
-  assert.ok(logs.some((line) => line.includes("Review loop exhausted on PR #7: merging with 2 unresolved thread(s)")), logs.join("\n"));
+  assert.ok(logs.some((line) => line.includes("Review loop exhausted on PR #7: merging now that its 2 thread(s) of Claude's are tracked")), logs.join("\n"));
 });
 
 test("waits for a review of the head after two clean rounds: only dirty rounds exhaust the loop", async () => {
@@ -2116,7 +2184,7 @@ test("documents an exhausted loop in one comment on the PR with GITHUB_TOKEN, ta
   assert.deepEqual(result.asked, []);
 });
 
-test("merges an exhausted loop with the unresolved threads Claude opened still open, and says how many", async () => {
+test("merges an exhausted loop once the unresolved threads Claude opened are tracked and resolved, and says how many", async () => {
   const pr = readyPr({
     claudeReviews: exhaustedReviewed(),
     reviewThreads: threadsBy(claudeThread("claude-1"), claudeThread("claude-2"), { login: ACTIONS, reviewBody: CLAUDE_MARKER }, { login: COPILOT, resolved: true })
@@ -2124,7 +2192,7 @@ test("merges an exhausted loop with the unresolved threads Claude opened still o
   const { merges, logs } = await evaluate(pr);
 
   assert.equal(merges.length, 1);
-  assert.ok(logs.some((line) => line.includes("Review loop exhausted") && line.includes("3 unresolved")), logs.join("\n"));
+  assert.ok(logs.some((line) => line.includes("Review loop exhausted") && line.includes("its 3 thread(s) of Claude's are tracked")), logs.join("\n"));
 });
 
 test("merges an exhausted loop with a Claude finding outside the diff unanswered on the head", async () => {
@@ -3609,12 +3677,19 @@ const PAT_CALLS = [
   "issues.createComment",
   "users.getAuthenticated"
 ];
-// Both clients make these: GITHUB_TOKEN posts the exhaustion record and the
-// Dependabot hold, and the PAT `@dependabot rebase`.
-const BOTH_CALLS = ["issues.createComment"];
+// Both clients make these: GITHUB_TOKEN posts the exhaustion record, the
+// Dependabot hold and a follow-up issue's comment, and the PAT `@dependabot
+// rebase`; GITHUB_TOKEN adds review:changes, and the PAT review:claude, whose
+// add has to start Claude Review.
+const BOTH_CALLS = ["issues.addLabels", "issues.createComment"];
 const TOKEN_CALLS = [
   "graphql",
   "issues.createComment",
+  "issues.addLabels",
+  "issues.getLabel",
+  "issues.createLabel",
+  "issues.create",
+  "issues.listForRepo",
   "pulls.list",
   "pulls.listCommits",
   "repos.getBranchRules",
@@ -3830,8 +3905,10 @@ test("grants the workflow nothing, and each job the permissions GITHUB_TOKEN's r
 
   // issues: label events and comments; actions: workflow runs; checks and
   // statuses: the head's check runs and commit statuses in the GraphQL read;
-  // pull-requests: write takes review:claude off, and merges without a PAT.
-  const reads = { issues: "read", actions: "read", checks: "read", statuses: "read", "pull-requests": "write" };
+  // pull-requests: write takes review:claude off, and merges without a PAT;
+  // issues: write opens an exhausted loop's follow-up issue and creates
+  // review:changes (#175).
+  const reads = { issues: "write", actions: "read", checks: "read", statuses: "read", "pull-requests": "write" };
   assert.deepEqual(jobPermissions("merge-when-ready"), { ...reads, contents: "write" });
   // The pull_request_target job merges and updates nothing (#83), so it
   // reads the PR's commits with contents: read.
@@ -5471,4 +5548,185 @@ test("#175: the header says Claude is the only reviewer, that the run adds revie
   assert.match(header, /never asks Copilot/);
   assert.match(header, /adds review:claude itself/);
   assert.doesNotMatch(header, /ignored while Copilot|Copilot's review is requested|asks for\s+(#\s+)?Copilot's review/);
+});
+
+// ── #175: a PR marked ready gets its Claude review ──
+// claude-review.yml skips drafts. A ready_for_review event runs judge-pr-event, which leaves the add of review:claude to
+// the PAT's job; PR Title runs on ready_for_review too, and its completion runs merge-when-ready, which adds it.
+
+test("#175: a PR marked ready gets review:claude: the ready_for_review event leaves the add to the PAT's job, which adds it", async () => {
+  const ready = () => readyPr({ claudeReviews: { nodes: [] } });
+
+  const event = await evaluate(ready(), [], { prEvent: true });
+  patless(event);
+  assert.deepEqual(event.addedLabels, [], event.logs.join("\n"));
+  assert.ok(leftForPat(event.logs, `adding ${CLAUDE_LABEL}`), event.logs.join("\n"));
+
+  const workflowRun = { name: "PR Title", head_sha: HEAD };
+  const next = await evaluate(ready(), [], { workflowRun, associated: [{ number: 7, state: "open", head: { sha: HEAD } }] });
+  assert.deepEqual(next.addedLabels, LABEL_FOR_CLAUDE, next.logs.join("\n"));
+  assert.ok(triggerTypes().includes("ready_for_review"), triggerTypes().join(","));
+});
+
+// ── Open threads hold the merge, and review:changes shows it (decision 52a34c26) ──
+// Below an exhausted loop every unresolved thread holds the merge, and PR Auto-Merge puts review:changes on the PR with
+// GITHUB_TOKEN (a label that starts nothing, so #83's split needs no PAT for it), creating the label when the repo lacks
+// it. It takes the label off once no thread is unresolved.
+
+const changesAdd = [{ owner: OWNER, repo: "demo", issue_number: 7, labels: [CHANGES_LABEL] }];
+const changesRemoval = [{ owner: OWNER, repo: "demo", issue_number: 7, name: CHANGES_LABEL }];
+
+test("#175: an unresolved thread below an exhausted loop holds the merge and gets review:changes, whoever opened it", async () => {
+  for (const thread of [claudeThread("claude-1"), OWNER, { login: COPILOT }]) {
+    const result = await evaluate(readyPr({ reviewThreads: threadsBy(thread) }));
+
+    assert.deepEqual(result.merges, [], JSON.stringify(thread));
+    assert.deepEqual(result.changesLabelAdds, changesAdd, result.logs.join("\n"));
+    assert.deepEqual(result.createdIssues, [], "no follow-up issue below an exhausted loop");
+    assert.deepEqual(result.mutations, [], "nothing is resolved below an exhausted loop");
+  }
+});
+
+test("#175: review:changes is added with GITHUB_TOKEN on a PR event too, and created when the repo lacks it", async () => {
+  const event = await evaluate(readyPr({ reviewThreads: threadsBy(OWNER) }), [], { prEvent: true });
+  patless(event);
+  assert.deepEqual(event.changesLabelAdds, changesAdd, event.logs.join("\n"));
+
+  const missing = await evaluate(readyPr({ reviewThreads: threadsBy(OWNER) }), [], { changesLabelExists: false });
+  assert.equal(missing.createdLabels.length, 1, missing.logs.join("\n"));
+  assert.equal(missing.createdLabels[0].name, CHANGES_LABEL);
+  assert.deepEqual(missing.changesLabelAdds, changesAdd);
+});
+
+test("#175: review:changes already on is not added again, and comes off once no thread is unresolved", async () => {
+  const held = await evaluate(readyPr({ reviewThreads: threadsBy(OWNER), labels: labelled(CHANGES_LABEL) }));
+  assert.deepEqual(held.changesLabelAdds, []);
+  assert.deepEqual(held.removedLabels, []);
+
+  const cleared = await evaluate(readyPr({ reviewThreads: threadsBy({ login: OWNER, resolved: true }), labels: labelled(CHANGES_LABEL) }));
+  assert.deepEqual(cleared.removedLabels, changesRemoval, cleared.logs.join("\n"));
+  assert.equal(cleared.merges.length, 1);
+
+  // Even a run that waits on something else takes it off.
+  const waiting = await evaluate(readyPr({ claudeReviews: { nodes: [] }, labels: labelled(CHANGES_LABEL) }));
+  assert.deepEqual(waiting.removedLabels, changesRemoval, waiting.logs.join("\n"));
+});
+
+// ── At an exhausted loop Claude's leftover threads go to one follow-up issue ──
+// The run opens one issue listing them (marked FOLLOWUP_MARKER for the PR), replies on each "Tracked in #N; resolving
+// here so the PR can merge.", resolves each, and goes on to the merge. A thread Claude Review didn't open is never moved:
+// it holds the merge. All with GITHUB_TOKEN (issues: write, pull-requests: write), so judge-pr-event does it too.
+
+const followUpMarker = (pullNumber) => `<!-- pr-followup:#${pullNumber} -->`;
+const trackedReply = (issue) => `Tracked in #${issue}; resolving here so the PR can merge.`;
+const leftover = (overrides = {}) => readyPr({
+  claudeReviews: exhaustedReviewed(),
+  reviewThreads: threadsBy(
+    claudeThread("claude-3", { id: "T1", path: "src/a.cs", line: 4, body: "A null check is missing.", url: "https://github.com/octo/demo/pull/7#discussion_r11" }),
+    claudeThread("claude-3", { id: "T2", path: "src/b.cs", line: 9, body: "@someone this leaks.\nMore.", url: "https://github.com/octo/demo/pull/7#discussion_r12" })
+  ),
+  ...overrides
+});
+const repliesOf = ({ mutations }) => mutations.filter(({ name }) => name === "addPullRequestReviewThreadReply");
+const resolvesOf = ({ mutations }) => mutations.filter(({ name }) => name === "resolveReviewThread");
+
+test("#175: an exhausted loop's leftover Claude threads go to one follow-up issue, each is replied on and resolved, then it merges", async () => {
+  const result = await evaluate(leftover({ labels: labelled("squad", "squad:kaylee") }));
+
+  assert.equal(result.createdIssues.length, 1, result.logs.join("\n"));
+  const [issue] = result.createdIssues;
+  assert.ok(issue.body.includes(followUpMarker(7)), issue.body);
+  assert.deepEqual(issue.labels, ["squad", "type:chore", "squad:kaylee"]);
+  assert.match(issue.title, /PR #7/);
+  for (const part of ["src/a.cs:4", "A null check is missing.", "https://github.com/octo/demo/pull/7#discussion_r11", "src/b.cs:9"]) {
+    assert.ok(issue.body.includes(part), `${part}\n${issue.body}`);
+  }
+  assert.ok(!/(^|[^\u200b])@someone/.test(issue.body.replace(/@\u200b/g, "")), "a mention in a finding pings nobody");
+  assert.deepEqual(repliesOf(result).map(({ variables }) => [variables.thread, variables.body]), [["T1", trackedReply(300)], ["T2", trackedReply(300)]]);
+  assert.deepEqual(resolvesOf(result).map(({ variables }) => variables.thread), ["T1", "T2"]);
+  assert.equal(result.merges.length, 1, result.logs.join("\n"));
+  // The issue comes first, each reply before its resolve, and the merge last.
+  const steps = result.order.filter((step) => step !== "exhaustion-record");
+  assert.deepEqual(steps, ["issue", "addPullRequestReviewThreadReply", "resolveReviewThread", "addPullRequestReviewThreadReply", "resolveReviewThread", "merge"]);
+});
+
+test("#175: the follow-up issue gets squad and type:chore alone when the PR has no squad:<member> label", async () => {
+  const result = await evaluate(leftover());
+
+  assert.deepEqual(result.createdIssues[0].labels, ["squad", "type:chore"]);
+});
+
+test("#175: a PR event moves the threads with GITHUB_TOKEN and leaves only the merge to the PAT's job", async () => {
+  const result = await evaluate(leftover(), [], { prEvent: true });
+
+  patless(result);
+  assert.equal(result.createdIssues.length, 1, result.logs.join("\n"));
+  assert.equal(resolvesOf(result).length, 2);
+  assert.ok(leftForPat(result.logs, "the merge"), result.logs.join("\n"));
+});
+
+test("#175: a rerun finds the PR's follow-up issue by its marker, opens no second one, and doesn't reply twice", async () => {
+  const repoIssues = [
+    { number: 41, body: "Another PR's.\n" + followUpMarker(70), user: { login: "github-actions[bot]" } },
+    { number: 42, body: "A person's copy.\n" + followUpMarker(7), user: { login: "octo" } },
+    { number: 44, body: "Open threads.\n" + followUpMarker(7), user: { login: "github-actions[bot]" } },
+    { number: 45, body: followUpMarker(7), user: { login: "github-actions[bot]" }, pull_request: {} }
+  ];
+  const pr = leftover({
+    reviewThreads: threadsBy(
+      claudeThread("claude-3", { id: "T1", replies: [{ login: ACTIONS, kind: "Bot", body: trackedReply(44) }] }),
+      claudeThread("claude-3", { id: "T2" })
+    )
+  });
+  const result = await evaluate(pr, [], { repoIssues });
+
+  assert.deepEqual(result.createdIssues, [], result.logs.join("\n"));
+  assert.deepEqual(repliesOf(result).map(({ variables }) => [variables.thread, variables.body]), [["T2", trackedReply(44)]]);
+  assert.deepEqual(resolvesOf(result).map(({ variables }) => variables.thread), ["T1", "T2"]);
+  // T2 wasn't listed in the issue yet: a comment on #44 lists it.
+  assert.equal(result.issueComments.length, 1);
+  assert.equal(result.issueComments[0].issue_number, 44);
+  assert.equal(result.merges.length, 1);
+});
+
+test("#175: a thread Claude Review didn't open is never moved: it holds the exhausted loop's merge and gets review:changes", async () => {
+  const pr = leftover({
+    reviewThreads: threadsBy(claudeThread("claude-3", { id: "T1" }), { login: OWNER, id: "P1" }, { login: COPILOT, id: "C1" })
+  });
+  const result = await evaluate(pr);
+
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
+  assert.equal(result.createdIssues.length, 1);
+  assert.deepEqual(resolvesOf(result).map(({ variables }) => variables.thread), ["T1"]);
+  assert.deepEqual(repliesOf(result).map(({ variables }) => variables.thread), ["T1"]);
+  assert.equal(result.createdIssues[0].body.match(/^- \[ \] /gm)?.length, 1, "only Claude's thread is listed: " + result.createdIssues[0].body);
+  assert.deepEqual(result.changesLabelAdds, changesAdd, result.logs.join("\n"));
+});
+
+test("#175: a failed issue, reply or resolve holds the merge, and a failed issue moves no thread", async () => {
+  const noIssue = await evaluate(leftover(), [], { issueCreateError: Object.assign(new Error("boom"), { status: 500 }) });
+  assert.deepEqual(noIssue.merges, []);
+  assert.deepEqual(noIssue.mutations, []);
+  assert.ok(noIssue.logs.some((line) => line.startsWith("warning: ") && line.includes("PR #7")), noIssue.logs.join("\n"));
+
+  for (const name of ["addPullRequestReviewThreadReply", "resolveReviewThread"]) {
+    const failed = await evaluate(leftover(), [], { mutationErrors: { [name]: new Error("boom") } });
+    assert.deepEqual(failed.merges, [], name);
+  }
+});
+
+test("#175: a resolved Claude thread whose reply names its follow-up issue is no unreplied thread", async () => {
+  const pr = readyPr({
+    reviewThreads: threadsBy(claudeThread("claude-1", { resolved: true, replies: [{ login: ACTIONS, kind: "Bot", body: trackedReply(44) }] }))
+  });
+  const { logs } = await evaluate(pr);
+
+  assert.deepEqual(unrepliedNotices(logs), [], logs.join("\n"));
+});
+
+test("#175: both jobs may write issues (the follow-up issue and review:changes) and never convert a PR to draft", () => {
+  for (const job of JOBS) {
+    assert.ok(jobLines(job).some((line) => /^ {6}issues: write$/.test(line)), job);
+  }
+  assert.doesNotMatch(scriptCode(), /convertPullRequestToDraft/);
 });

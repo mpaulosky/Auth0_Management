@@ -74,7 +74,8 @@ public partial class WorkflowHardeningTests
 	}
 
 	// PR Auto-Merge's two jobs (#83): merge-when-ready, which merges and updates PRs, and judge-pr-event, which runs on
-	// pull_request_target, merges and updates nothing, and so reads the PR's commits with contents: read.
+	// pull_request_target, merges and updates nothing, and so reads the PR's commits with contents: read. Both open an
+	// exhausted loop's follow-up issue and create review:changes with GITHUB_TOKEN, which takes issues: write (#175).
 	[Theory]
 	[InlineData("merge-when-ready", "write")]
 	[InlineData("judge-pr-event", "read")]
@@ -86,7 +87,7 @@ public partial class WorkflowHardeningTests
 		var expected = new JsonObject
 		{
 			["contents"] = contents,
-			["issues"] = "read",
+			["issues"] = "write",
 			["pull-requests"] = "write",
 			["actions"] = "read",
 			["checks"] = "read",

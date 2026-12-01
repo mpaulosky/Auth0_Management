@@ -113,8 +113,11 @@ post, word for word. Keep it current: after every follow-up commit, update it so
   Then PR Auto-Merge takes `review:claude` off, posts one
   comment on the PR (once it is ready) saying what ended the loop, whether its head was reviewed, and listing every thread and finding still
   open, and merges the PR once its required checks pass and it has no conflict, if a review covers its head. The threads Claude Review
-  opened don't hold it, so answer them on the merged PR in a follow-up; any other thread (a person's, or another bot's)
-  still does, and the comment says which. A head no review covers still holds the merge at exhaustion, as at the cap: PR Auto-Merge doesn't
+  opened and left unresolved go to one follow-up issue (labelled `squad`, `type:chore` and the PR's `squad:<member>`):
+  PR Auto-Merge replies on each "Tracked in #N; resolving here so the PR can merge." and resolves it. Any other thread
+  (a person's, or another bot's) is never moved and still holds the merge, and the comment says which.
+  Whenever unresolved threads hold the merge, PR Auto-Merge puts `review:changes` on the PR, so the squad sees there are
+  threads to fix, and takes it off once none is unresolved. A head no review covers still holds the merge at exhaustion, as at the cap: PR Auto-Merge doesn't
   call Claude in or bring the PR up to date, posts the comment at once and a notice, and the PR waits for a person. When
   a review covers the head after that, PR Auto-Merge posts a new comment saying so, with the threads open then, before
   it merges. To start a new loop on a PR that is still open, add `review:claude` again, as a login with write access to the repository, or review
