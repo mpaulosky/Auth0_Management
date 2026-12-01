@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.44](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.44) | 2026-12-01 | test(workflows): Add tests/Workflows.Tests and port the workflow-structure pytest suites | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-115-test-workflows-add-tests-workflows-tests-and-port-the-workflow-structure-pytest-suites.md) |
 | [v0.0.43](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.43) | 2026-12-01 | fix: Skip the parity fixtures when code-metrics measures the projects (#111) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-119-fix-skip-the-parity-fixtures-when-code-metrics-measures-the-projects-111.md) |
 | [v0.0.42](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.42) | 2026-12-01 | fix(ci): Load TEST_ENV only for test projects that opt in (#118) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-127-fix-ci-load-test-env-only-for-test-projects-that-opt-in-118.md) |
 | [v0.0.41](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.41) | 2026-11-30 | fix(ci): Fail the config pin whose git grep fails, and exit 2 (#94) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-126-fix-ci-fail-the-config-pin-whose-git-grep-fails-and-exit-2-94.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.37](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.37) | 2026-11-30 | docs: Record #108's merge in ADRs 0004 and 0015 and the integration plan | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-113-docs-record-108-s-merge-in-adrs-0004-and-0015-and-the-integration-plan.md) |
 | [v0.0.36](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.36) | 2026-11-30 | chore: Retarget to net11.0 with C# 15 by default | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-108-chore-retarget-to-net11-0-with-c-15-by-default.md) |
 | [v0.0.35](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.35) | 2026-11-30 | ci: Run each job that reads a secret in the environment that holds it | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-81-ci-run-each-job-that-reads-a-secret-in-the-environment-that-holds-it.md) |
-| [v0.0.34](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.34) | 2026-11-30 | fix(config-pins): Record a FAIL when a group can't make its scratch directory | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-104-fix-config-pins-record-a-fail-when-a-group-can-t-make-its-scratch-directory.md) |
 
 <!-- RELEASES_END -->
 
