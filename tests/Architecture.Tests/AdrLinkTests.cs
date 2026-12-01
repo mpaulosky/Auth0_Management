@@ -116,6 +116,8 @@ public partial class AdrLinkTests
 	[InlineData("docs/plans", "[ADR](../adr/0003-scope-is-viewing-users-and-assigning-roles.md#context)")]
 	[InlineData("docs/adr", "[ADR](0003-scope-is-viewing-users-and-assigning-roles.md)")]
 	[InlineData("", "[ADR](docs/adr/0003-scope-is-viewing-users-and-assigning-roles.md)")]
+	// ADR 0017 supersedes ADR 0016, and the 0014 and 0016 status lines link it, so it must stay where they point.
+	[InlineData("docs/adr", "[ADR 0017](0017-fixes-made-here-are-not-ported-to-the-template.md)")]
 	public void FindUnresolvedAdrLinks_LinkToARecord_IsNotReported(string linkingDirectory, string markdown)
 	{
 		// Act
