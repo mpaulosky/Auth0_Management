@@ -6031,6 +6031,16 @@ test("an add for a new head after a clean review is no restart: PR Auto-Merge's 
   assert.deepEqual(pending.removedLabels, [], pending.logs.join("\n"));
 });
 
+test("a writer's remove and re-add after a dirty review is no restart: the paid reviews still reach the cap", async () => {
+  // c d, then the owner takes review:claude off and puts it back: the review before the add raised threads, so the add
+  // asks for no re-review of a clean commit. Claude's next review of the head is the third paid one in the same loop.
+  const events = [labelEventAt("unlabeled", CLAUDE_LABEL, CLEAN_REMOVED_AT, OWNER), labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT, OWNER)];
+  const result = await evaluate(reAddPr([{ oid: HEAD, clean: true }, dirty(HEAD), dirty(HEAD, { at: "2026-01-02T03:00:00Z" })]), events);
+
+  assert.deepEqual(result.removedLabels.map((params) => params.name), [CLAUDE_LABEL], result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes(CAP_LOG)), result.logs.join("\n"));
+});
+
 test("a re-add by a login without write access after a clean review is no restart: the old clean review takes the label off", async () => {
   const result = await evaluate(reAddPr([dirty("one"), { oid: HEAD, clean: true }]), cleanThenReAdded("colleague"), { permissions: { colleague: "read" } });
 
