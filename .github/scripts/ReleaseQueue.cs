@@ -63,6 +63,14 @@ class QueueGitHub(string repository) : IQueueGitHub
 					foreach (var key in new[] { "number", "title", "merged_at", "merge_commit_sha" })
 						pulled[key] = ReleasePost.Get(pr, key)?.DeepClone();
 					pulled["author"] = ReleasePost.Get(ReleasePost.Get(pr, "user"), "login")?.DeepClone();
+					// The head's branch and repository, which ReleaseQueue.Owed reads; a deleted fork's repository is null.
+					var head = ReleasePost.Get(pr, "head");
+					var headRepository = ReleasePost.Get(head, "repo");
+					pulled["head"] = new JsonObject
+					{
+						["ref"] = ReleasePost.Get(head, "ref")?.DeepClone(),
+						["repo"] = headRepository is null ? null : new JsonObject { ["full_name"] = ReleasePost.Get(headRepository, "full_name")?.DeepClone() },
+					};
 					pulls.Add(pulled);
 				}
 			}
@@ -84,6 +92,9 @@ static class ReleaseQueue
 
 	public const string SkipMarker = "[skip-release]";
 	public const string Dependabot = "dependabot[bot]";
+
+	// The branch release.yml's blog-post job pushes each post to, in this repository, and opens its PR from.
+	public const string BlogPostBranch = "docs/release-notes";
 
 	public const string Usage = "[-h] --repo REPO [--pr PR | --sha SHA]";
 
@@ -150,9 +161,19 @@ static class ReleaseQueue
 	public static string? AuthorOf(JsonNode? pr) =>
 			ReleasePost.Text(ReleasePost.Get(pr, "author")) is { Length: > 0 } author ? author : ReleasePost.Text(ReleasePost.Get(ReleasePost.Get(pr, "user"), "login"));
 
-	public static bool Owed(JsonNode? pr, ISet<BigInteger> released, Func<string, bool> inCutoff) =>
+	// Whether the PR came from the blog-post branch in this repository (owner/name, which GitHub matches in any case). A fork's branch of the
+	// same name doesn't count: anyone can push one.
+	public static bool FromBlogPostBranch(JsonNode? pr, string repository)
+	{
+		var head = ReleasePost.Get(pr, "head");
+		return ReleasePost.Text(ReleasePost.Get(head, "ref")) == BlogPostBranch
+				&& string.Equals(ReleasePost.Text(ReleasePost.Get(ReleasePost.Get(head, "repo"), "full_name")), repository, StringComparison.OrdinalIgnoreCase);
+	}
+
+	public static bool Owed(JsonNode? pr, ISet<BigInteger> released, Func<string, bool> inCutoff, string repository) =>
 			ReleasePost.Text(ReleasePost.Get(pr, "merged_at")) is { Length: > 0 }
 			&& !(ReleasePost.Text(ReleasePost.Get(pr, "title")) ?? "").Contains(SkipMarker, StringComparison.Ordinal)
+			&& !FromBlogPostBranch(pr, repository)
 			&& AuthorOf(pr) != Dependabot
 			&& !released.Contains(Number(pr))
 			&& !inCutoff(ReleasePost.Text(ReleasePost.Get(pr, "merge_commit_sha")) ?? "");
@@ -162,7 +183,7 @@ static class ReleaseQueue
 	// Order comes from each merge commit's position on main (mainOrder), never from merged_at: that has one-second resolution, so two merges
 	// in the same second would tie. main is fetched after the PRs are listed, so every one of them should be there; if one isn't, throw
 	// rather than guess its place.
-	public static List<BigInteger> Queue(IEnumerable<JsonNode?> pulls, ISet<BigInteger> released, Func<string, bool> inCutoff, bool hasCutoff, BigInteger? trigger = null,
+	public static List<BigInteger> Queue(IEnumerable<JsonNode?> pulls, ISet<BigInteger> released, Func<string, bool> inCutoff, bool hasCutoff, string repository, BigInteger? trigger = null,
 			JsonNode? triggerPull = null, IReadOnlyDictionary<string, int>? mainOrder = null)
 	{
 		mainOrder ??= new Dictionary<string, int>();
@@ -182,7 +203,7 @@ static class ReleaseQueue
 		// A first release: don't sweep up history, just release what triggered the run.
 		if (!hasCutoff)
 			numbers = trigger is { } only && byNumber.ContainsKey(only) ? [only] : [];
-		var pending = numbers.Select(number => byNumber[number]).Where(pr => Owed(pr, released, inCutoff)).ToList();
+		var pending = numbers.Select(number => byNumber[number]).Where(pr => Owed(pr, released, inCutoff, repository)).ToList();
 		var missing = pending.Where(pr => ReleasePost.Text(ReleasePost.Get(pr, "merge_commit_sha")) is not { } sha || !mainOrder.ContainsKey(sha)).ToList();
 		if (missing.Count > 0)
 		{
@@ -279,7 +300,7 @@ static class ReleaseQueue
 				triggerPull = fetched;
 		}
 
-		var result = Queue(pulls, released, sha => cutoffTag is not null && sha.Length > 0 && contains(cutoffTag, sha), cutoffTag is not null, trigger, triggerPull,
+		var result = Queue(pulls, released, sha => cutoffTag is not null && sha.Length > 0 && contains(cutoffTag, sha), cutoffTag is not null, parser.Value("--repo", ""), trigger, triggerPull,
 				// Fetched only now, after the PRs are listed, so each listed merge is on it.
 				mainOrder ?? MainHistoryOrder());
 		// stdout carries only the JSON the workflow reads; the explanation goes to stderr.

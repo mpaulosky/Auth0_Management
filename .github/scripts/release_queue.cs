@@ -25,9 +25,10 @@
 //
 // The cutoff is the newest published GitHub Release (a vMAJOR.MINOR.PATCH tag whose body names its "Source PR: #n"), never just the newest
 // git tag: a run that pushed its tag but failed before the Release was published hasn't released that PR. A PR is owed a release when it
-// merged into main after the cutoff PR, its title has no [skip-release] marker, Dependabot didn't open it, no Release names it, and its
-// merge commit isn't already inside the cutoff Release's tag. The last rule keeps PRs merged before release automation existed out of the
-// list. With no Release at all, only the triggering PR is queued.
+// merged into main after the cutoff PR, its title has no [skip-release] marker, it isn't from the blog-post branch (docs/release-notes) of
+// --repo itself, Dependabot didn't open it, no Release names it, and its merge commit isn't already inside the cutoff Release's tag. The
+// branch rule keeps a blog-post PR out even when its title lost the marker; a fork's branch of that name isn't held to it. The last rule
+// keeps PRs merged before release automation existed out of the list. With no Release at all, only the triggering PR is queued.
 //
 // A Dependabot PR never gets a Release of its own: a dependency bump isn't worth a Release and blog post. It's folded into the next one
 // instead. The next Release's tag is on a later commit, so it contains the bump, and its generated notes list the bump's PR among the
