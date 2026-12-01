@@ -85,6 +85,16 @@ public class StepsTests
 		Assert.Throws<ArgumentException>(() => Steps.RunStep(Step("true\n"), NoEnv, workingDirectory: Repo.Root));
 
 	[Fact]
+	public void RunStep_AWorkingDirectoryThatLinksIntoTheRepo_IsRejected()
+	{
+		using var folder = new TempFolder();
+		var link = folder.File("checkout");
+		Directory.CreateSymbolicLink(link, Repo.Root);
+
+		Assert.Throws<ArgumentException>(() => Steps.RunStep(Step("true\n"), NoEnv, workingDirectory: link));
+	}
+
+	[Fact]
 	public void RunStep_AWorkingDirectoryUnderARepo_DoesNotFindIt()
 	{
 		using var folder = new TempFolder();
@@ -120,6 +130,14 @@ public class StepsTests
 	[InlineData("GIT_CONFIG_PARAMETERS")]
 	[InlineData("NO_PROXY")]
 	[InlineData("no_proxy")]
+	[InlineData("GIT_DIR")]
+	[InlineData("GIT_WORK_TREE")]
+	[InlineData("GIT_EXEC_PATH")]
+	[InlineData("GIT_ALLOW_PROTOCOL")]
+	[InlineData("GIT_CONFIG_GLOBAL")]
+	[InlineData("GIT_CONFIG_SYSTEM")]
+	[InlineData("GIT_CONFIG_NOSYSTEM")]
+	[InlineData("GIT_CEILING_DIRECTORIES")]
 	public void RunStep_ATestEnvThatWouldUndoTheIsolation_IsRejected(string name) =>
 		Assert.Throws<ArgumentException>(() => Steps.RunStep(Step("true\n"), new Dictionary<string, string> { [name] = "1" }));
 

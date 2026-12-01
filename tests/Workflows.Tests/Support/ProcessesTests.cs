@@ -16,4 +16,19 @@ public class ProcessesTests
 	public void Run_AWorkingDirectoryInTheRepo_IsRejected() =>
 		Assert.Throws<ArgumentException>(() => Processes.Run("bash", ["-c", "true"],
 			new Dictionary<string, string> { ["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "" }, workingDirectory: Repo.Path("tests")));
+
+	// A link to the checkout, and a folder in the checkout reached through a link to it: neither path names the checkout as written.
+	[Theory]
+	[InlineData("")]
+	[InlineData("tests")]
+	public void Run_AWorkingDirectoryThatLinksIntoTheRepo_IsRejected(string under)
+	{
+		using var folder = new TempFolder();
+		var link = folder.File("checkout");
+		Directory.CreateSymbolicLink(link, Repo.Root);
+
+		Assert.Throws<ArgumentException>(() => Processes.Run("bash", ["-c", "true"],
+			new Dictionary<string, string> { ["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "" },
+			workingDirectory: System.IO.Path.Combine(link, under)));
+	}
 }
