@@ -23,24 +23,44 @@ name: PR Auto-Merge
 # is dirty when its review raised a thread or, for Claude, a finding outside the
 # diff, and clean otherwise (a Copilot review with only a body is clean). The
 # loop is exhausted after MAX_CLAUDE_ROUNDS dirty rounds in a row, counted back
-# from the newest reviewed commit; a clean round ends the count. Until then
+# from the newest reviewed commit; a clean round ends the count. Only that
+# exhausts the loop. Claude's review cap (the owner's rule, #100) is apart from
+# it: once Claude Review has posted MAX_CLAUDE_ROUNDS reviews in this review loop
+# (each paid review counts, clean or dirty, a re-review of one commit and a
+# review of a merge commit included), the run takes review:claude off and calls
+# Claude in for no later head. The cap releases no merge hold: a head no
+# review covers, a thread and a finding outside the diff all still hold it,
+# so a head after the cap waits for a person, whom a notice tells to add
+# review:claude (as a login with write access, which starts a new loop and the
+# count again) or to review and merge it by hand. Until then
 # every new non-merge head nobody reviewed gets a review (Copilot's, or
 # Claude's: see below), and a clean review of the head with every thread
 # resolved and the required checks green merges. At exhaustion the run takes
 # review:claude off and, once the PR is otherwise ready (not BEHIND, no
-# conflict, its required checks green), posts one comment. The comment names the
+# conflict, its required checks green), or at once when no review covers the
+# head (see below), posts one comment. The comment names the
 # head and says whether a review covers it ("The head `abc1234` was not
-# reviewed."), says whether review:claude is off, and lists every thread still
+# reviewed."), names what ended the loop (MAX_CLAUDE_ROUNDS dirty rounds in a
+# row), says whether review:claude is off, and lists every thread still
 # unresolved and every off-diff finding of Claude's on the head (it ends with
 # EXHAUSTED_MARKER and the head, so it is posted once per exhaustion; a new
-# dirty round after it gets a new comment). The threads Copilot and Claude
+# dirty round after it gets a new comment, and so does a head a review covers
+# after the newest comment said no review did, as a review of a merge commit
+# is no round: that comment carries UNREVIEWED_MARKER). The threads Copilot and Claude
 # Review opened no longer hold the merge: the comment is where they are kept,
 # so they can be resolved later. A thread opened by a person, or whose author
 # can't be read, still holds it (the comment marks it): a person's open thread
 # is not the loop's to give up on. Once the comment is posted and no
 # such thread is open, the PR merges when its required checks pass and it has no
-# conflict, though its head was not reviewed. Before that rule every thread
-# held the merge past the cap; now only a person's does. The comment is read in
+# conflict, if a review covers its head. Before that rule every thread
+# held the merge past the cap; now only a person's does. Exhaustion releases no
+# hold for a head no review covers (#125, decision f053cc75), as the cap
+# doesn't: the run calls in no Claude, doesn't bring the PR up to date, posts
+# the comment at once and a notice that tells a person to add review:claude (as
+# a login with write access, where Copilot can't review the head) or to review
+# and merge it by hand. It first asks for Copilot's review of the PR, once,
+# as below the loop, if it never did; while Copilot's request for the head is
+# pending, it waits for that review instead, with a notice. The comment is read in
 # full: when it isn't among the last 100 comments the run pages through all of
 # them, and when it still can't read them it posts a notice naming the PR. The
 # loop restarts at the first review:claude added after the round that exhausted
@@ -101,9 +121,15 @@ name: PR Auto-Merge
 # The run takes review:claude off a PR once Copilot has really reviewed its head,
 # and while Copilot can review at all (see above):
 # Copilot has budget, and Claude's review would cover nothing. It takes it off
-# at exhaustion too,
+# at exhaustion and at Claude's review cap too,
 # whoever added it: Claude Review reviews every push while it's on, and the
-# loop is done.
+# loop is done. And when Claude's latest review of the head comes back clean
+# (no thread, no finding outside the diff: its headline is CLAUDE_CLEAN_HEADING;
+# an advisory doesn't count) the run takes review:claude off, so a later push or
+# ready-for-review starts no paid round by itself. A later non-merge head
+# nobody reviewed gets the label back on the terms above, while the loop isn't
+# exhausted and the cap isn't reached. A clean review from before a restart
+# doesn't take off the label that restarted the loop.
 #
 # A merge of main into a reviewed commit needs no new review: the head counts
 # as reviewed when it is a clean merge of main into a commit a reviewer
@@ -117,8 +143,8 @@ name: PR Auto-Merge
 #
 # main-rules requires a branch to be up to date before it merges, and every
 # merge to main (a release-blog PR's included) leaves the other open PRs
-# BEHIND. A PR that is otherwise ready (checks green, and either its head
-# reviewed and its threads resolved or the review loop exhausted), or that
+# BEHIND. A PR that is otherwise ready (checks green, its head reviewed, and
+# either its threads resolved or the review loop exhausted), or that
 # has native auto-merge armed and green checks, is
 # brought up to date here: update-branch
 # pinned to its head, with RELEASE_PR_PAT, since a GITHUB_TOKEN push starts no
@@ -237,7 +263,8 @@ jobs:
         with:
           # github's token, scoped by the permissions above. GITHUB_TOKEN makes
           # every read, takes review:claude off at an exhausted review loop
-          # (MAX_CLAUDE_ROUNDS dirty rounds in a row), posts the comment that
+          # (MAX_CLAUDE_ROUNDS dirty rounds in a row), at Claude's review cap
+          # and at a clean Claude review of the head, posts the comment that
           # documents the exhaustion (and the ask record of Copilot's review)
           # and deletes its own duplicate of it. Its
           # rate limit is this repo's own, while the PAT's is shared by everything
@@ -294,7 +321,10 @@ jobs:
             const COPILOT_REVIEW_CAP = 3;
             // The owner's cost rule: the dirty rounds in a row, Copilot's and
             // Claude's together, after which the review loop is exhausted: 3,
-            // so a fix for a second round's findings is reviewed too.
+            // so a fix for a second round's findings is reviewed too. It is
+            // also Claude's review cap (#100): the paid Claude reviews in the
+            // loop after which review:claude comes off and Claude isn't called
+            // in again, which holds no merge.
             const MAX_CLAUDE_ROUNDS = 3;
             // Claude Review's own checks (claude-review.yml's job names): they
             // don't gate calling it in.
@@ -320,6 +350,16 @@ jobs:
             // The second line of a Claude review with findings outside the
             // diff: they open no thread, so the review itself holds the merge.
             const OFF_DIFF_MARKER = "<!-- claude-review:off-diff -->";
+            // The second line of a Claude review with no findings at all, no
+            // thread and none outside the diff (post_claude_review.cs's
+            // NoChangesRecommended); its advisory, if any, comes later.
+            const CLAUDE_CLEAN_HEADING = "### 🟢 No changes recommended";
+            // What ended an exhausted loop, as its log line and comment say.
+            const EXHAUSTED_BY = `${MAX_CLAUDE_ROUNDS} dirty rounds in a row`;
+            // Claude's review cap (#100): Claude Review's paid reviews in this
+            // review loop, MAX_CLAUDE_ROUNDS of them, as the log and the
+            // notice name it.
+            const CLAUDE_CAP = `${MAX_CLAUDE_ROUNDS} reviews in this review loop`;
             // Once the account's Copilot code review quota is used up, Copilot
             // still posts a review of each head, whose body says it reviewed
             // nothing. It covers no commit and counts toward no review round;
@@ -335,6 +375,9 @@ jobs:
             // review loop, followed by the head and " -->".
             const EXHAUSTED_MARKER = "<!-- pr-automerge:review-loop-exhausted";
             const exhaustedMarker = (head) => `${EXHAUSTED_MARKER} ${head} -->`;
+            // Marks a comment that documented a head no review covered: it
+            // documents no head a review covers now (see reviewLoopState).
+            const UNREVIEWED_MARKER = "<!-- pr-automerge:exhausted-unreviewed -->";
             // At most this many threads and findings are listed in that comment.
             const EXHAUSTION_BULLETS = 50;
             // A listed thread's or finding's first line is cut to this many characters.
@@ -1253,6 +1296,22 @@ jobs:
                 .map(({ oid, at, dirty }) => ({ oid, at, dirty }));
             }
 
+            // When each of Claude Review's paid reviews was submitted, oldest
+            // first (-Infinity when unknown, kept in the order they came in),
+            // for Claude's review cap (#100). Every review with the marker
+            // counts, unlike the rounds: a re-review of one commit, a review
+            // of a merge commit, and one Copilot could have made, since each
+            // one was paid for.
+            function paidClaudeReviewTimes(pr) {
+              return reviewState(pr).claudeReviews
+                .map((review, index) => {
+                  const at = Date.parse(review.submittedAt ?? "");
+                  return { at: Number.isNaN(at) ? -Infinity : at, index };
+                })
+                .sort((a, b) => (a.at === b.at ? a.index - b.index : a.at < b.at ? -1 : 1))
+                .map(({ at }) => at);
+            }
+
             // How many of the newest rounds in a row were dirty.
             function dirtyStreak(rounds) {
               let streak = 0;
@@ -1268,6 +1327,12 @@ jobs:
             function isExhaustionRecord(comment) {
               const login = comment?.author?.login?.replace(/\[bot\]$/, "");
               return login === "github-actions" && (comment.body ?? "").includes(EXHAUSTED_MARKER);
+            }
+
+            // Whether a record of an exhausted loop documented a head no
+            // review covered (exhaustionComment marks it).
+            function isUnreviewedRecord(comment) {
+              return isExhaustionRecord(comment) && comment.body.includes(UNREVIEWED_MARKER);
             }
 
             // The exhaustion comments among the PR's last 100 comments, oldest
@@ -1361,13 +1426,23 @@ jobs:
               return longest;
             }
 
-            // Where the PR's review loop stands: { rounds, exhausted, markerNewest,
-            // documented, unread, unreadable, restarted, undocumentedRestart,
-            // oldRounds }. Once the dirty rounds have reached MAX_CLAUDE_ROUNDS
-            // in a row anywhere, the loop is walked through its restarts.
+            // Where the PR's review loop stands: { rounds, exhausted, capped, markerNewest,
+            // documented, unread, unreadable, restarted, start, undocumentedRestart,
+            // oldRounds }. capped: Claude Review's paid reviews in this loop
+            // (paidClaudeReviewTimes) number MAX_CLAUDE_ROUNDS, Claude's review
+            // cap (#100), which takes review:claude off and calls no Claude in
+            // but, unlike exhausted, holds no merge. start: the restart's time.
+            // Once the dirty rounds have reached MAX_CLAUDE_ROUNDS in a row
+            // anywhere, or the paid reviews the cap, or a clean review of
+            // Claude's may have been asked for again, the loop is walked
+            // through its restarts.
             // The restart is the first review:claude added after the round that
-            // got a generation of rounds there, by a login with write access
-            // (hasWriteAccess); only rounds submitted after it count, whether
+            // got a generation there (its MAX_CLAUDE_ROUNDS-th dirty round in a
+            // row, or the paid review that reached the cap), or below the cap
+            // after a clean review to ask for that commit's re-review, by a
+            // login with write access
+            // (hasWriteAccess); only rounds and paid reviews submitted after
+            // it count, whether
             // an exhaustion comment exists or not. First, not last: PR
             // Auto-Merge's own PAT adds the label for a later head in the new
             // loop, and a restart at that add would discard the loop's rounds
@@ -1386,19 +1461,36 @@ jobs:
             // adds it. documented: the newest comment is no older than the
             // newest round, so this exhaustion is on record (the comment names
             // a head, but a head changed by update-branch while exhausted must
-            // not make a second one). undocumentedRestart: a restart replaced a
-            // loop no comment documents; the caller documents it first, before
+            // not make a second one). recordUnreviewed: the newest comment
+            // documented a head no review covered (UNREVIEWED_MARKER).
+            // undocumentedRestart: a restart replaced an
+            // exhausted loop (a capped one has nothing to document) that no
+            // comment documents; the caller documents it first, before
             // any round of the new loop counts. unread: the comments couldn't
             // be read in full. unreadable: the label events or a permission
             // couldn't be read, so the loop's state is unknown.
             async function reviewLoopState(pullNumber, pr) {
-              const allRounds = reviewRounds(reviewState(pr).counted);
+              const counted = reviewState(pr).counted;
+              const allRounds = reviewRounds(counted);
+              const allPaid = paidClaudeReviewTimes(pr);
+              // Claude's reviews with a known time, oldest first: what a re-add
+              // after a clean review is read against.
+              const claudeTimed = reviewState(pr).claudeReviews
+                .map((review) => ({ oid: review.commit?.oid, at: Date.parse(review.submittedAt ?? ""), clean: isCleanClaudeReview(review) }))
+                .filter((review) => !Number.isNaN(review.at))
+                .sort((a, b) => a.at - b.at);
+              // A clean review that a re-add can follow: of the head, or of a
+              // commit Claude reviewed again later.
+              const reReviewable = claudeTimed.some((review, index) => {
+                return review.clean && (review.oid === pr.headRefOid || claudeTimed.slice(index + 1).some((later) => later.oid === review.oid));
+              });
               let { markers, unread } = exhaustionMarkers(pr);
               const state = {
-                rounds: allRounds, exhausted: false, markerNewest: false, documented: false, unread,
-                unreadable: false, restarted: false, undocumentedRestart: false, oldRounds: []
+                rounds: allRounds, exhausted: false, capped: false, markerNewest: false, documented: false, unread,
+                unreadable: false, restarted: false, start: -Infinity, undocumentedRestart: false, oldRounds: [], oldExhausted: false,
+                recordUnreviewed: false
               };
-              if (longestDirtyRun(allRounds) < MAX_CLAUDE_ROUNDS) {
+              if (longestDirtyRun(allRounds) < MAX_CLAUDE_ROUNDS && allPaid.length < MAX_CLAUDE_ROUNDS && !reReviewable) {
                 return state;
               }
               // Only the case of more comments than the page: a comments read that
@@ -1433,7 +1525,10 @@ jobs:
               const removals = claudeEvents
                 .filter((event) => event.event === "unlabeled" && event.actor?.login?.toLowerCase().replace(/\[bot\]$/, "") === "github-actions")
                 .map((event) => Date.parse(event.created_at));
-              const roundTimes = allRounds.map((round) => round.at).filter((at) => at > -Infinity);
+              // Every paid review bounds a removal too, a merge commit's
+              // included: a clean review of a merge head takes the label off
+              // after an add, and that removal isn't the add's.
+              const roundTimes = [...allRounds.map((round) => round.at), ...allPaid].filter((at) => at > -Infinity);
               // The times Copilot's review was requested. PR Auto-Merge removes
               // an add made while Copilot can review at once; a removal after
               // a request that came later was made for that request, not for
@@ -1453,20 +1548,40 @@ jobs:
                 });
               let start = -Infinity;
               let generation;
+              let paid;
               let hit;
               for (;;) {
-                generation = allRounds.filter((round) => start === -Infinity || round.at > start);
+                // The loop's rounds from its own reviews only: a commit reviewed
+                // before the restart and again after it is a round of the new
+                // loop as its new reviews found it, not dirty for an old one.
+                generation = reviewRounds(counted.filter((review) => start === -Infinity || review.at > start));
+                // A paid review with no known time counts only before any restart, as a round does.
+                paid = allPaid.filter((at) => start === -Infinity || at > start);
                 hit = null;
                 for (let i = 0, run = 0; i < generation.length && hit === null; i++) {
                   run = generation[i].dirty ? run + 1 : 0;
                   hit = run === MAX_CLAUDE_ROUNDS ? generation[i].at : null;
                 }
-                // Short of the cap, or a round with no known time: no restart can be recognised.
-                if (hit === null || hit === -Infinity) {
+                // The cap's review, when it came first.
+                if (paid.length >= MAX_CLAUDE_ROUNDS && (hit === null || paid[MAX_CLAUDE_ROUNDS - 1] < hit)) {
+                  hit = paid[MAX_CLAUDE_ROUNDS - 1];
+                }
+                // A round with no known time: no restart can be recognised.
+                if (hit === -Infinity) {
                   break;
                 }
+                // Below the cap, an add asks for a re-review when the loop's
+                // latest review before it came back clean (the label came off
+                // then) and is of the commit Claude reviews next, or of the
+                // head while no review has come since: PR Auto-Merge's own add
+                // is only ever for a head no review covers.
+                const reAdd = (add) => {
+                  const before = claudeTimed.findLast((review) => review.at > start && review.at < add.at);
+                  const after = claudeTimed.find((review) => review.at > add.at);
+                  return Boolean(before?.clean) && (after ? after.oid === before.oid : pr.headRefOid === before.oid);
+                };
                 let restart = null;
-                for (const add of adds.filter((candidate) => candidate.at > hit)) {
+                for (const add of adds.filter((candidate) => candidate.at > start && ((hit !== null && candidate.at > hit) || reAdd(candidate)))) {
                   try {
                     if (await hasWriteAccess(add.actor)) {
                       restart = add;
@@ -1483,8 +1598,11 @@ jobs:
                 if (!restart) {
                   break;
                 }
-                state.oldRounds = generation.filter((round) => round.at <= restart.at);
+                state.oldRounds = reviewRounds(counted.filter((review) => (start === -Infinity || review.at > start) && review.at <= restart.at));
+                // Only an exhausted loop has a comment to document; a capped one has none.
+                state.oldExhausted = longestDirtyRun(state.oldRounds) >= MAX_CLAUDE_ROUNDS;
                 state.restarted = true;
+                state.start = restart.at;
                 start = restart.at;
               }
               const markerTimes = markers.map((marker) => Date.parse(marker.createdAt));
@@ -1494,9 +1612,11 @@ jobs:
                 ...state,
                 rounds: generation,
                 exhausted: dirtyStreak(generation) >= MAX_CLAUDE_ROUNDS,
+                capped: paid.length >= MAX_CLAUDE_ROUNDS,
                 markerNewest: hit !== null && markerTimes.some((at) => at >= hit),
                 documented: markers.length > 0 && (!newest || markerTimes.at(-1) >= newest.at),
-                undocumentedRestart: state.restarted && !markerTimes.some((at) => at >= oldNewest)
+                recordUnreviewed: isUnreviewedRecord(markers.at(-1)),
+                undocumentedRestart: state.restarted && state.oldExhausted && !markerTimes.some((at) => at >= oldNewest)
               };
             }
 
@@ -1521,6 +1641,27 @@ jobs:
                 core.warning(`Couldn't remove ${CLAUDE_LABEL} from PR #${pullNumber}: ${error.message}`);
                 return false;
               }
+            }
+
+            // Whether a review of Claude Review's came back clean (#100): the
+            // marker, then CLAUDE_CLEAN_HEADING, which post_claude_review.cs
+            // writes only when Claude found nothing, and no thread (the
+            // headline would say so; the count is checked too). An advisory
+            // sits further down and doesn't count.
+            function isCleanClaudeReview(review) {
+              return (review.body ?? "").split("\n")[1] === CLAUDE_CLEAN_HEADING && (review.comments?.totalCount ?? 0) === 0;
+            }
+
+            // Whether Claude's latest review of the head itself came back
+            // clean (isCleanClaudeReview). A review from before the loop's
+            // restart (loop, from reviewLoopState) is the old loop's: it
+            // doesn't take off the label that restarted it.
+            function cleanClaudeReviewOfHead(pr, loop) {
+              const review = reviewState(pr).claudeReviews.findLast((candidate) => candidate.commit?.oid === pr.headRefOid);
+              if (!review || !isCleanClaudeReview(review)) {
+                return false;
+              }
+              return !loop.restarted || Date.parse(review.submittedAt ?? "") > loop.start;
             }
 
             // Why calling in Claude waits (waiting, or null when the head can
@@ -1954,7 +2095,8 @@ jobs:
             // findings of Claude's review of the head that nobody answered
             // (their first line), at most EXHAUSTION_BULLETS in all. It ends
             // with the hidden marker naming the head, after this run's own id,
-            // which tells two runs' comments apart (see documentExhaustion).
+            // which tells two runs' comments apart (see documentExhaustion),
+            // and, when no review covers the head, UNREVIEWED_MARKER.
             // reviewedHead: the commit whose review covers the head (the head
             // itself, or the one under a chain of clean merges from main), or
             // null. labelOff: review:claude is off (the removal succeeded, or
@@ -1963,7 +2105,9 @@ jobs:
             // so the label is on again for the new loop. cannotReview: Copilot
             // can't review the head (copilotCannotReview), the only case where
             // adding the label again starts a new loop, so the advice to add
-            // it is given only then.
+            // it is given only then. The comment names what ended the loop,
+            // not what took the label off: it may never have been on, or a
+            // person or another rule may have taken it off.
             function exhaustionComment(pr, findings, claudeHead, runId, { reviewedHead = null, labelOff = true, restarted = false, cannotReview = false } = {}) {
               const shortHead = String(pr.headRefOid).slice(0, 7);
               const headSentence = reviewedHead === pr.headRefOid
@@ -2012,19 +2156,26 @@ jobs:
                 sections.push("Nothing is left open.");
               }
               const lead = `The last ${MAX_CLAUDE_ROUNDS} reviewed commits (MAX_CLAUDE_ROUNDS) each drew threads or findings` +
-                (restarted ? ". " : ", so no further review is requested for this PR. ");
+                (restarted ? ". " : ", so no further review is requested for this PR. ") +
+                `The review loop ended at: ${EXHAUSTED_BY}. `;
+              // A head no review covers holds the merge at exhaustion too (#125).
+              const outcome = reviewedHead
+                ? "the PR merges once its required checks pass, it has no conflict and no thread opened by a person is unresolved. "
+                : cannotReview
+                  ? "the PR isn't merged without a review of its head, so it waits for a person. "
+                  : "the PR isn't merged without a review of its head, so it waits for Copilot's review of it or for a person. ";
               const rest = restarted
                 ? `A new review loop has started: \`${CLAUDE_LABEL}\` was added after this one's last round, so the earlier rounds no longer count.`
-                : `\`${CLAUDE_LABEL}\` ${labelOff ? "is off" : "is being removed"}, and the PR merges once its required checks pass, it has ` +
-                  "no conflict and no thread opened by a person is unresolved. " +
+                : `\`${CLAUDE_LABEL}\` ${labelOff ? "is off" : "is being removed"}, and ${outcome}` +
                   (cannotReview
                     ? `To start a new loop while the PR is open, add \`${CLAUDE_LABEL}\` again.`
-                    : `Claude reviews only where Copilot can't, so adding \`${CLAUDE_LABEL}\` again starts no new loop while Copilot can review the head.`);
+                    : `Claude reviews only where Copilot can't, so adding \`${CLAUDE_LABEL}\` again starts no new loop while Copilot can review the head.`) +
+                  (reviewedHead ? "" : " Or review and merge it by hand.");
               return [
                 "**PR Auto-Merge: the review loop is exhausted.**",
                 `${lead}${headSentence} ${rest}`,
                 ...sections,
-                `<!-- pr-automerge:exhausted-id ${runId} -->\n${exhaustedMarker(pr.headRefOid)}`
+                `<!-- pr-automerge:exhausted-id ${runId} -->\n${reviewedHead ? "" : `${UNREVIEWED_MARKER}\n`}${exhaustedMarker(pr.headRefOid)}`
               ].join("\n\n");
             }
 
@@ -2094,7 +2245,11 @@ jobs:
                 if (own === -1) {
                   continue;
                 }
-                const rival = records.slice(0, own).some((record) => Date.parse(record.createdAt) >= newestRound);
+                // A record of a head no review covered is no rival of one a
+                // review covers: that one supersedes it.
+                const rival = records.slice(0, own).some((record) => {
+                  return Date.parse(record.createdAt) >= newestRound && !(details.reviewedHead && isUnreviewedRecord(record));
+                });
                 if (rival) {
                   try {
                     await github.rest.issues.deleteComment({ owner, repo, comment_id: created.data.id });
@@ -2165,6 +2320,17 @@ jobs:
                 core.info(
                   `Not calling in Claude for PR #${pullNumber}: its review loop was exhausted and documented; ` +
                   `add ${CLAUDE_LABEL} to start a new loop.`
+                );
+                return;
+              }
+              // Claude's review cap (#100): no more paid reviews in this loop.
+              // The merge is still held for a review of the head, so the PR
+              // goes to a person: a notice, as nothing else will move it.
+              if (loop.capped) {
+                core.notice(
+                  `PR #${pullNumber}: Claude's review cap is reached (${CLAUDE_CAP}), so Claude isn't called in for ` +
+                  `${pr.headRefOid} and the PR isn't merged without a review of it. To start a new loop, add ` +
+                  `${CLAUDE_LABEL} as a login with write access to the repository, or review and merge it by hand.`
                 );
                 return;
               }
@@ -2258,8 +2424,10 @@ jobs:
 
             // askedCopilot: this call follows the run's own ask for Copilot's
             // review (askCopilotOnce), so every snapshot it takes trusts that
-            // record without waiting out COPILOT_ASK_SETTLE_MS.
-            async function mergeIfReady(pullNumber, { askedCopilot = false } = {}) {
+            // record without waiting out COPILOT_ASK_SETTLE_MS. labelTried:
+            // the outcome of the run's earlier attempt to take review:claude
+            // off (labelRemoved), so a re-judge after the ask makes no second.
+            async function mergeIfReady(pullNumber, { askedCopilot = false, labelTried = null } = {}) {
               const snapshot = async () => {
                 const status = await getPullRequestStatus(pullNumber);
                 return status && askedCopilot ? { ...status, copilotAskedHere: true } : status;
@@ -2267,10 +2435,10 @@ jobs:
               let pr = await snapshot();
               // Whether review:claude is off, when this run tried to take it
               // off; null when it didn't (the exhaustion comment says so).
-              let labelRemoved = null;
+              let labelRemoved = labelTried;
               // Before any check that can end this run: a draft or a red PR
               // is still reviewed on every push while the label is on.
-              if (isOpenSameRepoPrIntoMain(pr) && pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL)) {
+              if (labelTried === null && isOpenSameRepoPrIntoMain(pr) && pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL)) {
                 // The label is ignored while Copilot can review, whoever added
                 // it: Claude reviews only where
                 // Copilot can't, and a review of both would be paid for in
@@ -2279,8 +2447,22 @@ jobs:
                 const available = copilotAvailableWhy(pr);
                 if (available) {
                   labelRemoved = await removeClaudeLabel(pullNumber, available, "which is ignored while Copilot can review");
-                } else if ((await reviewLoopState(pullNumber, pr)).exhausted) {
-                  labelRemoved = await removeClaudeLabel(pullNumber, `Review loop exhausted (${MAX_CLAUDE_ROUNDS} dirty rounds in a row)`);
+                } else {
+                  // An exhausted loop, Claude's review cap (#100), and a
+                  // clean review of the head each take the label off; only
+                  // exhaustion changes what merges. A loop whose state can't
+                  // be read keeps the label: the next run decides.
+                  const loop = await reviewLoopState(pullNumber, pr);
+                  if (loop.exhausted) {
+                    labelRemoved = await removeClaudeLabel(pullNumber, `Review loop exhausted (${EXHAUSTED_BY})`);
+                  } else if (loop.capped) {
+                    labelRemoved = await removeClaudeLabel(pullNumber, `Claude's review cap reached (${CLAUDE_CAP})`);
+                  } else if (!loop.unreadable && cleanClaudeReviewOfHead(pr, loop)) {
+                    labelRemoved = await removeClaudeLabel(
+                      pullNumber, `Claude's review of ${pr.headRefOid} came back clean`,
+                      "so no push or ready-for-review starts another paid round until a new head needs one"
+                    );
+                  }
                 }
               }
               if (!isOpenSameRepoPr(pullNumber, pr) || !canJudge(pullNumber, pr)) {
@@ -2325,15 +2507,15 @@ jobs:
 
               // A review has to cover the head: be of the head itself, or of
               // the commit a chain of clean merges from main sits on (see
-              // reviewCovering), until the review loop is exhausted.
+              // reviewCovering), exhausted review loop or not (#125).
               const { claudeReviews, reviewedCommits } = reviewState(pr);
               const loop = await reviewLoopState(pullNumber, pr);
               if (loop.unreadable) {
                 core.info(`Waiting on PR #${pullNumber}: its review loop's state couldn't be read.`);
                 return;
               }
-              // At an exhausted loop a head with no covering review merges
-              // anyway.
+              // A head with no covering review never merges here, at an
+              // exhausted loop too: it waits for a person (see below).
               let reviewedHead = reviewedCommits.has(pr.headRefOid) ? pr.headRefOid : null;
               if (!reviewedHead) {
                 try {
@@ -2355,7 +2537,7 @@ jobs:
               // mustn't lift the hold of the commit underneath. Reviews come
               // oldest first, so the last of that commit is Claude's latest
               // word on it; a later run on it replaces it. No covering review
-              // at all (an exhausted loop) means none of Claude's. Returns
+              // at all (a restart's record of the old loop) means none of Claude's. Returns
               // { claudeHead, review }; throws when the merge check fails.
               const claudeReviewOfHead = async () => {
                 const claudeCommits = new Set(claudeReviews.map((review) => review.commit?.oid).filter(Boolean));
@@ -2394,7 +2576,43 @@ jobs:
                 }
               }
 
-              if (!reviewedHead && !loop.exhausted) {
+              if (!reviewedHead && loop.exhausted) {
+                // An exhausted loop holds a head no review covers, as the cap
+                // does (#125, decision f053cc75): it calls in no Claude, so the
+                // PR waits for a person. Not ready, so it isn't brought up to
+                // date; the exhaustion is documented at once, with no finding
+                // of Claude's, since none covers the head. Copilot is asked
+                // once, as below the loop, when it never was (Copilot isn't
+                // Claude, and without the ask no review may ever come), and the
+                // head judged again. A Copilot request pending for the head is
+                // a review on its way: wait for it, with a notice, as a request
+                // that can't be read counts as pending too.
+                if (!askedCopilot && (await askCopilotOnce(pullNumber, pr))) {
+                  return mergeIfReady(pullNumber, { askedCopilot: true, labelTried: labelRemoved });
+                }
+                const cannotReview = copilotCannotReview(pr);
+                if (!cannotReview && copilotPending(pr)) {
+                  core.notice(
+                    `PR #${pullNumber}: its review loop is exhausted, and Copilot's review of ${pr.headRefOid} is pending, so the PR ` +
+                    "isn't merged until that review comes. If it doesn't, review and merge it by hand."
+                  );
+                  return;
+                }
+                const labelOff = labelRemoved ?? !pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL);
+                if (!(await documentExhaustion(pullNumber, pr, loop, [], null, { reviewedHead, labelOff, cannotReview }))) {
+                  core.info(`Waiting on PR #${pullNumber}: the exhausted review loop isn't documented yet.`);
+                  return;
+                }
+                core.notice(
+                  `PR #${pullNumber}: its review loop is exhausted (${EXHAUSTED_BY}), so Claude isn't called in for ` +
+                  `${pr.headRefOid} and the PR isn't merged without a review of ${pr.headRefOid}. ` +
+                  (cannotReview
+                    ? `To start a new loop, add ${CLAUDE_LABEL} as a login with write access to the repository, or review and merge it by hand.`
+                    : `Copilot can still review it (${copilotAvailableWhy(pr)}), so wait for its review, or review and merge it by hand.`)
+                );
+                return;
+              }
+              if (!reviewedHead) {
                 // Ask Copilot for its review of the PR, once, and judge the
                 // head again on what came of it.
                 if (!askedCopilot && (await askCopilotOnce(pullNumber, pr))) {
@@ -2477,8 +2695,9 @@ jobs:
               }
 
               if (loop.exhausted) {
-                // The PR is ready but for its review: BEHIND, a conflict and
-                // the required checks are settled.
+                // The PR is ready: a review covers its head (an unreviewed
+                // head was held above), and BEHIND, a conflict and the
+                // required checks are settled.
                 // Document the exhaustion, before the merge so the record
                 // exists on the merged PR. Neither the bots' threads still open
                 // nor Claude's findings outside the diff hold the merge now:
@@ -2488,7 +2707,12 @@ jobs:
                   return;
                 }
                 const labelOff = labelRemoved ?? !pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL);
-                if (!(await documentExhaustion(pullNumber, pr, loop, offDiffFindings(found.review), found.claudeHead, { reviewedHead, labelOff, cannotReview: copilotCannotReview(pr) }))) {
+                const details = { reviewedHead, labelOff, cannotReview: copilotCannotReview(pr) };
+                // A record of the head when no review covered it (the hold's,
+                // above) doesn't document it now a review does: a review of a
+                // merge commit is no round, so loop.documented can't tell (#142).
+                const current = { ...loop, documented: loop.documented && !loop.recordUnreviewed };
+                if (!(await documentExhaustion(pullNumber, pr, current, offDiffFindings(found.review), found.claudeHead, details))) {
                   core.info(`Waiting on PR #${pullNumber}: the exhausted review loop isn't documented yet.`);
                   return;
                 }
@@ -2510,13 +2734,9 @@ jobs:
                   return;
                 }
                 // Log only when the exhausted loop changed the outcome: without
-                // it, this PR would still be waiting on a reviewer or on its
-                // threads.
-                if (!reviewedHead || unresolved > 0) {
-                  core.info(
-                    `Review loop exhausted on PR #${pullNumber}: merging with ${unresolved} unresolved thread(s) of Copilot's or Claude's` +
-                    (reviewedHead ? "." : ` and without a review of ${pr.headRefOid}.`)
-                  );
+                // it, this PR would still be waiting on its threads.
+                if (unresolved > 0) {
+                  core.info(`Review loop exhausted on PR #${pullNumber}: merging with ${unresolved} unresolved thread(s) of Copilot's or Claude's.`);
                 }
               }
 

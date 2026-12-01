@@ -20,7 +20,10 @@ name: Claude Review
 # either case, and a person can add at any time
 # (it counts where Copilot is out); a review of a head Copilot reviewed covers
 # nothing. PR Auto-Merge also takes it off when the PR's review loop is
-# exhausted (MAX_CLAUDE_ROUNDS dirty rounds in a row). At
+# exhausted (MAX_CLAUDE_ROUNDS dirty rounds in a row), when this workflow has
+# posted MAX_CLAUDE_ROUNDS reviews in the loop (Claude's review cap, which holds
+# the merge and sends a later head to a person), and when its latest review of
+# the head comes back clean (#100). At
 # an exhausted loop it documents the open threads in one comment: those a person
 # opened still hold the merge, those of Copilot and Claude Review don't, and the
 # comment says whether the head was reviewed. A login with write access adding

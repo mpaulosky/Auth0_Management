@@ -4,6 +4,8 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-01 | [fix(pr-automerge): Hold an exhausted loop's merge of a head no review covers](2026-12-01-pr-142-fix-pr-automerge-hold-an-exhausted-loop-s-merge-of-a-head-no-review-covers.md) | release,automation |
+| 2026-12-01 | [fix(pr-automerge): Take review:claude off at Claude's 3rd round on a PR or a clean review of the head](2026-12-01-pr-122-fix-pr-automerge-take-review-claude-off-at-claude-s-3rd-round-on-a-pr-or-a-clean-review-of-the-head.md) | release,automation |
 | 2026-12-01 | [test(e2e): Move the AppHost's GET / test into UI.Tests.E2E (#137)](2026-12-01-pr-139-test-e2e-move-the-apphost-s-get-test-into-ui-tests-e2e-137.md) | release,automation |
 | 2026-12-01 | [fix(ci): Guard the other suites' scratch directories (#105)](2026-12-01-pr-136-fix-ci-guard-the-other-suites-scratch-directories-105.md) | release,automation |
 | 2026-12-01 | [test(workflows): Add tests/Workflows.Tests and port the workflow-structure pytest suites](2026-12-01-pr-115-test-workflows-add-tests-workflows-tests-and-port-the-workflow-structure-pytest-suites.md) | release,automation |
