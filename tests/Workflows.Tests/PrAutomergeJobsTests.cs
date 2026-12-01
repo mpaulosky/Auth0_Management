@@ -9,9 +9,10 @@ namespace Workflows.Tests;
 //
 // A pull_request_target run handles any PR's event, a fork's included, and reads what its author controls: the title, body, labels
 // and branch name. judge-pr-event takes those runs. It names no environment, holds no secret but GITHUB_TOKEN, and leaves every call
-// the PAT makes (the merge, update-branch, `@dependabot rebase`, adding review:claude and the ask for Copilot's review) to
+// the PAT makes (the merge, update-branch, `@dependabot rebase` and adding review:claude) to
 // merge-when-ready's next run. merge-when-ready runs in release on every other event: a push to main, a workflow_run, the schedule and
-// a dispatch from main. Both run one script, the step's `script:` anchored in merge-when-ready and aliased in judge-pr-event, so the
+// a dispatch from main. auto_merge_enabled and synchronize run disarm-auto-merge alone, which only turns a person's auto-merge off (#175). All three
+// run one script, the step's `script:` anchored in merge-when-ready and aliased in the other two, so the
 // two judge a PR the same way; the script tells the event apart (pr-automerge.test.mjs covers how). The split keeps the PAT out of
 // pull_request_target runs only: merge-when-ready still reads the PR's author-controlled data through the API while it holds the PAT,
 // which is accepted because it checks nothing out, its expressions read only the event's name and ref, and each merge is pinned to
@@ -21,6 +22,7 @@ public partial class PrAutomergeJobsTests
 	const string Workflow = "pr-automerge.yml";
 	const string Judge = "judge-pr-event";
 	const string Merge = "merge-when-ready";
+	const string Disarm = "disarm-auto-merge";
 
 	static JsonObject Jobs => WorkflowFiles.Json(Workflow)["jobs"]!.AsObject();
 
@@ -57,14 +59,61 @@ public partial class PrAutomergeJobsTests
 		[.. Secret().Matches(node.ToJsonString()).Select(match => match.Groups["name"].Value.ToUpperInvariant()).Distinct().Order(StringComparer.Ordinal)];
 
 	[Fact]
-	public void TheJobs_AreTheOneThatJudgesAPrEvent_AndThePatsOne() =>
-		Assert.Equal([Merge, Judge], Jobs.Select(pair => pair.Key));
+	public void TheJobs_AreTheOneThatJudgesAPrEvent_ThePatsOne_AndTheOneThatDisarms() =>
+		Assert.Equal([Merge, Judge, Disarm], Jobs.Select(pair => pair.Key));
 
 	[Fact]
-	public void JudgePrEvent_RunsOnPullRequestTargetOnly_ForEveryTypeButALabelOtherThanReviewClaude() =>
+	public void JudgePrEvent_RunsOnPullRequestTargetOnly_ForEveryTypeButAutoMergeEnabledSynchronizeAndALabelOtherThanReviewClaude() =>
 		Assert.Equal(
-			"github.event_name == 'pull_request_target' && (github.event.action != 'labeled' || github.event.label.name == 'review:claude')",
+			"github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled' && " +
+			"github.event.action != 'synchronize' && " +
+			"(github.event.action != 'labeled' || github.event.label.name == 'review:claude')",
 			Condition(Judge));
+
+	// #175: GitHub refuses disablePullRequestAutoMerge to a GITHUB_TOKEN without contents: write, which judge-pr-event
+	// doesn't hold, so auto_merge_enabled runs disarm-auto-merge alone, and only on a same-repo PR. So does synchronize:
+	// native auto-merge stays armed across a push and would merge the new head once its required checks pass.
+	[Fact]
+	public void DisarmAutoMerge_RunsOnASameRepoPrsAutoMergeEnabledAndSynchronizeOnly() =>
+		Assert.Equal(
+			"github.event_name == 'pull_request_target' && " +
+			"(github.event.action == 'auto_merge_enabled' || github.event.action == 'synchronize') && " +
+			"github.event.pull_request.head.repo.full_name == github.repository",
+			Condition(Disarm));
+
+	// Exactly the turn-off's two write scopes and the PR query's two reads; judge-pr-event keeps contents: read.
+	[Fact]
+	public void DisarmAutoMerge_HoldsTheTurnOffsScopes_AndJudgePrEventKeepsContentsRead()
+	{
+		var disarm = new JsonObject
+		{
+			["contents"] = "write",
+			["pull-requests"] = "write",
+			["checks"] = "read",
+			["statuses"] = "read",
+		};
+		Assert.True(JsonNode.DeepEquals(Job(Disarm)["permissions"], disarm), Job(Disarm)["permissions"]?.ToJsonString());
+		Assert.Equal("read", Text(Job(Judge)["permissions"]?["contents"]));
+	}
+
+	// A write-scoped pull_request_target job: no environment, no secret but GITHUB_TOKEN, no env:, and one step, main's
+	// script through the alias, so it checks nothing out and runs no PR code.
+	[Fact]
+	public void DisarmAutoMerge_NamesNoEnvironment_HoldsNoPat_AndRunsOnlyTheScript()
+	{
+		var job = Job(Disarm);
+		var step = OneStep(Disarm);
+
+		Assert.False(job.ContainsKey("environment"), $"{Disarm} names an environment: {job["environment"]?.ToJsonString()}");
+		Assert.Equal(["GITHUB_TOKEN"], SecretsIn(job));
+		Assert.DoesNotMatch(OtherSecretsRead(), job.ToJsonString());
+		Assert.False(step.ContainsKey("env"), $"{Disarm}'s step sets env: {step["env"]?.ToJsonString()}");
+		Assert.False(step.ContainsKey("run"), $"{Disarm}'s step runs a shell");
+		Assert.Equal(Text(OneStep(Merge)["uses"]), Text(step["uses"]));
+		Assert.Equal(["github-token", "script"], step["with"]!.AsObject().Select(pair => pair.Key).Order(StringComparer.Ordinal));
+		Assert.Equal("${{ secrets.GITHUB_TOKEN }}", Text(step["with"]?["github-token"]));
+		Assert.Equal(Text(OneStep(Merge)["with"]?["script"]), Text(step["with"]?["script"]));
+	}
 
 	[Fact]
 	public void MergeWhenReady_RunsOnEveryOtherEvent_AndADispatchOnlyFromMain() =>
@@ -112,7 +161,8 @@ public partial class PrAutomergeJobsTests
 		Assert.Equal("${{ secrets.RELEASE_PR_PAT || secrets.GITHUB_TOKEN }}", Text(merge["env"]?["PAT_TOKEN"]));
 	}
 
-	// The same text twice could drift apart in a later edit; an alias can't.
+	// The same text twice could drift apart in a later edit; an alias can't. judge-pr-event and disarm-auto-merge both
+	// alias it.
 	[Fact]
 	public void JudgePrEvent_RunsTheScriptThroughAnAlias()
 	{
@@ -120,7 +170,7 @@ public partial class PrAutomergeJobsTests
 
 		var anchors = lines.Select(line => AnchoredScript().Match(line)).Where(match => match.Success).ToList();
 		var anchor = Assert.Single(anchors).Groups["name"].Value;
-		Assert.Single(lines, line => line.Trim() == $"script: *{anchor}");
+		Assert.Equal(2, lines.Count(line => line.Trim() == $"script: *{anchor}"));
 	}
 
 	[GeneratedRegex(@"^\s*script: &(?<name>[\w-]+) \|\s*$")]

@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.60](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.60) | 2026-12-01 | fix(ci): Fail the blog check when cp can't copy the posts for config-pins (#166) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-172-fix-ci-fail-the-blog-check-when-cp-can-t-copy-the-posts-for-config-pins-166.md) |
 | [v0.0.59](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.59) | 2026-12-01 | fix(ci): Merge a CLEAN PR whose auto-merge has stalled for five minutes (#163) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-168-fix-ci-merge-a-clean-pr-whose-auto-merge-has-stalled-for-five-minutes-163.md) |
 | [v0.0.58](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.58) | 2026-12-01 | fix(ci): Name the test project when its .csproj isn't XML (#164) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-170-fix-ci-name-the-test-project-when-its-csproj-isn-t-xml-164.md) |
 | [v0.0.57](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.57) | 2026-12-01 | fix(ci): Name the Directory.Build.props IsTestProject reads when it isn't XML (#154) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-162-fix-ci-name-the-directory-build-props-istestproject-reads-when-it-isn-t-xml-154.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.53](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.53) | 2026-12-01 | fix(ci): Fail discovery on a walked build file that isn't XML however it's reached (#155) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-157-fix-ci-fail-discovery-on-a-walked-build-file-that-isn-t-xml-however-it-s-reached-155.md) |
 | [v0.0.52](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.52) | 2026-12-01 | fix(ci): Honour UsesTestEnv only as one plain true in the project's own csproj (#118) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-132-fix-ci-honour-usestestenv-only-as-one-plain-true-in-the-project-s-own-csproj-118.md) |
 | [v0.0.51](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.51) | 2026-12-01 | chore(tests): Port the remaining workflow-structure suites to Workflows.Tests | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-152-chore-tests-port-the-remaining-workflow-structure-suites-to-workflows-tests.md) |
-| [v0.0.50](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.50) | 2026-12-01 | chore(tests): Port the claude-review step suites to Workflows.Tests | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-147-chore-tests-port-the-claude-review-step-suites-to-workflows-tests.md) |
 
 <!-- RELEASES_END -->
 

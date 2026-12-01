@@ -123,13 +123,35 @@ public partial class ResolvedThreadsTests
 	}
 
 	[Fact]
-	public void ResolvedStep_ACopilotThread_CountsAndAnOutdatedOneSaysSo()
+	public void ResolvedStep_AnOutdatedThread_SaysSo()
 	{
-		var ran = Run(Pages(Page(false, Thread([Comment("Missing null check.", login: "copilot-pull-request-reviewer", review: "Copilot")],
-			outdated: true, line: 40))));
+		var ran = Run(Pages(Page(false, Thread([Comment("Missing null check.")], outdated: true, line: 40))));
 
-		Assert.Contains("- src/App.cs:40 (raised on an earlier commit; the code there has changed since), raised by Copilot, resolved by owner:",
+		Assert.Contains("- src/App.cs:40 (raised on an earlier commit; the code there has changed since), raised by Claude Review, resolved by owner:",
 			ran.Threads, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ResolvedStep_ACopilotThread_IsNoDecisionClaudeIsGiven()
+	{
+		// #175: Claude is the only AI reviewer, so a resolved Copilot thread is no decision Claude's review defers to.
+		var ran = Run(Pages(Page(false, Thread([Comment("Missing null check.", login: "copilot-pull-request-reviewer", kind: "Bot", review: "Copilot")]))));
+
+		Assert.Equal(0, ran.ExitCode);
+		Assert.StartsWith("None: no thread of this PR from Claude Review is resolved yet.", ran.Threads, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ResolvedStep_ACopilotReply_IsNoReviewersReply()
+	{
+		var ran = Run(Pages(Page(false, Thread([Comment("Finding."), Comment("Not an issue.", login: "copilot-pull-request-reviewer", kind: "Bot")]))));
+
+		Assert.Equal(0, ran.ExitCode);
+		// The thread stays, with Claude's finding; only Copilot's reply is left out.
+		Assert.Contains("- src/App.cs:12, raised by Claude Review, resolved by owner:", ran.Threads, StringComparison.Ordinal);
+		Assert.Contains("    Finding.", ran.Threads, StringComparison.Ordinal);
+		Assert.DoesNotContain("Reply from copilot-pull-request-reviewer", ran.Threads, StringComparison.Ordinal);
+		Assert.DoesNotContain("Not an issue.", ran.Threads, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -141,7 +163,7 @@ public partial class ResolvedThreadsTests
 			Thread([Comment("Another workflow's comment.", review: "Some other review")]))));
 
 		Assert.Equal(0, ran.ExitCode);
-		Assert.StartsWith("None: no thread of this PR from Copilot or Claude Review is resolved yet.", ran.Threads, StringComparison.Ordinal);
+		Assert.StartsWith("None: no thread of this PR from Claude Review is resolved yet.", ran.Threads, StringComparison.Ordinal);
 		Assert.Contains("0 of 0 resolved review thread(s)", ran.Output, StringComparison.Ordinal);
 	}
 

@@ -160,7 +160,7 @@ Pull requests without unit tests will be delayed and asked for unit tests to pro
 
 ### Review Process
 
-Every PR is reviewed by Copilot on each push, and merges once its required checks pass and every review thread is
+Every PR is reviewed by Claude Review, the repository's only AI reviewer, and merges once its required checks pass and every review thread is
 resolved: a same-repo PR merges on its own, and the maintainer merges a fork's. The details are in
 [PROCESS.md](PROCESS.md#checks-review-and-merging).
 
