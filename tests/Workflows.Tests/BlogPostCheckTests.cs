@@ -21,6 +21,10 @@ public class BlogPostCheckTests
 {
 	const string Check = "bash .github/ci/check-blog-posts.sh";
 
+	// The scratch site's one record. Named apart from its folder so this file holds no docs/adr/ path, which Architecture.Tests'
+	// AdrLinkTests would read as a link to a record the repo doesn't have.
+	const string Record = "0004-a-record.md";
+
 	// (workflow, job, the id of the step that writes the posts)
 	public static TheoryData<string, string, string> Jobs => new()
 	{
@@ -58,7 +62,7 @@ public class BlogPostCheckTests
 		var root = scratch.Folder("site");
 		Folders.Copy(Repo.Path(".github", "ci"), Path.Combine(root, ".github", "ci"));
 		var adr = Directory.CreateDirectory(Path.Combine(root, "docs", "adr")).FullName;
-		File.WriteAllText(Path.Combine(adr, "0004-a-record.md"), "# A record\n");
+		File.WriteAllText(Path.Combine(adr, Record), "# A record\n");
 		var blogs = Directory.CreateDirectory(Path.Combine(root, "docs", "blogs")).FullName;
 		File.WriteAllText(Path.Combine(blogs, "2026-01-01-pr-1-post.md"), $"---\npost_title: \"A post\"\n---\n# A post\n\n{body}\n");
 		return root;
@@ -105,7 +109,7 @@ public class BlogPostCheckTests
 		_ = stepId;
 		using var scratch = new TempFolder();
 
-		var done = RunCheck(workflow, job, Site(scratch, "See [the record](docs/adr/0004-a-record.md)."));
+		var done = RunCheck(workflow, job, Site(scratch, $"See [the record](docs/adr/{Record})."));
 
 		Assert.True(done.ExitCode != 0, done.Stdout + done.Stderr);
 		Assert.True(done.Stdout.Contains("doesn't resolve from docs/blogs/", StringComparison.Ordinal), done.Stdout + done.Stderr);
@@ -118,7 +122,7 @@ public class BlogPostCheckTests
 		_ = stepId;
 		using var scratch = new TempFolder();
 
-		var done = RunCheck(workflow, job, Site(scratch, "See [the record](../adr/0004-a-record.md)."));
+		var done = RunCheck(workflow, job, Site(scratch, $"See [the record](../adr/{Record})."));
 
 		Assert.True(done.ExitCode == 0, done.Stdout + done.Stderr);
 	}
