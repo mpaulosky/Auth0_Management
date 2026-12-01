@@ -15,6 +15,14 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
+## Labels
+
+- **Create a missing label first**: before applying a label, check it exists (`gh label list`); if it doesn't,
+  create it with `gh label create <name>`. `--add-label` and `--label` fail on a label the repo doesn't have.
+- **Squad labels**: every issue a skill creates also gets `squad` and one `type:` label. A wayfinder map gets `type:epic`.
+  A `research`, `prototype` or `grilling` ticket gets `type:spike`; a `task` ticket, or any other issue, gets whichever of
+  `type:feature`, `type:bug`, `type:chore` or `type:docs` fits. Squad's Lead triage then adds `squad:<member>`.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_

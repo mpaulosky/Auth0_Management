@@ -12,4 +12,7 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
+These labels sit beside Squad's own: an issue a skill creates also gets `squad` and a `type:` label, and a missing label is
+created before it's applied. See `docs/agents/issue-tracker.md`.
+
 Edit the right-hand column to match whatever vocabulary you actually use.
