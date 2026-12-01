@@ -11,7 +11,7 @@ namespace Workflows.Tests;
 // and branch name. judge-pr-event takes those runs. It names no environment, holds no secret but GITHUB_TOKEN, and leaves every call
 // the PAT makes (the merge, update-branch, `@dependabot rebase` and adding review:claude) to
 // merge-when-ready's next run. merge-when-ready runs in release on every other event: a push to main, a workflow_run, the schedule and
-// a dispatch from main. auto_merge_enabled runs disarm-auto-merge alone, which only turns a person's auto-merge off (#175). All three
+// a dispatch from main. auto_merge_enabled and synchronize run disarm-auto-merge alone, which only turns a person's auto-merge off (#175). All three
 // run one script, the step's `script:` anchored in merge-when-ready and aliased in the other two, so the
 // two judge a PR the same way; the script tells the event apart (pr-automerge.test.mjs covers how). The split keeps the PAT out of
 // pull_request_target runs only: merge-when-ready still reads the PR's author-controlled data through the API while it holds the PAT,
@@ -63,18 +63,21 @@ public partial class PrAutomergeJobsTests
 		Assert.Equal([Merge, Judge, Disarm], Jobs.Select(pair => pair.Key));
 
 	[Fact]
-	public void JudgePrEvent_RunsOnPullRequestTargetOnly_ForEveryTypeButAutoMergeEnabledAndALabelOtherThanReviewClaude() =>
+	public void JudgePrEvent_RunsOnPullRequestTargetOnly_ForEveryTypeButAutoMergeEnabledSynchronizeAndALabelOtherThanReviewClaude() =>
 		Assert.Equal(
 			"github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled' && " +
+			"github.event.action != 'synchronize' && " +
 			"(github.event.action != 'labeled' || github.event.label.name == 'review:claude')",
 			Condition(Judge));
 
 	// #175: GitHub refuses disablePullRequestAutoMerge to a GITHUB_TOKEN without contents: write, which judge-pr-event
-	// doesn't hold, so auto_merge_enabled runs disarm-auto-merge alone, and only on a same-repo PR.
+	// doesn't hold, so auto_merge_enabled runs disarm-auto-merge alone, and only on a same-repo PR. So does synchronize:
+	// native auto-merge stays armed across a push and would merge the new head once its required checks pass.
 	[Fact]
-	public void DisarmAutoMerge_RunsOnASameRepoPrsAutoMergeEnabledOnly() =>
+	public void DisarmAutoMerge_RunsOnASameRepoPrsAutoMergeEnabledAndSynchronizeOnly() =>
 		Assert.Equal(
-			"github.event_name == 'pull_request_target' && github.event.action == 'auto_merge_enabled' && " +
+			"github.event_name == 'pull_request_target' && " +
+			"(github.event.action == 'auto_merge_enabled' || github.event.action == 'synchronize') && " +
 			"github.event.pull_request.head.repo.full_name == github.repository",
 			Condition(Disarm));
 

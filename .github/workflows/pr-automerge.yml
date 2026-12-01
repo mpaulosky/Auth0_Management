@@ -152,14 +152,14 @@ name: PR Auto-Merge
 # Claude's, so a PR a person arms would merge with no Claude review of its
 # head. While no Claude review covers the head, this run turns auto-merge off
 # (disablePullRequestAutoMerge, with GITHUB_TOKEN and no PAT, #83, which
-# takes contents: write and pull-requests: write), on auto_merge_enabled
-# (disarm-auto-merge, which does nothing else) and on every other run that
-# judges the PR, a push after arming included (judge-pr-event, with
-# contents: read, may be refused and warn; merge-when-ready's run on the
-# workflow the push started then makes it), and posts one notice per head, marked
-# <!-- pr-automerge:auto-merge-off -->. A refused turn-off fails the run, so
-# it shows red and the next run tries again (judge-pr-event's only warns).
-# The PR is then judged as any other and
+# takes contents: write and pull-requests: write), on auto_merge_enabled and
+# on a push to the PR, synchronize (disarm-auto-merge, which does nothing
+# else: native auto-merge stays armed across a push, and would merge the new
+# head once its required checks pass), and on merge-when-ready's runs, and
+# posts one notice per head, marked <!-- pr-automerge:auto-merge-off -->.
+# judge-pr-event, with contents: read, makes none: it judges such a PR as
+# one not armed. A refused turn-off fails the run, so it shows red and the
+# next run tries again. The PR is then judged as any other and
 # merges here once a review covers its head (#175). The docs PRs release.yml
 # and backfill-blog-posts.yml arm (their branch, every commit but a merge
 # github-actions[bot]'s) and Dependabot's stay armed: the owner leaves those
@@ -187,12 +187,13 @@ name: PR Auto-Merge
   pull_request_target:
     # labeled: an add of review:claude can restart an exhausted or capped
     # review loop, or come on top of one that is, which takes it off again
-    # (judge-pr-event's if: lets no other label in). auto_merge_enabled: a
-    # person's auto-merge on a head no Claude review covers is turned off at
-    # once (#175). That takes no PAT but contents: write, so disarm-auto-merge
-    # makes it, and nothing else; its run starts no workflow, so the PR is
-    # judged on its next event or sweep. The turn-off's own
-    # auto_merge_disabled isn't listed, so it starts nothing.
+    # (judge-pr-event's if: lets no other label in). auto_merge_enabled and
+    # synchronize: a person's auto-merge on a head no Claude review covers is
+    # turned off at once (#175). That takes no PAT but contents: write, so
+    # disarm-auto-merge makes it, and nothing else; auto_merge_enabled starts
+    # no workflow, so the PR is judged on its next event or sweep, and
+    # synchronize's PR Title run judges it in merge-when-ready. The turn-off's
+    # own auto_merge_disabled isn't listed, so it starts nothing.
     types: [opened, ready_for_review, reopened, edited, synchronize, labeled, auto_merge_enabled]
     branches: [main]
   # GitHub sends no check_suite events for suites created by Actions, and
@@ -243,9 +244,10 @@ permissions: {}
 # workflow_run list above (PR Title on opened, edited, synchronize, reopened
 # and ready_for_review, Claude Review on labeled), whose completion runs
 # merge-when-ready for the PR's head (PrAutomergeTriggersTests checks it),
-# and the sweeps cover the rest. auto_merge_enabled starts none: its run
-# turns a person's auto-merge off, which needs no PAT but contents: write,
-# so disarm-auto-merge takes it, on the event, rather than leaving it to
+# and the sweeps cover the rest. auto_merge_enabled and synchronize (after
+# which an armed head may be one no review covers) turn a person's
+# auto-merge off, which needs no PAT but contents: write, so
+# disarm-auto-merge takes them, on the event, rather than leaving it to
 # merge-when-ready's next run, and makes no other call. merge-when-ready
 # takes every other event and holds RELEASE_PR_PAT in release. No job's if:
 # lets another's events in.
@@ -2324,29 +2326,38 @@ jobs:
               });
             }
 
+            // Whether a person's auto-merge may stay on over the PR's head: a
+            // Claude review covers it (reviewCovering, a clean merge from
+            // main onto a reviewed head included), or it's a bot docs PR
+            // (isBotDocsPr; Dependabot's are the caller's). A merge check or a
+            // commit read that fails counts as no cover and no bot PR: the
+            // turn-off fails closed.
+            async function autoMergeMayStay(pullNumber, pr) {
+              const covering = await reviewCovering(pr.headRefOid, reviewState(pr).reviewedCommits, pr.baseRefName).catch(() => null);
+              return Boolean(covering) || (await isBotDocsPr(pullNumber, pr).catch(() => false));
+            }
+
             // GitHub's native auto-merge merges a PR once its required checks
             // pass, and none of them is Claude's, so a PR a person armed would
             // merge with no Claude review of its head (#175). While no Claude
             // review covers the head (reviewCovering), this turns auto-merge
             // off with GITHUB_TOKEN, which takes contents: write and
             // pull-requests: write: disarm-auto-merge and merge-when-ready
-            // hold both, and judge-pr-event's try may be refused.
-            // It posts one notice per head; the caller (but disarmOnArming)
+            // hold both, and judge-pr-event, which holds contents: read,
+            // never calls it.
+            // It posts one notice per head; the caller (but disarmOnEvent)
             // then judges the PR as any other, so it merges
-            // here once a review covers its head. The bot docs PRs stay armed
-            // (isBotDocsPr), as Dependabot's do (the caller's). Returns whether
+            // here once a review covers its head. Returns whether
             // auto-merge stays on for the caller's judging: false when this
-            // turned it off, or tried and failed (the run fails, but
-            // judge-pr-event's warns; the PR is still judged as any other, so
-            // Claude is called in, and the next run tries again). A merge check or a commit read that fails counts
-            // as no cover and no bot PR: the turn-off fails closed.
+            // turned it off, or tried and failed (the run fails; the PR is
+            // still judged as any other, so Claude is called in, and the
+            // next run tries again).
             // The turn-off sends auto_merge_disabled, which starts no run, so
             // this never answers its own event; a person who arms the PR again
             // starts one run, which turns it off again with no second notice.
             async function disarmUnreviewedAutoMerge(pullNumber, pr) {
               const head = pr.headRefOid;
-              const covering = await reviewCovering(head, reviewState(pr).reviewedCommits, pr.baseRefName).catch(() => null);
-              if (covering || (await isBotDocsPr(pullNumber, pr).catch(() => false))) {
+              if (await autoMergeMayStay(pullNumber, pr)) {
                 return true;
               }
               try {
@@ -2363,15 +2374,8 @@ jobs:
                   throw error;
                 }
                 // A refusal fails the run, so it shows red and the next run
-                // tries again; judge-pr-event's only warns, as its
-                // contents: read may be refused and merge-when-ready's run
-                // makes the turn-off.
-                const why = `Couldn't turn off PR #${pullNumber}'s auto-merge, though no Claude review covers ${head}: ${error.message}`;
-                if (prEvent && context.payload.action !== "auto_merge_enabled") {
-                  core.warning(why);
-                } else {
-                  core.setFailed(why);
-                }
+                // tries again.
+                core.setFailed(`Couldn't turn off PR #${pullNumber}'s auto-merge, though no Claude review covers ${head}: ${error.message}`);
                 return false;
               }
               core.notice(
@@ -2401,13 +2405,16 @@ jobs:
               return false;
             }
 
-            // auto_merge_enabled's run: disarm-auto-merge's, the one job with
-            // the scopes the turn-off takes (see its permissions). It turns a
+            // auto_merge_enabled's and synchronize's run: disarm-auto-merge's,
+            // the one job with the scopes the turn-off takes (see its
+            // permissions). Native auto-merge stays armed across a push, so a
+            // push can leave it armed over a head no review covers. It turns a
             // person's auto-merge off as mergeIfReady does, and nothing else:
-            // no other call, and no judging, which the PR's other events and
-            // the sweeps make. A fork's PR, a closed one, one into another
-            // branch, one not armed and Dependabot's are left alone.
-            async function disarmOnArming(pullNumber) {
+            // no other call, and no judging, which the PR's other events, the
+            // workflow runs a push starts and the sweeps make. A fork's PR, a
+            // closed one, one into another branch, one not armed and
+            // Dependabot's are left alone.
+            async function disarmOnEvent(pullNumber) {
               const pr = await getPullRequestStatus(pullNumber);
               if (!isOpenSameRepoPr(pullNumber, pr)) {
                 return;
@@ -2477,8 +2484,20 @@ jobs:
 
               // A person's auto-merge on a head no Claude review covers is
               // turned off first (#175), and the PR judged below as any other.
+              // judge-pr-event (a PR event here) holds contents: read, which
+              // the turn-off takes, so it makes none: disarm-auto-merge takes
+              // arming and a push, and merge-when-ready's next run any other
+              // event. It judges the PR as one not armed.
               if (pr.autoMergeRequest && !DEPENDABOT_PR_AUTHORS.includes(pr.author?.login)) {
-                if (!(await disarmUnreviewedAutoMerge(pullNumber, pr))) {
+                if (prEvent) {
+                  if (!(await autoMergeMayStay(pullNumber, pr))) {
+                    core.info(
+                      `Leaving PR #${pullNumber}'s auto-merge to be turned off by disarm-auto-merge or merge-when-ready: ` +
+                      `no Claude review covers ${pr.headRefOid}.`
+                    );
+                    pr = { ...pr, autoMergeRequest: null };
+                  }
+                } else if (!(await disarmUnreviewedAutoMerge(pullNumber, pr))) {
                   pr = { ...pr, autoMergeRequest: null };
                 }
               }
@@ -2778,10 +2797,10 @@ jobs:
             // Review's: it can review an older head that a clean merge from
             // main now covers (claude-review.yml), so its completion
             // evaluates every open PR holding that commit. On
-            // auto_merge_enabled, a pull_request_target event, only
-            // disarm-auto-merge runs, and it only turns auto-merge off.
-            if (context.payload.pull_request && context.payload.action === "auto_merge_enabled") {
-              await disarmOnArming(context.payload.pull_request.number);
+            // auto_merge_enabled and synchronize, pull_request_target events,
+            // only disarm-auto-merge runs, and it only turns auto-merge off.
+            if (context.payload.pull_request && ["auto_merge_enabled", "synchronize"].includes(context.payload.action)) {
+              await disarmOnEvent(context.payload.pull_request.number);
               return;
             }
             let pullNumbers = [];
@@ -2871,10 +2890,9 @@ jobs:
   judge-pr-event:
     name: Judge a PR event without RELEASE_PR_PAT
     # merge-when-ready's scopes, but contents: read: this job merges and
-    # updates nothing, and reads a PR's commits and trees with it. GitHub may
-    # refuse its turn-off of a person's auto-merge on a push, which takes
-    # contents: write; that's a warning, and merge-when-ready makes it.
-    # pull-requests: write takes review:claude off, puts review:changes on and
+    # updates nothing, and reads a PR's commits and trees with it. It never
+    # turns a person's auto-merge off, which takes contents: write:
+    # disarm-auto-merge and merge-when-ready do (#175). pull-requests: write takes review:claude off, puts review:changes on and
     # off, posts the comments, and replies on and resolves review threads.
     # issues: write opens the follow-up issue and creates review:changes.
     permissions:
@@ -2885,10 +2903,12 @@ jobs:
       checks: read
       statuses: read
     # Of the labels, only review:claude is worth a run (see the trigger).
-    # auto_merge_enabled is disarm-auto-merge's.
+    # auto_merge_enabled and synchronize are disarm-auto-merge's; a push is
+    # judged by merge-when-ready on the PR Title run it starts.
     if: >-
       ${{ github.event_name == 'pull_request_target' &&
       github.event.action != 'auto_merge_enabled' &&
+      github.event.action != 'synchronize' &&
       (github.event.action != 'labeled' || github.event.label.name == 'review:claude') }}
     runs-on: ubuntu-latest
     steps:
@@ -2900,14 +2920,18 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: *judge-and-merge
 
-  # auto_merge_enabled only, on a same-repo PR (#175): a person armed
-  # GitHub's native auto-merge, which merges on the required checks alone.
-  # GitHub refuses disablePullRequestAutoMerge to a GITHUB_TOKEN without
-  # contents: write, which judge-pr-event doesn't hold, so this job makes the
-  # turn-off at once rather than leaving it to merge-when-ready's next run.
+  # auto_merge_enabled and synchronize only, on a same-repo PR (#175): a
+  # person armed GitHub's native auto-merge, which merges on the required
+  # checks alone, or pushed to a PR already armed, which stays armed and
+  # would merge the new head once its checks pass, before any later run
+  # could turn it off. A clean merge from main onto a reviewed head stays
+  # covered, so its push leaves the PR armed. GitHub refuses
+  # disablePullRequestAutoMerge to a GITHUB_TOKEN without contents: write,
+  # which judge-pr-event doesn't hold, so this job makes the turn-off at
+  # once rather than leaving it to merge-when-ready's next run.
   # Like judge-pr-event, it names no environment and holds no secret but
   # GITHUB_TOKEN (#83), checks nothing out, and runs main's copy of the
-  # script, which on this event only turns auto-merge off (disarmOnArming).
+  # script, which on these events only turns auto-merge off (disarmOnEvent).
   # Only a person with write access can arm a PR, and a fork's PR is
   # skipped here and again in the script.
   disarm-auto-merge:
@@ -2927,7 +2951,7 @@ jobs:
       statuses: read
     if: >-
       ${{ github.event_name == 'pull_request_target' &&
-      github.event.action == 'auto_merge_enabled' &&
+      (github.event.action == 'auto_merge_enabled' || github.event.action == 'synchronize') &&
       github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     steps:
