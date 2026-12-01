@@ -20,9 +20,9 @@ name: ".NET code metrics"
         type: boolean
         default: false
 
-# Read-only on purpose. build runs a third-party action and holds no secret.
-# publish opens the PR with RELEASE_PR_PAT and runs no third-party code but
-# the pinned create-pull-request.
+# Read-only on purpose. build runs a third-party action's code in a container
+# and holds no secret. publish opens the PR with RELEASE_PR_PAT and runs no
+# third-party code but the pinned create-pull-request.
 permissions:
   contents: read
 
@@ -36,6 +36,47 @@ jobs:
       updated: ${{ steps.dotnet-code-metrics.outputs.updated-metrics }}
 
     steps:
+      # The dotnet/samples metrics action runs as a container this job starts
+      # itself, not as a uses: step (#96). The runner gives a Docker action
+      # the job's Actions runtime token, its cache and results URLs and the
+      # docker socket, whatever the workflow says, so on a dispatch from main
+      # the action could save cache entries that ci.yml restores. So its
+      # source is checked out at the pin, built into an image here, and the
+      # checkout removed before the repository's, so it isn't measured.
+      - name: Check out the metrics action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dotnet/samples
+          ref: acb39ceb13f910ae0f8f6298059c59102b749c41 # main as of 2026-09-26
+          path: code-metrics-action
+          sparse-checkout: github-actions/DotNet.GitHubAction
+          persist-credentials: false
+
+      # The action's own Dockerfile, read from stdin, with both stages FROM
+      # the SDK pinned by digest instead of the floating sdk:6.0 tag. The
+      # action targets net6.0, so the SDK stays 6.0 (out of support: moving
+      # it means patching the action). The digest is sdk:6.0's multi-platform
+      # index, read without credentials on 2026-11-30: the
+      # Docker-Content-Digest of a GET of
+      # https://mcr.microsoft.com/v2/dotnet/sdk/manifests/6.0 asking for a
+      # manifest list, equal to the SHA-256 of its body.
+      - name: Build the metrics image
+        run: |
+          set -euo pipefail
+          docker build --tag code-metrics:acb39ce --file - code-metrics-action/github-actions/DotNet.GitHubAction <<'DOCKERFILE'
+          FROM mcr.microsoft.com/dotnet/sdk:6.0@sha256:c8fdd06e430de9f4ddd066b475ea350d771f341b77dd5ff4c2fafa748e3f2ef2 AS build-env
+          COPY . ./
+          RUN dotnet publish ./DotNet.GitHubAction/DotNet.GitHubAction.csproj -c Release -o out --no-self-contained
+          FROM mcr.microsoft.com/dotnet/sdk:6.0@sha256:c8fdd06e430de9f4ddd066b475ea350d771f341b77dd5ff4c2fafa748e3f2ef2
+          COPY --from=build-env /out .
+          ENTRYPOINT [ "dotnet", "/DotNet.GitHubAction.dll" ]
+          DOCKERFILE
+
+      - name: Remove the metrics action's checkout
+        run: |
+          set -euo pipefail
+          rm -rf -- code-metrics-action
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,24 +101,42 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf -- .github/scripts/parity
+      # The container gets the workspace and one output file, nothing else:
+      # no ACTIONS_* variable, no docker socket, no network, no capability,
+      # and the runner's user, not root. It writes CODE_METRICS.md into the
+      # workspace and its outputs into the file, a UTF-8 BOM first. The step
+      # reads back only whether updated-metrics is True and writes its own
+      # true or false, so none of the action's text leaves the step. build
+      # still exports only updated, publish checks the artifact, and
+      # RELEASE_PR_PAT stays in a separate job.
       - name: .NET code metrics
         id: dotnet-code-metrics
-        # Pinned to a commit, but the pin doesn't fix what runs: the action's
-        # Dockerfile builds FROM mcr.microsoft.com/dotnet/sdk:6.0, a floating
-        # tag. build holds no repository secret, but as a Docker action it
-        # still gets the job's Actions runtime token (it can save cache entries
-        # and upload artifacts) and the runner's docker socket. That's why
-        # build exports only updated, publish checks the artifact, and
-        # RELEASE_PR_PAT is in a separate job. The remaining cache-poisoning
-        # exposure is #96.
-        uses: dotnet/samples/github-actions/DotNet.GitHubAction@acb39ceb13f910ae0f8f6298059c59102b749c41  # main as of 2026-09-26
         env:
-          GREETINGS: "Hello, .NET developers!"
-        with:
-          owner: ${{ github.repository_owner }}
-          name: ${{ github.repository }}
-          branch: ${{ github.ref }}
-          dir: ${{ './' }}
+          OWNER: ${{ github.repository_owner }}
+          REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          output="$(mktemp -p "$RUNNER_TEMP" code-metrics-output.XXXXXX)"
+          user="$(id -u):$(id -g)"
+          docker run --rm \
+            --network none \
+            --cap-drop ALL \
+            --security-opt no-new-privileges \
+            --user "$user" \
+            --env HOME=/tmp \
+            --env DOTNET_CLI_HOME=/tmp \
+            --env GITHUB_OUTPUT=/github/output \
+            --mount type=bind,src="$GITHUB_WORKSPACE",dst=/github/workspace \
+            --mount type=bind,src="$output",dst=/github/output \
+            --workdir /github/workspace \
+            code-metrics:acb39ce \
+            -o "$OWNER" -n "$REPOSITORY" -b "$BRANCH" -d ./ -w /github/workspace
+          updated=false
+          if grep -aqE $'^(\xef\xbb\xbf)?updated-metrics=True\r?$' "$output"; then
+            updated=true
+          fi
+          echo "updated-metrics=$updated" >> "$GITHUB_OUTPUT"
 
       # Hands the updated file to publish, only when publish will run. build is the only writer of the artifact, and publish
       # downloads it by name from the same run, so overwrite lets "Re-run all jobs" replace the earlier attempt's copy.
