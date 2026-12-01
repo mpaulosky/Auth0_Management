@@ -82,6 +82,9 @@ public partial class CodeMetricsTests
 	[InlineData("a step reading an unset variable", "'Read RUNNER_TEMP' failed")]
 	[InlineData("sudo before the action", "'Root step' runs sudo")]
 	[InlineData("a step setting GITHUB_ENV", "'Set KEEP' writes GITHUB_ENV")]
+	[InlineData("checkout with if: false", "'Checkout' has if:")]
+	[InlineData("checkout with continue-on-error", "'Checkout' has continue-on-error:")]
+	[InlineData("removal gated on an expression in run", "'Remove the parity fixtures' has an expression in run:")]
 	public void Measured_AnEditItCantModel_Fails(string mutant, string named)
 	{
 		var root = Mutated(mutant);
@@ -214,6 +217,18 @@ public partial class CodeMetricsTests
 			case "a step setting GITHUB_ENV":
 				steps.Children.Insert(at, Map(("name", Scalar("Set KEEP")), ("run", Scalar("echo KEEP=1 >> \"$GITHUB_ENV\""))));
 				break;
+			// On the runner a skipped or failed checkout leaves the action no projects to measure, while the walk would write them (#119, Copilot).
+			case "checkout with if: false":
+				checkout.Add("if", "false");
+				break;
+			case "checkout with continue-on-error":
+				checkout.Add("continue-on-error", "true");
+				break;
+			// The walk would pass ${{ github.event_name }} to bash as its raw text and remove the fixtures; a manual run on the runner
+			// wouldn't (#119, Copilot).
+			case "removal gated on an expression in run":
+				Rewrite("if [ '${{ github.event_name }}' != 'workflow_dispatch' ]; then rm -rf -- .github/scripts/parity; fi");
+				break;
 			case "removal through GITHUB_WORKSPACE":
 				Rewrite("rm -rf -- \"$GITHUB_WORKSPACE/.github/scripts/parity\"");
 				break;
@@ -259,12 +274,13 @@ public partial class CodeMetricsTests
 	// step does it fails:
 	// - env: or defaults: on the workflow or on build fails it, since the walk gives a step only its own env:.
 	// - actions/checkout writes the project files, and again at each later checkout, putting back any a step removed. It may take only
-	//   persist-credentials: path, sparse-checkout and the rest change what it writes.
+	//   persist-credentials: path, sparse-checkout and the rest change what it writes. A checkout with if: or continue-on-error: fails
+	//   the walk, since on the runner it may write nothing.
 	// - any other uses: step fails the walk, since it can't say what that step does.
 	// - a step with shell: or working-directory: fails it: the walk runs bash at the root.
 	// - every run: step runs, and must exit 0, even under continue-on-error: the walk can't know what a failed step did on the runner.
 	//   It runs with bash -e -u -o pipefail in the environment Bash gives it, below, plus the step's env: values as written, an
-	//   expression as its raw text. A step that runs sudo, or writes GITHUB_ENV or GITHUB_PATH, fails the walk.
+	//   expression as its raw text. A run: script with an expression in it fails the walk before it runs. A step that runs sudo, or writes GITHUB_ENV or GITHUB_PATH, fails the walk.
 	// - a step the walk can't be sure of, one with if:, continue-on-error: or an expression in env:, must leave every file and folder
 	//   as it found them. ("Print manual run reason" has an if: and an expression in env:, and only echoes.)
 	// Then the action's dir, written as is or as a quoted string in an expression, is globbed for **/*.csproj and **/*.vbproj.
@@ -287,6 +303,8 @@ public partial class CodeMetricsTests
 				var name = Text(step, "name") is { Length: > 0 } named ? named : uses;
 				if (uses.StartsWith(CheckoutPrefix, StringComparison.Ordinal))
 				{
+					foreach (var key in new[] { "if", "continue-on-error" }.Where(key => Child(step, key) is not null))
+						Assert.Fail($"step '{name}' has {key}: on checkout, and the walk always writes the project files");
 					var inputs = Child(step, "with") is YamlMappingNode with ? with.Children.Keys.Select(key => ((YamlScalarNode)key).Value!) : [];
 					if (inputs.Except(["persist-credentials"]).ToList() is { Count: > 0 } other)
 						Assert.Fail($"step '{name}' passes checkout {string.Join(", ", other)}, which the walk doesn't model");
@@ -304,6 +322,8 @@ public partial class CodeMetricsTests
 					Assert.Fail($"step '{name}' sets {key}, and the walk runs bash -e at the root");
 				if (Text(step, "run") is not { Length: > 0 } run)
 					continue;
+				if (run.Contains("${{", StringComparison.Ordinal))
+					Assert.Fail($"step '{name}' has an expression in run:, which the runner evaluates and the walk can't");
 
 				var env = Child(step, "env") is YamlMappingNode map
 						? map.Children.ToDictionary(pair => ((YamlScalarNode)pair.Key).Value!, pair => pair.Value is YamlScalarNode value ? value.Value ?? "" : "")
