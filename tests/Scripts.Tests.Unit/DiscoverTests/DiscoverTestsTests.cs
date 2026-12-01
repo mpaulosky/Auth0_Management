@@ -323,6 +323,47 @@ public sealed class DiscoverTestsTests : IDisposable
 				log.ToString());
 	}
 
+	// MSBuild reads more than $(...) in an operand: it decodes a %XX escape ('Excl%75ded' is 'Excluded'), and an @(Item) or %(Meta) there
+	// is an error (MSB4099, MSB4191). Discovery reads all of them as literal text, so on UsesTestEnv an operand holding any '$', '@' or '%'
+	// counts as unevaluable: not holding, with a warning (#127, River's review). A bare '$' counts too.
+	[Theory]
+	[InlineData("'$(MSBuildProjectName)' != 'Excl%75ded'")]
+	[InlineData("!$(MSBuildProjectName.StartsWith('Excl%75'))")]
+	[InlineData("'$(MSBuildProjectName)' != '@(Excluded)'")]
+	[InlineData("!$(MSBuildProjectName.EndsWith('@(Excluded)'))")]
+	[InlineData("'$(MSBuildProjectName)' != '%(Excluded.Identity)'")]
+	[InlineData("$(MSBuildProjectName.Contains('%(Included.Identity)'))")]
+	[InlineData("'$(MSBuildProjectName)' != 'Excl$ded'")]
+	public void UsesTestEnv_ConditionWithAnEscapeOrItemOrMetadataReference_CountsAsNotHoldingAndWarns(string condition)
+	{
+		var tests = Path.Join(tmp, "tests");
+		PropsFile(tests, True, When(condition, UsesTestEnv));
+		Project(tmp, "App.Tests");
+		var log = new StringWriter();
+
+		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
+
+		Assert.False(entry.UsesTestEnv);
+		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
+		Assert.Equal($"::warning::App.Tests: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting it as not holding\n",
+				log.ToString());
+	}
+
+	// IsTestProject keeps reading an escape or an item or metadata reference literally too: no project name equals that text.
+	[Theory]
+	[InlineData("'$(MSBuildProjectName)' != 'Excl%75ded'")]
+	[InlineData("'$(MSBuildProjectName)' != '@(Excluded)'")]
+	[InlineData("'$(MSBuildProjectName)' != '%(Excluded.Identity)'")]
+	public void IsTestProject_ConditionWithAnEscapeOrItemOrMetadataReference_IsStillReadLiterally(string condition)
+	{
+		PropsFile(Path.Join(tmp, "tests"), "", When(condition, True));
+		Project(tmp, "App.Tests");
+		var log = new StringWriter();
+
+		Assert.Equal("App.Tests", Assert.Single(DiscoverTests.Discover(tmp, log).Entries).TestName);
+		Assert.Equal("", log.ToString());
+	}
+
 	// IsTestProject keeps reading such a Condition literally, as it did before: '$(ExcludedProject)' is text no project name equals.
 	[Fact]
 	public void IsTestProject_ConditionWithAPropertyReference_IsStillReadLiterally()
