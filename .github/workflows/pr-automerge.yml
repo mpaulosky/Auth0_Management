@@ -99,8 +99,9 @@ name: PR Auto-Merge
 # check on the head passed, the loop isn't exhausted, the cap isn't reached, no
 # person took the label off, and no exhaustion comment is the
 # newest word on the PR. It adds the label for every new non-merge head nobody
-# has reviewed, even if an earlier removal took it off (the loop, not the label,
-# bounds the reviews). It adds it with RELEASE_PR_PAT,
+# has reviewed, even if this run took it off earlier (at a clean review of an
+# earlier head), but never after a person did (the loop, not the label, bounds
+# the reviews). It adds it with RELEASE_PR_PAT,
 # since a label added with GITHUB_TOKEN starts no workflow, so the PAT needs
 # Pull requests (or Issues) write. Claude Review reviews every push while the
 # label is on, so a fix for its findings is reviewed in turn, until a review

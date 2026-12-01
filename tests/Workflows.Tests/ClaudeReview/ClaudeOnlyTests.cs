@@ -56,6 +56,19 @@ public partial class MergeCheckTests
 		Assert.DoesNotMatch(new Regex("ignored while Copilot|backup to Copilot|in place of Copilot's|Copilot's note", RegexOptions.IgnoreCase), header);
 	}
 
+	// PR Auto-Merge holds the label off when a person took it off, and overrides only its own removal (at exhaustion, the cap or a
+	// clean review of an earlier head), so its header names whose removal the add overrides.
+	[Fact]
+	public void ClaudeOnly_PrAutomergesHeader_OverridesOnlyThisRunsOwnRemoval_NotAPersons()
+	{
+		var header = File.ReadAllText(Repo.Path(".github", "workflows", "pr-automerge.yml")).Split("\n\"on\":", 2)[0];
+		var prose = Regex.Replace(header, @"\n#\s*", " ");
+
+		Assert.Contains("no person took the label off", prose, StringComparison.Ordinal);
+		Assert.Contains("even if this run took it off earlier", prose, StringComparison.Ordinal);
+		Assert.DoesNotContain("even if an earlier removal took it off", prose, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void ClaudeOnly_TheHeader_SaysAnExhaustedLoopsClaudeThreadsGoToOneFollowUpIssue_AndAreRepliedOnAndResolved()
 	{
