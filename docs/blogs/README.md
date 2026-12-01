@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-01 | [fix(ci): Keep this repository's blog-post branch PRs out of the release queue (#92)](2026-12-01-pr-173-fix-ci-keep-this-repository-s-blog-post-branch-prs-out-of-the-release-queue-92.md) | release,automation |
 | 2026-12-01 | [chore(ci): Make Claude the only AI reviewer in Claude Review and PR Auto-Merge (#175)](2026-12-01-pr-176-chore-ci-make-claude-the-only-ai-reviewer-in-claude-review-and-pr-auto-merge-175.md) | release,automation |
 | 2026-12-01 | [fix(ci): Fail the blog check when cp can't copy the posts for config-pins (#166)](2026-12-01-pr-172-fix-ci-fail-the-blog-check-when-cp-can-t-copy-the-posts-for-config-pins-166.md) | release,automation |
 | 2026-12-01 | [fix(ci): Merge a CLEAN PR whose auto-merge has stalled for five minutes (#163)](2026-12-01-pr-168-fix-ci-merge-a-clean-pr-whose-auto-merge-has-stalled-for-five-minutes-163.md) | release,automation |
