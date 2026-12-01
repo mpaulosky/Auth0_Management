@@ -29,6 +29,7 @@ result() {
     echo "FAIL - $1"
   fi
 }
+readonly -f result
 # has <file> <line>...: true when the file holds each line, whole.
 has() {
   local file="$ROOT/$1" line
@@ -82,6 +83,7 @@ unmatched() {
     return 1
   }
 }
+readonly -f unmatched
 
 # The two suites that check a Sandcastle label or marker now means nothing are the only ones left to name it.
 # The ADRs and the integration plan record superseded or settled decisions by name, so this pin and the
@@ -146,7 +148,15 @@ pin_sandcastle_dir() { unnamed .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"; }
 # reads this pattern too.
 EMAIL_OUTSIDE_ALLOWLIST='[A-Za-z0-9._%+-]@(?!(?:[A-Za-z0-9-]+\.)*(?:[Gg][Ii][Tt][Hh][Uu][Bb]\.[Cc][Oo][Mm]|[Aa][Nn][Tt][Hh][Rr][Oo][Pp][Ii][Cc]\.[Cc][Oo][Mm]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]\.(?:[Cc][Oo][Mm]|[Oo][Rr][Gg]|[Nn][Ee][Tt])|[A-Za-z0-9-]+\.(?:[Tt][Ee][Ss][Tt]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]|[Ii][Nn][Vv][Aa][Ll][Ii][Dd]|[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]))(?![A-Za-z0-9-]|\.[A-Za-z0-9]))[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9_])'
 pin_email() { unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.test.sh; }
-# readonly, so no later line (printf -v, read, a second definition) can change what pin_email reads, in either mode.
+# readonly, as result and unmatched are where they're defined: no line after these can redefine result, unmatched or
+# pin_email, or change EMAIL_OUTSIDE_ALLOWLIST (printf -v, read, a second assignment), in either mode. A later definition
+# fails loudly with "readonly function". That is all they enforce (#123). A line placed before them, or one that works
+# around the functions instead of redefining them, can still turn the email pin green: a FAILED=0 or a trap 'exit 0' EXIT;
+# a DEBUG trap that skips the email result; a redefined term_pins, which isn't readonly; git shadowed by a function, PATH
+# or hash, or pointed elsewhere by a GIT_* export or a changed ROOT; an alias of pin_email; a definition made readonly
+# above the original (with no set -e the script carries on with it); a shadowed builtin such as type, declare, grep or
+# command; or an edit to a pinned function's body. Nor can they guard against the PR that edits this file: its callers
+# and CI run the PR's own copy. Arbitrary bash in this file can defeat any check in it; review is the control.
 readonly EMAIL_OUTSIDE_ALLOWLIST
 readonly -f pin_email
 
@@ -679,13 +689,15 @@ pin_email_definition() {
   else
     result "pin_email_definition could not make its scratch file" 1
   fi
-  # Both are readonly from their definition, so no later line can change what pin_email reads, in either mode.
-  local status=0
+  # Each is readonly from its definition, so no later line can redefine it or change what pin_email reads, in either mode.
+  local status=0 name
   [[ "$(declare -p EMAIL_OUTSIDE_ALLOWLIST)" == "declare -r "* ]] || status=1
   result "EMAIL_OUTSIDE_ALLOWLIST is readonly" "$status"
   status=0
-  grep -qxF "declare -fr pin_email" <<< "$(readonly -f)" || status=1
-  result "pin_email is readonly" "$status"
+  for name in result unmatched pin_email; do
+    grep -qxF "declare -fr $name" <<< "$(readonly -f)" || status=1
+  done
+  result "result, unmatched and pin_email are readonly" "$status"
   status=0
   (
     printf -v EMAIL_OUTSIDE_ALLOWLIST '%s' x 2> /dev/null
@@ -726,7 +738,7 @@ scratch_failures() {
     grep -qxF "$line" <<< "$out" || status=1
     # pin_email_definition's readonly checks don't use the file, so they still run without it.
     if [[ $group == pin_email_definition ]]; then
-      for check in "EMAIL_OUTSIDE_ALLOWLIST is readonly" "pin_email is readonly" \
+      for check in "EMAIL_OUTSIDE_ALLOWLIST is readonly" "result, unmatched and pin_email are readonly" \
         "a later printf -v leaves EMAIL_OUTSIDE_ALLOWLIST the reviewed pattern" \
         "a second pin_email definition leaves the first in place"; do
         grep -qxF "ok   - $check" <<< "$out" || status=1
