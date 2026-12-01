@@ -18,6 +18,8 @@
 		<PackageVersion Include="Aspire.Hosting.Testing" Version="17.0.0" />
 		<PackageVersion Include="bunit" Version="2.15.2" />
 		<PackageVersion Include="FluentAssertions" Version="8.11.0" />
+		<!-- 8.0.5, its last MIT release: 9.0.0 on are under the OSMF EULA, so .github/dependabot.yml holds it below 9. -->
+		<PackageVersion Include="JsonSchema.Net" Version="8.0.5" />
 		<PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="11.0.0" />
 		<PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
 		<PackageVersion Include="Microsoft.Playwright" Version="1.64.1" />

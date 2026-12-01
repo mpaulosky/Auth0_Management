@@ -4,6 +4,8 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-01 | [chore(tests): Port the remaining workflow-structure suites to Workflows.Tests](2026-12-01-pr-152-chore-tests-port-the-remaining-workflow-structure-suites-to-workflows-tests.md) | release,automation |
+| 2026-12-01 | [chore(tests): Port the claude-review step suites to Workflows.Tests](2026-12-01-pr-147-chore-tests-port-the-claude-review-step-suites-to-workflows-tests.md) | release,automation |
 | 2026-12-01 | [chore(config-pins): Make accidental pin rewrites fail loudly, and use a reserved lookalike host (#123)](2026-12-01-pr-145-chore-config-pins-make-accidental-pin-rewrites-fail-loudly-and-use-a-reserved-lookalike-host-123.md) | release,automation |
 | 2026-12-01 | [fix(pr-automerge): Hold an exhausted loop's merge of a head no review covers](2026-12-01-pr-142-fix-pr-automerge-hold-an-exhausted-loop-s-merge-of-a-head-no-review-covers.md) | release,automation |
 | 2026-12-01 | [fix(pr-automerge): Take review:claude off at Claude's 3rd round on a PR or a clean review of the head](2026-12-01-pr-122-fix-pr-automerge-take-review-claude-off-at-claude-s-3rd-round-on-a-pr-or-a-clean-review-of-the-head.md) | release,automation |

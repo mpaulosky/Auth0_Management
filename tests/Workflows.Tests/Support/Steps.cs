@@ -10,6 +10,18 @@ internal static partial class Steps
 	[GeneratedRegex(@"\Apython3 -I - <<'(?<tag>[A-Za-z_][A-Za-z0-9_]*)'\n(?<body>(?:(?!\k<tag>\n).*\n)*?)\k<tag>\n*\z")]
 	private static partial Regex LonePythonHeredoc();
 
+	// A Python heredoc anywhere in a run: its opening line, its body, and the line that is its tag alone.
+	[GeneratedRegex(@"^python3 -I - <<'(?<tag>[A-Za-z_][A-Za-z0-9_]*)'\n(?<body>(?:(?!\k<tag>\n).*\n)*?)\k<tag>\n", RegexOptions.Multiline)]
+	private static partial Regex PythonHeredoc();
+
+	// A heredoc's opening line, closed or not.
+	[GeneratedRegex(@"^python3 -I - <<'", RegexOptions.Multiline)]
+	private static partial Regex PythonHeredocStart();
+
+	// A line, not a comment, that runs jq: the word jq ending at a space, a line's end, ) ; | or &, not --jq, jq.json or a longer name.
+	[GeneratedRegex(@"^(?![ \t]*#).*(?<![\w.-])jq(?=[ \t);|&]|$)", RegexOptions.Multiline)]
+	private static partial Regex JqCall();
+
 	// A port that nothing listens on: every proxied request is refused at once.
 	const string ClosedPort = "http://127.0.0.1:9";
 
@@ -25,6 +37,32 @@ internal static partial class Steps
 			or "GIT_CEILING_DIRECTORIES" or "GIT_EXEC_PATH" or "GIT_ALLOW_PROTOCOL"
 			or "NO_PROXY" or "no_proxy"
 		|| name.StartsWith("GIT_CONFIG_KEY_", StringComparison.Ordinal) || name.StartsWith("GIT_CONFIG_VALUE_", StringComparison.Ordinal);
+
+	/// <summary>
+	/// The step with its run cut down to the one Python heredoc in it, opening line to tag line, so RunStep runs that body with
+	/// python3 -I - as the workflow does, without the bash around it: for a step whose shell prepares the files its heredoc reads,
+	/// when the test prepares them instead. Throws when the run holds no heredoc, more than one, or one that never closes.
+	/// </summary>
+	public static WorkflowStep Heredoc(WorkflowStep step)
+	{
+		ArgumentNullException.ThrowIfNull(step);
+		var run = step.Run.EndsWith('\n', StringComparison.Ordinal) ? step.Run : step.Run + "\n";
+		var found = PythonHeredoc().Matches(run);
+		var opened = PythonHeredocStart().Count(run);
+		if (found.Count != 1 || opened != 1)
+			throw new ArgumentException($"{step.Workflow}'s \"{step.Id ?? step.Name}\" has {opened} Python heredoc(s), {found.Count} closed, not one", nameof(step));
+		return step with { Run = found[0].Value };
+	}
+
+	/// <summary>A step whose run is body alone as a Python heredoc, for a fragment of a step's script that a test runs on its own.</summary>
+	public static WorkflowStep Python(string body, string workflow = "claude-review.yml")
+	{
+		ArgumentNullException.ThrowIfNull(body);
+		var text = body.EndsWith('\n', StringComparison.Ordinal) ? body : body + "\n";
+		if (text.Split('\n').Contains("PY"))
+			throw new ArgumentException("the body has a line that is PY alone, which would end its heredoc", nameof(body));
+		return new WorkflowStep(workflow, null, null, $"python3 -I - <<'PY'\n{text}PY\n", new Dictionary<string, string>());
+	}
 
 	/// <summary>
 	/// Runs step. A run that is one Python heredoc, <c>python3 -I - &lt;&lt;'TAG'</c> to <c>TAG</c>, runs as its body on
@@ -55,9 +93,32 @@ internal static partial class Steps
 		environment["GIT_CEILING_DIRECTORIES"] = Directory.GetParent(Processes.Resolved(folder))?.FullName ?? "/";
 		foreach (var (name, value) in env)
 			environment[name] = value;
+		RequireJq(step, environment.GetValueOrDefault("PATH", ""));
 
 		return heredoc.Success
 			? Processes.Run("python3", ["-I", "-"], environment, heredoc.Groups["body"].Value, folder, deadline)
 			: Processes.Run("bash", ["-e", "-o", "pipefail", "-c", step.Run], environment, stdin ?? "", folder, deadline);
+	}
+
+	/// <summary>
+	/// Fails the test, naming jq, when the step's run or a fake on its PATH calls jq and path holds none: without it the step would
+	/// fail later with a message that doesn't say why, or not at all.
+	/// </summary>
+	static void RequireJq(WorkflowStep step, string path)
+	{
+		if (CallsJq(step.Run, path, Fakes.Folder("")))
+			RequiredTools.Require("jq", path);
+	}
+
+	/// <summary>
+	/// Whether run, or a script in a folder on path under fakes (the folder holding the fakes), calls jq: a line that isn't a comment
+	/// with jq as a command word, not --jq or a longer name.
+	/// </summary>
+	internal static bool CallsJq(string run, string path, string fakes)
+	{
+		var under = Path.TrimEndingDirectorySeparator(fakes) + Path.DirectorySeparatorChar;
+		var callers = path.Split(Path.PathSeparator).Where(folder => folder.StartsWith(under, StringComparison.Ordinal) && Directory.Exists(folder))
+			.SelectMany(Directory.EnumerateFiles).Select(File.ReadAllText).Prepend(run);
+		return callers.Any(text => JqCall().IsMatch(text));
 	}
 }

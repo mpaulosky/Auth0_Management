@@ -364,7 +364,7 @@ jobs:
   # sync-copilot-review.sh, work-issue.sh, lint-edited-file.sh and check-git-hooks.sh. Also not a required status check.
   # cleanup.sh's and watch-pr.sh's suites, the slowest, run in their own jobs below, in parallel with this one: in a row
   # they took this job to about 4 minutes of its 5, and a slow runner cancelled it with no test failing (#45). Each of the
-  # three now has about twice its slowest run as headroom, and test_ci_hook_tests_layout.py pins the layout.
+  # three now has about twice its slowest run as headroom, and tests/Workflows.Tests/CiHookTestsLayoutTests.cs pins the layout.
   hook-tests:
     name: Hook tests
     runs-on: ubuntu-latest

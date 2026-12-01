@@ -56,6 +56,12 @@ updates:
     # one is usually caught upstream before it reaches a PR here.
     cooldown:
       default-days: 7
+    # JsonSchema.Net 8.0.5 is its last MIT release: 9.0.0 on are under the
+    # Open Source Maintenance Fee EULA. Moving past 8 is a decision to make
+    # by hand, not a weekly bump.
+    ignore:
+      - dependency-name: "JsonSchema.Net"
+        versions: [">= 9"]
     labels:
       - "nuget"
       - "dependencies"

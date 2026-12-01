@@ -62,6 +62,21 @@ public class RequiredToolsTests
 		Assert.Contains("install", failure.Message, StringComparison.OrdinalIgnoreCase);
 	}
 
+	// The tools only some suites need say how to get them, not just that they're missing: markdownlint-cli2 is the version package.json
+	// pins, which pnpm install puts in node_modules/.bin.
+	[Theory]
+	[InlineData("markdownlint-cli2", "pnpm install")]
+	[InlineData("openssl", "apt-get install openssl")]
+	[InlineData("perl", "apt-get install perl")]
+	public void Require_AMissingTool_NamesItsOwnInstall(string tool, string install)
+	{
+		var failure = Record.Exception(() => RequiredTools.Require(tool, "/nonexistent/workflows-tests"));
+
+		Assert.NotNull(failure);
+		Assert.Contains($"{tool} is required", failure.Message, StringComparison.Ordinal);
+		Assert.Contains(install, failure.Message, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void Run_AMissingTool_FailsTheSameWay()
 	{
