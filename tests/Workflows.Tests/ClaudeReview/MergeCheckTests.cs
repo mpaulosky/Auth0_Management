@@ -492,7 +492,7 @@ public partial class MergeCheckTests
 		using var repo = new History();
 		var head = repo.Merge("main");
 
-		AssertSkip("false", repo.Check(head, 
+		AssertSkip("false", repo.Check(head,
 			reviews: [ClaudeReviewOf(Nobody), Review(Actions, repo.Rev, "Some other workflow's review.")]));
 	}
 
