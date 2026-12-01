@@ -200,8 +200,8 @@ static class DiscoverTests
 	// each one up to root, and each file one of those imports by a plain path, in turn. An Import of anything else, which this can't follow,
 	// is added to problems; the one of the next Directory.Build.props or .targets up is skipped, as that file is read anyway, but only with
 	// no Sdk and from a Directory.Build.props or .targets in a walked folder. An Import that resolves outside root or into an obj or bin
-	// folder is added to problems and not read, and so is an imported file that isn't XML. A Directory.Build.rsp in the folders it walks is
-	// added to problems too.
+	// folder is added to problems and not read, and so is an imported file that isn't XML, unless the walk reads it itself. A
+	// Directory.Build.rsp in the folders it walks is added to problems too.
 	static List<string> FilesAround(string csproj, string root, List<(string Path, string Reason)> problems)
 	{
 		List<string> files = [];
@@ -210,7 +210,10 @@ static class DiscoverTests
 		HashSet<string> walked = [];
 		for (var up = Path.GetDirectoryName(csproj); up is not null; up = up == root ? null : Path.GetDirectoryName(up))
 			walked.Add(up);
-		void Add(string file, bool imported)
+		// The files the walk reads itself: the .csproj.user and the BuildFiles in each walked folder. One that isn't XML fails discovery
+		// however it's reached first, through an Import or by the walk, so the result doesn't depend on the order files are read in.
+		HashSet<string> own = [csproj + ".user", .. walked.SelectMany(up => BuildFiles.Select(name => Path.Join(up, name)))];
+		void Add(string file)
 		{
 			if (!File.Exists(file) || !seen.Add(file))
 				return;
@@ -219,12 +222,13 @@ static class DiscoverTests
 			{
 				xml = Load(file);
 			}
-			catch (XmlException) when (imported)
+			catch (XmlException) when (!own.Contains(file))
 			{
 				problems.Add((file, "the file isn't XML"));
 				return;
 			}
-			// One the walk reads itself fails discovery, as MSBuild fails on it, naming the file (XmlException's message doesn't).
+			// One the walk reads itself fails discovery, even one an Import reached first, as MSBuild fails on it, naming the file
+			// (XmlException's message doesn't).
 			catch (XmlException error)
 			{
 				throw new XmlException($"{file} isn't XML: {error.Message}", error);
@@ -247,15 +251,15 @@ static class DiscoverTests
 				if (OutsideWhatIsRead(target, root))
 					problems.Add((file, $"won't read the Import of \"{project}\", which is in obj/ or bin/ or outside the repo"));
 				else
-					Add(target, imported: true);
+					Add(target);
 			}
 		}
-		Add(csproj + ".user", imported: false);
+		Add(csproj + ".user");
 		var folder = Path.GetDirectoryName(csproj)!;
 		while (true)
 		{
 			foreach (var name in BuildFiles)
-				Add(Path.Join(folder, name), imported: false);
+				Add(Path.Join(folder, name));
 			// MSBuild reads the switches in each Directory.Build.rsp from the project's folder up as part of its command line. One sets
 			// UsesTestEnv without naming it (-p:Uses"Test"Env=false, or @ another file), so any one counts, whatever it holds.
 			var responseFile = Path.Join(folder, "Directory.Build.rsp");
