@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.46">v0.0.46</a></td>
+                <td>2026-12-01</td>
+                <td>test(e2e): Move the AppHost&#x27;s GET / test into UI.Tests.E2E (#137)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-139-test-e2e-move-the-apphost-s-get-test-into-ui-tests-e2e-137.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.45">v0.0.45</a></td>
                 <td>2026-12-01</td>
                 <td>fix(ci): Guard the other suites&#x27; scratch directories (#105)</td>
@@ -282,12 +288,6 @@
                 <td>docs: Record #108&#x27;s merge in ADRs 0004 and 0015 and the integration plan</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-113-docs-record-108-s-merge-in-adrs-0004-and-0015-and-the-integration-plan.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.36">v0.0.36</a></td>
-                <td>2026-11-30</td>
-                <td>chore: Retarget to net11.0 with C# 15 by default</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-108-chore-retarget-to-net11-0-with-c-15-by-default.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.46</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-139-test-e2e-move-the-apphost-s-get-test-into-ui-tests-e2e-137.md">test(e2e): Move the AppHost&#x27;s GET / test into UI.Tests.E2E (#137)</a></h3>
+              <p class="post-excerpt">AppHostTests.GetRoot_WebAppResource_ReturnsOk requests / from the website, so its subject is the UI, but it ran in AppHost.Tests.Integration, which gets no TEST_ENV. Owner decision 4bbec7f9: every…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/139">PR #139</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.45</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-113-docs-record-108-s-merge-in-adrs-0004-and-0015-and-the-integration-plan.md">docs: Record #108&#x27;s merge in ADRs 0004 and 0015 and the integration plan</a></h3>
               <p class="post-excerpt">Follows #107. #108 merged as dad02bf and closed #107: every project targets net11.0, with C# 15 by default. Rows that record a merge wait for its SHA, so the review of #108 deferred them (A3 and A6)…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/113">PR #113</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.36</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-108-chore-retarget-to-net11-0-with-c-15-by-default.md">chore: Retarget to net11.0 with C# 15 by default</a></h3>
-              <p class="post-excerpt">Phase 6 of the integration plan (D8, F3, ADR 0015). The repo built with SDK 11.0.100 but targeted net10.0 with LangVersion 14.0, and the Microsoft.AspNetCore.* pins were 10.0.15. The owner took…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/108">PR #108</a></p>
             </article>
           </li>
         </ul>
