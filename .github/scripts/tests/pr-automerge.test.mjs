@@ -953,7 +953,7 @@ test("holds a head no review covers once Copilot's last three rounds each raised
 
 // #125, the owner's option A (decision f053cc75): an exhausted loop still holds a head no review covers, as the cap does.
 const EXHAUSTED_NOTICE = "notice: PR #7: its review loop is exhausted (3 dirty rounds in a row)";
-const EXHAUSTED_PENDING = `Waiting on PR #7: its review loop is exhausted, and Copilot's review of ${HEAD} is pending.`;
+const EXHAUSTED_PENDING = `notice: PR #7: its review loop is exhausted, and Copilot's review of ${HEAD} is pending`;
 
 // An exhausted loop holding a head no review covers: no merge, no Claude called in, and the notice, or with
 // Copilot's request pending for the head ({ pending: true }), a wait for that review instead.
@@ -978,13 +978,42 @@ test("holds an unreviewed head at an exhausted loop (d d d): documents the loop,
   }
 });
 
-test("the exhausted loop's notice advises adding review:claude only where Copilot can't review the head", async () => {
+test("the exhausted loop's notice advises adding review:claude only where Copilot can't review the head, and says why it can", async () => {
   const gone = await evaluate(exhaustedClaude(COPILOT_GONE()));
-  const available = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
+  // Asked a few seconds ago, nothing pending yet: Copilot may still review the head.
+  const available = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(askedBy(ACTIONS, 5)) }));
   const notice = (result) => result.logs.find((line) => line.startsWith(EXHAUSTED_NOTICE)) ?? result.logs.join("\n");
 
   assert.ok(notice(gone).includes(`add ${CLAUDE_LABEL} as a login with write access`), notice(gone));
   assert.ok(!notice(available).includes(`add ${CLAUDE_LABEL} as`), notice(available));
+  assert.ok(notice(available).includes("Copilot was asked less than 30 seconds ago"), notice(available));
+  assert.deepEqual(available.requests, [], "asked already: no second request");
+});
+
+// Mal's W1 on #142: with no record of an ask and nothing pending, no review of the head would ever come.
+test("an exhausted loop asks Copilot once for an unreviewed head it never asked about, then holds it", async () => {
+  const dropped = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
+  const registers = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }), [], { copilotRequest: "registers" });
+
+  for (const result of [dropped, registers]) {
+    assert.equal(result.asked.length, 1, result.logs.join("\n"));
+    assert.equal(result.requests.length, 1, result.logs.join("\n"));
+  }
+  // Dropped: Copilot can't review the head now, so the notice sends the PR to a person, with the label as a way out.
+  heldUnreviewed(dropped);
+  assert.ok(dropped.logs.some((line) => line.startsWith(EXHAUSTED_NOTICE) && line.includes(`add ${CLAUDE_LABEL} as`)), dropped.logs.join("\n"));
+  // Registered: its review is on the way, so the run waits for it.
+  heldUnreviewed(registers, { pending: true });
+  assert.deepEqual(registers.exhaustionPosts, []);
+});
+
+// Mal's W2 on #142: a request that still shows while Copilot's quota note is on the head brings no review.
+test("an exhausted loop doesn't wait on a pending request when Copilot's quota note is on the unreviewed head", async () => {
+  const pr = readyPr({ copilotReviews: copilotReviewsOf(...roundEntries("d d d"), { oid: HEAD, note: true }), reviewRequests: COPILOT_PENDING });
+  const result = await evaluate(pr);
+
+  heldUnreviewed(result);
+  assert.equal(result.exhaustionPosts.length, 1, result.logs.join("\n"));
 });
 
 test("holds an unreviewed head at an exhausted loop whatever else is ready: no update of a BEHIND PR, no merge once threads are resolved", async () => {
@@ -2220,12 +2249,13 @@ test("a second sweep over the same PR asks nothing more, whether the first reque
   }
 });
 
-test("doesn't ask for a draft, a cross-repository PR, one with auto-merge armed, one with an exhausted review loop or one a clean merge covers", async () => {
+// An exhausted loop with an unreviewed head asks (#125, Mal's W1 on #142); one whose head a review covers doesn't.
+test("doesn't ask for a draft, a cross-repository PR, one with auto-merge armed, a reviewed head at an exhausted loop or one a clean merge covers", async () => {
   const cases = {
     draft: readyPr({ ...unreviewed, isDraft: true }),
     "cross-repository": readyPr({ ...unreviewed, isCrossRepository: true }),
     "auto-merge armed": readyPr({ ...unreviewed, autoMergeRequest: { enabledAt: "2026-01-01T00:00:00Z" } }),
-    "an exhausted review loop": readyPr({ copilotReviews: exhaustedCopilot() }),
+    "a reviewed head at an exhausted review loop": readyPr({ copilotReviews: exhaustedReviewed() }),
     "covered by a clean merge": mergedPr("merge1")
   };
   for (const [name, pr] of Object.entries(cases)) {
@@ -5271,6 +5301,9 @@ test("the exhaustion comment says the head was not reviewed when no review cover
   assert.ok(body.includes("the PR isn't merged without a review of its head, so it waits for a person"), body);
   assert.ok(body.includes("review and merge it by hand"), body);
   assert.ok(!body.includes("the PR merges once"), body);
+  // Mal's A2 on #142: where Copilot can still review the head, the PR waits for that review too.
+  const available = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(askedBy(ACTIONS, 5)) })));
+  assert.ok(available.includes("so it waits for Copilot's review of it or for a person"), available);
 });
 
 test("the exhaustion comment says the head was reviewed when a review covers it, and that the PR merges once ready", async () => {
@@ -5293,7 +5326,7 @@ test("the exhaustion comment names the commit a clean merge of main sits on, and
 
 test("the exhaustion comment advises adding review:claude again only where Copilot can't review the head", async () => {
   const gone = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(askedBy(ACTIONS, 3600)) })));
-  const available = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot() })));
+  const available = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(askedBy(ACTIONS, 5)) })));
 
   assert.ok(gone.includes(`add \`${CLAUDE_LABEL}\` again`), gone);
   assert.ok(!available.includes(`add \`${CLAUDE_LABEL}\` again to`) && !available.includes("To start a new loop"), available);

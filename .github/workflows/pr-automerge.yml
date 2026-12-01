@@ -56,8 +56,9 @@ name: PR Auto-Merge
 # doesn't: the run calls in no Claude, doesn't bring the PR up to date, posts
 # the comment at once and a notice that tells a person to add review:claude (as
 # a login with write access, where Copilot can't review the head) or to review
-# and merge it by hand. While Copilot's request for the head is pending, it
-# waits for that review instead. The comment is read in
+# and merge it by hand. It first asks for Copilot's review of the PR, once,
+# as below the loop, if it never did; while Copilot's request for the head is
+# pending, it waits for that review instead, with a notice. The comment is read in
 # full: when it isn't among the last 100 comments the run pages through all of
 # them, and when it still can't read them it posts a notice naming the PR. The
 # loop restarts at the first review:claude added after the round that exhausted
@@ -2144,7 +2145,9 @@ jobs:
               // A head no review covers holds the merge at exhaustion too (#125).
               const outcome = reviewedHead
                 ? "the PR merges once its required checks pass, it has no conflict and no thread opened by a person is unresolved. "
-                : "the PR isn't merged without a review of its head, so it waits for a person. ";
+                : cannotReview
+                  ? "the PR isn't merged without a review of its head, so it waits for a person. "
+                  : "the PR isn't merged without a review of its head, so it waits for Copilot's review of it or for a person. ";
               const rest = restarted
                 ? `A new review loop has started: \`${CLAUDE_LABEL}\` was added after this one's last round, so the earlier rounds no longer count.`
                 : `\`${CLAUDE_LABEL}\` ${labelOff ? "is off" : "is being removed"}, and ${outcome}` +
@@ -2401,8 +2404,10 @@ jobs:
 
             // askedCopilot: this call follows the run's own ask for Copilot's
             // review (askCopilotOnce), so every snapshot it takes trusts that
-            // record without waiting out COPILOT_ASK_SETTLE_MS.
-            async function mergeIfReady(pullNumber, { askedCopilot = false } = {}) {
+            // record without waiting out COPILOT_ASK_SETTLE_MS. labelTried:
+            // the outcome of the run's earlier attempt to take review:claude
+            // off (labelRemoved), so a re-judge after the ask makes no second.
+            async function mergeIfReady(pullNumber, { askedCopilot = false, labelTried = null } = {}) {
               const snapshot = async () => {
                 const status = await getPullRequestStatus(pullNumber);
                 return status && askedCopilot ? { ...status, copilotAskedHere: true } : status;
@@ -2410,10 +2415,10 @@ jobs:
               let pr = await snapshot();
               // Whether review:claude is off, when this run tried to take it
               // off; null when it didn't (the exhaustion comment says so).
-              let labelRemoved = null;
+              let labelRemoved = labelTried;
               // Before any check that can end this run: a draft or a red PR
               // is still reviewed on every push while the label is on.
-              if (isOpenSameRepoPrIntoMain(pr) && pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL)) {
+              if (labelTried === null && isOpenSameRepoPrIntoMain(pr) && pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL)) {
                 // The label is ignored while Copilot can review, whoever added
                 // it: Claude reviews only where
                 // Copilot can't, and a review of both would be paid for in
@@ -2556,11 +2561,21 @@ jobs:
                 // does (#125, decision f053cc75): it calls in no Claude, so the
                 // PR waits for a person. Not ready, so it isn't brought up to
                 // date; the exhaustion is documented at once, with no finding
-                // of Claude's, since none covers the head. A Copilot request
-                // pending for the head is a review on its way: wait for it.
+                // of Claude's, since none covers the head. Copilot is asked
+                // once, as below the loop, when it never was (Copilot isn't
+                // Claude, and without the ask no review may ever come), and the
+                // head judged again. A Copilot request pending for the head is
+                // a review on its way: wait for it, with a notice, as a request
+                // that can't be read counts as pending too.
+                if (!askedCopilot && (await askCopilotOnce(pullNumber, pr))) {
+                  return mergeIfReady(pullNumber, { askedCopilot: true, labelTried: labelRemoved });
+                }
                 const cannotReview = copilotCannotReview(pr);
                 if (!cannotReview && copilotPending(pr)) {
-                  core.info(`Waiting on PR #${pullNumber}: its review loop is exhausted, and Copilot's review of ${pr.headRefOid} is pending.`);
+                  core.notice(
+                    `PR #${pullNumber}: its review loop is exhausted, and Copilot's review of ${pr.headRefOid} is pending, so the PR ` +
+                    "isn't merged until that review comes. If it doesn't, review and merge it by hand."
+                  );
                   return;
                 }
                 const labelOff = labelRemoved ?? !pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL);
@@ -2573,7 +2588,7 @@ jobs:
                   `${pr.headRefOid} and the PR isn't merged without a review of ${pr.headRefOid}. ` +
                   (cannotReview
                     ? `To start a new loop, add ${CLAUDE_LABEL} as a login with write access to the repository, or review and merge it by hand.`
-                    : "Copilot can review the head, so wait for its review, or review and merge it by hand.")
+                    : `Copilot can still review it (${copilotAvailableWhy(pr)}), so wait for its review, or review and merge it by hand.`)
                 );
                 return;
               }
