@@ -51,7 +51,7 @@ public partial class MergeCheckTests
 
 	static JsonObject ClaudeReviewOf(string commit, string body = "\nNo findings.") => Review(Actions, commit, ClaudeMarker + body);
 
-	sealed record Checked(int ExitCode, string? Skip, string Stdout, IReadOnlyDictionary<string, string> Outputs, string[] Reviewed,
+	sealed record Checked(int ExitCode, string? SkipOutput, string Stdout, IReadOnlyDictionary<string, string> Outputs, string[] Reviewed,
 		List<List<string>> Calls);
 
 	/// <summary>
@@ -222,7 +222,7 @@ public partial class MergeCheckTests
 	static void AssertSkip(string expected, Checked check)
 	{
 		Assert.True(check.ExitCode == 0, check.Stdout);
-		Assert.Equal(expected, check.Skip);
+		Assert.Equal(expected, check.SkipOutput);
 	}
 
 	// ── A head that only merges main into a reviewed commit ──
@@ -362,7 +362,7 @@ public partial class MergeCheckTests
 		var check = repo.Check(Unfetched, [repo.Rev]);
 
 		Assert.NotEqual(0, check.ExitCode);
-		Assert.Null(check.Skip);
+		Assert.Null(check.SkipOutput);
 	}
 
 	// ── Only a PR Auto-Merge on main with reviewCovering and the review loop honours the skip ──
@@ -634,7 +634,7 @@ public partial class MergeCheckTests
 		foreach (var state in (string[])["in_progress", "queued", "success"])
 		{
 			var check = repo.Check(repo.Rev, [], current: newer, runs: ["skipped", state]);
-			Assert.True(check.ExitCode == 0 && check.Skip == "true", $"{state}: {check.Stdout}");
+			Assert.True(check.ExitCode == 0 && check.SkipOutput == "true", $"{state}: {check.Stdout}");
 			Assert.Contains($"a run for {newer} handles its review", check.Stdout, StringComparison.Ordinal);
 		}
 	}
@@ -845,7 +845,7 @@ public partial class MergeCheckTests
 
 		Assert.NotEqual(0, check.ExitCode);
 		Assert.Equal("true", check.Outputs["stale"]);
-		Assert.Null(check.Skip);
+		Assert.Null(check.SkipOutput);
 	}
 
 	[Fact]

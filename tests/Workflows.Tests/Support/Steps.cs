@@ -18,6 +18,10 @@ internal static partial class Steps
 	[GeneratedRegex(@"^python3 -I - <<'", RegexOptions.Multiline)]
 	private static partial Regex PythonHeredocStart();
 
+	// A line, not a comment, that runs jq: the word jq followed by a space, not --jq or a longer name.
+	[GeneratedRegex(@"^(?![ \t]*#).*(?<![\w-])jq[ \t]", RegexOptions.Multiline)]
+	private static partial Regex JqCall();
+
 	// A port that nothing listens on: every proxied request is refused at once.
 	const string ClosedPort = "http://127.0.0.1:9";
 
@@ -89,9 +93,23 @@ internal static partial class Steps
 		environment["GIT_CEILING_DIRECTORIES"] = Directory.GetParent(Processes.Resolved(folder))?.FullName ?? "/";
 		foreach (var (name, value) in env)
 			environment[name] = value;
+		RequireJq(step, environment.GetValueOrDefault("PATH", ""));
 
 		return heredoc.Success
 			? Processes.Run("python3", ["-I", "-"], environment, heredoc.Groups["body"].Value, folder, deadline)
 			: Processes.Run("bash", ["-e", "-o", "pipefail", "-c", step.Run], environment, stdin ?? "", folder, deadline);
+	}
+
+	/// <summary>
+	/// Fails the test, naming jq, when the step's run or a fake on its PATH calls jq and path holds none: without it the step would
+	/// fail later with a message that doesn't say why, or not at all.
+	/// </summary>
+	static void RequireJq(WorkflowStep step, string path)
+	{
+		var fakes = Fakes.Folder("");
+		var callers = path.Split(Path.PathSeparator).Where(folder => folder.StartsWith(fakes, StringComparison.Ordinal) && Directory.Exists(folder))
+			.SelectMany(Directory.EnumerateFiles).Select(File.ReadAllText).Prepend(step.Run);
+		if (callers.Any(text => JqCall().IsMatch(text)))
+			RequiredTools.Require("jq", path);
 	}
 }
