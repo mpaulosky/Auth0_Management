@@ -144,6 +144,8 @@ jobs:
       # Take it only as a regular file of at most 1 MiB, and copy it out of
       # the workspace without following a link. The container has exited.
       - name: Check CODE_METRICS.md
+        # publish has a step of the same name; the tests find this one by id.
+        id: check-code-metrics
         if: ${{ inputs.publish && github.ref == 'refs/heads/main' && steps.dotnet-code-metrics.outputs.updated-metrics == 'true' }}
         run: |
           set -euo pipefail
