@@ -52,7 +52,7 @@ public class TargetFrameworkTests
 		targetFrameworks[0].AncestorsAndSelf().Should().NotContain(e => e.Attribute("Condition") != null,
 			"a Condition on TargetFramework or its PropertyGroup could leave some projects on another framework");
 		targetFrameworks[0].Value.Trim().Should().Be(ExpectedTargetFramework,
-			"the repository targets .NET 11 (plan F3, decision D8), the framework of the SDK global.json pins");
+			"the repository targets .NET 11 (F3 and decision D8 in docs/plans/2026-11-28-auth0-management-integration-plan.md), the framework of the SDK global.json pins");
 	}
 
 	[Fact]
