@@ -74,6 +74,9 @@ public class BlogPostCheckTests
 		var step = CheckStep(JobSteps(workflow, job));
 		var runnable = new WorkflowStep(workflow, WorkflowFiles.Text(step["id"]), WorkflowFiles.Text(step["name"]), WorkflowFiles.Text(step["run"]),
 			new Dictionary<string, string>());
+		// check-blog-posts.sh runs git and perl, so a missing one fails here, naming it and how to install it.
+		RequiredTools.Require("git");
+		RequiredTools.Require("perl");
 		return Steps.RunStep(runnable, new Dictionary<string, string>(), workingDirectory: root);
 	}
 

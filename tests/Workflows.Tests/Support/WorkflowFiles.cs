@@ -88,10 +88,13 @@ internal static partial class WorkflowFiles
 		_ => value.ToJsonString(),
 	};
 
+	static readonly TagName StringTag = new("tag:yaml.org,2002:str");
+
 	static JsonValue? Scalar(YamlScalarNode scalar)
 	{
 		var text = scalar.Value ?? "";
-		if (scalar.Style is not ScalarStyle.Plain and not ScalarStyle.Any)
+		// An explicit !!str wins over what the text reads as, as it does in a YAML reader: !!str 5 is "5" and !!str false is "false".
+		if (scalar.Tag == StringTag || scalar.Style is not ScalarStyle.Plain and not ScalarStyle.Any)
 			return JsonValue.Create(text);
 		if (text is "" or "~" or "null" or "Null" or "NULL")
 			return null;

@@ -67,6 +67,12 @@ public partial class CiHookTestsLayoutTests
 		return all[jobId]!.AsObject();
 	}
 
+	// timeout-minutes is the number 5, as a YAML reader types it: "5" or !!str 5 is a string, which the runner rejects.
+	static bool HasTheTimeout(JsonObject job) => JsonNode.DeepEquals(job["timeout-minutes"], JsonValue.Create(TimeoutMinutes));
+
+	// persist-credentials is the boolean false: "false" or !!str false is a string, which the action reads as true.
+	static bool KeepsNoCredentials(JsonNode checkout) => JsonNode.DeepEquals(checkout["with"]?["persist-credentials"], JsonValue.Create(false));
+
 	static IEnumerable<JsonNode> StepsOf(JsonNode job) => (job["steps"] as JsonArray ?? []).OfType<JsonNode>();
 
 	static List<string> Suites() =>
@@ -97,7 +103,7 @@ public partial class CiHookTestsLayoutTests
 		var body = Job(jobId);
 
 		Assert.True(JsonNode.DeepEquals(body["runs-on"], JsonValue.Create("ubuntu-latest")), body["runs-on"]?.ToJsonString());
-		Assert.True(JsonNode.DeepEquals(body["timeout-minutes"], JsonValue.Create(TimeoutMinutes)), body["timeout-minutes"]?.ToJsonString());
+		Assert.True(HasTheTimeout(body), body["timeout-minutes"]?.ToJsonString());
 		Assert.False(body.ContainsKey("if"), $"{jobId} is conditional: {body["if"]?.ToJsonString()}");
 		Assert.False(body.ContainsKey("needs"), $"{jobId} waits on {body["needs"]?.ToJsonString()}, which can skip it");
 		Assert.False(WorkflowFiles.Truthy(body["continue-on-error"]), $"{jobId} can fail and still pass");
@@ -107,6 +113,23 @@ public partial class CiHookTestsLayoutTests
 			Assert.False(step.AsObject().ContainsKey("if"), $"{jobId}: '{WorkflowFiles.Text(step["name"])}' is conditional: {step["if"]?.ToJsonString()}");
 		}
 	}
+
+	// The timeout and checkout checks read a value as a YAML reader types it, so a string that looks like the value doesn't pass.
+	[Theory]
+	[InlineData("timeout-minutes: 5", true)]
+	[InlineData("timeout-minutes: !!str 5", false)]
+	[InlineData("timeout-minutes: \"5\"", false)]
+	[InlineData("timeout-minutes: 10", false)]
+	public void ShellTestJob_TimeoutCheck_TakesOnlyTheNumber(string yaml, bool passes) =>
+		Assert.Equal(passes, HasTheTimeout(WorkflowFiles.ToJson(WorkflowFiles.Parse(yaml))!.AsObject()));
+
+	[Theory]
+	[InlineData("with: {persist-credentials: false}", true)]
+	[InlineData("with: {persist-credentials: !!str false}", false)]
+	[InlineData("with: {persist-credentials: 'false'}", false)]
+	[InlineData("with: {}", false)]
+	public void ShellTestJob_CredentialsCheck_TakesOnlyTheBoolean(string yaml, bool passes) =>
+		Assert.Equal(passes, KeepsNoCredentials(WorkflowFiles.ToJson(WorkflowFiles.Parse(yaml))!.AsObject()));
 
 	[Theory]
 	[MemberData(nameof(JobIds))]
@@ -120,7 +143,7 @@ public partial class CiHookTestsLayoutTests
 		var checkouts = steps.OfType<JsonNode>().Where(step => WorkflowFiles.Text(step["uses"]).StartsWith("actions/checkout@", StringComparison.Ordinal)).ToList();
 		var checkout = Assert.Single(checkouts);
 		Assert.Matches(PinnedCheckout(), WorkflowFiles.Text(checkout["uses"]));
-		Assert.True(JsonNode.DeepEquals(checkout["with"]?["persist-credentials"], JsonValue.Create(false)), checkout["with"]?.ToJsonString());
+		Assert.True(KeepsNoCredentials(checkout), checkout["with"]?.ToJsonString());
 		Assert.True(ReferenceEquals(steps[0], checkout), $"{jobId}: checkout isn't the first step");
 		Assert.DoesNotContain("secrets.", body.ToJsonString(), StringComparison.Ordinal);
 	}

@@ -86,8 +86,10 @@ public class CiRunsEveryCiShellSuiteTests
 
 		// A YAML 1.1 reader takes the bare key on for true, so that counts too.
 		var workflow = Ci();
-		var triggers = workflow.ContainsKey("on") ? workflow["on"] : workflow["true"];
-		var pullRequest = triggers!["pull_request"] as JsonObject ?? [];
+		var triggers = Assert.IsType<JsonObject>(workflow.ContainsKey("on") ? workflow["on"] : workflow["true"]);
+		Assert.True(triggers.ContainsKey("pull_request"), $"ci.yml doesn't run on pull_request: {triggers.ToJsonString()}");
+		// A bare pull_request: holds no settings, so it has no path filter either.
+		var pullRequest = triggers["pull_request"] as JsonObject ?? [];
 		Assert.False(pullRequest.ContainsKey("paths") || pullRequest.ContainsKey("paths-ignore"),
 			$"ci.yml's pull_request trigger has a path filter: {pullRequest.ToJsonString()}");
 	}

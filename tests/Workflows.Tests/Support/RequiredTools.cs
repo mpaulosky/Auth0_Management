@@ -10,6 +10,7 @@ internal static class RequiredTools
 		["jq"] = "Install jq: apt-get install jq, or brew install jq.",
 		["markdownlint-cli2"] = "Run pnpm install at the repo root, which puts the version package.json pins in node_modules/.bin.",
 		["openssl"] = "Install OpenSSL: apt-get install openssl, or brew install openssl.",
+		["perl"] = "Install Perl: apt-get install perl, or brew install perl.",
 		["python3"] = "Install Python 3: apt-get install python3, or brew install python.",
 		["shfmt"] = "Install shfmt: apt-get install shfmt, brew install shfmt, or go install mvdan.cc/sh/v3/cmd/shfmt@latest.",
 	};

@@ -37,7 +37,7 @@ public class WorkflowFilesTests
 	public void Parse_AnEmptyDocument_IsNull() => Assert.Null(WorkflowFiles.Parse(""));
 
 	// The structure checks compare values as a YAML reader types them (the YAML 1.2 core schema), so 5 isn't "5", false isn't
-	// "false" and ~ is nothing. A quoted or block scalar is always a string.
+	// "false" and ~ is nothing. A quoted or block scalar is always a string, and so is one tagged !!str, whatever it reads as.
 	[Theory]
 	[InlineData("a: 5", "{\"a\":5}")]
 	[InlineData("a: -12", "{\"a\":-12}")]
@@ -51,6 +51,11 @@ public class WorkflowFilesTests
 	[InlineData("a:", "{\"a\":null}")]
 	[InlineData("a: ''", "{\"a\":\"\"}")]
 	[InlineData("a: 1.5", "{\"a\":1.5}")]
+	[InlineData("a: !!str 5", "{\"a\":\"5\"}")]
+	[InlineData("a: !!str false", "{\"a\":\"false\"}")]
+	[InlineData("a: !!str ~", "{\"a\":\"~\"}")]
+	[InlineData("a: !!str", "{\"a\":\"\"}")]
+	[InlineData("a: !!str \"5\"", "{\"a\":\"5\"}")]
 	[InlineData("a: v1.5", "{\"a\":\"v1.5\"}")]
 	[InlineData("a: [x, 2]", "{\"a\":[\"x\",2]}")]
 	[InlineData("a: {}", "{\"a\":{}}")]
