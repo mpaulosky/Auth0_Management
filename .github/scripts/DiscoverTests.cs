@@ -54,20 +54,22 @@ static class DiscoverTests
 	// evaluate, since counting one as holding would hand the secret to every project under it.
 	const string UsesTestEnvProperty = "UsesTestEnv";
 
-	// Whether a Condition of a shape ConditionHolds reads compares the name with text holding a property reference, such as
-	// '$(ExcludedProject)'. ConditionHolds reads that text literally, so '$(MSBuildProjectName)' != '$(ExcludedProject)' holds for every
-	// project, the excluded one too. For UsesTestEnv such a Condition counts as one this can't evaluate (#127).
+	// Whether a Condition of a shape ConditionHolds reads compares the name with text MSBuild doesn't read literally: any '$', '@' or '%',
+	// as in a property reference ('$(ExcludedProject)'), an item or metadata reference ('@(Excluded)', '%(Excluded.Identity)', which MSBuild
+	// rejects there) or a %XX escape ('Excl%75ded', which MSBuild reads as 'Excluded'). ConditionHolds reads that text literally, so
+	// '$(MSBuildProjectName)' != 'Excl%75ded' holds for every project, the excluded one too. For UsesTestEnv such a Condition counts as one
+	// this can't evaluate (#127).
 	static bool HasUnresolvedOperand(string condition)
 	{
 		condition = Py.Strip(condition);
 		var operand = NameMethod.Match(condition) is { Success: true } method ? method.Groups[3].Value
 				: NameComparison.Match(condition) is { Success: true } comparison ? comparison.Groups[2].Value : "";
-		return operand.Contains("$(", StringComparison.Ordinal);
+		return operand.AsSpan().IndexOfAny('$', '@', '%') >= 0;
 	}
 
 	// Whether element's Condition, if any, holds for project name. One this can't evaluate counts as holding for IsTestProject, logged as a
-	// notice, and as not holding for UsesTestEnv, logged as a warning. For UsesTestEnv, a Condition whose operand holds a property
-	// reference can't be evaluated either.
+	// notice, and as not holding for UsesTestEnv, logged as a warning. For UsesTestEnv, a Condition whose operand holds a '$', '@' or '%'
+	// can't be evaluated either.
 	static bool Applies(XElement element, string name, string property, string path, TextWriter log)
 	{
 		if (element.Attribute("Condition")?.Value is not { } condition)

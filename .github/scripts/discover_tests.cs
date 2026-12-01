@@ -28,8 +28,9 @@
 // fall back differently. On IsTestProject it's a notice and counts as holding, so a project isn't dropped from the tests. On UsesTestEnv
 // it's a warning and counts as not holding, so the secret isn't handed to every project under a Condition this can't read, such as an
 // 'Or' or $(Configuration). That fallback is the only guard on the opt-in in a repo without a test pinning which projects set it.
-// On UsesTestEnv, one of those shapes whose x holds a property reference, such as '$(MSBuildProjectName)' != '$(ExcludedProject)', can't
-// be read either: x would be compared as literal text, so the != would hold for the excluded project too. On IsTestProject x stays literal.
+// On UsesTestEnv, one of those shapes whose x holds any '$', '@' or '%' can't be read either: a property reference ('$(ExcludedProject)'),
+// an item or metadata reference ('@(Excluded)', '%(Excluded.Identity)') or a %XX escape ('Excl%75ded', which MSBuild reads as 'Excluded').
+// x would be compared as literal text, so a != would hold for the excluded project too. On IsTestProject x stays literal.
 //
 // The projects are every name ending in .csproj under tests/, in pathlib's sorted order (by path part, so tests/a/x.csproj comes before
 // tests/a-b/x.csproj); a symlinked folder is not searched. A repo with no projects under tests/ gets has_tests=false, so the test matrix
