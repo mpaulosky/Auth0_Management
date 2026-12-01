@@ -75,6 +75,10 @@ static class DiscoverTests
 	// A project file's root element.
 	static XElement Load(string path) => XElement.Parse(ReadText(path, sig: true), LoadOptions.PreserveWhitespace);
 
+	// The exception that fails discovery on a build file it reads that isn't XML, as MSBuild fails on it, naming the file (XmlException's
+	// message doesn't).
+	static XmlException NotXml(string file, XmlException error) => new($"{file} isn't XML: {error.Message}", error);
+
 	// The IsTestProject value a file sets for project name (its last one that applies), or null if it sets none. A value is read trimmed,
 	// in any case, and one other than true or false is skipped.
 	public static bool? DeclaredIsTestProject(string path, string name, TextWriter log)
@@ -123,7 +127,17 @@ static class DiscoverTests
 		var props = NearestProps(Path.GetDirectoryName(csproj)!, root);
 		while (props is not null)
 		{
-			if (DeclaredIsTestProject(props, name, log) is { } value)
+			// A props that isn't XML fails discovery here, before the UsesTestEnv walk reads it (#154).
+			bool? declared;
+			try
+			{
+				declared = DeclaredIsTestProject(props, name, log);
+			}
+			catch (XmlException error)
+			{
+				throw NotXml(props, error);
+			}
+			if (declared is { } value)
 				return value;
 			var folder = Path.GetDirectoryName(props)!;
 			if (folder == root || !ImportsParentProps.IsMatch(ReadText(props)))
@@ -227,11 +241,10 @@ static class DiscoverTests
 				problems.Add((file, "the file isn't XML"));
 				return;
 			}
-			// One the walk reads itself fails discovery, even one an Import reached first, as MSBuild fails on it, naming the file
-			// (XmlException's message doesn't).
+			// One the walk reads itself fails discovery, even one an Import reached first.
 			catch (XmlException error)
 			{
-				throw new XmlException($"{file} isn't XML: {error.Message}", error);
+				throw NotXml(file, error);
 			}
 			files.Add(file);
 			SdkProblems(xml, file, problems);
