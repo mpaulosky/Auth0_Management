@@ -229,6 +229,18 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.62">v0.0.62</a></td>
+                <td>2026-12-01</td>
+                <td>fix(ci): Keep this repository&#x27;s blog-post branch PRs out of the release queue (#92)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-173-fix-ci-keep-this-repository-s-blog-post-branch-prs-out-of-the-release-queue-92.md">Post</a></td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.61">v0.0.61</a></td>
+                <td>2026-12-01</td>
+                <td>chore(ci): Make Claude the only AI reviewer in Claude Review and PR Auto-Merge (#175)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-176-chore-ci-make-claude-the-only-ai-reviewer-in-claude-review-and-pr-auto-merge-175.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.60">v0.0.60</a></td>
                 <td>2026-12-01</td>
                 <td>fix(ci): Fail the blog check when cp can&#x27;t copy the posts for config-pins (#166)</td>
@@ -276,18 +288,6 @@
                 <td>fix(ci): Fail discovery on a walked build file that isn&#x27;t XML however it&#x27;s reached (#155)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-157-fix-ci-fail-discovery-on-a-walked-build-file-that-isn-t-xml-however-it-s-reached-155.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.52">v0.0.52</a></td>
-                <td>2026-12-01</td>
-                <td>fix(ci): Honour UsesTestEnv only as one plain true in the project&#x27;s own csproj (#118)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-132-fix-ci-honour-usestestenv-only-as-one-plain-true-in-the-project-s-own-csproj-118.md">Post</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.51">v0.0.51</a></td>
-                <td>2026-12-01</td>
-                <td>chore(tests): Port the remaining workflow-structure suites to Workflows.Tests</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-152-chore-tests-port-the-remaining-workflow-structure-suites-to-workflows-tests.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,22 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.62</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-173-fix-ci-keep-this-repository-s-blog-post-branch-prs-out-of-the-release-queue-92.md">fix(ci): Keep this repository&#x27;s blog-post branch PRs out of the release queue (#92)</a></h3>
+              <p class="post-excerpt">A blog-post PR that release.yml opens is kept out of the release queue only by the [skip-release] marker in its title. A title can be edited, so a lost marker would let the post&#x27;s merge be released…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/173">PR #173</a></p>
+            </article>
+          </li>
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.61</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-176-chore-ci-make-claude-the-only-ai-reviewer-in-claude-review-and-pr-auto-merge-175.md">chore(ci): Make Claude the only AI reviewer in Claude Review and PR Auto-Merge (#175)</a></h3>
+              <p class="post-excerpt">The owner&#x27;s directive (decision 9533ce7c): this repo uses Claude reviews only, never Copilot&#x27;s. Claude Review and PR Auto-Merge still treated Claude as Copilot&#x27;s backup: review:claude was ignored…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/176">PR #176</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.60</span></p>
@@ -360,22 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-157-fix-ci-fail-discovery-on-a-walked-build-file-that-isn-t-xml-however-it-s-reached-155.md">fix(ci): Fail discovery on a walked build file that isn&#x27;t XML however it&#x27;s reached (#155)</a></h3>
               <p class="post-excerpt">Claude&#x27;s review of #132 at c5df156 (the Low thread at .github/scripts/DiscoverTests.cs:216) found that discovery&#x27;s result for a build file that isn&#x27;t XML depended on the order files were reached…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/157">PR #157</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.52</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-132-fix-ci-honour-usestestenv-only-as-one-plain-true-in-the-project-s-own-csproj-118.md">fix(ci): Honour UsesTestEnv only as one plain true in the project&#x27;s own csproj (#118)</a></h3>
-              <p class="post-excerpt">This follows up #127. discover_tests.cs decides uses_test_env per test project, and ci.yml loads the TEST_ENV secret only where it&#x27;s true. Over five review rounds discovery grew a partial MSBuild…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/132">PR #132</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.51</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-152-chore-tests-port-the-remaining-workflow-structure-suites-to-workflows-tests.md">chore(tests): Port the remaining workflow-structure suites to Workflows.Tests</a></h3>
-              <p class="post-excerpt">Part of #2. Seven workflow-structure suites, added after #2 was written, still run under pytest, so #6 can&#x27;t remove it. This PR moves them to xUnit v3 in tests/Workflows.Tests, as #117 asks, and…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/152">PR #152</a></p>
             </article>
           </li>
         </ul>

@@ -33,8 +33,15 @@ public sealed class ReleaseQueueTests
 					.Select((pr, position) => ((string)pr["merge_commit_sha"]!, position)).ToDictionary();
 
 	static List<BigInteger> Queue(IEnumerable<JsonObject> pulls, HashSet<BigInteger> released, Func<string, bool> inCutoff, bool hasCutoff, long? trigger = null,
-			JsonObject? triggerPull = null, Dictionary<string, int>? mainOrder = null) =>
-			ReleaseQueue.Queue(pulls, released, inCutoff, hasCutoff, trigger, triggerPull, mainOrder);
+			JsonObject? triggerPull = null, Dictionary<string, int>? mainOrder = null, string repository = "octo/demo") =>
+			ReleaseQueue.Queue(pulls, released, inCutoff, hasCutoff, repository, trigger, triggerPull, mainOrder);
+
+	// The PR's head as the API gives it: its branch, and the repository that branch is in (null when a fork was deleted).
+	static JsonObject WithHead(JsonObject pr, string branch, string? repository)
+	{
+		pr["head"] = new JsonObject { ["ref"] = branch, ["repo"] = repository is null ? null : new JsonObject { ["full_name"] = repository } };
+		return pr;
+	}
 
 	// queue()
 
@@ -57,6 +64,36 @@ public sealed class ReleaseQueueTests
 		];
 
 		Assert.Equal(List(12), Queue(pulls, Set(10), NeverContained, true, mainOrder: OrderOf(pulls)));
+	}
+
+	// The blog-post PR release.yml opens has [skip-release] in its title, but a title can be edited. Its branch in this repository keeps it
+	// out as well; a fork's branch of the same name doesn't, since anyone can push one.
+	public static TheoryData<string, string, string?, bool> BlogPostBranch => new()
+	{
+		{ "this repository's blog-post branch", "docs/release-notes", "octo/demo", false },
+		{ "this repository's, named in other case", "docs/release-notes", "Octo/Demo", false },
+		{ "a fork's blog-post branch", "docs/release-notes", "someone/demo", true },
+		{ "a deleted fork's blog-post branch", "docs/release-notes", null, true },
+		{ "another branch in this repository", "docs/release-notes-2", "octo/demo", true },
+		{ "a branch whose name differs in case", "docs/Release-Notes", "octo/demo", true },
+	};
+
+	[Theory]
+	[MemberData(nameof(BlogPostBranch))]
+	public void Queue_UnmarkedPrByHeadBranch_LeavesOutOnlyThisRepositorysBlogPostBranch(string _, string branch, string? repository, bool queued)
+	{
+		JsonObject[] pulls = [WithHead(Pull(10, "2026-09-29T10:00:00Z", title: "docs: Add release blog for PR #9"), branch, repository), Pull(11, "2026-09-29T10:01:00Z")];
+
+		Assert.Equal(queued ? List(10, 11) : List(11), Queue(pulls, [], NeverContained, true, mainOrder: OrderOf(pulls)));
+	}
+
+	[Fact]
+	public void Queue_ForksBlogPostBranchWithTheMarker_StillLeavesItOut()
+	{
+		// The branch rule is an extra exclusion: the title marker keeps working on its own.
+		JsonObject[] pulls = [WithHead(Pull(10, "2026-09-29T10:00:00Z", title: "docs: x [skip-release]"), "docs/release-notes", "someone/demo"), Pull(11, "2026-09-29T10:01:00Z")];
+
+		Assert.Equal(List(11), Queue(pulls, [], NeverContained, true, mainOrder: OrderOf(pulls)));
 	}
 
 	[Fact]
@@ -225,6 +262,19 @@ public sealed class ReleaseQueueTests
 		var pr = Assert.Single(gh.MergedPulls("2026-09-29T09:00:00Z"));
 
 		Assert.Equal("dependabot[bot]", (string?)pr!["author"]);
+	}
+
+	[Fact]
+	public void MergedPulls_Pulls_KeepsEachPrsHeadBranchAndRepository()
+	{
+		// The queue reads the head's branch and repository to leave out the blog-post branch's PRs.
+		var listed = WithHead(Pull(30, "2026-09-29T12:00:00Z"), "docs/release-notes", "octo/demo");
+		((JsonObject)listed["head"]!)["sha"] = "abc";
+		var gh = new PagedGitHub([[listed]]);
+
+		var pr = Assert.Single(gh.MergedPulls("2026-09-29T09:00:00Z"));
+
+		Assert.Equal("""{"ref":"docs/release-notes","repo":{"full_name":"octo/demo"}}""", pr!["head"]!.ToJsonString());
 	}
 
 	[Fact]
@@ -482,6 +532,21 @@ public sealed class ReleaseQueueTests
 		var (_, output, _) = CallMain(["--repo", "octo/demo", "--pr", "12"], gh, (tag, sha) => sha == "sha9", new() { ["sha9"] = 0, ["sha10"] = 1 });
 
 		Assert.Equal([10], Json(output));
+	}
+
+	[Theory]
+	[InlineData("octo/demo", new long[] { 10 })]
+	[InlineData("someone/demo", new long[] { 10, 12 })]
+	public void Run_ManuallyNamedUnmarkedBlogPostBranchPr_SkipsItOnlyFromThisRepository(string headRepository, long[] queued)
+	{
+		// The rule compares the head's repository with --repo, on a PR fetched on its own too.
+		var post = WithHead(Pull(12, "2026-09-29T10:05:00Z", title: "docs: Add release blog for PR #10"), "docs/release-notes", headRepository);
+		post["base"] = new JsonObject { ["ref"] = "main" };
+		FakeGitHub gh = new([Pull(9, "2026-09-29T09:00:00Z"), Pull(10, "2026-09-29T10:00:00Z")], [Release("v0.0.9", 9)]) { Extra = new() { [12] = post } };
+
+		var (_, output, _) = CallMain(["--repo", "octo/demo", "--pr", "12"], gh, (tag, sha) => sha == "sha9", new() { ["sha9"] = 0, ["sha10"] = 1, ["sha12"] = 2 });
+
+		Assert.Equal(queued, Json(output));
 	}
 
 	[Fact]
