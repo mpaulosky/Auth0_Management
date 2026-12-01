@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.48">v0.0.48</a></td>
+                <td>2026-12-01</td>
+                <td>fix(pr-automerge): Hold an exhausted loop&#x27;s merge of a head no review covers</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-142-fix-pr-automerge-hold-an-exhausted-loop-s-merge-of-a-head-no-review-covers.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.47">v0.0.47</a></td>
                 <td>2026-12-01</td>
                 <td>fix(pr-automerge): Take review:claude off at Claude&#x27;s 3rd round on a PR or a clean review of the head</td>
@@ -282,12 +288,6 @@
                 <td>fix: Skip the front matter when check-blog-posts.sh reads a post&#x27;s links</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-120-fix-skip-the-front-matter-when-check-blog-posts-sh-reads-a-post-s-links.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.38">v0.0.38</a></td>
-                <td>2026-11-30</td>
-                <td>fix(ci): Fail check-pr-description.sh when sort fails</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-114-fix-ci-fail-check-pr-description-sh-when-sort-fails.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.48</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-142-fix-pr-automerge-hold-an-exhausted-loop-s-merge-of-a-head-no-review-covers.md">fix(pr-automerge): Hold an exhausted loop&#x27;s merge of a head no review covers</a></h3>
+              <p class="post-excerpt">When three dirty rounds in a row exhausted the review loop, PR Auto-Merge stopped waiting for a review of the PR&#x27;s head. A fix pushed after the third dirty round could merge with no Copilot or…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/142">PR #142</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.47</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-120-fix-skip-the-front-matter-when-check-blog-posts-sh-reads-a-post-s-links.md">fix: Skip the front matter when check-blog-posts.sh reads a post&#x27;s links</a></h3>
               <p class="post-excerpt">A PR title with a repo-relative link, such as docs: update [guide](docs/guide.md), failed its own release blog post&#x27;s check. RenderPost writes the title into the front matter&#x27;s post_title as written…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/120">PR #120</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.38</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-114-fix-ci-fail-check-pr-description-sh-when-sort-fails.md">fix(ci): Fail check-pr-description.sh when sort fails</a></h3>
-              <p class="post-excerpt">.github/ci/check-pr-description.sh read sort -u &lt;&lt;&lt; &quot;$MATCHES&quot; through &lt; &lt;(...) in its three loops, so the sort&#x27;s exit status was never checked. A sort that failed left each loop with nothing to…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/114">PR #114</a></p>
             </article>
           </li>
         </ul>
