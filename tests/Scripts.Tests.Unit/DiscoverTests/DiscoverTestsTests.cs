@@ -477,6 +477,25 @@ public sealed class DiscoverTestsTests : IDisposable
 		Assert.Equal(Warning(root, warnedFile, reason), log);
 	}
 
+	// Claude's at 7d92a79: a file the walk reads itself (not through an Import) that isn't XML fails discovery, as the header says, rather
+	// than turning UsesTestEnv off: MSBuild fails on it too, so the job fails loudly, naming the file, and appends no matrix.
+	[Theory]
+	[InlineData("tests/App.Tests/App.Tests.csproj.user")]
+	[InlineData("tests/Directory.Build.targets")]
+	[InlineData("Directory.Packages.props")]
+	public void Run_WalkedFileThatIsntXml_FailsNamingIt(string file)
+	{
+		AppCsproj(tmp, $"<PropertyGroup>{UsesTestEnv}</PropertyGroup>");
+		WriteFile(Path.Join(tmp, file), "<Project>");
+		StringWriter stdout = new(), stderr = new();
+
+		var code = Script.Run((output, errors) => DiscoverTests.Run(["--root", tmp, "--list"], output, errors), stdout, stderr);
+
+		Assert.Equal(1, code);
+		Assert.Equal("", stdout.ToString());
+		Assert.StartsWith($"XmlException: {Path.GetFullPath(Path.Join(PyPath.Resolve(tmp), file))} isn't XML: ", stderr.ToString(), StringComparison.Ordinal);
+	}
+
 	// Mal's at 845a374, through an Import: a file a props imports by a plain path is held to the same Sdk rule.
 	[Fact]
 	public void UsesTestEnv_SdkInAFileAPropsImports_IsFalseAndWarns()

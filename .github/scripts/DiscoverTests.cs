@@ -224,6 +224,11 @@ static class DiscoverTests
 				problems.Add((file, "the file isn't XML"));
 				return;
 			}
+			// One the walk reads itself fails discovery, as MSBuild fails on it, naming the file (XmlException's message doesn't).
+			catch (XmlException error)
+			{
+				throw new XmlException($"{file} isn't XML: {error.Message}", error);
+			}
 			files.Add(file);
 			SdkProblems(xml, file, problems);
 			var readsNextFileUp = Path.GetFileName(file) is "Directory.Build.props" or "Directory.Build.targets"

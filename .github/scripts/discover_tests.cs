@@ -50,8 +50,8 @@
 //
 // Exit 0 once the matrix is appended or the paths printed; 1 when projects exist but none is a test project, or a project or build file
 // it reads (not one a build file imports, which only turns UsesTestEnv off) isn't XML or the output can't be appended (the exception on
-// stderr); 2 on a usage error (argparse's: exactly one of --output and --list, an option may be given by a unique prefix of its name).
-// The standard library only.
+// stderr, naming the build file that isn't XML); 2 on a usage error (argparse's: exactly one of --output and --list, an option may be
+// given by a unique prefix of its name). The standard library only.
 using Baseline;
 
 return Script.Run((stdout, stderr) => DiscoverTests.Run(args, stdout, stderr));
