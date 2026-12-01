@@ -6,7 +6,7 @@ names the environment that holds it. `GITHUB_TOKEN` is the one exception: GitHub
 
 As of 2026-11-30, repository-level copies of `CLAUDE_CODE_OAUTH_TOKEN`, `RELEASE_PR_PAT` and `TEST_ENV` still exist. Merging #52's first
 pull request (#81) doesn't delete them. The owner deletes them only after its rollout's steps 2 to 4 pass: the merge's own release run on
-`push`, the first admitted `pull_request_target` run of pr-automerge's `merge-when-ready`, and reruns of Claude Review, Test Suite and
+`push`, the first admitted run of pr-automerge's `merge-when-ready` (a `workflow_run` run since #83), and reruns of Claude Review, Test Suite and
 code-metrics publish. Right after the delete, they rerun a release or backfill, Claude Review, Test Suite, a pr-automerge merge and
 code-metrics publish, to show each reads its environment's copy. The change that drops them from `.github/security-audit.json` (#85) removes
 this paragraph.
@@ -57,16 +57,13 @@ PR B removes the reads and the exceptions.
   - A squash merge's commit message holds every commit's message, so a skip marker in any of a PR's commits (`[skip ci]`, `[ci skip]`,
     `[no ci]`, `[skip actions]` or `[actions skip]`) starts no push run for its merge. That PR goes out with the next release run's sweep,
     or by a dispatch with its number.
-  - pr-automerge.yml runs on a push to main, the schedule and a dispatch from main, all `refs/heads/main`. Its `pull_request_target` runs
-    are checked against the default branch, per GitHub's changelog of 2025-11-07 ("Actions pull_request_target and environment branch
-    protections changes"). Its `workflow_run` runs, and squad-issue-assign.yml's `issues` runs, are documented as the default branch but
-    unproven here. From 2026-12-02, GitHub blocks `pull_request_target` in public repositories unless an Actions event policy allows it
+  - pr-automerge.yml's `merge-when-ready` runs on a push to main, the schedule and a dispatch from main, all `refs/heads/main`, and on
+    `workflow_run`. Its `workflow_run` runs, and squad-issue-assign.yml's `issues` runs, are documented as the default branch but unproven
+    here. Its `if:` keeps `pull_request_target` out (#83): those runs go to `judge-pr-event`, which names no environment, so no environment
+    can refuse them. From 2026-12-02, GitHub blocks `pull_request_target` in public repositories unless an Actions event policy allows it
     (pr-automerge.yml and dependabot-auto-merge.yml use it). GitHub's changelog of 2026-11-02 says a blocked run is created as failed,
-    with an error annotation, and doesn't execute, so it can't confirm admission, and its failed check holds the PR as above.
-  - If a `pull_request_target` run were refused, the PR would be blocked, not just slowed: the failed "Merge same-repo PRs when ready"
-    check makes the PR unstable, and the sweeps merge only a clean PR. The recovery is to take `environment: release` off that job until
-    #83 moves the PAT to a job of its own.
-  - A manual run dispatched from another branch is refused, or skipped by the job's `if:`.
+    with an error annotation, and doesn't execute, and its failed check makes the PR unstable, which the sweeps don't merge.
+  - A manual run dispatched from another branch is skipped by the job's `if:`.
 - **`review`, PR merge refs only.** Claude Review runs on `pull_request`, which the probe above shows is checked as
   `refs/pull/<number>/merge`, and `review` admitted #81's own review run (one deployment, at e5bc315, while the PR was ready for review).
   A fork's PR and Dependabot's get no secrets, so the review skips with a notice.
@@ -82,9 +79,17 @@ No environment has a required reviewer or a wait timer, so a deployment never wa
 - **A same-repository branch can read `review`'s and `ci`'s secrets.** A PR from a branch in this repository can edit a workflow, and its
   run on `refs/pull/<number>/merge` is admitted to both. That is by design and the same exposure as before: only people with push access
   can open such a branch.
-- **pr-automerge handles fork PRs' events while it holds `RELEASE_PR_PAT`.** Its `pull_request_target` runs use main's copy of the workflow
-  and run in `release`, for any PR, a fork's included. The job runs no code from the PR, but it reads the PR's title, body, labels and
-  branch name in the same job as the PAT. #83 tracks moving the PAT to a separate job.
+
+No job a `pull_request_target` run can start names an environment or reads a secret but `GITHUB_TOKEN` (#83), and `EnvironmentSecretsTests`
+fails when one does. Such a run handles any PR's event, a fork's included, and reads what the PR's author controls. pr-automerge's
+`judge-pr-event` takes those runs: it judges the PR with `GITHUB_TOKEN` and leaves each call that needs `RELEASE_PR_PAT` (the merge,
+update-branch, `@dependabot rebase`, adding `review:claude` and the ask for Copilot's review) to `merge-when-ready`'s next run. Every type
+of PR event it runs on also starts a workflow that `merge-when-ready`'s `workflow_run` trigger lists.
+
+The split keeps the PAT out of `pull_request_target` runs, not away from the PR's data. `merge-when-ready` still reads what the PR's
+author controls (title, body, labels, branch name, checks and reviews) through the API while it holds `RELEASE_PR_PAT`, on its
+`workflow_run`, push, schedule and dispatch runs. That's accepted because it checks nothing out, so only main's script runs; its
+expressions read only the event's name and ref, so none of that data becomes code; and each merge is pinned to the head SHA it judged.
 
 ## Rotating a secret
 
