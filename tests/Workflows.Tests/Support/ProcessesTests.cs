@@ -31,4 +31,18 @@ public class ProcessesTests
 			new Dictionary<string, string> { ["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "" },
 			workingDirectory: System.IO.Path.Combine(link, under)));
 	}
+
+	// A link to a folder in the checkout, then "..": the kernel follows the link before it climbs, so this is the checkout's root,
+	// though the path collapsed as written is the temp folder.
+	[Fact]
+	public void Run_AWorkingDirectoryThatClimbsOutOfALinkIntoTheRepo_IsRejected()
+	{
+		using var folder = new TempFolder();
+		var link = folder.File("tests");
+		Directory.CreateSymbolicLink(link, Repo.Path("tests"));
+
+		Assert.Throws<ArgumentException>(() => Processes.Run("bash", ["-c", "true"],
+			new Dictionary<string, string> { ["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "" },
+			workingDirectory: link + "/.."));
+	}
 }

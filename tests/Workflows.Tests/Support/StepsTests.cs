@@ -138,6 +138,9 @@ public class StepsTests
 	[InlineData("GIT_CONFIG_SYSTEM")]
 	[InlineData("GIT_CONFIG_NOSYSTEM")]
 	[InlineData("GIT_CEILING_DIRECTORIES")]
+	[InlineData("GIT_COMMON_DIR")]
+	[InlineData("GIT_OBJECT_DIRECTORY")]
+	[InlineData("GIT_INDEX_FILE")]
 	public void RunStep_ATestEnvThatWouldUndoTheIsolation_IsRejected(string name) =>
 		Assert.Throws<ArgumentException>(() => Steps.RunStep(Step("true\n"), new Dictionary<string, string> { [name] = "1" }));
 
