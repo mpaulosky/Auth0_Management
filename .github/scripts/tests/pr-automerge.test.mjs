@@ -6633,6 +6633,46 @@ test("#182: a thread counts as listed only from the bot's own bullet line ending
   assert.ok(!result.issueComments[0].body.includes(`(${T1_URL})`), result.issueComments[0].body);
 });
 
+test("#182: a bullet the owner ticked (- [x] or - [X]) still lists its thread, so a closed follow-up issue isn't reopened", async () => {
+  const ticked = (mark, url) => listing(url).replace("- [ ] ", `- [${mark}] `);
+  for (const mark of ["x", "X"]) {
+    const cases = {
+      "both ticked in the body": [ticked(mark, T1_URL), ticked(mark, T2_URL)].join("\n"),
+      "one ticked in the body, one in the bot's comment": [ticked(mark, T1_URL), [{ body: `More.\n${ticked(mark, T2_URL)}`, user: BOT_USER }]]
+    };
+    for (const [name, value] of Object.entries(cases)) {
+      const [body, comments] = Array.isArray(value) ? value : [value, []];
+      const [issue] = issue44(body, comments);
+      const result = await evaluate(leftover(), [], { repoIssues: [{ ...issue, state: "closed" }] });
+      const why = `${mark}: ${name}\n${result.logs.join("\n")}`;
+
+      assert.deepEqual(result.createdIssues, [], why);
+      assert.deepEqual(result.issueComments, [], why);
+      assert.deepEqual(result.closedIssues, [], why);
+      assert.deepEqual(repliesOf(result).map(({ variables }) => variables.body), [trackedReply(44), trackedReply(44)], why);
+      assert.equal(result.merges.length, 1, why);
+    }
+
+    // River's rules still hold for a ticked bullet: a person's comment, a bullet not at the line start, or a link
+    // quoted in another bullet's finding lists nothing, so T2 is listed again and the closed issue reopened.
+    const notListed = {
+      "a person's comment": [ticked(mark, T1_URL), [{ body: ticked(mark, T2_URL), user: { login: OWNER } }]],
+      "not at the line start": [`${ticked(mark, T1_URL)}\n  ${ticked(mark, T2_URL)}`, []],
+      "quoted in a finding": [`- [${mark}] \`src/x.cs:1\`: Same as (${T2_URL}) above. (${T1_URL})`, []]
+    };
+    for (const [name, [body, comments]] of Object.entries(notListed)) {
+      const [issue] = issue44(body, comments);
+      const result = await evaluate(leftover(), [], { repoIssues: [{ ...issue, state: "closed" }] });
+      const why = `${mark}: ${name}\n${result.logs.join("\n")}`;
+
+      assert.equal(result.issueComments.length, 1, why);
+      assert.ok(result.issueComments[0].body.includes(`(${T2_URL})`), why);
+      assert.ok(!result.issueComments[0].body.includes(`(${T1_URL})`), why);
+      assert.deepEqual(result.closedIssues.map(({ issue_number: number, state }) => [number, state]), [[44, "open"]], why);
+    }
+  }
+});
+
 test("#182: judge-pr-event's comment says it holds issues: write on pull_request_target and that a fork's PR returns early, pinned by a test", () => {
   const lines = workflowLines();
   const at = lines.indexOf("  judge-pr-event:");

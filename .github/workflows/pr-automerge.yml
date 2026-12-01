@@ -804,8 +804,9 @@ jobs:
               // has the reply naming the issue: a reply can fail after the issue
               // was written, so the replies alone would list a retry's threads
               // again, and two runs can see different threads. Only a line that
-              // starts "- [ ] " and ends "(link)" counts: a finding quoting
-              // another thread's link lists no thread (#182).
+              // starts "- [ ] " (or "- [x] ", once a person ticks it) and ends
+              // "(link)" counts: a finding quoting another thread's link lists
+              // no thread, and a ticked bullet still lists its thread (#182).
               const listMissing = async (issue) => {
                 const comments = await github.paginate(github.rest.issues.listComments, {
                   owner,
@@ -814,7 +815,7 @@ jobs:
                   per_page: 100
                 });
                 const own = comments.filter((comment) => comment.user?.login === "github-actions[bot]").map((comment) => comment.body ?? "");
-                const bullets = [issue.body ?? "", ...own].join("\n").split(/\r?\n/).filter((line) => line.startsWith("- [ ] "));
+                const bullets = [issue.body ?? "", ...own].join("\n").split(/\r?\n/).filter((line) => /^- \[[ xX]\] /.test(line));
                 const listed = (thread) => {
                   const url = thread.comments?.nodes?.[0]?.url;
                   return Boolean(url && bullets.some((line) => line.trimEnd().endsWith(`(${url})`)));
