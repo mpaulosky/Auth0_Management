@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# The gh ResolvedThreadsTests puts first on PATH: it answers the resolved step's GraphQL query from canned pages of review
+# threads. It's run from this checked-in file and never written by a test, so no test can hold it open for writing while
+# another runs it (ETXTBSY, "Text file busy").
+#
+# FAKE_PAGES names a JSON file: a list of pages, each [threads, has_previous_page], the newest first; or "fail", which fails
+# as a 502 does; or "hang", which never answers in time. A call with before=N reads page N (the cursor this fake hands out
+# is the next page's index), one without reads page 0. FAKE_AUTHOR is the PR's author as GraphQL gives it (JSON, null for a
+# deleted account). Each call's arguments go to FAKE_CALLS as a JSON list, one per line.
+set -uo pipefail
+
+pages=$(jq -c . "$FAKE_PAGES")
+if [[ $pages == '"fail"' ]]; then
+  echo "gh: HTTP 502" >&2
+  exit 1
+fi
+if [[ $pages == '"hang"' ]]; then
+  # exec, so the step's timeout kills the process that hangs, not a shell that leaves it behind.
+  exec sleep 30
+fi
+before=0
+for arg in "$@"; do
+  [[ $arg == before=* ]] && before=${arg#before=}
+done
+jq -cn '$ARGS.positional' --args -- "$@" >> "$FAKE_CALLS"
+jq -c --argjson index "$before" --argjson author "$FAKE_AUTHOR" '
+  .[$index] as [$nodes, $more]
+  | {data: {repository: {pullRequest: {author: $author, reviewThreads: {
+      pageInfo: {hasPreviousPage: $more, startCursor: ($index + 1 | tostring)}, nodes: $nodes}}}}}' "$FAKE_PAGES"

@@ -229,6 +229,24 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.51">v0.0.51</a></td>
+                <td>2026-12-01</td>
+                <td>chore(tests): Port the remaining workflow-structure suites to Workflows.Tests</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-152-chore-tests-port-the-remaining-workflow-structure-suites-to-workflows-tests.md">Post</a></td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.50">v0.0.50</a></td>
+                <td>2026-12-01</td>
+                <td>chore(tests): Port the claude-review step suites to Workflows.Tests</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-147-chore-tests-port-the-claude-review-step-suites-to-workflows-tests.md">Post</a></td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.49">v0.0.49</a></td>
+                <td>2026-12-01</td>
+                <td>chore(config-pins): Make accidental pin rewrites fail loudly, and use a reserved lookalike host (#123)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-145-chore-config-pins-make-accidental-pin-rewrites-fail-loudly-and-use-a-reserved-lookalike-host-123.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.48">v0.0.48</a></td>
                 <td>2026-12-01</td>
                 <td>fix(pr-automerge): Hold an exhausted loop&#x27;s merge of a head no review covers</td>
@@ -270,24 +288,6 @@
                 <td>fix(ci): Load TEST_ENV only for test projects that opt in (#118)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-127-fix-ci-load-test-env-only-for-test-projects-that-opt-in-118.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.41">v0.0.41</a></td>
-                <td>2026-11-30</td>
-                <td>fix(ci): Fail the config pin whose git grep fails, and exit 2 (#94)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-126-fix-ci-fail-the-config-pin-whose-git-grep-fails-and-exit-2-94.md">Post</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.40">v0.0.40</a></td>
-                <td>2026-11-30</td>
-                <td>fix(ci): Stop expose-dnx.test.sh without a scratch directory, before it can delete its folder</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-106-fix-ci-stop-expose-dnx-test-sh-without-a-scratch-directory-before-it-can-delete-its-folder.md">Post</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.39">v0.0.39</a></td>
-                <td>2026-11-30</td>
-                <td>fix: Skip the front matter when check-blog-posts.sh reads a post&#x27;s links</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-120-fix-skip-the-front-matter-when-check-blog-posts-sh-reads-a-post-s-links.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,30 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.51</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-152-chore-tests-port-the-remaining-workflow-structure-suites-to-workflows-tests.md">chore(tests): Port the remaining workflow-structure suites to Workflows.Tests</a></h3>
+              <p class="post-excerpt">Part of #2. Seven workflow-structure suites, added after #2 was written, still run under pytest, so #6 can&#x27;t remove it. This PR moves them to xUnit v3 in tests/Workflows.Tests, as #117 asks, and…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/152">PR #152</a></p>
+            </article>
+          </li>
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.50</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-147-chore-tests-port-the-claude-review-step-suites-to-workflows-tests.md">chore(tests): Port the claude-review step suites to Workflows.Tests</a></h3>
+              <p class="post-excerpt">Part of #2. The six test_claude_review_*.py suites test claude-review.yml&#x27;s steps from Python. This PR moves them to xUnit v3 in tests/Workflows.Tests/ClaudeReview, as #4 asks, and deletes them…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/147">PR #147</a></p>
+            </article>
+          </li>
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.49</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-145-chore-config-pins-make-accidental-pin-rewrites-fail-loudly-and-use-a-reserved-lookalike-host-123.md">chore(config-pins): Make accidental pin rewrites fail loudly, and use a reserved lookalike host (#123)</a></h3>
+              <p class="post-excerpt">Closes #123. Two test-suite changes from the post-merge review of #97.</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/145">PR #145</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.48</span></p>
@@ -352,30 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-127-fix-ci-load-test-env-only-for-test-projects-that-opt-in-118.md">fix(ci): Load TEST_ENV only for test projects that opt in (#118)</a></h3>
               <p class="post-excerpt">CI&#x27;s test job now loads the TEST_ENV secret only for the tests whose subject is the UI: UI.Tests.E2E and UI.Tests.Integration. Every other test project&#x27;s job, including tests/Workflows.Tests (PR…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/127">PR #127</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.41</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-126-fix-ci-fail-the-config-pin-whose-git-grep-fails-and-exit-2-94.md">fix(ci): Fail the config pin whose git grep fails, and exit 2 (#94)</a></h3>
-              <p class="post-excerpt">config-pins.test.sh ran each term pin&#x27;s git grep with || true, so a grep that failed read as no hits and the pin passed. A git built without PCRE exits 128 on git grep -P, which would pass every…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/126">PR #126</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.40</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-106-fix-ci-stop-expose-dnx-test-sh-without-a-scratch-directory-before-it-can-delete-its-folder.md">fix(ci): Stop expose-dnx.test.sh without a scratch directory, before it can delete its folder</a></h3>
-              <p class="post-excerpt">.github/ci/tests/expose-dnx.test.sh made its scratch directory with WORK=&quot;$(cd &quot;$(mktemp -d)&quot; &amp;&amp; pwd -P)&quot; and set trap &#x27;rm -rf &quot;$WORK&quot;&#x27; EXIT. When mktemp -d fails, cd &quot;&quot; succeeds before bash 5.3, so…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/106">PR #106</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.39</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-120-fix-skip-the-front-matter-when-check-blog-posts-sh-reads-a-post-s-links.md">fix: Skip the front matter when check-blog-posts.sh reads a post&#x27;s links</a></h3>
-              <p class="post-excerpt">A PR title with a repo-relative link, such as docs: update [guide](docs/guide.md), failed its own release blog post&#x27;s check. RenderPost writes the title into the front matter&#x27;s post_title as written…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/120">PR #120</a></p>
             </article>
           </li>
         </ul>
