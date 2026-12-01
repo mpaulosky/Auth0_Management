@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
+  <PropertyGroup><UsesTestEnv>true</UsesTestEnv></PropertyGroup>
+</Project>

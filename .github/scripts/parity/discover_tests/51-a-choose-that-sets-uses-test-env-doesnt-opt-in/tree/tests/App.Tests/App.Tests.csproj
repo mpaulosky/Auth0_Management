@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><UsesTestEnv>true</UsesTestEnv></PropertyGroup>
+  <Choose><When Condition="'$(Configuration)' != ''"><PropertyGroup><UsesTestEnv>false</UsesTestEnv></PropertyGroup></When></Choose>
+</Project>

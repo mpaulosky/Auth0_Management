@@ -1,6 +1,5 @@
 <Project>
   <PropertyGroup>
     <IsTestProject>true</IsTestProject>
-    <UsesTestEnv Condition="$(MSBuildProjectName.EndsWith('.Live'))">true</UsesTestEnv>
   </PropertyGroup>
 </Project>

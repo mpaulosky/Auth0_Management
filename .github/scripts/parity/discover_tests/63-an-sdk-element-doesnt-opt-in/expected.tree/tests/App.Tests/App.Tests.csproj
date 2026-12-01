@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Sdk Name="OptOut.Sdk" Version="1.0.0" />
+  <PropertyGroup><UsesTestEnv>true</UsesTestEnv></PropertyGroup>
+</Project>

@@ -1,0 +1,1 @@
+^::warning::App\.Tests: there's an Sdk element in /.*/tests/App\.Tests/App\.Tests\.csproj; counting UsesTestEnv as false$
