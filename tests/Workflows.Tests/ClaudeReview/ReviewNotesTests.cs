@@ -9,8 +9,9 @@ namespace Workflows.Tests.ClaudeReview;
 
 // claude-review.yml's "Read the author's accepted findings" step (id: notes).
 //
-// The step runs as the workflow runs it, its heredoc on python3 -I -, against the checked-in fake gh in Fakes/PullDescription,
-// which answers the pull request read with the bytes of a file.
+// The step runs as the workflow runs it, with bash -e -o pipefail -c, running the build of claude_review_steps.cs (its notes, which
+// port the step's Python heredoc, #7) against the checked-in fake gh in Fakes/PullDescription, which answers the pull request read
+// with the bytes of a file.
 //
 // Ported from .github/scripts/tests/test_claude_review_review_notes.py (#4); docs/migration/pytest-map-claude-review.tsv maps each case.
 public partial class ReviewNotesTests
@@ -34,7 +35,10 @@ public partial class ReviewNotesTests
 
 	static WorkflowStep Step => WorkflowFiles.Step("claude-review.yml", "notes");
 
-	static string StepScript => Step.Run;
+	// The step's call of the base's claude_review_steps.cs, which ports its Python heredoc (#7).
+	const string RunsNotes = "exec dotnet \"$steps\" notes";
+
+	static string Script => File.ReadAllText(Repo.Path(".github", "scripts", "claude_review_steps.cs"), Encoding.UTF8);
 
 	sealed record Ran(string? Text, List<List<string>> Calls, int ExitCode, string Stdout, string Stderr, string Output);
 
@@ -89,6 +93,7 @@ public partial class ReviewNotesTests
 			["PR_NUMBER"] = "7",
 			["FAKE_PULL_FILE"] = pullFile,
 			["FAKE_CALLS"] = calls,
+			["RUNNER_TEMP"] = ReviewStepsBuild.Into(folder.Folder("runner")),
 		};
 		if (fail)
 			env["FAKE_FAIL"] = "1";
@@ -97,8 +102,8 @@ public partial class ReviewNotesTests
 		var step = Step;
 		if (callTimeout is { } seconds)
 		{
-			Assert.Contains("CALL_TIMEOUT = 15", step.Run, StringComparison.Ordinal);
-			step = step with { Run = step.Run.Replace("CALL_TIMEOUT = 15", $"CALL_TIMEOUT = {seconds}", StringComparison.Ordinal) };
+			Assert.Contains(RunsNotes, step.Run, StringComparison.Ordinal);
+			step = step with { Run = step.Run.Replace(RunsNotes, $"{RunsNotes} --call-timeout {seconds}", StringComparison.Ordinal) };
 		}
 
 		var result = Steps.RunStep(step, env);
@@ -330,6 +335,24 @@ public partial class ReviewNotesTests
 	}
 
 	[Fact]
+	public void NotesStep_TheSection_IsStrippedOfWhateverPythonCountsAsWhitespace()
+	{
+		// str.strip() takes U+001F (a unit separator) as whitespace; .NET's Trim() doesn't. Recorded from the Python step (#7).
+		var text = NotesOf($"{Start}\n\u001f- R3: kept\u001f\n{End}");
+
+		Assert.Equal("  - R3: kept", SplitLines(text)[1]);
+	}
+
+	[Fact]
+	public void NotesStep_ARepeatedKey_TakesItsLastValue()
+	{
+		// As Python's json does: the first body is the event's, the last the description. Recorded from the Python step (#7).
+		var pull = $"{{\"body\": \"none\", \"author_association\": \"OWNER\", \"head\": {{\"repo\": {{\"full_name\": \"o/r\"}}}}, \"body\": {JsonText(Notes)}}}";
+
+		Assert.Contains("R3", NotesOf(null, pull: pull), StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void NotesStep_APullRequestWithNoDescription_RecordsNoAcceptedFindings() =>
 		Assert.Contains("records no accepted findings", NotesOf(null), StringComparison.Ordinal);
 
@@ -450,10 +473,11 @@ public partial class ReviewNotesTests
 	[Fact]
 	public void NotesStep_TheRead_DecodesGhOutputAsUtf8WhateverTheLocale()
 	{
-		// The runner's locale is UTF-8, so a missing encoding= can't be told apart by running the step here: pin it, and check raw
-		// UTF-8 comes through.
-		var call = After(StepScript, "subprocess.run(");
-		Assert.Contains("encoding=\"utf-8\"", call[..call.IndexOf(')', StringComparison.Ordinal)], StringComparison.Ordinal);
+		// .NET decodes as the code says, whatever the locale: pin that gh's output is read as strict UTF-8, and check raw UTF-8 comes
+		// through.
+		var read = After(Script, "public static string Run(IReadOnlyList<string> args, TimeSpan timeout)");
+		Assert.Contains("stdout = Py.Utf8.GetString(output.ToArray());", read[..read.IndexOf("return stdout;", StringComparison.Ordinal)], StringComparison.Ordinal);
+		Assert.Contains("public static readonly UTF8Encoding Utf8 = new(false, true);", Script, StringComparison.Ordinal);
 
 		Assert.Contains("R3: é € 😀 kept", NotesOf($"{Start}\n- R3: é € 😀 kept\n{End}"), StringComparison.Ordinal);
 	}
@@ -493,7 +517,7 @@ public partial class ReviewNotesTests
 	public void NotesStep_TheRead_IsCutOffWellWithinTheStepsMinute()
 	{
 		var minutes = int.Parse(Regex.Match(string.Join('\n', StepLines()), @"timeout-minutes: (\d+)").Groups[1].Value, CultureInfo.InvariantCulture);
-		var call = int.Parse(Regex.Match(StepScript, @"CALL_TIMEOUT = (\d+)").Groups[1].Value, CultureInfo.InvariantCulture);
+		var call = int.Parse(Regex.Match(Script, @"public const int CallTimeout = (\d+);").Groups[1].Value, CultureInfo.InvariantCulture);
 
 		Assert.True(call < minutes * 60);
 	}

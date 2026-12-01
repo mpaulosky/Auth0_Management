@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# A dotnet for the post step. Its build copies post_claude_review.cs, from the folder it's run in, to the dll in the -o folder, and
-# fails when FAIL_BUILD is set; running the dll prints what it holds and the arguments it was given.
+# A dotnet for the steps that build a base's script (the post step's post_claude_review.cs, the review job's claude_review_steps.cs).
+# Its build copies the .cs it's given, from the folder it's run in, to the dll of the same name in the -o folder, and fails when
+# FAIL_BUILD is set; running the dll prints what it holds and the arguments it was given.
 if [[ $1 == build ]]; then
+  script=$2
   out=""
   while [[ $# -gt 0 ]]; do
     [[ $1 == -o ]] && out=$2
@@ -9,8 +11,8 @@ if [[ $1 == build ]]; then
   done
   mkdir -p "$out" && {
     printf 'ran from the '
-    cat post_claude_review.cs
-  } > "$out/post_claude_review.dll"
+    cat "$script"
+  } > "$out/${script%.cs}.dll"
   [[ -z ${FAIL_BUILD:-} ]]
   exit
 fi

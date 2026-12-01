@@ -26,14 +26,18 @@ internal static partial class WorkflowFiles
 	public static YamlNode? Load(string fileName) => Parse(File.ReadAllText(Repo.Path(".github", "workflows", fileName)));
 
 	/// <summary>The one step in any job of the workflow whose id or name is idOrName. Fails the test when there's none or more than one.</summary>
-	public static WorkflowStep Step(string workflow, string idOrName)
+	public static WorkflowStep Step(string workflow, string idOrName) => Step(workflow, null, idOrName);
+
+	/// <summary>The one step of the job (any job, for null) whose id or name is idOrName. Fails the test when there's none or more than one.</summary>
+	public static WorkflowStep Step(string workflow, string? job, string idOrName)
 	{
 		var jobs = Child(Load(workflow), "jobs") as YamlMappingNode;
-		var steps = (jobs?.Children.Values ?? []).Select(job => Child(job, "steps")).OfType<YamlSequenceNode>()
+		var steps = (jobs?.Children.Where(pair => job is null || (pair.Key as YamlScalarNode)?.Value == job).Select(pair => pair.Value) ?? [])
+			.Select(node => Child(node, "steps")).OfType<YamlSequenceNode>()
 			.SelectMany(list => list.Children.OfType<YamlMappingNode>())
 			.Select(step => new WorkflowStep(workflow, Text(step, "id"), Text(step, "name"), Text(step, "run") ?? "", Env(step)))
 			.Where(step => step.Id == idOrName || step.Name == idOrName).ToList();
-		Assert.True(steps.Count == 1, $"{workflow} has {steps.Count} steps whose id or name is \"{idOrName}\", not one");
+		Assert.True(steps.Count == 1, $"{workflow}{(job is null ? "" : $"'s {job} job")} has {steps.Count} steps whose id or name is \"{idOrName}\", not one");
 		return steps[0];
 	}
 
