@@ -109,17 +109,22 @@ post, word for word. Keep it current: after every follow-up commit, update it so
   Copilot isn't asked again for that PR.
   A round is a review of a commit of yours (a merge of `main` into the PR is never one), and it is dirty when it raised
   a thread or a finding outside the diff. Every new commit nobody reviewed gets a review, until three dirty rounds in a
-  row exhaust the loop (a clean round starts the count over), or Claude's third round on the PR does, clean or dirty.
+  row exhaust the loop (a clean round starts the count over). Only that exhausts it.
   Then PR Auto-Merge takes `review:claude` off, posts one
-  comment on the PR (once it is ready) saying which of the two rules took the label off, whether its head was reviewed, and listing every thread and finding still
+  comment on the PR (once it is ready) saying what ended the loop, whether its head was reviewed, and listing every thread and finding still
   open, and merges the PR once its required checks pass and it has no conflict. The threads Copilot and Claude Review
   opened don't hold it, so answer them on the merged PR in a follow-up; a thread opened by a person still does, and the
   comment says which. To start a new loop on a PR that is still open and where
   Copilot can't review the head, add `review:claude` again, as a login with write access to the repository; PR Auto-Merge
   never adds it while that comment is the newest word.
+  Claude's review cap is apart from that: once Claude Review has posted three reviews in this review loop (each paid
+  review counts, clean or dirty, a re-review and a review of a merge commit included), PR Auto-Merge takes
+  `review:claude` off and doesn't call Claude in again. The cap releases no merge hold: a commit no review covers, an
+  open thread and a finding outside the diff still hold the PR. A head after the cap waits for a person: add
+  `review:claude` as a login with write access to start a new loop and the count again, or review and merge it by hand.
   PR Auto-Merge also takes `review:claude` off as soon as Claude's review of the head comes back clean (no thread, no
   finding outside the diff; an advisory doesn't count), so a later push or ready-for-review starts no paid round by
-  itself. A new commit nobody reviewed gets the label back while the loop isn't exhausted.
+  itself. A new commit nobody reviewed gets the label back while the loop isn't exhausted and the cap isn't reached.
   `review:claude` is ignored while Copilot can review: it calls Claude in only where Copilot can't (its quota note
   is on the head, or its request didn't register), and PR Auto-Merge takes the label off at once otherwise, whoever
   added it.
