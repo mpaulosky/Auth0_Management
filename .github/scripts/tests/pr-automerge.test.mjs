@@ -5948,6 +5948,31 @@ test("a clean review of the head from before the owner's restart leaves the new 
   assert.ok(removed.logs.some((line) => line.includes("came back clean")), removed.logs.join("\n"));
 });
 
+test("a clean review of the head leaves review:claude on when the label events can't be read, since a restart can't be ruled out", async () => {
+  // Three paid reviews, so the loop's state is read; the clean one of the head may predate an owner's restart nobody can see.
+  const reviews = claudeReviewsOf(dirty("one"), dirty("two"), { oid: HEAD, clean: true, at: "2026-01-02T00:02:00Z" });
+  const pr = readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: reviews, labels: labelled(CLAUDE_LABEL), comments: documented() });
+  const result = await evaluate(pr, [labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT)], { eventsError: Object.assign(new Error("Server Error"), { status: 500 }) });
+
+  assert.deepEqual(result.removedLabels, [], result.logs.join("\n"));
+  assert.ok(!result.logs.some((line) => line.includes("came back clean")), result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.startsWith("warning: ") && line.includes("label events")), result.logs.join("\n"));
+});
+
+test("an add after Claude's third paid review restarts the loop even when the dirty run reaches three only after the add", async () => {
+  // m m d: the third paid review (the cap's) is r3 at 00:02. The owner adds the label at 02:00, and two dirty rounds follow,
+  // so the dirty run r3 r4 r5 reaches three at 03:01, after the add. The cap's review comes first, so the add is the restart.
+  const reviews = claudeReviewsOf(...roundEntries("m m d"), dirty("r4", { at: "2026-01-02T03:00:00Z" }), dirty("r5", { at: "2026-01-02T03:01:00Z" }));
+  const result = await evaluate(claudeLoop("", { claudeReviews: reviews }), [labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT)]);
+
+  // The new loop starts at the add: r4 and r5 are two dirty rounds and two paid reviews, short of exhaustion and of the cap.
+  assert.deepEqual(result.removedLabels, [], result.logs.join("\n"));
+  assert.deepEqual(result.exhaustionPosts, []);
+  assert.deepEqual(result.merges, []);
+  assert.ok(!result.logs.some((line) => line.includes("review cap") || line.includes("Review loop exhausted")), result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes("no Copilot or Claude review of " + HEAD)), result.logs.join("\n"));
+});
+
 test("says in the workflow header that review:claude comes off at Claude's review cap and at a clean review of the head", () => {
   const lines = workflowLines();
   const header = lines.slice(0, lines.findIndex((line) => line.startsWith('"on":'))).join("\n").replace(/\n#\s*/g, " ");
