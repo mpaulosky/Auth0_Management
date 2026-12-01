@@ -572,7 +572,12 @@ jobs:
 
       # load_test_env.cs is a C# file-based app, built here in a step without the secret, so the
       # build never runs with TEST_ENV in its environment, and then run with --no-build.
+      # Both steps run only for a project that opts in to TEST_ENV with
+      # <UsesTestEnv>true</UsesTestEnv> (discover_tests.cs's uses_test_env).
+      # Every other project's job, such as tests/Workflows.Tests, whose steps
+      # run workflow code, never has the secret in its environment (#118).
       - name: Build the test secrets loader
+        if: ${{ matrix.uses_test_env }}
         run: dotnet build .github/scripts/load_test_env.cs
 
       # The repo's optional TEST_ENV secret holds NAME=value lines, such as
@@ -581,6 +586,7 @@ jobs:
       # of this file. Unset, as on every Dependabot run, it exports nothing, and
       # the fixtures that need a secret fall back to fake settings.
       - name: Load test secrets
+        if: ${{ matrix.uses_test_env }}
         env:
           TEST_ENV: ${{ secrets.TEST_ENV }}
         run: dotnet run --no-build --file .github/scripts/load_test_env.cs -- --output "$GITHUB_ENV"

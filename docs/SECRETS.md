@@ -36,7 +36,11 @@ together.
   - from `release`: nothing yet. #52's PR B moves the release blog summary to it.
 - **`COPILOT_ASSIGN_TOKEN`** (`release`): squad-issue-assign.yml's `assign-work` job, to assign an issue to Copilot's coding agent. It isn't
   set, so a `squad:copilot` assignment fails with a message saying so.
-- **`TEST_ENV`** (`ci`): ci.yml's `test` job, which `load_test_env.cs` reads.
+- **`TEST_ENV`** (`ci`): ci.yml's `test` job, which `load_test_env.cs` reads. The job loads it only for a test project that opts in with
+  `<UsesTestEnv>true</UsesTestEnv>` in its `.csproj` (`discover_tests.cs` emits the flag as `uses_test_env`, #118):
+  only the tests whose subject is the UI, `UI.Tests.E2E` and `UI.Tests.Integration`. Every other project's job, such as
+  `Workflows.Tests`, never has it in its environment. A unit test pins that set as a merge gate, not a block at run time: a PR that adds
+  an opt-in runs with the secret in that PR's own CI run, and the pin fails the run, so the PR can't merge.
 - **`SECURITY_AUDIT_TOKEN`** (`security-audit`): security-audit.yml's `audit` job (#9).
 
 **The one exception:** release.yml's `docs` job and backfill-blog-posts.yml's `backfill` job still read `ANTHROPIC_API_KEY`. No environment
