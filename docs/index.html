@@ -229,6 +229,18 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.59">v0.0.59</a></td>
+                <td>2026-12-01</td>
+                <td>fix(ci): Merge a CLEAN PR whose auto-merge has stalled for five minutes (#163)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-168-fix-ci-merge-a-clean-pr-whose-auto-merge-has-stalled-for-five-minutes-163.md">Post</a></td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.58">v0.0.58</a></td>
+                <td>2026-12-01</td>
+                <td>fix(ci): Name the test project when its .csproj isn&#x27;t XML (#164)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-170-fix-ci-name-the-test-project-when-its-csproj-isn-t-xml-164.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.57">v0.0.57</a></td>
                 <td>2026-12-01</td>
                 <td>fix(ci): Name the Directory.Build.props IsTestProject reads when it isn&#x27;t XML (#154)</td>
@@ -276,18 +288,6 @@
                 <td>chore(tests): Port the claude-review step suites to Workflows.Tests</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-147-chore-tests-port-the-claude-review-step-suites-to-workflows-tests.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.49">v0.0.49</a></td>
-                <td>2026-12-01</td>
-                <td>chore(config-pins): Make accidental pin rewrites fail loudly, and use a reserved lookalike host (#123)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-145-chore-config-pins-make-accidental-pin-rewrites-fail-loudly-and-use-a-reserved-lookalike-host-123.md">Post</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.48">v0.0.48</a></td>
-                <td>2026-12-01</td>
-                <td>fix(pr-automerge): Hold an exhausted loop&#x27;s merge of a head no review covers</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-142-fix-pr-automerge-hold-an-exhausted-loop-s-merge-of-a-head-no-review-covers.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,22 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.59</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-168-fix-ci-merge-a-clean-pr-whose-auto-merge-has-stalled-for-five-minutes-163.md">fix(ci): Merge a CLEAN PR whose auto-merge has stalled for five minutes (#163)</a></h3>
+              <p class="post-excerpt">Release-blog PRs that release.yml opens and arms for auto-merge sometimes stay CLEAN, green and armed, and GitHub never merges them. PR Auto-Merge skipped every armed PR (&quot;auto-merge is already…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/168">PR #168</a></p>
+            </article>
+          </li>
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.58</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-170-fix-ci-name-the-test-project-when-its-csproj-isn-t-xml-164.md">fix(ci): Name the test project when its .csproj isn&#x27;t XML (#164)</a></h3>
+              <p class="post-excerpt">IsTestProject reads each .csproj under tests/ first, before its nearest Directory.Build.props and the UsesTestEnv walk. A .csproj that isn&#x27;t XML failed discovery with an XmlException that didn&#x27;t…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/170">PR #170</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.57</span></p>
@@ -360,22 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-147-chore-tests-port-the-claude-review-step-suites-to-workflows-tests.md">chore(tests): Port the claude-review step suites to Workflows.Tests</a></h3>
               <p class="post-excerpt">Part of #2. The six test_claude_review_*.py suites test claude-review.yml&#x27;s steps from Python. This PR moves them to xUnit v3 in tests/Workflows.Tests/ClaudeReview, as #4 asks, and deletes them…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/147">PR #147</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.49</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-145-chore-config-pins-make-accidental-pin-rewrites-fail-loudly-and-use-a-reserved-lookalike-host-123.md">chore(config-pins): Make accidental pin rewrites fail loudly, and use a reserved lookalike host (#123)</a></h3>
-              <p class="post-excerpt">Closes #123. Two test-suite changes from the post-merge review of #97.</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/145">PR #145</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.48</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-142-fix-pr-automerge-hold-an-exhausted-loop-s-merge-of-a-head-no-review-covers.md">fix(pr-automerge): Hold an exhausted loop&#x27;s merge of a head no review covers</a></h3>
-              <p class="post-excerpt">When three dirty rounds in a row exhausted the review loop, PR Auto-Merge stopped waiting for a review of the PR&#x27;s head. A fix pushed after the third dirty round could merge with no Copilot or…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/142">PR #142</a></p>
             </article>
           </li>
         </ul>
