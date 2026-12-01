@@ -92,6 +92,8 @@ done
 failed=0
 # tool_failed: a tool failed reading a post, so the closing error blames the run rather than the post.
 tool_failed=0
+# unreadable: the posts the link scan found it can't read, which it has failed, so the ADR scan skips them (#93).
+declare -A unreadable=()
 
 # The forbidden terms: config-pins' own pins, run over a scratch repo that tracks only the posts, at their own paths.
 mkdir -p "$scratch/docs/blogs"
@@ -131,9 +133,11 @@ DEFINITION_DESTINATION='^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[
 # post, not in perl, so they fail the post without setting tool_failed.
 for post in "${posts[@]}"; do
   # perl -ne warns on a file it can't open and exits 0, which would read as a post with no links, so a post that
-  # can't be read fails here with its own error (#93). Its name passed safe_name above, so it's safe to print.
+  # can't be read fails here with its own error (#93), once: its later checks skip it. Its name passed safe_name
+  # above, so it's safe to print.
   if [[ ! -r "$post" ]]; then
     echo "::error::${post#"$ROOT"/}: it can't be read, so it wasn't checked."
+    unreadable["$post"]=1
     failed=1
     tool_failed=1
     continue
@@ -174,6 +178,7 @@ done
 # The ADR paths: each docs/adr/NNNN-*.md a post names, linked or not, must be a record, as
 # AdrLinkTests.RepositoryFiles_AdrFileLinks_ResolveToARecord requires of every file. Same pattern as its AdrPathPattern.
 for post in "${posts[@]}"; do
+  [[ -n "${unreadable["$post"]:-}" ]] && continue
   grep -oP 'docs/adr/\K\d{4}-[A-Za-z0-9.-]+?\.md' -- "$post" > "$scratch/records"
   if (($? > 1)); then
     echo "::error::${post#"$ROOT"/}: grep failed reading its ADR paths, so they weren't checked."

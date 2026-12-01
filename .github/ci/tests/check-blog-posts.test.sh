@@ -381,12 +381,14 @@ expect_shim_fail "a grep that fails reading a post's ADR paths fails the post" g
 expect_shim_fail "a sort that fails reading a post's ADR paths fails the post" sort -u "sort failed reading its ADR paths"
 # A post that can't be read fails with its own error, not by coupling: perl -ne warns on a file it can't open and exits
 # 0, which would read as a post with no links (#93). Root reads a chmod 000 file, so when the post stays readable the
-# case fails rather than skips: a skip would pass a run that never checked the guard.
-UNREADABLE="$(site unreadable 'See [ADR 0004](../adr/0004-a-record.md).')"
+# case fails rather than skips: a skip would pass a run that never checked the guard. The guard runs before prose(), so
+# perl never warns "Can't open", and the post's later checks skip it, so it gets exactly one ::error::.
+UNREADABLE="$(site unreadable 'See [ADR 0004](../adr/0004-a-record.md) and docs/adr/0004-a-record.md.')"
 chmod 000 "$UNREADABLE/docs/blogs/2026-01-01-pr-1-post.md"
 if [[ -r "$UNREADABLE/docs/blogs/2026-01-01-pr-1-post.md" ]]; then
   OUTPUT="EUID $EUID"
   fail "an unreadable post fails with its own error" "chmod 000 left the post readable (run as root?), so the guard can't be checked"
+  fail "an unreadable post gets one error, before perl reads it" "chmod 000 left the post readable (run as root?)"
 else
   run "$UNREADABLE"
   if [[ $STATUS -eq 1 && "$OUTPUT" == *"docs/blogs/2026-01-01-pr-1-post.md: it can't be read, so it wasn't checked"* &&
@@ -395,6 +397,13 @@ else
   else
     fail "an unreadable post fails with its own error" \
       "exit $STATUS, want 1, the output naming the post as unreadable and the tool-failure closing error, and no Reword it"
+  fi
+  post_errors="$(grep -c '^::error::docs/blogs/2026-01-01-pr-1-post\.md: ' <<< "$OUTPUT")"
+  if [[ "$post_errors" == 1 && "$OUTPUT" != *"Can't open"* ]]; then
+    pass "an unreadable post gets one error, before perl reads it"
+  else
+    fail "an unreadable post gets one error, before perl reads it" \
+      "$post_errors errors name the post, want 1, or perl warned Can't open, so the guard ran after prose()"
   fi
 fi
 chmod 644 "$UNREADABLE/docs/blogs/2026-01-01-pr-1-post.md"
