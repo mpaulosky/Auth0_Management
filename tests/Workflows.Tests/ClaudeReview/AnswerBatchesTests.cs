@@ -384,7 +384,8 @@ public class AnswerBatchesTests
 		using var tmp = new TempFolder();
 		var share = SummaryShare;
 		var oneLine = CutSection(tmp, new string('x', share + 1));
-		var budget = QuotedPart(oneLine).Length; // what one line longer than the share keeps
+		// What one line longer than the share keeps.
+		var budget = QuotedPart(oneLine).Length;
 		// The first line and 2,000 quoted "a" lines (4 characters with the newline before each) leave 3 characters of the budget, which
 		// the next "a" line fits only without its newline.
 		var first = budget - "> ".Length - 4 * 2_000 - 3;

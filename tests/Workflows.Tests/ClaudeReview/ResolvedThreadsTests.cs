@@ -26,31 +26,31 @@ public partial class ResolvedThreadsTests
 	/// <summary>A review comment as GraphQL gives it; kind is the author's __typename (Bot for the reviewers by default).</summary>
 	static JsonObject Comment(string body, string login = "github-actions", string association = "NONE", string review = ClaudeReview,
 		string at = "2026-10-20T01:00:00Z", string? kind = null) => new()
-	{
-		["author"] = new JsonObject { ["login"] = login, ["__typename"] = kind ?? (Bots.Contains(login) ? "Bot" : "User") },
-		["authorAssociation"] = association,
-		["body"] = body,
-		["createdAt"] = at,
-		["pullRequestReview"] = new JsonObject { ["body"] = review },
-	};
+		{
+			["author"] = new JsonObject { ["login"] = login, ["__typename"] = kind ?? (Bots.Contains(login) ? "Bot" : "User") },
+			["authorAssociation"] = association,
+			["body"] = body,
+			["createdAt"] = at,
+			["pullRequestReview"] = new JsonObject { ["body"] = review },
+		};
 
 	static JsonObject Thread(JsonObject[] comments, bool resolved = true, string path = "src/App.cs", int line = 12, bool outdated = false,
 		string resolver = "owner") => new()
-	{
-		["isResolved"] = resolved,
-		["isOutdated"] = outdated,
-		["path"] = path,
-		["line"] = outdated ? null : line,
-		["originalLine"] = line,
-		["resolvedBy"] = resolved ? new JsonObject { ["login"] = resolver } : null,
-		// As the step's query asks: the first comment, and the newest 100 with the thread's count.
-		["finding"] = new JsonObject { ["nodes"] = new JsonArray([.. comments.Take(1).Select(c => c.DeepClone())]) },
-		["replies"] = new JsonObject
 		{
-			["totalCount"] = comments.Length,
-			["nodes"] = new JsonArray([.. comments.TakeLast(100).Select(c => c.DeepClone())]),
-		},
-	};
+			["isResolved"] = resolved,
+			["isOutdated"] = outdated,
+			["path"] = path,
+			["line"] = outdated ? null : line,
+			["originalLine"] = line,
+			["resolvedBy"] = resolved ? new JsonObject { ["login"] = resolver } : null,
+			// As the step's query asks: the first comment, and the newest 100 with the thread's count.
+			["finding"] = new JsonObject { ["nodes"] = new JsonArray([.. comments.Take(1).Select(c => c.DeepClone())]) },
+			["replies"] = new JsonObject
+			{
+				["totalCount"] = comments.Length,
+				["nodes"] = new JsonArray([.. comments.TakeLast(100).Select(c => c.DeepClone())]),
+			},
+		};
 
 	/// <summary>One page of threads, the newest page first; more: whether older pages are behind it.</summary>
 	static JsonArray Page(bool more, params JsonObject[] threads) => new(new JsonArray([.. threads]), more);
@@ -441,7 +441,8 @@ public partial class ResolvedThreadsTests
 		Assert.Equal([.. Enumerable.Range(1, batches).Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture))],
 			ClaudeStepId().Matches(text).Select(match => match.Groups[1].Value));
 		var review = Enumerable.Range(1, batches).Sum(n => TimeoutAfter(text, $"        id: claude_{n}"));
-		var grep = (Number(text, @"USERS_TIMEOUT = (\d+)") + 59) / 60; // the diff step's grep, in whole minutes
+		// The diff step's grep, in whole minutes.
+		var grep = (Number(text, @"USERS_TIMEOUT = (\d+)") + 59) / 60;
 		// The rest (job setup, the checkout, the diff step's other git calls and the answer check) has no limit of its own; the step's
 		// comment assumes it fits in the 2 minutes it leaves for what has no limit.
 		Assert.True(resolved + notes + review + grep + 2 <= job, $"{resolved} + {notes} + {review} + {grep} + 2 > {job}");
