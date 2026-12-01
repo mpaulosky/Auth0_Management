@@ -13,10 +13,15 @@ internal static partial class Steps
 	// A port that nothing listens on: every proxied request is refused at once.
 	const string ClosedPort = "http://127.0.0.1:9";
 
-	// Names a test's env can't set: each would undo the isolation (GIT_CONFIG_COUNT and its keys replace the hooks setting, and
-	// GIT_CONFIG_PARAMETERS adds -c settings; NO_PROXY would let a host past the closed proxy).
+	// Names a test's env can't set: each would undo the isolation. GIT_CONFIG_COUNT and its keys replace the hooks setting,
+	// GIT_CONFIG_PARAMETERS adds -c settings, and GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM and GIT_CONFIG_NOSYSTEM bring config back;
+	// GIT_DIR and GIT_WORK_TREE point git at another repository (the checkout's, say), GIT_CEILING_DIRECTORIES lets it find one
+	// above the working directory, GIT_EXEC_PATH swaps its subcommands and GIT_ALLOW_PROTOCOL reopens the network transports;
+	// NO_PROXY would let a host past the closed proxy. A test that needs a repository of its own passes workingDirectory.
 	static bool UndoesTheIsolation(string name) =>
-		name is "GIT_CONFIG_COUNT" or "GIT_CONFIG_PARAMETERS" or "NO_PROXY" or "no_proxy"
+		name is "GIT_CONFIG_COUNT" or "GIT_CONFIG_PARAMETERS" or "GIT_CONFIG_GLOBAL" or "GIT_CONFIG_SYSTEM" or "GIT_CONFIG_NOSYSTEM"
+			or "GIT_DIR" or "GIT_WORK_TREE" or "GIT_CEILING_DIRECTORIES" or "GIT_EXEC_PATH" or "GIT_ALLOW_PROTOCOL"
+			or "NO_PROXY" or "no_proxy"
 		|| name.StartsWith("GIT_CONFIG_KEY_", StringComparison.Ordinal) || name.StartsWith("GIT_CONFIG_VALUE_", StringComparison.Ordinal);
 
 	/// <summary>

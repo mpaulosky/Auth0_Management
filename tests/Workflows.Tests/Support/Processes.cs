@@ -60,13 +60,31 @@ internal static class Processes
 		return new ProcessResult(process.ExitCode, stdout.Result, stderr.Result);
 	}
 
-	/// <summary>Throws when folder is the checkout or in it: a process run there would act on the real repository and its hooks.</summary>
+	/// <summary>
+	/// Throws when folder is the checkout or in it, by its own path or through a symbolic link anywhere along it: a process run there
+	/// would act on the real repository and its hooks.
+	/// </summary>
 	public static void RejectInRepo(string folder, string paramName)
 	{
-		var root = Repo.Root.TrimEnd('/');
-		var full = System.IO.Path.GetFullPath(folder).TrimEnd('/');
+		var root = Resolved(Repo.Root);
+		var full = Resolved(folder);
 		if (full == root || full.StartsWith(root + "/", StringComparison.Ordinal))
 			throw new ArgumentException($"{folder} is in the checkout, {Repo.Root}; run in a temp folder instead", paramName);
+	}
+
+	// path made absolute with every symbolic link along it followed, as realpath does; parts that don't exist are kept as written.
+	static string Resolved(string path, int depth = 0)
+	{
+		if (depth > 40)
+			throw new IOException($"too many levels of symbolic links resolving {path}");
+		var current = "/";
+		foreach (var part in System.IO.Path.GetFullPath(path).Split('/', StringSplitOptions.RemoveEmptyEntries))
+		{
+			var next = System.IO.Path.Combine(current, part);
+			var target = new DirectoryInfo(next).LinkTarget is null ? null : Directory.ResolveLinkTarget(next, returnFinalTarget: true);
+			current = target is null ? next : Resolved(target.FullName, depth + 1);
+		}
+		return current;
 	}
 
 	// Writes stdin and closes it, on its own task, so a process that never reads it can't hold the clock up.
