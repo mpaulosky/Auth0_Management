@@ -198,6 +198,28 @@ problems=()
 [[ " ${SUITES[*]} " == *" .github/ci/tests/scratch-dirs.test.sh "* ]] || problems+=("SUITES doesn't list it")
 report "scratch-dirs.test.sh lists itself" ${problems[@]+"${problems[@]}"}
 
+# SUITES is kept by hand, so a case holds it to the tree: every suite under the three test folders that makes its scratch
+# directory at the top level (a column-0 NAME="$(mktemp -d)") must be in SUITES or in EXEMPT, and each EXEMPT entry must still be
+# such a suite, so an exemption can't go stale.
+EXEMPT=()
+SCRATCH_ASSIGN='^[A-Za-z_][A-Za-z0-9_]*="\$\(mktemp -d\)"'
+problems=()
+found=()
+while IFS= read -r path; do
+  found+=("${path#"$ROOT"/}")
+done < <(find "$ROOT/.github/ci/tests" "$ROOT/.github/hooks/tests" "$ROOT/scripts/tests" -name '*.test.sh' -type f \
+  -exec grep -lE "$SCRATCH_ASSIGN" {} + | sort)
+((${#found[@]} > 0)) || problems+=("it found no suite that makes a scratch directory")
+for suite in ${found[@]+"${found[@]}"}; do
+  [[ " ${SUITES[*]} " == *" $suite "* || " ${EXEMPT[*]-} " == *" $suite "* ]] ||
+    problems+=("$suite makes a scratch directory but isn't in SUITES or EXEMPT")
+done
+for suite in ${EXEMPT[@]+"${EXEMPT[@]}"}; do
+  [[ " ${found[*]-} " == *" $suite "* ]] || problems+=("EXEMPT lists $suite, which makes no top-level scratch directory")
+  [[ " ${SUITES[*]} " != *" $suite "* ]] || problems+=("$suite is in both SUITES and EXEMPT")
+done
+report "every suite that makes a top-level scratch directory is in SUITES or EXEMPT" ${problems[@]+"${problems[@]}"}
+
 echo
 echo "scratch dirs: $PASSED passed, $FAILED failed"
 # The case above fails when SUITES is empty, and a run that passed nothing fails too.
