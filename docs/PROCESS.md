@@ -112,11 +112,13 @@ post, word for word. Keep it current: after every follow-up commit, update it so
   row exhaust the loop (a clean round starts the count over). Only that exhausts it.
   Then PR Auto-Merge takes `review:claude` off, posts one
   comment on the PR (once it is ready) saying what ended the loop, whether its head was reviewed, and listing every thread and finding still
-  open, and merges the PR once its required checks pass and it has no conflict. The threads Copilot and Claude Review
+  open, and merges the PR once its required checks pass and it has no conflict, if a review covers its head. The threads Copilot and Claude Review
   opened don't hold it, so answer them on the merged PR in a follow-up; a thread opened by a person still does, and the
-  comment says which. To start a new loop on a PR that is still open and where
-  Copilot can't review the head, add `review:claude` again, as a login with write access to the repository; PR Auto-Merge
-  never adds it while that comment is the newest word.
+  comment says which. A head no review covers still holds the merge at exhaustion, as at the cap: PR Auto-Merge doesn't
+  call Claude in or bring the PR up to date, posts the comment at once and a notice, and the PR waits for a person (or
+  for Copilot's review, while its request for the head is pending). To start a new loop on a PR that is still open and where
+  Copilot can't review the head, add `review:claude` again, as a login with write access to the repository, or review
+  and merge it by hand; PR Auto-Merge never adds the label while that comment is the newest word.
   Claude's review cap is apart from that: once Claude Review has posted three reviews in this review loop (each paid
   review counts, clean or dirty, a re-review and a review of a merge commit included), PR Auto-Merge takes
   `review:claude` off and doesn't call Claude in again. The cap releases no merge hold: a commit no review covers, an
