@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.50">v0.0.50</a></td>
+                <td>2026-12-01</td>
+                <td>chore(tests): Port the claude-review step suites to Workflows.Tests</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-147-chore-tests-port-the-claude-review-step-suites-to-workflows-tests.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.49">v0.0.49</a></td>
                 <td>2026-12-01</td>
                 <td>chore(config-pins): Make accidental pin rewrites fail loudly, and use a reserved lookalike host (#123)</td>
@@ -282,12 +288,6 @@
                 <td>fix(ci): Fail the config pin whose git grep fails, and exit 2 (#94)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-126-fix-ci-fail-the-config-pin-whose-git-grep-fails-and-exit-2-94.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.40">v0.0.40</a></td>
-                <td>2026-11-30</td>
-                <td>fix(ci): Stop expose-dnx.test.sh without a scratch directory, before it can delete its folder</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-106-fix-ci-stop-expose-dnx-test-sh-without-a-scratch-directory-before-it-can-delete-its-folder.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.50</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-147-chore-tests-port-the-claude-review-step-suites-to-workflows-tests.md">chore(tests): Port the claude-review step suites to Workflows.Tests</a></h3>
+              <p class="post-excerpt">Part of #2. The six test_claude_review_*.py suites test claude-review.yml&#x27;s steps from Python. This PR moves them to xUnit v3 in tests/Workflows.Tests/ClaudeReview, as #4 asks, and deletes them…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/147">PR #147</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.49</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-126-fix-ci-fail-the-config-pin-whose-git-grep-fails-and-exit-2-94.md">fix(ci): Fail the config pin whose git grep fails, and exit 2 (#94)</a></h3>
               <p class="post-excerpt">config-pins.test.sh ran each term pin&#x27;s git grep with || true, so a grep that failed read as no hits and the pin passed. A git built without PCRE exits 128 on git grep -P, which would pass every…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/126">PR #126</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.40</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-106-fix-ci-stop-expose-dnx-test-sh-without-a-scratch-directory-before-it-can-delete-its-folder.md">fix(ci): Stop expose-dnx.test.sh without a scratch directory, before it can delete its folder</a></h3>
-              <p class="post-excerpt">.github/ci/tests/expose-dnx.test.sh made its scratch directory with WORK=&quot;$(cd &quot;$(mktemp -d)&quot; &amp;&amp; pwd -P)&quot; and set trap &#x27;rm -rf &quot;$WORK&quot;&#x27; EXIT. When mktemp -d fails, cd &quot;&quot; succeeds before bash 5.3, so…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/106">PR #106</a></p>
             </article>
           </li>
         </ul>
