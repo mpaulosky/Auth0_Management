@@ -11,8 +11,9 @@ Template's repo, issue 226 there, tracked them, and that every PR changing one o
 comments. ADR 0016 also allowed applying the Template here again once the port landed.
 
 Keeping the comments right cost more than it gave. Each comment was written in another repo, so it was an outward-facing step the owner
-had to approve, and it went stale whenever a later round changed the files. PR #142's final review was rejected only for a port comment
-that miscounted its tests, and other PRs needed follow-up comments to correct earlier ones.
+had to approve, and it went stale whenever a later round changed the files. PR #142's final review was rejected in part for a port
+comment that called a test replaced when it had been rewritten in place, and other PRs needed follow-up comments to correct earlier
+ones.
 
 On 2026-12-01 the owner decided to stop posting port notes, then settled the rest: no port is planned at all.
 
