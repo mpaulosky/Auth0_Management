@@ -1449,7 +1449,8 @@ jobs:
             // be read in full. unreadable: the label events or a permission
             // couldn't be read, so the loop's state is unknown.
             async function reviewLoopState(pullNumber, pr) {
-              const allRounds = reviewRounds(reviewState(pr).counted);
+              const counted = reviewState(pr).counted;
+              const allRounds = reviewRounds(counted);
               const allPaid = paidClaudeReviewTimes(pr);
               // Claude's reviews with a known time, oldest first: what a re-add
               // after a clean review is read against.
@@ -1528,7 +1529,10 @@ jobs:
               let paid;
               let hit;
               for (;;) {
-                generation = allRounds.filter((round) => start === -Infinity || round.at > start);
+                // The loop's rounds from its own reviews only: a commit reviewed
+                // before the restart and again after it is a round of the new
+                // loop as its new reviews found it, not dirty for an old one.
+                generation = reviewRounds(counted.filter((review) => start === -Infinity || review.at > start));
                 // A paid review with no known time counts only before any restart, as a round does.
                 paid = allPaid.filter((at) => start === -Infinity || at > start);
                 hit = null;
@@ -1572,7 +1576,7 @@ jobs:
                 if (!restart) {
                   break;
                 }
-                state.oldRounds = generation.filter((round) => round.at <= restart.at);
+                state.oldRounds = reviewRounds(counted.filter((review) => (start === -Infinity || review.at > start) && review.at <= restart.at));
                 // Only an exhausted loop has a comment to document; a capped one has none.
                 state.oldExhausted = longestDirtyRun(state.oldRounds) >= MAX_CLAUDE_ROUNDS;
                 state.restarted = true;

@@ -6075,3 +6075,35 @@ test("a clean review of a merge head after a writer's restart doesn't undo the r
   assert.deepEqual(result.addedLabels.map((params) => params.labels), [[CLAUDE_LABEL]], result.logs.join("\n"));
 });
 
+
+test("a commit re-reviewed cleanly after a writer's restart is a clean round of the new loop: its dirty review before the restart doesn't carry over", async () => {
+  // d d d exhausts the old loop (documented); the owner restarts it; Claude reviews "three" again, cleanly, then four
+  // and five dirty: c d d is capped, not exhausted, so every merge hold stays. An unreviewed head waits for a person,
+  // and a reviewed one with Claude's open thread waits on the thread.
+  const newLoop = (last) => [
+    ...oldRounds(), { oid: "three", clean: true, at: "2026-01-02T03:00:00Z" }, newRound("four", 1), newRound(last, 2)
+  ];
+  const unreviewed = readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeReviewsOf(...newLoop("five")), comments: documented() });
+  const held = await evaluate(unreviewed, readded());
+  assert.deepEqual(held.merges, [], held.logs.join("\n"));
+  assert.deepEqual(held.exhaustionPosts, [], held.logs.join("\n"));
+  assert.ok(held.logs.some((line) => line.includes(CAP_NOTICE)), held.logs.join("\n"));
+
+  const threaded = readyPr({
+    copilotReviews: copilotReviewsOf(), claudeReviews: claudeReviewsOf(...newLoop(HEAD)), comments: documented(),
+    reviewThreads: threadsBy({ login: ACTIONS, review: "claude-6", reviewBody: CLAUDE_MARKER })
+  });
+  const onThread = await evaluate(threaded, readded());
+  assert.deepEqual(onThread.merges, [], onThread.logs.join("\n"));
+  assert.deepEqual(onThread.exhaustionPosts, [], onThread.logs.join("\n"));
+});
+
+test("an undocumented exhausted loop is still documented at a restart when the new loop re-reviews its last commit", async () => {
+  // d d d with no comment; the owner restarts; Claude reviews "three" again, cleanly. The old loop's rounds are its
+  // own reviews, so "three" is still its third dirty round: its comment is posted, and the unreviewed head waits.
+  const reviews = claudeReviewsOf(...oldRounds(), { oid: "three", clean: true, at: "2026-01-02T03:00:00Z" });
+  const result = await evaluate(readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: reviews, ...COPILOT_GONE() }), readded());
+
+  assert.equal(result.exhaustionPosts.length, 1, result.logs.join("\n"));
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
+});
