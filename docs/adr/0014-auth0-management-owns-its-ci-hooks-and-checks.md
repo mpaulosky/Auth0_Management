@@ -1,6 +1,6 @@
 # 0014. Auth0_Management owns its CI, hooks and checks; nothing is re-applied from a Template
 
-- **Status:** Accepted. [ADR 0016](0016-fixes-to-template-owned-files-are-tracked-for-the-port.md) amended it and is superseded by
+- **Status:** Accepted. [ADR 0016](0016-fixes-to-template-owned-files-are-tracked-for-the-port.md), which amended it, is superseded by
   [ADR 0017](0017-fixes-made-here-are-not-ported-to-the-template.md), so this record holds as written: no Template issue is filed and
   nothing is re-applied from the Template
 - **Date:** 2026-11-28

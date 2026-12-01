@@ -20,7 +20,7 @@ On 2026-12-01 the owner decided to stop posting port notes, then settled the res
 
 - **No port into the Template is planned, ever.** Nothing here is collected, listed or kept for one.
 - **This repo's versions of those files are its own,** as ADR 0014 says. A fix to one is a fix to this repo, like any other.
-- **The Template is never applied to this repo again.** ADR 0014's rule holds with no condition; ADR 0016's "once the port lands" is
+- **The Template is never applied to this repo again.** ADR 0014's rule holds with no condition; ADR 0016's "until the port lands" is
   gone with the port.
 - **No comment on the Template's issue for a PR here,** and a review doesn't check for one. That covers PRs already open when this was
   decided.
