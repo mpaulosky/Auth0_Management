@@ -207,6 +207,8 @@ const CLAUDE_CLEAN_HEADING = "### 🟢 No changes recommended";
 // ends with this marker and the head it names.
 const EXHAUSTED_MARKER = "<!-- pr-automerge:review-loop-exhausted";
 const exhaustedMarker = (head) => `${EXHAUSTED_MARKER} ${head} -->`;
+// That comment carries this marker too when no review covered the head it names.
+const UNREVIEWED_MARKER = "<!-- pr-automerge:exhausted-unreviewed -->";
 // The comment PR Auto-Merge posts, once per PR, on a Dependabot PR whose
 // auto-merge isn't armed: a person reviews and merges that one.
 const DEPENDABOT_HOLD_MARKER = "<!-- pr-automerge:dependabot-hold -->";
@@ -261,6 +263,9 @@ const exhaustedCopilot = () => copilotRounds("d d d");
 // unreviewed; Copilot's quota notes (readyPr) are why Claude's reviews count.
 const exhaustedClaude = (overrides = {}) =>
   readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeRounds("d d d"), labels: labelled(CLAUDE_LABEL), ...overrides });
+// The same loops exhausted on a dirty review of the head itself, so a review covers it and the PR can merge (#125).
+const exhaustedReviewed = () => copilotReviewsOf(dirty("one"), dirty("two"), dirty(HEAD));
+const exhaustedClaudeReviewed = (overrides = {}) => exhaustedClaude({ claudeReviews: claudeReviewsOf(dirty("r1"), dirty("r2"), dirty(HEAD)), ...overrides });
 
 // The comment PR Auto-Merge posted when the loop was exhausted, as the comments query reports it.
 function exhaustionComment(at, { head = HEAD, login = ACTIONS, text = "**PR Auto-Merge: the review loop is exhausted.**\n\nNothing is left open." } = {}) {
@@ -403,7 +408,8 @@ async function evaluate(pr, events = [], options = {}) {
     // The exhaustion comment: an error thrown by posting it,
     // by deleting a duplicate of it, and a rival run's comment of the same
     // exhaustion, which shows listed before this run's own once this run posted it
-    // (the first read, before this run posted, never shows it).
+    // (the first read, before this run posted, never shows it); "unreviewed" makes
+    // it a record of a head no review covered, as the hold posts it.
     exhaustionCommentError,
     deleteCommentError,
     exhaustionRival = false,
@@ -505,7 +511,8 @@ async function evaluate(pr, events = [], options = {}) {
         ? [{
           databaseId: 8000,
           author: { login: ACTIONS },
-          body: "**PR Auto-Merge: the review loop is exhausted.**\n\nNothing is left open.\n\n" + exhaustedMarker(shown.headRefOid),
+          body: "**PR Auto-Merge: the review loop is exhausted.**\n\nNothing is left open.\n\n" +
+            (exhaustionRival === "unreviewed" ? `${UNREVIEWED_MARKER}\n` : "") + exhaustedMarker(shown.headRefOid),
           createdAt: POSTED_AT
         }]
         : [];
@@ -904,9 +911,10 @@ test("skips a PR with more labels than one page", async () => {
 
 test("reads label events with GITHUB_TOKEN, and makes one PAT client a run", async () => {
   // An exhausted loop reads review:claude's label events.
-  const { merges, eventRequests, patTokens, calls } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
+  const result = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
+  const { eventRequests, patTokens, calls } = result;
 
-  assert.equal(merges.length, 1);
+  heldUnreviewed(result);
   assert.ok(eventRequests.length > 0);
   assert.deepEqual(patTokens, [PAT_TOKEN]);
   assert.ok(calls.some((call) => call.client === "token" && call.call === "issues.listEvents"), JSON.stringify(calls));
@@ -943,14 +951,112 @@ test("waits on an unresolved Copilot thread below the review cap", async () => {
   assert.ok(logs.some((line) => line.includes("1 unresolved review thread(s)")), logs.join("\n"));
 });
 
-test("merges without a review of the head once Copilot's last three rounds each raised threads", async () => {
-  const { merges, logs } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
+test("holds a head no review covers once Copilot's last three rounds each raised threads (#125)", async () => {
+  heldUnreviewed(await evaluate(readyPr({ copilotReviews: exhaustedCopilot() })));
+});
 
-  assert.equal(merges.length, 1);
-  assert.ok(
-    logs.some((line) => line.includes("Review loop exhausted") && line.includes("PR #7")),
-    logs.join("\n")
-  );
+// #125, the owner's option A (decision f053cc75): an exhausted loop still holds a head no review covers, as the cap does.
+const EXHAUSTED_NOTICE = "notice: PR #7: its review loop is exhausted (3 dirty rounds in a row)";
+const EXHAUSTED_PENDING = `notice: PR #7: its review loop is exhausted, and Copilot's review of ${HEAD} is pending`;
+
+// An exhausted loop holding a head no review covers: no merge, no Claude called in, and the notice, or with
+// Copilot's request pending for the head ({ pending: true }), a wait for that review instead.
+function heldUnreviewed({ merges, addedLabels = [], logs }, { pending = false, why = logs.join("\n") } = {}) {
+  assert.deepEqual(merges, [], why);
+  assert.deepEqual(addedLabels, [], why);
+  assert.ok(logs.some((line) => line.startsWith(EXHAUSTED_NOTICE)) === !pending, why);
+  assert.ok(logs.some((line) => line.includes(EXHAUSTED_PENDING)) === pending, why);
+}
+
+test("holds an unreviewed head at an exhausted loop (d d d): documents the loop, posts a notice, calls in no Claude and doesn't merge", async () => {
+  for (const pr of [exhaustedClaude(), exhaustedClaude(COPILOT_GONE()), readyPr({ copilotReviews: exhaustedCopilot() })]) {
+    const result = await evaluate(pr);
+    const why = result.logs.join("\n");
+
+    assert.deepEqual(result.merges, [], why);
+    assert.deepEqual(result.addedLabels, [], why);
+    assert.equal(result.exhaustionPosts.length, 1, why);
+    assert.ok(result.logs.some((line) => line.startsWith(EXHAUSTED_NOTICE) && line.includes(`without a review of ${HEAD}`) &&
+      line.includes("merge it by hand")), why);
+    assert.ok(!result.logs.some((line) => line.includes("without a review of " + HEAD) && line.includes("merging")), why);
+  }
+});
+
+test("the exhausted loop's notice advises adding review:claude only where Copilot can't review the head, and says why it can", async () => {
+  const gone = await evaluate(exhaustedClaude(COPILOT_GONE()));
+  // Asked a few seconds ago, nothing pending yet: Copilot may still review the head.
+  const available = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(askedBy(ACTIONS, 5)) }));
+  const notice = (result) => result.logs.find((line) => line.startsWith(EXHAUSTED_NOTICE)) ?? result.logs.join("\n");
+
+  assert.ok(notice(gone).includes(`add ${CLAUDE_LABEL} as a login with write access`), notice(gone));
+  assert.ok(!notice(available).includes(`add ${CLAUDE_LABEL} as`), notice(available));
+  assert.ok(notice(available).includes("Copilot was asked less than 30 seconds ago"), notice(available));
+  assert.deepEqual(available.requests, [], "asked already: no second request");
+});
+
+// Mal's W1 on #142: with no record of an ask and nothing pending, no review of the head would ever come.
+test("an exhausted loop asks Copilot once for an unreviewed head it never asked about, then holds it", async () => {
+  const dropped = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
+  const registers = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }), [], { copilotRequest: "registers" });
+
+  for (const result of [dropped, registers]) {
+    assert.equal(result.asked.length, 1, result.logs.join("\n"));
+    assert.equal(result.requests.length, 1, result.logs.join("\n"));
+  }
+  // Dropped: Copilot can't review the head now, so the notice sends the PR to a person, with the label as a way out.
+  heldUnreviewed(dropped);
+  assert.ok(dropped.logs.some((line) => line.startsWith(EXHAUSTED_NOTICE) && line.includes(`add ${CLAUDE_LABEL} as`)), dropped.logs.join("\n"));
+  // Registered: its review is on the way, so the run waits for it.
+  heldUnreviewed(registers, { pending: true });
+  assert.deepEqual(registers.exhaustionPosts, []);
+});
+
+// Mal's W2 on #142: a request that still shows while Copilot's quota note is on the head brings no review.
+test("an exhausted loop doesn't wait on a pending request when Copilot's quota note is on the unreviewed head", async () => {
+  const pr = readyPr({ copilotReviews: copilotReviewsOf(...roundEntries("d d d"), { oid: HEAD, note: true }), reviewRequests: COPILOT_PENDING });
+  const result = await evaluate(pr);
+
+  heldUnreviewed(result);
+  assert.equal(result.exhaustionPosts.length, 1, result.logs.join("\n"));
+});
+
+test("holds an unreviewed head at an exhausted loop whatever else is ready: no update of a BEHIND PR, no merge once threads are resolved", async () => {
+  const behind = await evaluate(readyPr({ mergeStateStatus: "BEHIND", copilotReviews: exhaustedCopilot() }));
+  const resolved = await evaluate(readyPr({
+    copilotReviews: exhaustedCopilot(),
+    reviewThreads: threadsBy({ login: COPILOT, resolved: true }, { login: ACTIONS, review: "claude-1", resolved: true })
+  }));
+
+  const failing = await evaluate(readyPr({
+    copilotReviews: exhaustedCopilot(), mergeStateStatus: "BLOCKED", headRef: checksOn(HEAD, requiredCheck("Build Solution", { conclusion: "FAILURE" }))
+  }));
+
+  assert.deepEqual(behind.updates, []);
+  for (const result of [behind, resolved, failing]) {
+    heldUnreviewed(result);
+    // Not ready, so nothing waits on readiness: the exhaustion is documented at once.
+    assert.equal(result.exhaustionPosts.length, 1, result.logs.join("\n"));
+  }
+});
+
+test("an exhausted loop waits, documenting nothing, while Copilot's request for the unreviewed head is pending", async () => {
+  const result = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), reviewRequests: COPILOT_PENDING }));
+
+  heldUnreviewed(result, { pending: true });
+  assert.deepEqual(result.exhaustionPosts, []);
+});
+
+test("merges a reviewed head at an exhausted loop (d d d) with the bots' threads still open", async () => {
+  const pr = readyPr({
+    copilotReviews: copilotReviewsOf(dirty("one"), dirty("two"), dirty(HEAD)),
+    reviewThreads: threadsBy(COPILOT, { login: ACTIONS, review: "claude-1", reviewBody: CLAUDE_MARKER })
+  });
+  const { merges, exhaustionPosts, logs } = await evaluate(pr);
+
+  assert.equal(merges.length, 1, logs.join("\n"));
+  assert.equal(exhaustionPosts.length, 1);
+  assert.ok(!logs.some((line) => line.startsWith(EXHAUSTED_NOTICE)), logs.join("\n"));
+  assert.ok(logs.some((line) => line.includes("Review loop exhausted on PR #7: merging with 2 unresolved thread(s)")), logs.join("\n"));
 });
 
 test("waits for a review of the head after three clean Copilot rounds: only dirty rounds exhaust the loop", async () => {
@@ -2147,12 +2253,13 @@ test("a second sweep over the same PR asks nothing more, whether the first reque
   }
 });
 
-test("doesn't ask for a draft, a cross-repository PR, one with auto-merge armed, one with an exhausted review loop or one a clean merge covers", async () => {
+// An exhausted loop with an unreviewed head asks (#125, Mal's W1 on #142); one whose head a review covers doesn't.
+test("doesn't ask for a draft, a cross-repository PR, one with auto-merge armed, a reviewed head at an exhausted loop or one a clean merge covers", async () => {
   const cases = {
     draft: readyPr({ ...unreviewed, isDraft: true }),
     "cross-repository": readyPr({ ...unreviewed, isCrossRepository: true }),
     "auto-merge armed": readyPr({ ...unreviewed, autoMergeRequest: { enabledAt: "2026-01-01T00:00:00Z" } }),
-    "an exhausted review loop": readyPr({ copilotReviews: exhaustedCopilot() }),
+    "a reviewed head at an exhausted review loop": readyPr({ copilotReviews: exhaustedReviewed() }),
     "covered by a clean merge": mergedPr("merge1")
   };
   for (const [name, pr] of Object.entries(cases)) {
@@ -2258,10 +2365,10 @@ test("doesn't take Claude's review of an earlier commit for a review of the head
 
 test("exhausts the loop on Claude's dirty reviews of earlier commits once Copilot is gone, quota notes or not", async () => {
   const pr = readyPr({ ...claudeOnly(), claudeReviews: claudeRounds("d d d"), comments: commentsOf(askedBy(ACTIONS, 31)) });
-  const { merges, exhaustionPosts } = await evaluate(pr);
+  const result = await evaluate(pr);
 
-  assert.equal(exhaustionPosts.length, 1);
-  assert.equal(merges.length, 1);
+  assert.equal(result.exhaustionPosts.length, 1);
+  heldUnreviewed(result);
 });
 
 test("doesn't exhaust the loop on Claude's clean reviews of earlier commits; the third reaches its cap, which holds the merge (#100)", async () => {
@@ -2291,7 +2398,8 @@ test("doesn't count Claude's reviews of earlier commits while Copilot's request 
 });
 
 test("counts Claude's dirty reviews of earlier commits that carry Copilot's quota note even while a request is pending", async () => {
-  // Three dirty rounds exhaust the loop, which merges the PR at a head no review covers: only if the notes' commits count.
+  // Three dirty rounds exhaust the loop, which holds the head no review covers for Copilot's pending review (#125):
+  // only if the notes' commits count; otherwise the head waits as any unreviewed head does.
   const notes = ["one", "two", "three"].map((oid) => ({ oid, note: true }));
   const pr = readyPr({
     copilotReviews: copilotReviewsOf(...notes),
@@ -2300,10 +2408,7 @@ test("counts Claude's dirty reviews of earlier commits that carry Copilot's quot
     labels: labelled(CLAUDE_LABEL),
     quotaNotes: false
   });
-  const { merges, logs } = await evaluate(pr);
-
-  assert.equal(merges.length, 1);
-  assert.ok(logs.some((line) => line.includes("Review loop exhausted")), logs.join("\n"));
+  heldUnreviewed(await evaluate(pr), { pending: true });
 });
 
 test("fails closed when Copilot's pending request can't be seen: too many requests, or one without a reviewer", async () => {
@@ -2488,16 +2593,15 @@ test("accepts a Copilot review of a merge commit at the head below the cap", asy
 
 test("exhausts the loop on three dirty non-merge commits among merges from main", async () => {
   const reviews = copilotReviewsOf(dirty("one"), { oid: "merge-main", merge: true }, dirty("two"), dirty("three"));
-  const { merges } = await evaluate(readyPr({ copilotReviews: reviews }));
-
-  assert.equal(merges.length, 1);
+  heldUnreviewed(await evaluate(readyPr({ copilotReviews: reviews })));
 });
 
 test("keeps the loop exhausted through many re-reviews of one commit", async () => {
   const reviews = copilotReviewsOf(dirty("one"), dirty("two"), dirty("three"), ...Array(30).fill(dirty("three")));
-  const { merges, queries } = await evaluate(readyPr({ copilotReviews: reviews }));
+  const result = await evaluate(readyPr({ copilotReviews: reviews }));
+  const { queries } = result;
 
-  assert.equal(merges.length, 1);
+  heldUnreviewed(result);
   assert.ok(queries.every((query) => query.includes("reviews(last: 100,")), "Copilot reviews are fetched 100 at a time");
 });
 
@@ -2508,21 +2612,21 @@ test("doesn't log an exhausted loop when it didn't change the outcome", async ()
   assert.ok(!logs.some((line) => line.includes("Review loop exhausted") || line.includes("Review cap")), logs.join("\n"));
 });
 
-test("merges once the loop is exhausted and every thread is resolved, without a review of the head", async () => {
+test("merges a reviewed head once the loop is exhausted and every thread is resolved, and logs no exhaustion it didn't act on", async () => {
   const pr = readyPr({
-    copilotReviews: exhaustedCopilot(),
+    copilotReviews: exhaustedReviewed(),
     reviewThreads: threadsBy({ login: COPILOT, resolved: true }, { login: ACTIONS, review: "claude-1", resolved: true })
   });
   const { merges, logs } = await evaluate(pr);
 
   assert.equal(merges.length, 1);
-  assert.ok(logs.some((line) => line.includes("Review loop exhausted") && line.includes("PR #7")), logs.join("\n"));
+  assert.ok(!logs.some((line) => line.includes("Review loop exhausted on PR #7: merging")), logs.join("\n"));
 });
 
 const CLAUDE_LABEL = "review:claude";
 
-test("takes review:claude off a PR whose review loop is exhausted, and merges it with the thread still open", async () => {
-  const pr = exhaustedClaude({ reviewThreads: threadsBy({ login: ACTIONS, review: "claude-3", reviewBody: CLAUDE_MARKER }) });
+test("takes review:claude off a PR whose review loop is exhausted, and merges a reviewed head with the thread still open", async () => {
+  const pr = exhaustedClaudeReviewed({ reviewThreads: threadsBy({ login: ACTIONS, review: "claude-3", reviewBody: CLAUDE_MARKER }) });
   const { merges, removedLabels, logs } = await evaluate(pr);
 
   assert.deepEqual(removedLabels, [{ owner: OWNER, repo: "demo", issue_number: 7, name: CLAUDE_LABEL }]);
@@ -2701,10 +2805,7 @@ test("counts mixed Copilot and Claude dirty rounds toward the exhausted state", 
     copilotReviews: copilotReviewsOf(dirty("one", { at: "2026-01-02T00:00:00Z" }), dirty("two", { at: "2026-01-02T00:01:00Z" })),
     claudeReviews: claudeReviewsOf(dirty("three", { at: "2026-01-02T00:02:00Z" }))
   });
-  const { merges, logs } = await evaluate(pr);
-
-  assert.equal(merges.length, 1);
-  assert.ok(logs.some((line) => line.includes("Review loop exhausted")), logs.join("\n"));
+  heldUnreviewed(await evaluate(pr));
 });
 
 test("counts a commit both reviewers reviewed as one round", async () => {
@@ -2807,11 +2908,12 @@ test("still waits on off-diff findings of the commit a merge from main covers wh
   assert.ok(logs.some((line) => line.includes("Claude's review of rev has findings outside the diff")), logs.join("\n"));
 });
 
-test("ignores off-diff findings on an older head once the loop is exhausted: they are a dirty round, and nothing holds the merge", async () => {
+test("ignores off-diff findings on an older head once the loop is exhausted: they are a dirty round, and only the unreviewed head holds the merge", async () => {
   const pr = readyPr({ copilotReviews: copilotReviewsOf(dirty("one"), dirty("two")), claudeReviews: claudeReviewsOf({ oid: "older", offDiff: true }) });
-  const { merges } = await evaluate(pr);
+  const result = await evaluate(pr);
 
-  assert.equal(merges.length, 1);
+  heldUnreviewed(result);
+  assert.ok(!result.logs.some((line) => line.includes("findings outside the diff")), result.logs.join("\n"));
 });
 
 // ── The review loop: dirty rounds in a row, merges of main never rounds ──
@@ -2881,13 +2983,13 @@ test("a reviewed merge of main is no round: the loop ends the same with and with
     ["d d d", "d m d m d", true]
   ]) {
     const claude = (pattern) => readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeRounds(pattern), labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE() });
-    // What merges and what is documented ignore the merge; Claude's review of it is paid, though, and counts
+    // What merges (an unreviewed head never does, #125) and what is documented ignore the merge; Claude's review of it is paid, though, and counts
     // toward Claude's review cap (#100), which takes the label off at the third review.
     const { removed: plainRemoved, ...plain } = outcomeOf(await evaluate(claude(without)));
     const { removed, ...merged } = outcomeOf(await evaluate(claude(withMerge)));
 
     assert.deepEqual(merged, plain, `${without} against ${withMerge}`);
-    assert.deepEqual(merged, { merged: exhausted ? 1 : 0, documented: exhausted ? 1 : 0, added: 0 }, withMerge);
+    assert.deepEqual(merged, { merged: 0, documented: exhausted ? 1 : 0, added: 0 }, withMerge);
     assert.equal(plainRemoved, exhausted || reviewCount(without) >= 3 ? 1 : 0, without);
     assert.equal(removed, exhausted || reviewCount(withMerge) >= 3 ? 1 : 0, withMerge);
   }
@@ -2940,7 +3042,8 @@ test("exhausts Copilot's loop after MAX_CLAUDE_ROUNDS dirty rounds in a row, and
     const result = await evaluate(readyPr({ copilotReviews: copilotRounds(pattern) }));
 
     assert.equal(result.exhaustionPosts.length, exhausted ? 1 : 0, `${pattern}: ${why}`);
-    assert.equal(result.merges.length, exhausted ? 1 : 0, `${pattern}: ${why}`);
+    assert.deepEqual(result.merges, [], `${pattern}: ${why}`);
+    assert.equal(result.logs.some((line) => line.startsWith(EXHAUSTED_NOTICE)), exhausted, `${pattern}: ${result.logs.join("\n")}`);
     if (!exhausted) {
       // The head still gets a review before it merges.
       assert.ok(result.logs.some((line) => line.includes("no Copilot or Claude review of " + HEAD)), `${pattern}: ${result.logs.join("\n")}`);
@@ -2953,13 +3056,14 @@ const reviewCount = (pattern) => pattern.split(/\s+/).filter(Boolean).length;
 
 test("exhausts Claude's loop the same way, and takes review:claude off then or at its review cap, which merges nothing", async () => {
   for (const [pattern, exhausted, why] of LOOP_CASES) {
-    // #100: the label also comes off at Claude's third paid review in the loop, but only exhaustion merges the PR.
+    // #100: the label also comes off at Claude's third paid review in the loop; neither merges the unreviewed head (#125).
     const removed = exhausted || reviewCount(pattern) >= 3;
     const pr = readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeRounds(pattern), labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE() });
     const result = await evaluate(pr);
 
     assert.equal(result.exhaustionPosts.length, exhausted ? 1 : 0, `${pattern}: ${why}`);
-    assert.equal(result.merges.length, exhausted ? 1 : 0, `${pattern}: ${why}`);
+    assert.deepEqual(result.merges, [], `${pattern}: ${why}`);
+    assert.equal(result.logs.some((line) => line.startsWith(EXHAUSTED_NOTICE)), exhausted, `${pattern}: ${result.logs.join("\n")}`);
     assert.deepEqual(result.removedLabels.map((params) => params.name), removed ? [CLAUDE_LABEL] : [], `${pattern}: ${why}`);
   }
 });
@@ -3086,8 +3190,8 @@ test("doesn't queue the fix commit when review:claude is already on, or when a p
 });
 
 // Criterion 5: on exhaustion, the label comes off, one comment, then the merge.
-test("documents an exhausted loop in one comment on the PR with GITHUB_TOKEN, takes review:claude off, then merges", async () => {
-  const result = await evaluate(exhaustedClaude());
+test("documents an exhausted loop in one comment on the PR with GITHUB_TOKEN, takes review:claude off, then merges a reviewed head", async () => {
+  const result = await evaluate(exhaustedClaudeReviewed());
 
   assert.equal(result.exhaustionPosts.length, 1);
   assert.equal(result.exhaustionPosts[0].owner, OWNER);
@@ -3107,7 +3211,7 @@ test("documents an exhausted loop in one comment on the PR with GITHUB_TOKEN, ta
 
 test("merges an exhausted loop with the unresolved threads Copilot and Claude opened still open, and says how many", async () => {
   const pr = readyPr({
-    copilotReviews: exhaustedCopilot(),
+    copilotReviews: exhaustedReviewed(),
     reviewThreads: threadsBy(COPILOT, COPILOT, { login: ACTIONS, reviewBody: CLAUDE_MARKER }, { login: COPILOT, resolved: true })
   });
   const { merges, logs } = await evaluate(pr);
@@ -3146,12 +3250,12 @@ test("still holds an exhausted loop's merge for a failing or running required ch
     "auto-merge armed": { autoMergeRequest: { enabledAt: "2026-01-01T00:00:00Z" } }
   };
   for (const [name, overrides] of Object.entries(cases)) {
-    const { merges } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), ...threads, ...overrides }));
+    const { merges } = await evaluate(readyPr({ copilotReviews: exhaustedReviewed(), ...threads, ...overrides }));
 
     assert.deepEqual(merges, [], name);
   }
   // BEHIND is brought up to date first, and merged once CI passes on the new head.
-  const behind = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), ...threads, mergeStateStatus: "BEHIND" }));
+  const behind = await evaluate(readyPr({ copilotReviews: exhaustedReviewed(), ...threads, mergeStateStatus: "BEHIND" }));
   assert.deepEqual(behind.merges, []);
   assert.equal(behind.updates.length, 1);
 });
@@ -3169,7 +3273,7 @@ test("still holds a merge below exhaustion for an unresolved thread", async () =
 });
 
 test("a second run over an exhausted, documented PR posts nothing new and merges", async () => {
-  const pr = readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(exhaustionComment("2026-01-03T00:00:00Z")), reviewThreads: threadsBy(COPILOT) });
+  const pr = readyPr({ copilotReviews: exhaustedReviewed(), comments: commentsOf(exhaustionComment("2026-01-03T00:00:00Z")), reviewThreads: threadsBy(COPILOT) });
   const { exhaustionPosts, merges } = await evaluate(pr);
 
   assert.deepEqual(exhaustionPosts, []);
@@ -3204,12 +3308,57 @@ test("posts a new comment for a dirty round that lands after the comment", async
     dirty("one", { at: "2026-01-02T00:00:00Z" }),
     dirty("two", { at: "2026-01-02T00:01:00Z" }),
     dirty("three", { at: "2026-01-02T00:02:00Z" }),
-    dirty("four", { at: "2026-01-04T00:00:00Z" })
+    dirty(HEAD, { at: "2026-01-04T00:00:00Z" })
   );
   const { exhaustionPosts, merges } = await evaluate(readyPr({ copilotReviews: reviews, comments: commentsOf(exhaustionComment("2026-01-03T00:00:00Z")) }));
 
   assert.equal(exhaustionPosts.length, 1);
   assert.equal(merges.length, 1);
+});
+
+// Mal's rejection on #142 (decision 49f31d87): a review of a merge commit is no round, so the hold's record of an
+// unreviewed head stayed "documented" once Copilot reviewed that head, and the PR merged under a record that said
+// it wasn't reviewed and missed the review's threads.
+test("posts a new comment when a review now covers the merge-commit head the hold's comment said wasn't reviewed, then merges", async () => {
+  const rounds = [
+    dirty("one", { at: "2026-01-02T00:00:00Z" }),
+    dirty("two", { at: "2026-01-02T00:01:00Z" }),
+    dirty("three", { at: "2026-01-02T00:02:00Z" })
+  ];
+  // The hold: the merge-commit head is unreviewed, so the comment says so and the PR waits.
+  const held = await evaluate(readyPr({ copilotReviews: copilotReviewsOf(...rounds) }));
+  assert.equal(held.exhaustionPosts.length, 1, held.logs.join("\n"));
+  assert.deepEqual(held.merges, []);
+  const holdRecord = { ...exhaustionComment("2026-01-03T00:00:00Z"), body: held.exhaustionPosts[0].body };
+  assert.ok(holdRecord.body.includes("was not reviewed"), holdRecord.body);
+
+  // Copilot then reviews the merge-commit head, dirty, opening a thread the hold's comment never listed.
+  const pr = readyPr({
+    copilotReviews: copilotReviewsOf(...rounds, dirty(HEAD, { merge: true, at: "2026-01-04T00:00:00Z" })),
+    comments: commentsOf(holdRecord),
+    reviewThreads: threadsBy({ login: COPILOT, path: "src/merged.py", line: 7, body: "A finding on the merge commit" })
+  });
+  const { exhaustionPosts, merges, deletedComments, order, logs } = await evaluate(pr);
+  const why = logs.join("\n");
+
+  assert.equal(exhaustionPosts.length, 1, why);
+  const body = exhaustionPosts[0].body;
+  assert.ok(body.includes(`The head \`${HEAD.slice(0, 7)}\` was reviewed.`), body);
+  assert.ok(!body.includes("isn't merged without a review of its head"), body);
+  assert.ok(body.includes("`src/merged.py:7` A finding on the merge commit"), body);
+  // The hold's comment is no rival of the new one: the new one stays.
+  assert.deepEqual(deletedComments, [], why);
+  assert.equal(merges.length, 1, why);
+  assert.ok(order.indexOf("exhaustion-record") < order.indexOf("merge"), order.join(","));
+
+  // And once the reviewed head's comment is on record, a later run posts nothing more.
+  const again = await evaluate(readyPr({
+    copilotReviews: copilotReviewsOf(...rounds, dirty(HEAD, { merge: true, at: "2026-01-04T00:00:00Z" })),
+    comments: commentsOf(holdRecord, { ...exhaustionComment("2026-01-05T00:00:00Z"), body }),
+    reviewThreads: pr.reviewThreads
+  }));
+  assert.deepEqual(again.exhaustionPosts, [], again.logs.join("\n"));
+  assert.equal(again.merges.length, 1, again.logs.join("\n"));
 });
 
 test("posts no comment while the loop isn't exhausted", async () => {
@@ -3412,7 +3561,7 @@ test("doesn't merge an exhausted loop whose comments can't be read in full, and 
 });
 
 test("keeps only the earliest of two runs' exhaustion comments: a run whose own comes second deletes it and still merges", async () => {
-  const result = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }), [], { exhaustionRival: true });
+  const result = await evaluate(readyPr({ copilotReviews: exhaustedReviewed() }), [], { exhaustionRival: true });
 
   assert.deepEqual(result.deletedComments, [{ owner: OWNER, repo: "demo", comment_id: 9000 }]);
   assert.equal(result.merges.length, 1);
@@ -3423,6 +3572,15 @@ test("keeps only the earliest of two runs' exhaustion comments: a run whose own 
   assert.ok(post !== -1 && post < del && del < merge, result.order.join(","));
 });
 
+// The hold's record of an unreviewed head is no rival of a reviewed head's record (#142), but is of another hold's.
+test("two runs holding an unreviewed head keep only the earliest of their comments", async () => {
+  const result = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }), [], { exhaustionRival: "unreviewed" });
+
+  heldUnreviewed(result);
+  assert.ok(result.exhaustionPosts[0].body.includes(UNREVIEWED_MARKER), result.exhaustionPosts[0].body);
+  assert.deepEqual(result.deletedComments, [{ owner: OWNER, repo: "demo", comment_id: 9000 }]);
+});
+
 test("a run whose own exhaustion comment is first deletes nothing", async () => {
   const result = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
 
@@ -3431,7 +3589,7 @@ test("a run whose own exhaustion comment is first deletes nothing", async () => 
 
 test("a failure to delete the duplicate exhaustion comment only warns, and the merge goes on", async () => {
   const deleteCommentError = Object.assign(new Error("Not Found"), { status: 404 });
-  const { merges, logs } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }), [], { exhaustionRival: true, deleteCommentError });
+  const { merges, logs } = await evaluate(readyPr({ copilotReviews: exhaustedReviewed() }), [], { exhaustionRival: true, deleteCommentError });
 
   assert.equal(merges.length, 1);
   assert.ok(logs.some((line) => line.startsWith("warning: ")), logs.join("\n"));
@@ -3462,11 +3620,11 @@ test("the owner re-adding review:claude after the comment starts a new loop: ear
 test("a new loop exhausts after MAX_CLAUDE_ROUNDS new dirty rounds, and is documented again", async () => {
   const reviews = copilotReviewsOf(...oldRounds(), newRound("four", 0), newRound("five", 1), newRound("six", 2));
   const pr = readyPr({ copilotReviews: reviews, comments: documented(), labels: labelled(CLAUDE_LABEL) });
-  const { merges, exhaustionPosts, removedLabels } = await evaluate(pr, readded());
+  const result = await evaluate(pr, readded());
 
-  assert.equal(exhaustionPosts.length, 1);
-  assert.deepEqual(removedLabels.map((params) => params.name), [CLAUDE_LABEL]);
-  assert.equal(merges.length, 1);
+  assert.equal(result.exhaustionPosts.length, 1);
+  assert.deepEqual(result.removedLabels.map((params) => params.name), [CLAUDE_LABEL]);
+  heldUnreviewed(result);
 });
 
 test("a new loop's clean review of the head merges, however the old loop ended", async () => {
@@ -3490,10 +3648,10 @@ test("restarts at the first review:claude added after the exhausting round, not 
     labelEventAt("unlabeled", CLAUDE_LABEL, "2026-01-02T03:12:00Z", "github-actions[bot]"),
     labelEventAt("labeled", CLAUDE_LABEL, "2026-01-02T03:15:00Z", "octo")
   ]);
-  const { exhaustionPosts, merges } = await evaluate(pr, events);
+  const result = await evaluate(pr, events);
 
-  assert.equal(exhaustionPosts.length, 1);
-  assert.equal(merges.length, 1);
+  assert.equal(result.exhaustionPosts.length, 1);
+  heldUnreviewed(result);
 });
 
 test("ignores other labels and unlabeled events when finding the owner's re-add", async () => {
@@ -3503,10 +3661,10 @@ test("ignores other labels and unlabeled events when finding the owner's re-add"
     labelEventAt("unlabeled", CLAUDE_LABEL, RE_ADDED_AT)
   ];
   // Neither is a re-add of review:claude: the old rounds and the new one are all rounds, and the loop stays exhausted and documented.
-  const { exhaustionPosts, merges } = await evaluate(pr, events);
+  const result = await evaluate(pr, events);
 
-  assert.equal(exhaustionPosts.length, 1, "a dirty round after the comment is documented again");
-  assert.equal(merges.length, 1);
+  assert.equal(result.exhaustionPosts.length, 1, "a dirty round after the comment is documented again");
+  heldUnreviewed(result);
 });
 
 // Automation never adds the label while the comment is the newest word.
@@ -3792,10 +3950,13 @@ test("never updates a BEHIND draft or fork PR", async () => {
   assert.deepEqual((await evaluate(armedFork)).updates, []);
 });
 
-test("updates a BEHIND PR with an exhausted review loop without a review of its head", async () => {
-  const { updates } = await evaluate(readyPr({ mergeStateStatus: "BEHIND", copilotReviews: exhaustedCopilot() }));
+test("updates a BEHIND PR with an exhausted review loop once a review covers its head, and not before (#125)", async () => {
+  const { updates } = await evaluate(readyPr({ mergeStateStatus: "BEHIND", copilotReviews: exhaustedReviewed() }));
+  const unreviewed = await evaluate(readyPr({ mergeStateStatus: "BEHIND", copilotReviews: exhaustedCopilot() }));
 
   assert.equal(updates.length, 1);
+  assert.deepEqual(unreviewed.updates, []);
+  heldUnreviewed(unreviewed);
 });
 
 test("doesn't update a BEHIND PR that can't merge cleanly", async () => {
@@ -4673,13 +4834,13 @@ test("makes every read with GITHUB_TOKEN and only the PAT's six calls with the P
       pat: ["pulls.merge"],
       token: ["issues.removeLabel", "issues.createComment", "issues.deleteComment"]
     },
-    "reading the permission of the login that added review:claude after an exhausted loop": {
+    "reading the permission of the login that added review:claude after an exhausted loop, which holds its unreviewed head": {
       run: await evaluate(
         readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(askedBy(ACTIONS, 3600), exhaustionComment("2026-01-02T01:00:00Z")) }),
         [labelEventAt("labeled", CLAUDE_LABEL, "2026-01-02T00:30:00Z", "colleague")],
         { permissions: { colleague: "read" } }
       ),
-      pat: ["pulls.merge"],
+      pat: [],
       token: ["issues.listEvents", "repos.getCollaboratorPermissionLevel"]
     },
     "a workflow_run event on a clean merge from main": {
@@ -5094,7 +5255,7 @@ const CLAUDE_BOT_THREAD = { login: ACTIONS, reviewBody: CLAUDE_MARKER };
 const heldByPerson = (logs) => logs.some((line) => line.includes("PR #7") && /opened by a person/.test(line));
 
 test("an exhausted loop's merge waits for an unresolved thread a person opened, and the comment is posted once", async () => {
-  const pr = readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: threadsBy(OWNER) });
+  const pr = readyPr({ copilotReviews: exhaustedReviewed(), reviewThreads: threadsBy(OWNER) });
   const { merges, exhaustionPosts, logs } = await evaluate(pr);
 
   assert.deepEqual(merges, []);
@@ -5103,7 +5264,7 @@ test("an exhausted loop's merge waits for an unresolved thread a person opened, 
 });
 
 test("an exhausted loop merges with Copilot's and Claude's unresolved threads still open", async () => {
-  const pr = readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: threadsBy(COPILOT, CLAUDE_BOT_THREAD, { login: COPILOT, kind: "Bot", resolved: true }) });
+  const pr = readyPr({ copilotReviews: exhaustedReviewed(), reviewThreads: threadsBy(COPILOT, CLAUDE_BOT_THREAD, { login: COPILOT, kind: "Bot", resolved: true }) });
   const { merges, exhaustionPosts, logs } = await evaluate(pr);
 
   assert.equal(merges.length, 1);
@@ -5112,7 +5273,7 @@ test("an exhausted loop merges with Copilot's and Claude's unresolved threads st
 });
 
 test("a person's thread holds an exhausted loop's merge when bots' threads are open too", async () => {
-  const pr = readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: threadsBy(COPILOT, OWNER, CLAUDE_BOT_THREAD) });
+  const pr = readyPr({ copilotReviews: exhaustedReviewed(), reviewThreads: threadsBy(COPILOT, OWNER, CLAUDE_BOT_THREAD) });
   const { merges, logs } = await evaluate(pr);
 
   assert.deepEqual(merges, []);
@@ -5122,7 +5283,7 @@ test("a person's thread holds an exhausted loop's merge when bots' threads are o
 test("a thread whose author can't be read, or that has no opening comment, holds an exhausted loop's merge", async () => {
   const noOpening = { totalCount: 1, nodes: [{ isResolved: false, path: "src/a.py", line: 3, originalLine: 3, comments: { totalCount: 0, nodes: [] } }] };
   for (const reviewThreads of [threadsBy({ login: null }), noOpening]) {
-    const { merges, logs } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads }));
+    const { merges, logs } = await evaluate(readyPr({ copilotReviews: exhaustedReviewed(), reviewThreads }));
 
     assert.deepEqual(merges, []);
     assert.ok(heldByPerson(logs), logs.join("\n"));
@@ -5138,7 +5299,7 @@ test("only Copilot's and Claude Review's threads are bots': a user named like Co
 });
 
 test("a person's thread, once resolved, no longer holds an exhausted loop's merge", async () => {
-  const { merges } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: threadsBy({ login: OWNER, resolved: true }, COPILOT) }));
+  const { merges } = await evaluate(readyPr({ copilotReviews: exhaustedReviewed(), reviewThreads: threadsBy({ login: OWNER, resolved: true }, COPILOT) }));
 
   assert.equal(merges.length, 1);
 });
@@ -5191,17 +5352,25 @@ test("below exhaustion a person's thread holds as before, and so does a bot's", 
 
 // ── The comment names the head, and says whether a review covers it ────────
 
-test("the exhaustion comment says the head was not reviewed when no review covers it", async () => {
+test("the exhaustion comment says the head was not reviewed when no review covers it, and that the PR waits for a person (#125)", async () => {
   const body = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot() })));
 
   assert.ok(body.includes(`The head \`${HEAD.slice(0, 7)}\` was not reviewed.`), body);
+  assert.ok(body.includes("the PR isn't merged without a review of its head, so it waits for a person"), body);
+  assert.ok(body.includes("review and merge it by hand"), body);
+  assert.ok(!body.includes("the PR merges once"), body);
+  // Mal's A2 on #142: where Copilot can still review the head, the PR waits for that review too.
+  const available = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(askedBy(ACTIONS, 5)) })));
+  assert.ok(available.includes("so it waits for Copilot's review of it or for a person"), available);
 });
 
-test("the exhaustion comment says the head was reviewed when a review covers it", async () => {
+test("the exhaustion comment says the head was reviewed when a review covers it, and that the PR merges once ready", async () => {
   const body = exhaustionBody(await evaluate(readyPr({ copilotReviews: copilotReviewsOf(dirty("one"), dirty("two"), dirty(HEAD)) })));
 
   assert.ok(body.includes(`The head \`${HEAD.slice(0, 7)}\` was reviewed.`), body);
   assert.ok(!body.includes("was not reviewed"), body);
+  assert.ok(body.includes("the PR merges once its required checks pass"), body);
+  assert.ok(!body.includes("waits for a person"), body);
 });
 
 test("the exhaustion comment names the commit a clean merge of main sits on, and says the head itself wasn't reviewed", async () => {
@@ -5215,17 +5384,16 @@ test("the exhaustion comment names the commit a clean merge of main sits on, and
 
 test("the exhaustion comment advises adding review:claude again only where Copilot can't review the head", async () => {
   const gone = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(askedBy(ACTIONS, 3600)) })));
-  const available = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot() })));
+  const available = exhaustionBody(await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: commentsOf(askedBy(ACTIONS, 5)) })));
 
   assert.ok(gone.includes(`add \`${CLAUDE_LABEL}\` again`), gone);
   assert.ok(!available.includes(`add \`${CLAUDE_LABEL}\` again to`) && !available.includes("To start a new loop"), available);
   assert.ok(available.includes("starts no new loop while Copilot can review the head"), available);
 });
 
-test("the unreviewed head is still merged at an exhausted loop: nothing else about merging changed", async () => {
-  const { merges } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
-
-  assert.equal(merges.length, 1);
+test("the unreviewed head is held at an exhausted loop, and a reviewed one merged (#125)", async () => {
+  heldUnreviewed(await evaluate(readyPr({ copilotReviews: exhaustedCopilot() })));
+  assert.equal((await evaluate(readyPr({ copilotReviews: exhaustedReviewed() }))).merges.length, 1);
 });
 
 // ── The comment is accurate and posted when the PR is ready ─────────────────
@@ -5247,10 +5415,10 @@ test("the exhaustion comment says review:claude is being removed when the remova
 
   assert.ok(body.includes(`\`${CLAUDE_LABEL}\` is being removed`), body);
   assert.ok(!body.includes(`\`${CLAUDE_LABEL}\` is off`), body);
-  assert.equal(result.merges.length, 1);
+  heldUnreviewed(result);
 });
 
-test("the exhaustion comment waits until the PR is not BEHIND, has no conflict and its required checks are green", async () => {
+test("the exhaustion comment of a reviewed head waits until the PR is not BEHIND, has no conflict and its required checks are green", async () => {
   const running = checksOn(HEAD, requiredCheck("Build Solution", { status: "IN_PROGRESS", conclusion: null }));
   const failing = checksOn(HEAD, requiredCheck("Build Solution", { conclusion: "FAILURE" }));
   const cases = {
@@ -5260,27 +5428,27 @@ test("the exhaustion comment waits until the PR is not BEHIND, has no conflict a
     "mergeability still unknown": { mergeable: "UNKNOWN", mergeStateStatus: "UNKNOWN" }
   };
   for (const [name, overrides] of Object.entries(cases)) {
-    const { exhaustionPosts, merges } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), ...overrides }));
+    const { exhaustionPosts, merges } = await evaluate(readyPr({ copilotReviews: exhaustedReviewed(), ...overrides }));
 
     assert.deepEqual(exhaustionPosts, [], name);
     assert.deepEqual(merges, [], name);
   }
   // BEHIND is brought up to date first; the comment follows on the new head.
-  const behind = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), mergeStateStatus: "BEHIND" }));
+  const behind = await evaluate(readyPr({ copilotReviews: exhaustedReviewed(), mergeStateStatus: "BEHIND" }));
   assert.deepEqual(behind.exhaustionPosts, []);
   assert.equal(behind.updates.length, 1);
   // Ready: the comment, then the merge.
-  const ready = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
+  const ready = await evaluate(readyPr({ copilotReviews: exhaustedReviewed() }));
   assert.equal(ready.exhaustionPosts.length, 1);
   assert.equal(ready.merges.length, 1);
 });
 
 test("a person's thread doesn't keep the comment from a PR that is BEHIND, whose update goes ahead", async () => {
-  const behind = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: threadsBy(OWNER), mergeStateStatus: "BEHIND" }));
+  const behind = await evaluate(readyPr({ copilotReviews: exhaustedReviewed(), reviewThreads: threadsBy(OWNER), mergeStateStatus: "BEHIND" }));
 
   assert.equal(behind.updates.length, 1);
   assert.deepEqual(behind.merges, []);
-  const ready = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), reviewThreads: threadsBy(OWNER) }));
+  const ready = await evaluate(readyPr({ copilotReviews: exhaustedReviewed(), reviewThreads: threadsBy(OWNER) }));
   assert.equal(ready.exhaustionPosts.length, 1);
   assert.deepEqual(ready.merges, []);
 });
@@ -5339,21 +5507,22 @@ const MARKER_COMMENT_AT = "2026-01-03T00:00:00Z";
 
 test("pages through the comments of an exhausted loop whose marker scrolled off the last 100, and finds it", async () => {
   const allComments = [restComment(exhaustionComment(MARKER_COMMENT_AT)), ...fillerRest(149)];
-  const { merges, exhaustionPosts, commentRequests, logs } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: scrolledOff() }), [], { allComments });
+  const result = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: scrolledOff() }), [], { allComments });
+  const { exhaustionPosts, commentRequests, logs } = result;
 
   assert.ok(commentRequests.length >= 1, "the comments were read in full");
   assert.equal(commentRequests[0].issue_number, 7);
   assert.deepEqual(exhaustionPosts, [], "documented already: no second comment");
-  assert.equal(merges.length, 1);
+  heldUnreviewed(result);
   assert.ok(!logs.some((line) => line.startsWith("warning: ")), logs.join("\n"));
 });
 
 test("pages through the comments, finds no marker, and documents the exhaustion once", async () => {
-  const { merges, exhaustionPosts, commentRequests } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: scrolledOff() }), [], { allComments: fillerRest(150) });
+  const result = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: scrolledOff() }), [], { allComments: fillerRest(150) });
 
-  assert.ok(commentRequests.length >= 1);
-  assert.equal(exhaustionPosts.length, 1);
-  assert.equal(merges.length, 1);
+  assert.ok(result.commentRequests.length >= 1);
+  assert.equal(result.exhaustionPosts.length, 1);
+  heldUnreviewed(result);
 });
 
 test("a PR with more than 100 comments whose full read fails gets a notice naming it, posts nothing and doesn't merge", async () => {
@@ -5379,7 +5548,7 @@ test("reads the full comments only for a loop that could be exhausted, and only 
   const found = commentsOf(exhaustionComment(MARKER_COMMENT_AT));
   const onThePage = await evaluate(readyPr({ copilotReviews: exhaustedCopilot(), comments: { ...found, totalCount: 150 } }), [], { allComments: fillerRest(150) });
   assert.deepEqual(onThePage.commentRequests, []);
-  assert.equal(onThePage.merges.length, 1);
+  heldUnreviewed(onThePage);
 });
 
 // ── Only a login with write access restarts a loop ──────────────────────────
@@ -5405,11 +5574,11 @@ test("an add by a login with write or admin access restarts the loop", async () 
   }
 });
 
-test("an add by a login with read or no access starts no loop: the PR merges as exhausted", async () => {
+test("an add by a login with read or no access starts no loop: the PR is held as exhausted", async () => {
   for (const permission of ["read", "none", "triage"]) {
     const result = await evaluate(documentedLoop(), [addedBy("stranger")], { permissions: { stranger: permission } });
 
-    assert.equal(result.merges.length, 1, permission);
+    heldUnreviewed(result, { why: `${permission}: ${result.logs.join("\n")}` });
     assert.deepEqual(result.exhaustionPosts, [], permission);
   }
 });
@@ -5418,7 +5587,7 @@ test("an add by a bot, by github-actions or by an account that no longer exists 
   for (const event of [addedBy("some-app", AFTER_ROUNDS, "Bot"), addedBy("github-actions[bot]"), addedBy("dependabot[bot]"), addedBy(null)]) {
     const result = await evaluate(documentedLoop(), [event], { permissions: { "some-app": "admin", "github-actions[bot]": "admin", "dependabot[bot]": "write" } });
 
-    assert.equal(result.merges.length, 1, JSON.stringify(event));
+    heldUnreviewed(result, { why: JSON.stringify(event) });
     assert.ok(!result.permissionRequests.some((login) => ["some-app", "github-actions[bot]", "dependabot[bot]"].includes(login)), JSON.stringify(result.permissionRequests));
   }
 });
@@ -5497,7 +5666,7 @@ test("a request for a copilot-x user or team does not save an add that PR Auto-M
     { event: "review_requested", created_at: "2026-01-02T00:30:03Z", requested_reviewer: { login: null, type: "Bot" }, actor: { login: "ruleset" } }
   ]) {
     const result = await evaluate(documentedLoop({ reviewRequests: COPILOT_PENDING }), [addedBy(OWNER), event, removedByActions("2026-01-02T00:30:05Z")]);
-    assert.equal(result.merges.length, 1, result.logs.join("\n"));
+    heldUnreviewed(result, { pending: true });
   }
 });
 
@@ -5523,11 +5692,11 @@ test("a dirty Copilot review of the new head after such a removal is a streak of
 test("a Copilot request before the add, or a request for someone else, does not save an add that PR Auto-Merge removed", async () => {
   const before = await evaluate(documentedLoop({ reviewRequests: COPILOT_PENDING }),
     [copilotRequestedAt("2026-01-02T00:29:00Z"), addedBy(OWNER), removedByActions("2026-01-02T00:30:05Z")]);
-  assert.equal(before.merges.length, 1, before.logs.join("\n"));
+  heldUnreviewed(before, { pending: true });
 
   const other = await evaluate(documentedLoop({ reviewRequests: COPILOT_PENDING }),
     [addedBy(OWNER), copilotRequestedAt("2026-01-02T00:30:03Z", { login: "octo", type: "User" }), removedByActions("2026-01-02T00:30:05Z")]);
-  assert.equal(other.merges.length, 1, other.logs.join("\n"));
+  heldUnreviewed(other, { pending: true });
 });
 
 test("a restart by a collaborator with write access stays recognised after Copilot reviews too", async () => {
@@ -5555,7 +5724,7 @@ test("an add that PR Auto-Merge removed (made while Copilot could review) is not
   const events = [addedBy(OWNER, AFTER_ROUNDS), removedByActions("2026-01-02T00:30:05Z")];
   const result = await evaluate(documentedLoop(), events);
 
-  assert.equal(result.merges.length, 1, result.logs.join("\n"));
+  heldUnreviewed(result);
   assert.deepEqual(result.exhaustionPosts, []);
 });
 
@@ -5597,7 +5766,7 @@ const notFound = () => Object.assign(new Error("Not Found"), { status: 404 });
 test("a 404 from the permission lookup counts as no write access: the add is no restart and the loop is read", async () => {
   const result = await evaluate(documentedLoop(), [addedBy("ghost")], { permissions: { ghost: notFound() } });
 
-  assert.equal(result.merges.length, 1, result.logs.join("\n"));
+  heldUnreviewed(result);
   assert.deepEqual(result.exhaustionPosts, []);
   assert.ok(!result.logs.some((line) => line.startsWith("warning: ") && /permission/i.test(line)), result.logs.join("\n"));
   assert.ok(result.permissionRequests.includes("ghost"));
@@ -5605,10 +5774,10 @@ test("a 404 from the permission lookup counts as no write access: the add is no 
 
 test("a 404 is cached like a found permission: a login that 404s is asked once however many adds", async () => {
   const events = [addedBy("ghost", "2026-01-02T00:30:00Z"), addedBy("ghost", "2026-01-02T00:40:00Z"), addedBy("ghost", "2026-01-02T00:50:00Z")];
-  const { permissionRequests, merges } = await evaluate(documentedLoop(), events, { permissions: { ghost: notFound() } });
+  const result = await evaluate(documentedLoop(), events, { permissions: { ghost: notFound() } });
 
-  assert.equal(permissionRequests.filter((login) => login === "ghost").length, 1, JSON.stringify(permissionRequests));
-  assert.equal(merges.length, 1);
+  assert.equal(result.permissionRequests.filter((login) => login === "ghost").length, 1, JSON.stringify(result.permissionRequests));
+  heldUnreviewed(result);
 });
 
 test("a login that 404s doesn't hide a later add by a writer: that one restarts the loop", async () => {
@@ -5642,34 +5811,35 @@ test("a sweep still stops on a 429 reading a permission, and a 404 in a sweep is
   await assert.rejects(evaluate(documentedLoop(), [addedBy("stranger")], { push: true, permissions: limited }), /Too Many Requests/);
 
   const result = await evaluate(documentedLoop(), [addedBy("ghost")], { push: true, permissions: { ghost: notFound() } });
-  assert.equal(result.merges.length, 1);
+  heldUnreviewed(result);
 });
 
 // ── An owner's add on an exhausted PR starts a new loop, comment or not ─────
 
 test("an add before the exhausting round is no restart", async () => {
-  const { merges, exhaustionPosts } = await evaluate(documentedLoop(), [addedBy(OWNER, "2026-01-02T00:01:30Z")]);
+  const result = await evaluate(documentedLoop(), [addedBy(OWNER, "2026-01-02T00:01:30Z")]);
 
-  assert.equal(merges.length, 1);
-  assert.deepEqual(exhaustionPosts, []);
+  heldUnreviewed(result);
+  assert.deepEqual(result.exhaustionPosts, []);
 });
 
-test("an add while Copilot can review is ignored: the loop stays exhausted, is documented and merges", async () => {
+test("an add while Copilot can review is ignored: the loop stays exhausted, is documented and holds the unreviewed head", async () => {
   // No record that Copilot was asked, so it may still review: the label means nothing.
   // PR Auto-Merge removed it at once: a removal by github-actions after the add is what tells it apart.
-  const { merges, exhaustionPosts, permissionRequests } = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }), [addedBy(OWNER), removedByActions("2026-01-02T00:30:05Z")]);
+  const result = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }), [addedBy(OWNER), removedByActions("2026-01-02T00:30:05Z")]);
+  const { exhaustionPosts, permissionRequests } = result;
 
   assert.equal(exhaustionPosts.length, 1);
-  assert.equal(merges.length, 1);
+  heldUnreviewed(result);
   assert.deepEqual(permissionRequests, [], "no permission is read for an add that can't count");
 });
 
 test("an add while a Copilot request is pending is ignored too", async () => {
   const pr = documentedLoop({ reviewRequests: COPILOT_PENDING });
-  const { merges, exhaustionPosts } = await evaluate(pr, [addedBy(OWNER), removedByActions("2026-01-02T00:30:05Z")]);
+  const result = await evaluate(pr, [addedBy(OWNER), removedByActions("2026-01-02T00:30:05Z")]);
 
-  assert.deepEqual(exhaustionPosts, []);
-  assert.equal(merges.length, 1);
+  assert.deepEqual(result.exhaustionPosts, []);
+  heldUnreviewed(result, { pending: true });
 });
 
 test("an add counts once Copilot's quota note is on the head, with no record of an ask", async () => {
@@ -5715,12 +5885,12 @@ test("a restart whose old loop's comment can't be posted waits and warns", async
   assert.ok(logs.some((line) => line.startsWith("warning: ")), logs.join("\n"));
 });
 
-test("an add by a login without write access, on a PR with no comment, starts no loop: it is documented and merged", async () => {
+test("an add by a login without write access, on a PR with no comment, starts no loop: it is documented and held", async () => {
   const pr = readyPr({ copilotReviews: exhaustedCopilot(), ...COPILOT_GONE() });
   const result = await evaluate(pr, [addedBy("stranger")], { permissions: { stranger: "read" } });
 
   assert.equal(result.exhaustionPosts.length, 1);
-  assert.equal(result.merges.length, 1);
+  heldUnreviewed(result);
 });
 
 test("a second exhaustion after a restart is documented again, and the next add restarts again", async () => {
@@ -5729,7 +5899,7 @@ test("a second exhaustion after a restart is documented again, and the next add 
   // Documented once; the loop restarted at 02:00; its three rounds exhausted it again, and nobody documented that yet.
   const exhaustedAgain = await evaluate(readyPr({ copilotReviews: reviews, comments: documented() }), readded());
   assert.equal(exhaustedAgain.exhaustionPosts.length, 1);
-  assert.equal(exhaustedAgain.merges.length, 1);
+  heldUnreviewed(exhaustedAgain);
 
   // The owner adds the label once more after those rounds: a third loop, and the second one's comment first.
   const third = await evaluate(readyPr({ copilotReviews: reviews, comments: documented() }), readded([labelEventAt("labeled", CLAUDE_LABEL, "2026-01-02T04:00:00Z")]));
@@ -5754,9 +5924,13 @@ test("says in the workflow header that review:claude is ignored while Copilot ca
 
   assert.match(header, /ignored while Copilot/);
   assert.match(header, /opened by a person|a person's (open )?thread/i);
-  assert.match(header, /not reviewed|wasn't reviewed|was not reviewed/i);
+  assert.match(header.replace(/\n#\s*/g, " "), /not reviewed|wasn't reviewed|was not reviewed/i);
   assert.match(header, /write access/i);
   assert.ok(!/Exhaustion doesn't hold the merge, and neither do the threads\s+#?\s*still open then/.test(header.replace(/\n#\s*/g, " ")), "the old rule that no thread holds is gone");
+  // #125: an exhausted loop holds a head no review covers, and the old rule that it merges one is gone.
+  const prose = header.replace(/\n#\s*/g, " ");
+  assert.match(prose, /Exhaustion releases no hold for a head no review covers \(#125/);
+  assert.ok(!/though its head was not reviewed/.test(prose), "the old rule that an unreviewed head merges at exhaustion is gone");
 });
 
 // ── #100: review:claude comes off at Claude's review cap, or at a clean review of the head ──
