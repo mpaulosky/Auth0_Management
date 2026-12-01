@@ -326,6 +326,11 @@ function ancestors(commits, sha) {
 // associates with its commit).
 const POSTER = "release-bot";
 const PAT_TOKEN = "pat-token";
+// The id of the job that runs the script for an event (#83): judge-pr-event on a PR event, merge-when-ready on any
+// other. "runs each event as the job its if: picks" checks this against the jobs' if: expressions.
+function jobFor(prEvent) {
+  return prEvent ? "judge-pr-event" : "merge-when-ready";
+}
 async function evaluate(pr, events = [], options = {}) {
   const {
     commits = graph(),
@@ -872,11 +877,19 @@ async function evaluate(pr, events = [], options = {}) {
     warning: (message) => logs.push("warning: " + message),
     setFailed: (message) => logs.push("failed: " + message)
   };
+  // The job that runs the script (#83): judge-pr-event takes pull_request_target, and merge-when-ready every other
+  // event. The run carries that job's id, as Actions gives it (GITHUB_JOB, context.job), so a script that branched
+  // on which job runs it would be tested as the job that really runs each event.
+  const job = jobFor(prEvent);
+  const eventName = prEvent ? "pull_request_target" : workflowRun ? "workflow_run" : "push";
   const context = {
     repo: { owner: OWNER, repo: "demo" },
-    eventName: prEvent ? "pull_request_target" : workflowRun ? "workflow_run" : "push",
+    eventName,
+    job,
     payload: prEvent ? { pull_request: { number: 7 } } : workflowRun ? { workflow_run: workflowRun } : { ref: "refs/heads/main" }
   };
+  process.env.GITHUB_JOB = job;
+  process.env.GITHUB_EVENT_NAME = eventName;
 
   // The pull_request_target job's step has no env: (see pr-automerge.yml).
   if (prEvent) {
@@ -901,7 +914,7 @@ async function evaluate(pr, events = [], options = {}) {
   return {
     merges, updates, posted, logs, eventRequests, queries, patTokens, calls, graphqlRequests, rulesRequests, removedLabels,
     addedLabels, listRequests, runRequests, headRunRequests, asked, requests, order, exhaustionPosts, deletedComments,
-    permissionRequests, commentRequests, askedAt, addedLabelAt, holdPosts
+    permissionRequests, commentRequests, askedAt, addedLabelAt, holdPosts, context
   };
 }
 
@@ -5298,6 +5311,57 @@ test("a PR event runs only the job with no PAT, every other event only the PAT's
   }
   assert.deepEqual(jobsFor({ eventName: "workflow_dispatch", ref: "refs/heads/main" }), ["merge-when-ready"]);
   assert.deepEqual(jobsFor({ eventName: "workflow_dispatch", ref: "refs/heads/feature" }), []);
+});
+
+// The harness runs the script as the job that really runs each event (#159's review): a PR event as judge-pr-event,
+// every other event as merge-when-ready, with that id in GITHUB_JOB and context.job, as Actions sets them.
+test("runs each event as the job its if: picks, with that job's id in GITHUB_JOB and context.job", async () => {
+  for (const action of triggerTypes().filter((type) => type !== "labeled")) {
+    assert.deepEqual(jobsFor({ action }), [jobFor(true)], action);
+  }
+  for (const eventName of ["push", "workflow_run"]) {
+    assert.deepEqual(jobsFor({ eventName, action: eventName === "workflow_run" ? "completed" : undefined }), [jobFor(false)], eventName);
+  }
+
+  const seen = [];
+  for (const options of [{ prEvent: true }, {}, { push: true }]) {
+    const { context } = await evaluate(readyPr(), [], options);
+    seen.push([context.eventName, process.env.GITHUB_EVENT_NAME, context.job, process.env.GITHUB_JOB]);
+  }
+  assert.deepEqual(seen, [
+    ["pull_request_target", "pull_request_target", "judge-pr-event", "judge-pr-event"],
+    ["workflow_run", "workflow_run", "merge-when-ready", "merge-when-ready"],
+    ["push", "push", "merge-when-ready", "merge-when-ready"]
+  ]);
+});
+
+// What the script may read of the run it's in: these process.env names and context members, and nothing else. Which
+// job runs it (GITHUB_JOB, context.job), the event's name (GITHUB_EVENT_NAME, context.eventName) or anything else of
+// the run's is left out on purpose: the script tells a PR event by its payload, so both jobs run the same code on it,
+// and a new read of the run's identity fails here, whatever the harness sets.
+const ENV_READS = [
+  "COPILOT_ASK_POLL_MS", "COPILOT_ASK_REREAD_MS", "COPILOT_ASK_WAIT_MS", "EXHAUSTION_REREAD_MS", "HAS_RELEASE_PR_PAT",
+  "MERGE_STATE_RETRY_MS", "PAT_TOKEN"
+];
+const CONTEXT_READS = ["payload", "repo"];
+
+test("reads only its own env names and context's payload and repo, never which job or event runs it", () => {
+  // StatusContext's `context` field, in the GraphQL query, is text, not a read.
+  const code = scriptCode().replace(/(\.\.\. on StatusContext \{\s*)context\b/g, "$1");
+
+  const env = [...code.matchAll(/(?<![\w$])process\b(\s*\.\s*env\s*\.\s*([A-Za-z_$][\w$]*))?/g)];
+  for (const [text, member, name] of env) {
+    assert.ok(member, `process read other than process.env.NAME: ${text}`);
+    assert.ok(ENV_READS.includes(name), `process.env.${name} is not a read the script may make`);
+  }
+  assert.deepEqual([...new Set(env.map((match) => match[2]))].sort(), ENV_READS);
+
+  const reads = [...code.matchAll(/(?<![\w$.])context\b(\s*\.\s*([A-Za-z_$][\w$]*))?/g)];
+  for (const [text, member, name] of reads) {
+    assert.ok(member, `context read other than context.member: ${text}`);
+    assert.ok(CONTEXT_READS.includes(name), `context.${name} is not a read the script may make`);
+  }
+  assert.deepEqual([...new Set(reads.map((match) => match[2]))].sort(), CONTEXT_READS);
 });
 
 // ── #83: the pull_request_target job holds no PAT ───────────────────────────
