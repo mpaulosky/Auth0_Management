@@ -10,11 +10,11 @@ namespace Workflows.Tests.ClaudeReview;
 // claude-review.yml's merge-from-main check: "Skip a stale head, or a clean merge of main into a reviewed commit" (id: check).
 //
 // The step runs whole, as the workflow runs it: its shell reads the PR, the runs and the reviews through the checked-in fake gh in
-// Fakes/RoutedGh, its own jq lists the reviewed and noted commits, and its Python heredoc walks a real git history. It must agree
+// Fakes/RoutedGh, its own jq lists the commits Claude reviewed, and its Python heredoc walks a real git history. It must agree
 // with PR Auto-Merge's rule (pr-automerge.yml's reviewCovering), which pr-automerge.test.mjs covers on the same shapes of history.
 //
-// The pytest suite wrote reviewed.txt and noted.txt itself and ran the heredoc alone. Here a test gives the reviews, and the step's
-// jq makes those files: a commit "reviewed" carries Copilot's review, a "noted" one Copilot's quota note.
+// The pytest suite wrote reviewed.txt itself and ran the heredoc alone. Here a test gives the reviews, and the step's jq makes
+// that file: a commit "reviewed" carries Claude Review's review. Claude is the only AI reviewer (#175): a Copilot review covers nothing.
 //
 // Ported from .github/scripts/tests/test_claude_review_merge_check.py (#4); docs/migration/pytest-map-claude-review.tsv maps each case.
 public partial class MergeCheckTests
@@ -138,19 +138,17 @@ public partial class MergeCheckTests
 		}
 
 		/// <summary>
-		/// Runs the step for a pull_request synchronize event at head. reviewed: commits Copilot reviewed; noted: commits with Copilot's
-		/// quota note (the head when not given); reviews: any other reviews; current: the PR's head by now (head when not given);
+		/// Runs the step for a pull_request synchronize event at head. reviewed: commits Claude Review reviewed; reviews: any other reviews; current: the PR's head by now (head when not given);
 		/// runs: how the check job went in each Claude Review run for current; action: the event's action.
 		/// </summary>
 		public Checked Check(string head, IEnumerable<string>? reviewed = null, string? current = null, IEnumerable<string>? runs = null,
-			IEnumerable<string>? noted = null, IEnumerable<JsonObject>? reviews = null, string action = "synchronize",
+			IEnumerable<JsonObject>? reviews = null, string action = "synchronize",
 			IEnumerable<string>? failing = null)
 		{
 			Git("update-ref", "refs/remotes/origin/main", "main");
 			var all = new JsonArray([
 				.. reviews ?? [],
-				.. (reviewed ?? []).Select(commit => Review(Copilot, commit, "Copilot reviewed 3 files.")),
-				.. (noted ?? [head]).Select(commit => Review(Copilot, commit, QuotaNote)),
+				.. (reviewed ?? []).Select(commit => ClaudeReviewOf(commit)),
 			]);
 			var states = (runs ?? []).ToArray();
 			var routes = new JsonObject
@@ -393,8 +391,8 @@ public partial class MergeCheckTests
 	[Fact]
 	public void Check_ACleanMergeWhereMainsPrAutoMergeHasTheOldGate_Reviews()
 	{
-		// reviewCovering without the review loop: the old gate counts a Claude review of an earlier commit only with Copilot's note
-		// on it, so the merge needs a review of its own.
+		// reviewCovering without the review loop: the old gate doesn't count every Claude review of an earlier commit, so the merge
+		// needs a review of its own.
 		using var repo = new History();
 		repo.OnMain(new()
 		{
@@ -417,11 +415,11 @@ public partial class MergeCheckTests
 	// ── The commits the step lists as reviewed: a clean merge of main into any of them is skipped ──
 
 	[Fact]
-	public void ReviewedList_AClaudeReviewOfAnyCommit_IsListedNotOnlyTheHeadOrANotedOne()
+	public void ReviewedList_AClaudeReviewOfAnyCommit_IsListedNotOnlyTheHead()
 	{
 		using var repo = new History();
 
-		var check = repo.Check(repo.Rev, noted: [], reviews: [
+		var check = repo.Check(repo.Rev, reviews: [
 			ClaudeReviewOf("older"),
 			ClaudeReviewOf("current", "\n<!-- claude-review:off-diff -->\n**Claude Review**"),
 			Review(Copilot, "noted", QuotaNote),
@@ -432,18 +430,18 @@ public partial class MergeCheckTests
 	}
 
 	[Fact]
-	public void ReviewedList_ACopilotReview_IsListedButNotItsQuotaNoteOrAnyoneElsesReview()
+	public void ReviewedList_ACopilotReviewItsQuotaNoteAndAnyoneElsesReview_AreNotListed()
 	{
 		using var repo = new History();
 
-		var check = repo.Check(repo.Rev, noted: [], reviews: [
+		var check = repo.Check(repo.Rev, reviews: [
 			Review(Copilot, "copilot-reviewed", "Copilot reviewed 3 files."),
 			Review(Copilot, "note-only", QuotaNote),
 			Review(Actions, "unmarked", "Some other workflow's review."),
 			Review("octo", "person", ClaudeMarker + "\nQuoting the marker."),
 		]);
 
-		Assert.Equal(["copilot-reviewed"], check.Reviewed);
+		Assert.Empty(check.Reviewed);
 	}
 
 	[Fact]
@@ -453,7 +451,7 @@ public partial class MergeCheckTests
 		using var repo = new History();
 		var head = repo.Merge("main");
 
-		AssertSkip("true", repo.Check(head, noted: [], reviews: [ClaudeReviewOf(repo.Rev)]));
+		AssertSkip("true", repo.Check(head, reviews: [ClaudeReviewOf(repo.Rev)]));
 	}
 
 	[Fact]
@@ -464,7 +462,7 @@ public partial class MergeCheckTests
 		repo.OnMain(new() { ["lib"] = "lib 2\n" }, "main2");
 		var head = repo.Merge("main");
 
-		AssertSkip("true", repo.Check(head, noted: [], reviews: [ClaudeReviewOf(repo.Rev, "\nA finding.")]));
+		AssertSkip("true", repo.Check(head, reviews: [ClaudeReviewOf(repo.Rev, "\nA finding.")]));
 	}
 
 	[Fact]
@@ -473,7 +471,7 @@ public partial class MergeCheckTests
 		using var repo = new History();
 		var head = repo.Merge("main", edit: new() { ["app"] = "app 2\n" });
 
-		AssertSkip("false", repo.Check(head, noted: [], reviews: [ClaudeReviewOf(repo.Rev)]));
+		AssertSkip("false", repo.Check(head, reviews: [ClaudeReviewOf(repo.Rev)]));
 	}
 
 	[Fact]
@@ -485,7 +483,7 @@ public partial class MergeCheckTests
 		repo.Git("checkout", "-q", "feature");
 		var head = repo.Merge("side");
 
-		AssertSkip("false", repo.Check(head, noted: [], reviews: [ClaudeReviewOf(repo.Rev)]));
+		AssertSkip("false", repo.Check(head, reviews: [ClaudeReviewOf(repo.Rev)]));
 	}
 
 	[Fact]
@@ -494,7 +492,7 @@ public partial class MergeCheckTests
 		using var repo = new History();
 		var head = repo.Merge("main");
 
-		AssertSkip("false", repo.Check(head, noted: [],
+		AssertSkip("false", repo.Check(head, 
 			reviews: [ClaudeReviewOf(Nobody), Review(Actions, repo.Rev, "Some other workflow's review.")]));
 	}
 
@@ -504,7 +502,7 @@ public partial class MergeCheckTests
 		using var repo = new History();
 		var head = repo.Commit(new() { ["app"] = "app 3\n" }, "fix");
 
-		AssertSkip("false", repo.Check(head, noted: [], reviews: [ClaudeReviewOf(repo.Rev)]));
+		AssertSkip("false", repo.Check(head, reviews: [ClaudeReviewOf(repo.Rev)]));
 	}
 
 	[Fact]
@@ -550,7 +548,7 @@ public partial class MergeCheckTests
 	[Fact]
 	public void Check_AStaleHeadThatACleanMergeFromMainCovers_Reviews()
 	{
-		// An app's or Copilot's push of the merge starts no review, so this run reviews rev.
+		// An app's or a coding agent's push of the merge starts no review, so this run reviews rev.
 		using var repo = new History();
 		var newer = repo.Merge("main");
 
@@ -655,64 +653,17 @@ public partial class MergeCheckTests
 	}
 
 	[Fact]
-	public void Check_ABotPushedCleanMergeWhenTheStaleHeadHasNoCopilotNote_ReviewsTheMergeItself()
-	{
-		// PR Auto-Merge counts a Claude review of an earlier commit only with Copilot's note on it, so a review of rev can't cover the
-		// newer clean merge. This run reviews the merge itself.
-		using var repo = new History();
-		var newer = repo.Merge("main");
-
-		var check = repo.Check(repo.Rev, [], current: newer, runs: ["skipped"], noted: []);
-
-		AssertSkip("false", check);
-		Assert.Contains("has no Copilot note", check.Stdout, StringComparison.Ordinal);
-		Assert.Contains($"Claude reviews {newer} itself", check.Stdout, StringComparison.Ordinal);
-		Assert.Equal(newer, check.Outputs["sha"]);
-		Assert.Equal(repo.Git("rev-parse", "main"), check.Outputs["base"]);
-		Assert.Equal("true", check.Outputs["stale"]);
-	}
-
-	[Fact]
-	public void Check_TheMerge_IsReviewedAgainstTheCurrentMainTipNotTheStaleHeadsBase()
-	{
-		// The merge contains a newer main than the base the stale head's event carried, so the diff must start at main's tip.
-		using var repo = new History();
-		var newer = repo.Merge("main");
-		repo.OnMain(new() { ["lib"] = "lib 2\n" }, "main2");
-
-		var check = repo.Check(repo.Rev, [], current: newer, runs: ["skipped"], noted: []);
-
-		AssertSkip("false", check);
-		Assert.Equal(repo.Git("rev-parse", "main"), check.Outputs["base"]);
-		Assert.NotEqual(repo.Main1, check.Outputs["base"]);
-	}
-
-	[Fact]
-	public void Check_ABotPushedCleanMergeUnderAChainOfCleanMergesWhenTheStaleHeadHasNoNote_ReviewsTheMerge()
+	public void Check_ABotPushedCleanMergeUnderAChainOfCleanMerges_ReviewsTheStaleHead_WhichCoversTheChain()
 	{
 		using var repo = new History();
 		repo.Merge("main");
 		repo.OnMain(new() { ["lib"] = "lib 2\n" }, "main2");
 		var newer = repo.Merge("main");
 
-		var check = repo.Check(repo.Rev, [], current: newer, runs: ["skipped"], noted: []);
+		var check = repo.Check(repo.Rev, [], current: newer, runs: ["skipped"]);
 
 		AssertSkip("false", check);
-		Assert.Equal(newer, check.Outputs["sha"]);
-	}
-
-	[Fact]
-	public void Check_TheStaleHeadThatCarriesCopilotsNote_IsStillReviewed()
-	{
-		using var repo = new History();
-		var newer = repo.Merge("main");
-
-		var check = repo.Check(repo.Rev, [], current: newer, runs: ["skipped"], noted: [repo.Rev]);
-
-		AssertSkip("false", check);
-		Assert.Contains($"Claude reviews {repo.Rev}", check.Stdout, StringComparison.Ordinal);
-		Assert.Equal(repo.Rev, check.Outputs["sha"]);
-		Assert.Equal("", check.Outputs["base"]);
+		Assert.Contains($"so Claude reviews {repo.Rev}: that covers {newer}", check.Stdout, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -723,8 +674,7 @@ public partial class MergeCheckTests
 		var check = repo.Check(repo.Rev, []);
 
 		AssertSkip("false", check);
-		Assert.Equal(repo.Rev, check.Outputs["sha"]);
-		Assert.Equal("", check.Outputs["base"]);
+		Assert.False(check.Outputs.ContainsKey("sha"), "the review job reviews the event's head");
 		Assert.Equal("false", check.Outputs["stale"]);
 	}
 
@@ -762,29 +712,10 @@ public partial class MergeCheckTests
 				break;
 		}
 
-		var check = repo.Check(repo.Rev, reviewed, current: newer, runs: runs, noted: []);
+		var check = repo.Check(repo.Rev, reviewed, current: newer, runs: runs);
 
 		AssertSkip("true", check);
 		Assert.NotEqual(newer, check.Outputs.GetValueOrDefault("sha"));
-	}
-
-	[Fact]
-	public void MergeFromMainJob_HandsTheCommitAndBaseToTheReviewAndPostJobs()
-	{
-		// The review checks out and diffs the commit the check names, and the post lands on it, each with the event's values as the
-		// fallback.
-		var workflow = Workflow;
-		var checkJob = Before(After(workflow, "  merge-from-main:"), "\n  review:");
-		var reviewJob = Before(After(workflow, "\n  review:"), "\n  post:");
-		var postJob = After(workflow, "\n  post:");
-
-		Assert.Contains("sha: ${{ steps.check.outputs.sha }}", checkJob, StringComparison.Ordinal);
-		Assert.Contains("base: ${{ steps.check.outputs.base }}", checkJob, StringComparison.Ordinal);
-		Assert.Contains("ref: ${{ needs.merge-from-main.outputs.sha || github.event.pull_request.head.sha }}", reviewJob, StringComparison.Ordinal);
-		Assert.Contains("HEAD_SHA: ${{ needs.merge-from-main.outputs.sha || github.event.pull_request.head.sha }}", reviewJob, StringComparison.Ordinal);
-		Assert.Contains("BASE_SHA: ${{ needs.merge-from-main.outputs.base || github.event.pull_request.base.sha }}", reviewJob, StringComparison.Ordinal);
-		Assert.Contains("sha: ${{ needs.merge-from-main.outputs.sha }}", reviewJob, StringComparison.Ordinal);
-		Assert.Contains("HEAD_SHA: ${{ needs.review.outputs.sha || github.event.pull_request.head.sha }}", postJob, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -795,18 +726,6 @@ public partial class MergeCheckTests
 		Assert.NotEmpty(groups);
 		Assert.All(groups, group => Assert.Contains("github.event.pull_request.head.sha", group, StringComparison.Ordinal));
 		Assert.DoesNotContain(groups, group => group.Contains("outputs.sha", StringComparison.Ordinal));
-	}
-
-	[Fact]
-	public void Check_AStaleHeadThatCarriesCopilotsNote_Reviews()
-	{
-		using var repo = new History();
-		var newer = repo.Merge("main");
-
-		var check = repo.Check(repo.Rev, [], current: newer, runs: ["skipped"], noted: [repo.Rev]);
-
-		AssertSkip("false", check);
-		Assert.Contains($"Claude reviews {repo.Rev}", check.Stdout, StringComparison.Ordinal);
 	}
 
 	[Fact]

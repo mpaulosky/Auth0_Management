@@ -9,7 +9,7 @@ namespace Workflows.Tests;
 //
 // A pull_request_target run handles any PR's event, a fork's included, and reads what its author controls: the title, body, labels
 // and branch name. judge-pr-event takes those runs. It names no environment, holds no secret but GITHUB_TOKEN, and leaves every call
-// the PAT makes (the merge, update-branch, `@dependabot rebase`, adding review:claude and the ask for Copilot's review) to
+// the PAT makes (the merge, update-branch, `@dependabot rebase` and adding review:claude) to
 // merge-when-ready's next run. merge-when-ready runs in release on every other event: a push to main, a workflow_run, the schedule and
 // a dispatch from main. Both run one script, the step's `script:` anchored in merge-when-ready and aliased in judge-pr-event, so the
 // two judge a PR the same way; the script tells the event apart (pr-automerge.test.mjs covers how). The split keeps the PAT out of

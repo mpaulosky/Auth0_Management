@@ -83,7 +83,7 @@ No environment has a required reviewer or a wait timer, so a deployment never wa
 No job a `pull_request_target` run can start names an environment or reads a secret but `GITHUB_TOKEN` (#83), and `EnvironmentSecretsTests`
 fails when one does. Such a run handles any PR's event, a fork's included, and reads what the PR's author controls. pr-automerge's
 `judge-pr-event` takes those runs: it judges the PR with `GITHUB_TOKEN` and leaves each call that needs `RELEASE_PR_PAT` (the merge,
-update-branch, `@dependabot rebase`, adding `review:claude` and the ask for Copilot's review) to `merge-when-ready`'s next run. Every type
+update-branch, `@dependabot rebase` and adding `review:claude`) to `merge-when-ready`'s next run. Every type
 of PR event it runs on also starts a workflow that `merge-when-ready`'s `workflow_run` trigger lists.
 
 The split keeps the PAT out of `pull_request_target` runs, not away from the PR's data. `merge-when-ready` still reads what the PR's
