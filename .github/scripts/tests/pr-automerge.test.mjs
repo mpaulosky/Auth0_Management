@@ -15,9 +15,12 @@ const HEAD = "abc123";
 const PR_NODE_ID = "PR_kwDOdemo7";
 
 // Returns the body of the `script: |` block scalar with its indentation removed.
+// The first job's step holds it under an anchor (`script: &name |`); the other
+// job's step runs the same text through an alias (WorkflowHardeningTests in
+// tests/Workflows.Tests checks both jobs run one script).
 function inlineScript() {
   const lines = readFileSync(WORKFLOW, "utf8").split("\n");
-  const start = lines.findIndex((line) => /^\s*script: \|\s*$/.test(line));
+  const start = lines.findIndex((line) => /^\s*script: (?:&[\w-]+ )?\|\s*$/.test(line));
   assert.notEqual(start, -1, "pr-automerge.yml has no `script: |` block");
   const keyIndent = lines[start].search(/\S/);
   const body = [];
@@ -306,11 +309,17 @@ function ancestors(commits, sha) {
   return seen;
 }
 
-// Runs the script for PR #7 on a pull_request event and returns what it did.
+// Runs the script for PR #7 and returns what it did. Unless an option names
+// another event, the run is the PAT's job (merge-when-ready) on Build and Test
+// Suite's completed run of PR #7's head, the event that job evaluates a single
+// PR on since #83 took pull_request_target from it.
 // options: commits and onMain (the graph the merge checks read), prCommits
 // (the PR's commits as REST lists them), comments (the PR's comments),
 // updateError (thrown by update-branch), pat (false: no RELEASE_PR_PAT),
-// push (a push to main, which sweeps the open PRs), requiredChecks (the check
+// push (a push to main, which sweeps the open PRs), prEvent (a
+// pull_request_target event for PR #7, which the job with no PAT and no
+// environment runs: PAT_TOKEN and HAS_RELEASE_PR_PAT are unset there, and
+// getOctokit throws), requiredChecks (the check
 // names main's rulesets require; rulesError makes reading them throw) and
 // poster (the login the PAT posts comments as), and workflowRun (a
 // workflow_run event: { name, head_sha }) with associated (the PRs GitHub
@@ -329,8 +338,9 @@ async function evaluate(pr, events = [], options = {}) {
     requiredChecks = ["Build Solution"],
     rulesError,
     poster = POSTER,
-    workflowRun,
-    associated = [],
+    workflowRun: givenRun,
+    associated: givenAssociated = [],
+    prEvent = false,
     removeLabelError,
     addLabelError,
     eventsError,
@@ -461,6 +471,13 @@ async function evaluate(pr, events = [], options = {}) {
   const listRequests = [];
   let graphqlRequests = 0;
   const pullRequests = Array.isArray(pr) ? [...pr] : [pr];
+  // The default event (see above): Build and Test Suite's run of the head PR
+  // #7's first snapshot shows, which GitHub associates with PR #7 alone.
+  const firstSnapshot = [...(byNumber[7] ?? []), ...pullRequests]
+    .find((snapshot) => snapshot && typeof snapshot === "object" && !(snapshot instanceof Error) && snapshot.headRefOid);
+  const defaultRun = !givenRun && !push && !prEvent;
+  const workflowRun = defaultRun ? { name: "Build and Test Suite", head_sha: firstSnapshot?.headRefOid ?? HEAD } : givenRun;
+  const associated = defaultRun ? [{ number: 7, state: "open", head: { sha: workflowRun.head_sha } }] : givenAssociated;
   const reads = {};
   const eventSets = Array.isArray(events[0]) ? [...events] : [events];
   // The Copilot ask: the record comments GITHUB_TOKEN
@@ -843,6 +860,9 @@ async function evaluate(pr, events = [], options = {}) {
   });
   const getOctokit = (token) => {
     patTokens.push(token);
+    // The pull_request_target job holds no PAT (#83): a client made there
+    // would have no token, or one that came from somewhere it shouldn't.
+    assert.ok(!prEvent, "getOctokit is never called on a pull_request_target event");
     assert.equal(token, PAT_TOKEN, "getOctokit authenticates with the PAT");
     return patClient;
   };
@@ -854,11 +874,18 @@ async function evaluate(pr, events = [], options = {}) {
   };
   const context = {
     repo: { owner: OWNER, repo: "demo" },
-    payload: workflowRun ? { workflow_run: workflowRun } : push ? { ref: "refs/heads/main" } : { pull_request: { number: 7 } }
+    eventName: prEvent ? "pull_request_target" : workflowRun ? "workflow_run" : "push",
+    payload: prEvent ? { pull_request: { number: 7 } } : workflowRun ? { workflow_run: workflowRun } : { ref: "refs/heads/main" }
   };
 
-  process.env.HAS_RELEASE_PR_PAT = pat ? "true" : "false";
-  process.env.PAT_TOKEN = PAT_TOKEN;
+  // The pull_request_target job's step has no env: (see pr-automerge.yml).
+  if (prEvent) {
+    delete process.env.HAS_RELEASE_PR_PAT;
+    delete process.env.PAT_TOKEN;
+  } else {
+    process.env.HAS_RELEASE_PR_PAT = pat ? "true" : "false";
+    process.env.PAT_TOKEN = PAT_TOKEN;
+  }
   process.env.MERGE_STATE_RETRY_MS = "0";
   process.env.COPILOT_ASK_WAIT_MS = String(askWaitMs);
   process.env.COPILOT_ASK_POLL_MS = String(askPollMs);
@@ -1345,7 +1372,7 @@ test("tells the owner when a head has no status check rollup and no workflow run
   }
 
   // On a PR event CI may not have started yet: no notice.
-  const onPr = await evaluate(pr, [], { requiredChecks: [] });
+  const onPr = await evaluate(pr, [], { prEvent: true, requiredChecks: [] });
   assert.deepEqual(onPr.addedLabels, []);
   assert.ok(!onPr.logs.some((line) => line.includes("no CI check")), onPr.logs.join("\n"));
 });
@@ -4118,17 +4145,22 @@ test("doesn't update a BEHIND PR whose head branch is gone", async () => {
   assert.ok(logs.some((line) => line.includes("the head's checks aren't reported yet")), logs.join("\n"));
 });
 
-test("doesn't let a failed run of its own job hold an update", async () => {
+// The two jobs' names (#83): the PAT's job, and the pull_request_target job,
+// whose run reports on the PR's head.
+const SELF_CHECKS = ["Merge same-repo PRs when ready", "Judge a PR event without RELEASE_PR_PAT"];
+
+test("doesn't let a failed run of either of its own jobs hold an update", async () => {
   // A transient failure of a pull_request_target run stays on the head until the next PR event.
-  const headRef = checksOn(HEAD, requiredCheck("Build Solution"), requiredCheck("Merge same-repo PRs when ready", { isRequired: false, conclusion: "FAILURE" }));
-  assert.equal((await evaluate(readyPr({ mergeStateStatus: "BEHIND", headRef }))).updates.length, 1);
+  for (const name of SELF_CHECKS) {
+    const headRef = checksOn(HEAD, requiredCheck("Build Solution"), requiredCheck(name, { isRequired: false, conclusion: "FAILURE" }));
+    assert.equal((await evaluate(readyPr({ mergeStateStatus: "BEHIND", headRef }))).updates.length, 1, name);
+  }
 });
 
-test("names its own job as the check it leaves out", () => {
-  const workflow = readFileSync(WORKFLOW, "utf8");
-
-  assert.match(workflow, /\n {4}name: Merge same-repo PRs when ready\n/);
-  assert.match(workflow, /const SELF_CHECK = "Merge same-repo PRs when ready";/);
+test("names its own jobs as the checks it leaves out", () => {
+  assert.ok(jobLines("merge-when-ready").includes(`    name: ${SELF_CHECKS[0]}`), "merge-when-ready's name");
+  assert.ok(jobLines("judge-pr-event").includes(`    name: ${SELF_CHECKS[1]}`), "judge-pr-event's name");
+  assert.match(inlineScript(), new RegExp(`const SELF_CHECKS = \\[${SELF_CHECKS.map((name) => `"${name}"`).join(", ")}\\];`));
 });
 
 test("takes a 422 from update-branch quietly", async () => {
@@ -4764,11 +4796,12 @@ test("has no client but github and patClient in front of .rest, so a read can't 
   assert.ok(!/eventsClient/.test(code), "eventsClient is gone: github is GITHUB_TOKEN's client now");
 });
 
-test("makes the one PAT client from PAT_TOKEN and nothing else", () => {
+test("makes the one PAT client from PAT_TOKEN and nothing else, and none on a PR event", () => {
   const code = scriptCode();
 
   assert.equal(code.match(/getOctokit\(/g)?.length, 1);
-  assert.match(code, /const patClient = getOctokit\(process\.env\.PAT_TOKEN\);/);
+  assert.match(code, /const patClient = prEvent \? null : getOctokit\(process\.env\.PAT_TOKEN\);/);
+  assert.match(code, /const prEvent = Boolean\(context\.payload\.pull_request\);/);
 });
 
 // Every call on the PAT must be one of PAT_CALLS, and every call on
@@ -4900,20 +4933,22 @@ test("authenticates github with GITHUB_TOKEN and the PAT client with RELEASE_PR_
   assert.ok(!lines.some((line) => /^\s*github-token: .*RELEASE_PR_PAT/.test(line)), "with: github-token is not the PAT");
 });
 
-test("grants the workflow nothing, and the job the permissions GITHUB_TOKEN's reads need", () => {
+// The lines of a job in pr-automerge.yml, the job's own key line left out.
+function jobLines(id) {
   const lines = workflowLines();
-  // The workflow level grants nothing, so a job added later gets no token
-  // scope it doesn't ask for (River's audit, #10).
-  const topLevel = lines.filter((line) => /^permissions:/.test(line));
-  assert.deepEqual(topLevel, ["permissions: {}"], "pr-automerge.yml's workflow-level permissions");
-  const job = lines.findIndex((line) => /^ {2}merge-when-ready:\s*$/.test(line));
-  assert.notEqual(job, -1, "pr-automerge.yml has no merge-when-ready job");
+  const job = lines.findIndex((line) => new RegExp(`^ {2}${id}:\\s*$`).test(line));
+  assert.notEqual(job, -1, `pr-automerge.yml has no ${id} job`);
   const end = lines.findIndex((line, index) => index > job && /^ {2}[a-z][\w-]*:\s*$/.test(line));
-  const jobLines = lines.slice(job + 1, end === -1 ? undefined : end);
-  const at = jobLines.findIndex((line) => /^ {4}permissions:\s*$/.test(line));
-  assert.notEqual(at, -1, "merge-when-ready has no permissions: block");
+  return lines.slice(job + 1, end === -1 ? undefined : end);
+}
+
+// The scopes a job's permissions: block grants.
+function jobPermissions(id) {
+  const lines = jobLines(id);
+  const at = lines.findIndex((line) => /^ {4}permissions:\s*$/.test(line));
+  assert.notEqual(at, -1, `${id} has no permissions: block`);
   const granted = {};
-  for (const line of jobLines.slice(at + 1)) {
+  for (const line of lines.slice(at + 1)) {
     if (line.trim() === "" || line.trim().startsWith("#")) {
       continue;
     }
@@ -4923,16 +4958,23 @@ test("grants the workflow nothing, and the job the permissions GITHUB_TOKEN's re
     }
     granted[match[1]] = match[2];
   }
+  return granted;
+}
+
+test("grants the workflow nothing, and each job the permissions GITHUB_TOKEN's reads need", () => {
+  // The workflow level grants nothing, so a job added later gets no token
+  // scope it doesn't ask for (River's audit, #10).
+  const topLevel = workflowLines().filter((line) => /^permissions:/.test(line));
+  assert.deepEqual(topLevel, ["permissions: {}"], "pr-automerge.yml's workflow-level permissions");
 
   // issues: label events and comments; actions: workflow runs; checks and
   // statuses: the head's check runs and commit statuses in the GraphQL read;
   // pull-requests: write takes review:claude off, and merges without a PAT.
-  assert.equal(granted.issues, "read");
-  assert.equal(granted.actions, "read");
-  assert.equal(granted.checks, "read");
-  assert.equal(granted.statuses, "read");
-  assert.equal(granted["pull-requests"], "write");
-  assert.equal(granted.contents, "write");
+  const reads = { issues: "read", actions: "read", checks: "read", statuses: "read", "pull-requests": "write" };
+  assert.deepEqual(jobPermissions("merge-when-ready"), { ...reads, contents: "write" });
+  // The pull_request_target job merges and updates nothing (#83), so it
+  // reads the PR's commits with contents: read.
+  assert.deepEqual(jobPermissions("judge-pr-event"), { ...reads, contents: "read" });
 });
 
 test("says in the comment above github-token that GITHUB_TOKEN makes the reads and takes review:claude off at MAX_CLAUDE_ROUNDS", () => {
@@ -5217,11 +5259,12 @@ function triggerTypes() {
   return types.replace(/^\s*types:\s*\[|\]\s*(#.*)?$/g, "").split(",").map((type) => type.trim());
 }
 
-// The job's `if:` evaluated for an event; the expression is read out of the workflow.
-function jobRuns({ eventName = "pull_request_target", ref = "refs/heads/main", action, label } = {}) {
-  const lines = workflowLines();
-  const job = lines.findIndex((line) => /^ {2}merge-when-ready:/.test(line));
-  const at = lines.findIndex((line, index) => index > job && /^ {4}if:/.test(line));
+// A job's `if:` evaluated for an event; the expression is read out of the workflow. A
+// pull_request_target event runs judge-pr-event, and every other event merge-when-ready (#83).
+function jobRuns({ job = "judge-pr-event", eventName = "pull_request_target", ref = "refs/heads/main", action, label } = {}) {
+  const lines = jobLines(job);
+  const at = lines.findIndex((line) => /^ {4}if:/.test(line));
+  assert.notEqual(at, -1, `${job} has no if:`);
   let expression = lines[at].replace(/^ {4}if:\s*/, "");
   if (/^[>|][-+]?$/.test(expression.trim())) {
     expression = "";
@@ -5235,18 +5278,121 @@ function jobRuns({ eventName = "pull_request_target", ref = "refs/heads/main", a
   return Boolean(new Function("github", `return (${expression});`)(github));
 }
 
+const JOBS = ["judge-pr-event", "merge-when-ready"];
+// The jobs that run for an event.
+const jobsFor = (event) => JOBS.filter((job) => jobRuns({ ...event, job }));
+
 test("starts on a labeled event, and the job runs for it only when the label is review:claude", () => {
   assert.ok(triggerTypes().includes("labeled"), triggerTypes().join(","));
   assert.ok(!triggerTypes().includes("unlabeled"), "removing a label makes no PR ready, so it starts nothing");
-  assert.equal(jobRuns({ action: "labeled", label: CLAUDE_LABEL }), true);
-  assert.equal(jobRuns({ action: "labeled", label: "enhancement" }), false);
+  assert.deepEqual(jobsFor({ action: "labeled", label: CLAUDE_LABEL }), ["judge-pr-event"]);
+  assert.deepEqual(jobsFor({ action: "labeled", label: "enhancement" }), []);
 });
 
-test("the job still runs for every other event, and a manual sweep only from main", () => {
-  assert.equal(jobRuns({ action: "synchronize" }), true);
-  assert.equal(jobRuns({ eventName: "push", action: undefined }), true);
-  assert.equal(jobRuns({ eventName: "workflow_dispatch", ref: "refs/heads/main" }), true);
-  assert.equal(jobRuns({ eventName: "workflow_dispatch", ref: "refs/heads/feature" }), false);
+test("a PR event runs only the job with no PAT, every other event only the PAT's job, and a manual sweep only from main", () => {
+  for (const action of triggerTypes().filter((type) => type !== "labeled")) {
+    assert.deepEqual(jobsFor({ action }), ["judge-pr-event"], action);
+  }
+  for (const eventName of ["push", "workflow_run", "schedule"]) {
+    assert.deepEqual(jobsFor({ eventName, action: eventName === "workflow_run" ? "completed" : undefined }), ["merge-when-ready"], eventName);
+  }
+  assert.deepEqual(jobsFor({ eventName: "workflow_dispatch", ref: "refs/heads/main" }), ["merge-when-ready"]);
+  assert.deepEqual(jobsFor({ eventName: "workflow_dispatch", ref: "refs/heads/feature" }), []);
+});
+
+// ── #83: the pull_request_target job holds no PAT ───────────────────────────
+// A PR event, a fork's PR's included, runs judge-pr-event, which names no environment and holds no secret but
+// GITHUB_TOKEN. It judges the PR as merge-when-ready does and makes its GITHUB_TOKEN calls, but leaves each call the
+// PAT makes to merge-when-ready's next run: the workflow_run of a workflow every type of PR event starts
+// (PrAutomergeTriggersTests in tests/Workflows.Tests), or a sweep. Each test runs the same PR on both events.
+
+const leftForPat = (logs, what) => logs.some((line) => line.startsWith(`Leaving ${what} for PR #7 to the next run with RELEASE_PR_PAT`));
+// No PAT client was made and no call went through one, and nothing said the PAT is missing: the job just has none.
+function patless(result) {
+  const why = result.logs.join("\n");
+  assert.deepEqual(result.patTokens, [], why);
+  assert.deepEqual(patCallsOf(result), [], why);
+  assert.ok(!result.logs.some((line) => line.includes("RELEASE_PR_PAT is not set")), why);
+  assert.ok(!result.logs.some((line) => line.startsWith("failed: ")), why);
+}
+
+test("a PR event leaves a ready PR's merge to the PAT's job, whose workflow_run merges it", async () => {
+  const onPr = await evaluate(readyPr(), [], { prEvent: true });
+  const onRun = await evaluate(readyPr());
+
+  patless(onPr);
+  assert.deepEqual(onPr.merges, []);
+  assert.ok(leftForPat(onPr.logs, "the merge"), onPr.logs.join("\n"));
+  assert.deepEqual(onRun.merges, [{ owner: OWNER, repo: "demo", pull_number: 7, sha: HEAD, merge_method: "squash" }]);
+});
+
+test("a PR event leaves a ready BEHIND PR's update to the PAT's job", async () => {
+  const onPr = await evaluate(readyPr({ mergeStateStatus: "BEHIND" }), [], { prEvent: true });
+  const onRun = await evaluate(readyPr({ mergeStateStatus: "BEHIND" }));
+
+  patless(onPr);
+  assert.deepEqual(onPr.updates, []);
+  assert.ok(leftForPat(onPr.logs, "the update from main"), onPr.logs.join("\n"));
+  assert.equal(onRun.updates.length, 1);
+});
+
+test("a PR event leaves `@dependabot rebase` to the PAT's job, and doesn't read the PAT's login", async () => {
+  const onPr = await evaluate(dependabotPr(), [], { prEvent: true, prCommits: DEPENDABOT_COMMITS });
+  const onRun = await evaluate(dependabotPr(), [], { prCommits: DEPENDABOT_COMMITS });
+
+  patless(onPr);
+  assert.deepEqual(onPr.posted, []);
+  assert.ok(leftForPat(onPr.logs, "the update from main"), onPr.logs.join("\n"));
+  assert.equal(onRun.posted.length, 1);
+});
+
+test("a PR event leaves the ask for Copilot's review to the PAT's job, and posts no record of an ask it didn't make", async () => {
+  const onPr = await evaluate(readyPr(unreviewed), [], { prEvent: true });
+  const onRun = await evaluate(readyPr(unreviewed));
+
+  patless(onPr);
+  assert.deepEqual(onPr.asked, []);
+  assert.deepEqual(onPr.requests, []);
+  assert.deepEqual(onPr.addedLabels, []);
+  assert.ok(leftForPat(onPr.logs, "the ask for Copilot's review"), onPr.logs.join("\n"));
+  assert.equal(onRun.asked.length, 1);
+  assert.equal(onRun.requests.length, 1);
+});
+
+test("a PR event at an exhausted loop leaves the ask to the PAT's job, before documenting the unreviewed head", async () => {
+  const onPr = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }), [], { prEvent: true });
+  const onRun = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }));
+
+  patless(onPr);
+  assert.deepEqual(onPr.asked, []);
+  assert.deepEqual(onPr.exhaustionPosts, []);
+  assert.ok(!onPr.logs.some((line) => line.startsWith(EXHAUSTED_NOTICE)), onPr.logs.join("\n"));
+  assert.ok(leftForPat(onPr.logs, "the ask for Copilot's review"), onPr.logs.join("\n"));
+  assert.equal(onRun.asked.length, 1);
+  heldUnreviewed(onRun);
+});
+
+test("a PR event leaves calling in Claude to the PAT's job", async () => {
+  const onPr = await evaluate(readyPr({ copilotReviews: DECLINED }), [], { prEvent: true });
+  const onRun = await evaluate(readyPr({ copilotReviews: DECLINED }));
+
+  patless(onPr);
+  assert.deepEqual(onPr.addedLabels, []);
+  assert.ok(leftForPat(onPr.logs, `adding ${CLAUDE_LABEL}`), onPr.logs.join("\n"));
+  assert.equal(onRun.addedLabels.length, 1);
+});
+
+test("a PR event still makes GITHUB_TOKEN's calls: it takes review:claude off and documents an exhausted loop", async () => {
+  const label = await evaluate(labelOn(), [labelEventAt("labeled", CLAUDE_LABEL, ADDED_AT)], { prEvent: true });
+  patless(label);
+  assert.deepEqual(label.removedLabels, claudeLabelRemoval);
+
+  // A reviewed head at an exhausted loop: the comment is posted, and the merge is left to the PAT's job.
+  const exhausted = await evaluate(readyPr({ copilotReviews: exhaustedReviewed() }), [], { prEvent: true });
+  patless(exhausted);
+  assert.equal(exhausted.exhaustionPosts.length, 1, exhausted.logs.join("\n"));
+  assert.deepEqual(exhausted.merges, []);
+  assert.ok(leftForPat(exhausted.logs, "the merge"), exhausted.logs.join("\n"));
 });
 
 // ── A person's open threads still hold the merge at an exhausted loop ───────

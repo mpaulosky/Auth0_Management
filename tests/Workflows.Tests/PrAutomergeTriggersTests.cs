@@ -83,6 +83,52 @@ public class PrAutomergeTriggersTests
 		Assert.True(missing.Count == 0, $"these run on pull_request but PR Auto-Merge's workflow_run doesn't list them: {string.Join(", ", missing)}");
 	}
 
+	// The pull_request types GitHub starts a workflow on when its pull_request: lists none.
+	static readonly string[] DefaultPullRequestTypes = ["opened", "synchronize", "reopened"];
+
+	static List<string> Names(YamlNode? node) => node switch
+	{
+		YamlSequenceNode list => [.. list.Children.OfType<YamlScalarNode>().Select(item => item.Value ?? "")],
+		YamlScalarNode scalar => [scalar.Value ?? ""],
+		_ => [],
+	};
+
+	// Whether the workflow runs on a pull_request event of this type for a PR into main.
+	static bool RunsOnPullRequestIntoMain(YamlNode? workflow, string type)
+	{
+		if (!Triggers(workflow).TryGetValue("pull_request", out var settings))
+			return false;
+		var types = Child(settings, "types") is { } listed ? Names(listed) : [.. DefaultPullRequestTypes];
+		var branches = Child(settings, "branches") is { } named ? Names(named) : ["**"];
+		return types.Contains(type) && branches.Any(branch => branch is "main" or "**");
+	}
+
+	// #83: the pull_request_target job holds no PAT, so it leaves each call the PAT makes to merge-when-ready's next run. For a PR event
+	// to lead to the same merge, update or review request as before, each type it runs on must start a workflow on the workflow_run list
+	// on the same PR, whose completion runs merge-when-ready for the PR's head.
+	[Fact]
+	public void PullRequestTargetTypes_EachStartAWorkflowOnTheWorkflowRunList()
+	{
+		var workflows = Load(CheckedWorkflows);
+		var listed = Listed(workflows);
+		var target = Triggers(workflows["pr-automerge.yml"]).GetValueOrDefault("pull_request_target");
+		var types = Names(Child(target, "types"));
+
+		Assert.NotEmpty(types);
+		var unfollowed = types.Where(type => !workflows.Any(pair => listed.Contains(DisplayName(pair.Key, pair.Value)) && RunsOnPullRequestIntoMain(pair.Value, type)));
+		Assert.Empty(unfollowed);
+	}
+
+	[Theory]
+	[InlineData("on: {pull_request: null}", "opened", true)]
+	[InlineData("on: {pull_request: null}", "edited", false)]
+	[InlineData("on: {pull_request: {types: [edited], branches: [main]}}", "edited", true)]
+	[InlineData("on: {pull_request: {types: [edited], branches: ['**']}}", "edited", true)]
+	[InlineData("on: {pull_request: {types: [edited], branches: [release]}}", "edited", false)]
+	[InlineData("on: {pull_request_target: {types: [edited]}}", "edited", false)]
+	public void RunsOnPullRequestIntoMain_ReadsTypesAndBranches(string yaml, string type, bool runs) =>
+		Assert.Equal(runs, RunsOnPullRequestIntoMain(WorkflowFiles.Parse(yaml), type));
+
 	[Fact]
 	public void CheckedWorkflows_EachOne_Exists() =>
 		Assert.Empty(CheckedWorkflows.Where(name => !File.Exists(Repo.Path(".github", "workflows", name))).Order(StringComparer.Ordinal));
