@@ -31,6 +31,7 @@
 #       read, so it fails as a fault in the post, not a tool failure;
 #     - perl, grep or sort fails reading a post, or config-pins.test.sh can't run (any exit but 0, or 1 with no
 #       FAIL line);
+#     - a post can't be read, naming the post, as a tool failure: perl -ne exits 0 on a file it can't open (#93);
 #     - the posts can't be listed (find or sort fails);
 #     - a post's name has a character outside [A-Za-z0-9._-], read in the C locale whatever the run's locale (é fails
 #       under en_US.UTF-8 too), reported without the name;
@@ -378,6 +379,25 @@ expect_shim_fail "a perl that fails reading a post's prose fails the post" perl 
 expect_shim_fail "a grep that fails reading a post's ADR paths fails the post" grep '*"docs/adr/\K"*' \
   "grep failed reading its ADR paths"
 expect_shim_fail "a sort that fails reading a post's ADR paths fails the post" sort -u "sort failed reading its ADR paths"
+# A post that can't be read fails with its own error, not by coupling: perl -ne warns on a file it can't open and exits
+# 0, which would read as a post with no links (#93). Root reads a chmod 000 file, so when the post stays readable the
+# case fails rather than skips: a skip would pass a run that never checked the guard.
+UNREADABLE="$(site unreadable 'See [ADR 0004](../adr/0004-a-record.md).')"
+chmod 000 "$UNREADABLE/docs/blogs/2026-01-01-pr-1-post.md"
+if [[ -r "$UNREADABLE/docs/blogs/2026-01-01-pr-1-post.md" ]]; then
+  OUTPUT="EUID $EUID"
+  fail "an unreadable post fails with its own error" "chmod 000 left the post readable (run as root?), so the guard can't be checked"
+else
+  run "$UNREADABLE"
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"docs/blogs/2026-01-01-pr-1-post.md: it can't be read, so it wasn't checked"* &&
+    "$OUTPUT" == *"$TOOL_FAILED"* && "$OUTPUT" != *"Reword it"* ]]; then
+    pass "an unreadable post fails with its own error"
+  else
+    fail "an unreadable post fails with its own error" \
+      "exit $STATUS, want 1, the output naming the post as unreadable and the tool-failure closing error, and no Reword it"
+  fi
+fi
+chmod 644 "$UNREADABLE/docs/blogs/2026-01-01-pr-1-post.md"
 # config-pins.test.sh that can't run (an exit other than 0) is a tool failure, not a term hit.
 expect_shim_fail "a config-pins run that fails leaves the terms unchecked and fails the check" bash '*config-pins.test.sh' \
   "terms weren't checked"

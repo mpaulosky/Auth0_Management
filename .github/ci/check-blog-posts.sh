@@ -5,7 +5,7 @@
 # check on every PR, runs this, so a bad post fails its own blog PR rather than reaching main.
 # Usage: bash .github/ci/check-blog-posts.sh [<root>]   (default <root>: this repo)
 # Checks <root>/docs/blogs/*.md. Exit 0 when every post passes (or there are none). Exit 1 when a post fails, its front
-# matter never closed or holding a '...' line included; when perl,
+# matter never closed or holding a '...' line included; when a post can't be read; when perl,
 # grep or sort fails reading one, or config-pins.test.sh can't run; when the posts can't be listed; when a post's name
 # has a character outside [A-Za-z0-9._-]; or when there's no <root>/docs/blogs.
 set -uo pipefail
@@ -130,6 +130,14 @@ DEFINITION_DESTINATION='^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[
 # does the same with its grep and sort, and each tool failure sets tool_failed. prose's 200 and 201 are faults in the
 # post, not in perl, so they fail the post without setting tool_failed.
 for post in "${posts[@]}"; do
+  # perl -ne warns on a file it can't open and exits 0, which would read as a post with no links, so a post that
+  # can't be read fails here with its own error (#93). Its name passed safe_name above, so it's safe to print.
+  if [[ ! -r "$post" ]]; then
+    echo "::error::${post#"$ROOT"/}: it can't be read, so it wasn't checked."
+    failed=1
+    tool_failed=1
+    continue
+  fi
   prose "$post" > "$scratch/prose"
   read_status=$?
   if ((read_status == 200)); then
