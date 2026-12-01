@@ -1929,9 +1929,13 @@ test("ignores a github-actions[bot] review without the marker", async () => {
 });
 
 test("doesn't count unmarked github-actions[bot] reviews toward the cap", async () => {
-  const { merges } = await evaluate(readyPr({ claudeReviews: claudeReviewsOf("one", { oid: "two", marked: false }, { oid: "three", marked: false }) }));
+  // One Claude review and two unmarked ones: counted, they would reach the cap (three) and keep Claude off the head.
+  const { merges, addedLabels, logs } = await evaluate(readyPr({ claudeReviews: claudeReviewsOf("one", { oid: "two", marked: false }, { oid: "three", marked: false }) }));
 
   assert.deepEqual(merges, []);
+  // #182: below the cap, the head no review covers gets review:claude, and no cap notice is logged.
+  assert.deepEqual(addedLabels, [{ owner: OWNER, repo: "demo", issue_number: 7, labels: [CLAUDE_LABEL] }], logs.join("\n"));
+  assert.ok(!logs.some((line) => line.includes("review cap")), logs.join("\n"));
 });
 
 test("doesn't count Claude reviews of merge commits toward the exhausted state", async () => {
@@ -3504,7 +3508,8 @@ test("#175: on auto_merge_enabled and synchronize, leaves auto-merge alone on a 
       assert.deepEqual(disarms(result), [], why);
       assert.deepEqual(result.disarmPosts, [], why);
       assert.deepEqual(result.mutations, [], why);
-      assert.equal(result.queries.length, 1, why);
+      // #182: an unarmed PR's auto_merge_enabled reads it once more, in case the arming didn't show yet.
+      assert.equal(result.queries.length, name === "an unarmed PR" && action === "auto_merge_enabled" ? 2 : 1, why);
       assert.deepEqual(result.merges, [], why);
       assert.deepEqual(result.removedLabels, [], why);
       patless(result);
@@ -6506,7 +6511,7 @@ test("#176: new threads listed on a closed follow-up issue reopen it; a closed o
   assert.equal(result.merges.length, 1, why);
 
   // Both threads already listed in its body: nothing new, so it stays closed.
-  const listed = [{ ...closed[0], body: `${closed[0].body}\n(https://github.com/octo/demo/pull/7#discussion_r11)\n(https://github.com/octo/demo/pull/7#discussion_r12)` }];
+  const listed = [{ ...closed[0], body: `${closed[0].body}\n${listing(T1_URL)}\n${listing(T2_URL)}` }];
   const again = await evaluate(leftover(), [], { repoIssues: listed });
   assert.deepEqual(again.closedIssues, [], again.logs.join("\n"));
 });
@@ -6520,8 +6525,10 @@ test("#176: a finding can't forge another PR's follow-up marker: bullets escape 
 
   assert.ok(issue, result.logs.join("\n"));
   assert.ok(!issue.body.includes(followUpMarker(8)), issue.body);
-  assert.ok(!/<b>|<a>/.test(issue.body), issue.body);
+  assert.ok(!/<b>/.test(issue.body), issue.body);
   assert.ok(issue.body.includes("&lt;!-- pr-followup:#8 --&gt;"), issue.body);
+  // The path's < > sit in a code span, which renders no tag, so they stay as they are (#182).
+  assert.ok(issue.body.includes("- [ ] `src/<a>.cs:12`: "), issue.body);
 
   // An issue carrying PR #7's marker below its first line is no follow-up issue of PR #7's.
   const repoIssues = [{ number: 40, body: "Issue of PR #8.\n- [ ] finding " + followUpMarker(7), user: { login: "github-actions[bot]" } }];
@@ -6561,4 +6568,82 @@ test("#176: a fork, draft, closed, other-base or conflicting PR gets no follow-u
       }
     }
   }
+});
+
+// ── #182: #176's follow-ups ──
+// The comment text of a block of workflow lines, its `#` prefixes taken off and its lines joined by spaces.
+const commentText = (lines) => lines.filter((line) => /^\s*#/.test(line)).map((line) => line.replace(/^\s*#\s?/, "")).join(" ").replace(/\s+/g, " ");
+
+test("#182: PR Review Submitted's header names a person's review as the last blocker, never Copilot's", () => {
+  const lines = readFileSync(new URL("../../workflows/pr-review-submitted.yml", import.meta.url), "utf8").split("\n");
+  const header = commentText(lines.slice(0, lines.findIndex((line) => line.startsWith('"on":'))));
+
+  assert.ok(!/copilot/i.test(header), header);
+  assert.match(header, /A person's review can be the last thing a PR waits on/);
+});
+
+test("#182: on auto_merge_enabled, a PR read as unarmed is read once more after a delay, and its auto-merge turned off", async () => {
+  const unarmed = readyPr({ claudeReviews: claudeReviewsOf() });
+  const late = await onDisarmEvent("auto_merge_enabled", [unarmed, personArmed()]);
+  assert.equal(late.queries.length, 2, late.logs.join("\n"));
+  assert.deepEqual(disarms(late), [DISABLE_AUTO_MERGE], late.logs.join("\n"));
+  assert.equal(late.disarmPosts.length, 1, late.logs.join("\n"));
+
+  // Still unarmed on the second read: left alone, with no third.
+  const off = await onDisarmEvent("auto_merge_enabled", [unarmed, unarmed, personArmed()]);
+  assert.equal(off.queries.length, 2, off.logs.join("\n"));
+  assert.deepEqual(disarms(off), [], off.logs.join("\n"));
+
+  // synchronize on an unarmed PR is the usual push: no re-read.
+  const pushed = await onDisarmEvent("synchronize", [unarmed, personArmed()]);
+  assert.equal(pushed.queries.length, 1, pushed.logs.join("\n"));
+  assert.deepEqual(disarms(pushed), [], pushed.logs.join("\n"));
+});
+
+test("#182: pr-automerge.yml's header says GitHub itself holds an armed PR's native merge on a person's thread added after arming", () => {
+  const lines = workflowLines();
+  const header = commentText(lines.slice(0, lines.findIndex((line) => line.startsWith('"on":'))));
+
+  assert.match(header, /Require conversation resolution before merging/);
+  assert.match(header, /a person's (inline )?thread added after (it is armed|arming)[^.]*GitHub itself/i);
+  assert.ok(!/next run[^.]*races/i.test(header), header);
+});
+
+test("#182: a follow-up bullet's path keeps its characters in the code span, with backticks replaced and no mention", async () => {
+  const odd = leftover({
+    reviewThreads: threadsBy(claudeThread("claude-3", { id: "T1", path: "src/a`b&<c>@someone.cs", line: 4, body: "Fix it.", url: T1_URL }))
+  });
+  const result = await evaluate(odd);
+  const [issue] = result.createdIssues;
+
+  assert.ok(issue, result.logs.join("\n"));
+  const bullet = issue.body.split("\n").find((line) => line.startsWith("- [ ] "));
+  assert.equal(bullet, `- [ ] \`src/a'b&<c>@​someone.cs:4\`: Fix it. (${T1_URL})`);
+});
+
+test("#182: a thread counts as listed only from the bot's own bullet line ending in its link, not a link in a finding", async () => {
+  // T1's bullet quotes T2's link in its finding; T2 has no bullet of its own.
+  const repoIssues = issue44(`- [ ] \`src/x.cs:1\`: Same as (${T2_URL}) above. (${T1_URL})\nSee (${T2_URL})`);
+  const result = await evaluate(leftover(), [], { repoIssues });
+  const why = result.logs.join("\n");
+
+  assert.deepEqual(result.createdIssues, [], why);
+  assert.equal(result.issueComments.length, 1, why);
+  assert.ok(result.issueComments[0].body.split("\n").some((line) => line.startsWith("- [ ] ") && line.endsWith(`(${T2_URL})`)), result.issueComments[0].body);
+  assert.ok(!result.issueComments[0].body.includes(`(${T1_URL})`), result.issueComments[0].body);
+});
+
+test("#182: judge-pr-event's comment says it holds issues: write on pull_request_target and that a fork's PR returns early, pinned by a test", () => {
+  const lines = workflowLines();
+  const at = lines.indexOf("  judge-pr-event:");
+  let start = at;
+  while (start > 0 && lines[start - 1].trim() !== "") start--;
+  const end = lines.findIndex((line, index) => index > at && line.startsWith("    permissions:"));
+  const comment = commentText(lines.slice(start, end));
+  const pin = "#176: a fork, draft, closed, other-base or conflicting PR gets no follow-up issue, reply, resolve or review:changes";
+
+  assert.match(comment, /issues: write on pull_request_target/, comment);
+  assert.match(comment, /a fork's PR[^.]*returns? (early|before)/i, comment);
+  assert.ok(comment.includes(pin), comment);
+  assert.ok(readFileSync(new URL(import.meta.url), "utf8").includes(`test("${pin}"`), "the pinning test exists");
 });

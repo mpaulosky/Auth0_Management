@@ -151,15 +151,23 @@ name: PR Auto-Merge
 # runs for the head have finished, so a PR it is about to arm gets none, and
 # it is deleted once the PR is seen armed, so a later disarm holds it again.
 #
-# GitHub's native auto-merge merges on the required checks alone, and none is
-# Claude's, so a PR a person arms would merge with no Claude review of its
-# head. While no Claude review covers the head, this run turns auto-merge off
+# GitHub's native auto-merge merges on the required checks and main-rules'
+# other rules alone, and no required check is Claude's, so a PR a person arms
+# would merge with no Claude review of its head. main-rules has "Require
+# conversation resolution before merging" on (decision 811bc486), so a
+# person's inline thread added after arming holds that native merge: GitHub
+# itself enforces it, and no run of this one needs to catch it first.
+# While no Claude review covers the head, this run turns auto-merge off
 # (disablePullRequestAutoMerge, with GITHUB_TOKEN and no PAT, #83, which
 # takes contents: write and pull-requests: write), on auto_merge_enabled and
 # on a push to the PR, synchronize (disarm-auto-merge, which does nothing
 # else: native auto-merge stays armed across a push, and would merge the new
 # head once its required checks pass), and on merge-when-ready's runs, and
 # posts one notice per head, marked <!-- pr-automerge:auto-merge-off -->.
+# On auto_merge_enabled, a PR read as not armed is read once more after
+# MERGE_STATE_RETRY_MS, in case the read came before the arming showed (#182).
+# That run only turns auto-merge off: review:claude goes on at the PR's next
+# event or sweep, which judges it.
 # judge-pr-event, with contents: read, makes none: it judges such a PR as
 # one not armed. A refused turn-off fails the run only when a fresh read shows
 # auto-merge still on (or can't be made), so it shows red and the next run
@@ -738,16 +746,22 @@ jobs:
             // One bullet of a follow-up issue: where the thread is, its finding
             // (first 300 characters, on one line, with no @mention that pings
             // anyone) and a link to it. Claude's text is shaped by the PR's
-            // content, so & < > are escaped as quoted() does: it opens no tag
-            // and forges no marker, such as another PR's follow-up marker (#176).
+            // content, so the finding's & < > are escaped as quoted() does: it
+            // opens no tag and forges no marker, such as another PR's follow-up
+            // marker (#176). The path sits in a code span, which shows its text
+            // as it is and renders no tag: its backticks become ' (as in
+            // exhaustionComment), so it can't close the span, and nothing else
+            // is escaped there, or the entities would show (#182). An @ in it
+            // gets a zero-width space after it all the same.
             function followUpBullet(thread) {
               const escaped = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+              const unmentioned = (text) => text.replace(/@/g, "@" + String.fromCharCode(0x200b));
               const opening = thread.comments?.nodes?.[0] ?? {};
               const place = thread.line ?? thread.originalLine;
-              const where = escaped(printable(thread.path ? (place ? `${thread.path}:${place}` : thread.path) : "thread"));
+              const where = unmentioned(printable(thread.path ? (place ? `${thread.path}:${place}` : thread.path) : "thread").replace(/`/g, "'"));
               let finding = (opening.body ?? "").replace(/\s+/g, " ").trim();
               if (finding.length > 300) finding = finding.slice(0, 300) + "…";
-              finding = escaped(finding).replace(/@/g, "@" + String.fromCharCode(0x200b));
+              finding = unmentioned(escaped(finding));
               return `- [ ] \`${where}\`: ${finding || "(no text)"} (${opening.url ?? "no link"})`;
             }
 
@@ -785,11 +799,13 @@ jobs:
               };
               // Lists on issue the threads it doesn't list yet (decision
               // ac4bb248: every leftover thread listed). A thread is listed
-              // when its link is in the issue's body or in one of
-              // github-actions' comments on it, or when it has the reply naming
-              // the issue: a reply can fail after the issue was written, so the
-              // replies alone would list a retry's threads again, and two runs
-              // can see different threads.
+              // when a bullet of followUpBullet's in the issue's body or in one
+              // of github-actions' comments on it ends with its link, or when it
+              // has the reply naming the issue: a reply can fail after the issue
+              // was written, so the replies alone would list a retry's threads
+              // again, and two runs can see different threads. Only a line that
+              // starts "- [ ] " and ends "(link)" counts: a finding quoting
+              // another thread's link lists no thread (#182).
               const listMissing = async (issue) => {
                 const comments = await github.paginate(github.rest.issues.listComments, {
                   owner,
@@ -798,10 +814,10 @@ jobs:
                   per_page: 100
                 });
                 const own = comments.filter((comment) => comment.user?.login === "github-actions[bot]").map((comment) => comment.body ?? "");
-                const text = [issue.body ?? "", ...own].join("\n");
+                const bullets = [issue.body ?? "", ...own].join("\n").split(/\r?\n/).filter((line) => line.startsWith("- [ ] "));
                 const listed = (thread) => {
                   const url = thread.comments?.nodes?.[0]?.url;
-                  return Boolean(url && text.includes(`(${url})`));
+                  return Boolean(url && bullets.some((line) => line.trimEnd().endsWith(`(${url})`)));
                 };
                 const fresh = untracked(issue.number).filter((thread) => !listed(thread));
                 if (fresh.length > 0) {
@@ -2552,11 +2568,21 @@ jobs:
             // no other call, and no judging, which the PR's other events, the
             // workflow runs a push starts and the sweeps make. A fork's PR, a
             // closed one, one into another branch, one not armed and
-            // Dependabot's are left alone.
-            async function disarmOnEvent(pullNumber) {
-              const pr = await getPullRequestStatus(pullNumber);
+            // Dependabot's are left alone. On auto_merge_enabled, a PR read as
+            // not armed is read once more after MERGE_STATE_RETRY_MS (#182):
+            // the read can come before the arming shows, and nothing else
+            // retries this run's one decision.
+            async function disarmOnEvent(pullNumber, action) {
+              let pr = await getPullRequestStatus(pullNumber);
               if (!isOpenSameRepoPr(pullNumber, pr)) {
                 return;
+              }
+              if (!pr.autoMergeRequest && action === "auto_merge_enabled") {
+                await new Promise((resolve) => setTimeout(resolve, MERGE_STATE_RETRY_MS));
+                pr = await getPullRequestStatus(pullNumber);
+                if (!isOpenSameRepoPr(pullNumber, pr)) {
+                  return;
+                }
               }
               if (!pr.autoMergeRequest || DEPENDABOT_PR_AUTHORS.includes(pr.author?.login)) {
                 core.info(`Leaving PR #${pullNumber}'s auto-merge as it is: ${pr.autoMergeRequest ? "Dependabot's PR" : "it's off"}.`);
@@ -2940,7 +2966,7 @@ jobs:
             // auto_merge_enabled and synchronize, pull_request_target events,
             // only disarm-auto-merge runs, and it only turns auto-merge off.
             if (context.payload.pull_request && ["auto_merge_enabled", "synchronize"].includes(context.payload.action)) {
-              await disarmOnEvent(context.payload.pull_request.number);
+              await disarmOnEvent(context.payload.pull_request.number, context.payload.action);
               return;
             }
             let pullNumbers = [];
@@ -3035,6 +3061,12 @@ jobs:
     # disarm-auto-merge and merge-when-ready do (#175). pull-requests: write takes review:claude off, puts review:changes on and
     # off, posts the comments, and replies on and resolves review threads.
     # issues: write opens the follow-up issue and creates review:changes.
+    # It holds issues: write on pull_request_target, a fork's PR's event
+    # included (#182), so the script returns early for a fork's PR, before
+    # any write: its Claude threads (text an untrusted diff shapes) never
+    # reach an issue. pr-automerge.test.mjs pins it in "#176: a fork, draft,
+    # closed, other-base or conflicting PR gets no follow-up issue, reply,
+    # resolve or review:changes".
     permissions:
       contents: read
       issues: write
