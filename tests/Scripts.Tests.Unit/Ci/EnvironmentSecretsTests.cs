@@ -332,6 +332,9 @@ public partial class EnvironmentSecretsTests
 
 	// Whether a job's if: keeps pull_request_target out whatever else it says: it reads `github.event_name != 'pull_request_target' && (…)`,
 	// in ${{ }} or not, with the parenthesis after && closing at its end, so the guard is an operand of the condition's top-level &&.
+	// Quoted strings, single or double, are blanked before the parentheses are counted, so one in a string counts for nothing
+	// (River on #159). A '' inside a single-quoted string reads as two strings side by side, which blanks the same text. A string
+	// left open, or a }} or ${{ outside a string (two expressions in one if:), reads as no guard.
 	static bool ExcludesPullRequestTarget(string condition)
 	{
 		var text = Whitespace().Replace(condition, " ").Trim();
@@ -339,18 +342,25 @@ public partial class EnvironmentSecretsTests
 			text = text[3..^2].Trim();
 		if (!text.StartsWith(PullRequestTargetGuard, StringComparison.Ordinal))
 			return false;
+		var operand = QuotedString().Replace(text[(PullRequestTargetGuard.Length - 1)..], "_");
+		if (operand.IndexOfAny(['\'', '"']) >= 0 || operand.Contains("${{", StringComparison.Ordinal) ||
+				operand.Contains("}}", StringComparison.Ordinal))
+			return false;
 		var depth = 0;
-		for (var i = PullRequestTargetGuard.Length - 1; i < text.Length; i++)
+		for (var i = 0; i < operand.Length; i++)
 		{
-			depth += text[i] switch { '(' => 1, ')' => -1, _ => 0 };
+			depth += operand[i] switch { '(' => 1, ')' => -1, _ => 0 };
 			if (depth == 0)
-				return i == text.Length - 1;
+				return i == operand.Length - 1;
 		}
 		return false;
 	}
 
 	[GeneratedRegex(@"\s+")]
 	private static partial Regex Whitespace();
+
+	[GeneratedRegex(@"'[^']*'|""[^""]*""")]
+	private static partial Regex QuotedString();
 
 	[Theory]
 	[InlineData("${{ github.event_name != 'pull_request_target' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') }}", true)]
