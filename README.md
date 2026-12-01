@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.52](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.52) | 2026-12-01 | fix(ci): Honour UsesTestEnv only as one plain true in the project's own csproj (#118) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-132-fix-ci-honour-usestestenv-only-as-one-plain-true-in-the-project-s-own-csproj-118.md) |
 | [v0.0.51](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.51) | 2026-12-01 | chore(tests): Port the remaining workflow-structure suites to Workflows.Tests | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-152-chore-tests-port-the-remaining-workflow-structure-suites-to-workflows-tests.md) |
 | [v0.0.50](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.50) | 2026-12-01 | chore(tests): Port the claude-review step suites to Workflows.Tests | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-147-chore-tests-port-the-claude-review-step-suites-to-workflows-tests.md) |
 | [v0.0.49](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.49) | 2026-12-01 | chore(config-pins): Make accidental pin rewrites fail loudly, and use a reserved lookalike host (#123) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-145-chore-config-pins-make-accidental-pin-rewrites-fail-loudly-and-use-a-reserved-lookalike-host-123.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.45](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.45) | 2026-12-01 | fix(ci): Guard the other suites' scratch directories (#105) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-136-fix-ci-guard-the-other-suites-scratch-directories-105.md) |
 | [v0.0.44](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.44) | 2026-12-01 | test(workflows): Add tests/Workflows.Tests and port the workflow-structure pytest suites | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-115-test-workflows-add-tests-workflows-tests-and-port-the-workflow-structure-pytest-suites.md) |
 | [v0.0.43](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.43) | 2026-12-01 | fix: Skip the parity fixtures when code-metrics measures the projects (#111) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-119-fix-skip-the-parity-fixtures-when-code-metrics-measures-the-projects-111.md) |
-| [v0.0.42](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.42) | 2026-12-01 | fix(ci): Load TEST_ENV only for test projects that opt in (#118) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-127-fix-ci-load-test-env-only-for-test-projects-that-opt-in-118.md) |
 
 <!-- RELEASES_END -->
 

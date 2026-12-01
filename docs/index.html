@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.52">v0.0.52</a></td>
+                <td>2026-12-01</td>
+                <td>fix(ci): Honour UsesTestEnv only as one plain true in the project&#x27;s own csproj (#118)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-132-fix-ci-honour-usestestenv-only-as-one-plain-true-in-the-project-s-own-csproj-118.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.51">v0.0.51</a></td>
                 <td>2026-12-01</td>
                 <td>chore(tests): Port the remaining workflow-structure suites to Workflows.Tests</td>
@@ -282,12 +288,6 @@
                 <td>fix: Skip the parity fixtures when code-metrics measures the projects (#111)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-119-fix-skip-the-parity-fixtures-when-code-metrics-measures-the-projects-111.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.42">v0.0.42</a></td>
-                <td>2026-12-01</td>
-                <td>fix(ci): Load TEST_ENV only for test projects that opt in (#118)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-127-fix-ci-load-test-env-only-for-test-projects-that-opt-in-118.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.52</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-132-fix-ci-honour-usestestenv-only-as-one-plain-true-in-the-project-s-own-csproj-118.md">fix(ci): Honour UsesTestEnv only as one plain true in the project&#x27;s own csproj (#118)</a></h3>
+              <p class="post-excerpt">This follows up #127. discover_tests.cs decides uses_test_env per test project, and ci.yml loads the TEST_ENV secret only where it&#x27;s true. Over five review rounds discovery grew a partial MSBuild…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/132">PR #132</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.51</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-119-fix-skip-the-parity-fixtures-when-code-metrics-measures-the-projects-111.md">fix: Skip the parity fixtures when code-metrics measures the projects (#111)</a></h3>
               <p class="post-excerpt">code-metrics.yml&#x27;s build job gets a step before the metrics action, &quot;Remove the parity fixtures&quot;, that runs rm -rf -- .github/scripts/parity in its checkout. The pinned action (dotnet/samples…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/119">PR #119</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.42</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-127-fix-ci-load-test-env-only-for-test-projects-that-opt-in-118.md">fix(ci): Load TEST_ENV only for test projects that opt in (#118)</a></h3>
-              <p class="post-excerpt">CI&#x27;s test job now loads the TEST_ENV secret only for the tests whose subject is the UI: UI.Tests.E2E and UI.Tests.Integration. Every other test project&#x27;s job, including tests/Workflows.Tests (PR…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/127">PR #127</a></p>
             </article>
           </li>
         </ul>
