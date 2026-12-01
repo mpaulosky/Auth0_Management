@@ -32,7 +32,7 @@ internal static partial class Steps
 	/// <para>
 	/// Each run has a temp folder of its own, removed after, with home/ and work/ in it. The environment is
 	/// <see cref="GitEnvironment.Isolated"/> with home/ as HOME, every proxy variable set to a closed local port, and
-	/// GIT_CEILING_DIRECTORIES set to the working directory's parent, with the test's env on top. The test host's environment isn't
+	/// GIT_CEILING_DIRECTORIES set to the working directory's parent (where it leads, every link followed, as git sees it), with the test's env on top. The test host's environment isn't
 	/// inherited. The working directory is work/ unless the test names one; Processes.Run refuses one in the checkout.
 	/// </para>
 	/// </summary>
@@ -52,7 +52,7 @@ internal static partial class Steps
 		var environment = GitEnvironment.Isolated(scratch.Folder("home"));
 		foreach (var proxy in (string[])["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY"])
 			environment[proxy] = ClosedPort;
-		environment["GIT_CEILING_DIRECTORIES"] = Directory.GetParent(System.IO.Path.GetFullPath(folder).TrimEnd('/'))?.FullName ?? "/";
+		environment["GIT_CEILING_DIRECTORIES"] = Directory.GetParent(Processes.Resolved(folder))?.FullName ?? "/";
 		foreach (var (name, value) in env)
 			environment[name] = value;
 

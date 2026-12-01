@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace Workflows.Tests.Support;
 
@@ -8,15 +9,26 @@ internal sealed record ProcessResult(int ExitCode, string Stdout, string Stderr)
 /// <summary>Runs a process for a test, outside the checkout, with a deadline that ends it.</summary>
 internal static class Processes
 {
+	// Starts its arguments as a session (and process group) of their own, the session's id being the process's: setsid, then exec,
+	// so the process keeps the pid Process.Start returned. python3 because it's required already and setsid(1) isn't on macOS.
+	const string NewSession = "import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])";
+
+	const int SigKill = 9;
+
+	[DllImport("libc", SetLastError = true)]
+	[DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+	static extern int kill(int pid, int signal);
+
 	/// <summary>How long a process may run when a test names no deadline: the pytest suites' 120-second alarm.</summary>
 	public static readonly TimeSpan DefaultDeadline = TimeSpan.FromSeconds(120);
 
 	/// <summary>
 	/// Runs tool (found with <see cref="RequiredTools.Require"/> on env's PATH) with args, in an environment that holds env and nothing
 	/// else, with stdin written to it and closed. It runs in workingDirectory, which can't be in the checkout, or by default in a temp
-	/// folder of its own that is removed after. One deadline covers its exit, both its outputs and the write of its stdin: past it, the
-	/// process and every process under it are killed and the test fails. That holds when the process never reads its stdin, and when
-	/// a process it left behind (which the kill can't reach) holds its output open.
+	/// folder of its own that is removed after. It starts as a process group of its own. One deadline covers its exit, both its
+	/// outputs and the write of its stdin: past it, its process group and every process under it are killed and the test fails. That
+	/// holds when the process never reads its stdin, and when it has exited but a process it left behind holds its output open: that
+	/// one is still in the group, so it goes too.
 	/// </summary>
 	public static ProcessResult Run(string tool, IEnumerable<string> args, IReadOnlyDictionary<string, string> env, string? stdin = null,
 		string? workingDirectory = null, TimeSpan? deadline = null)
@@ -28,7 +40,8 @@ internal static class Processes
 		using var scratch = workingDirectory is null ? new TempFolder() : null;
 
 		var limit = deadline ?? DefaultDeadline;
-		var start = new ProcessStartInfo(RequiredTools.Require(tool, env.GetValueOrDefault("PATH", "")))
+		var program = RequiredTools.Require(tool, env.GetValueOrDefault("PATH", ""));
+		var start = new ProcessStartInfo(RequiredTools.Require("python3"))
 		{
 			RedirectStandardInput = true,
 			RedirectStandardOutput = true,
@@ -36,7 +49,7 @@ internal static class Processes
 			UseShellExecute = false,
 			WorkingDirectory = workingDirectory ?? scratch!.Path,
 		};
-		foreach (var arg in args)
+		foreach (var arg in (string[])["-I", "-c", NewSession, program, .. args])
 			start.ArgumentList.Add(arg);
 		start.Environment.Clear();
 		foreach (var (name, value) in env)
@@ -49,12 +62,14 @@ internal static class Processes
 		if (!Task.WhenAll(process.WaitForExitAsync(), stdout, stderr, write).Wait(limit))
 		{
 			var exited = process.HasExited;
+			// The group first, while its leader's pid still names it, then whatever under the leader left the group.
+			_ = kill(-process.Id, SigKill);
 			if (!exited)
 				process.Kill(entireProcessTree: true);
-			Assert.Fail($"{tool} {string.Join(' ', start.ArgumentList)} ran past its {limit.TotalSeconds}-second deadline. "
+			Assert.Fail($"{tool} {string.Join(' ', args)} ran past its {limit.TotalSeconds}-second deadline. "
 				+ (exited
-					? "It had exited, but its output never closed: a process it left behind holds it, and the deadline can't kill that one."
-					: "It was killed, with every process under it.")
+					? "It had exited, but its output never closed: a process it left behind held it. Its process group was killed."
+					: "It was killed, with its process group and every process under it.")
 				+ $" Its output so far:\n{Collected(stdout)}\n{Collected(stderr)}");
 		}
 		return new ProcessResult(process.ExitCode, stdout.Result, stderr.Result);
@@ -74,7 +89,7 @@ internal static class Processes
 
 	// path made absolute with every symbolic link along it followed, as realpath does: each part in turn, so a ".." after a link climbs
 	// from where the link leads, as the kernel does, not from where the link sits. Parts that don't exist are kept as written.
-	static string Resolved(string path, int depth = 0)
+	internal static string Resolved(string path, int depth = 0)
 	{
 		if (depth > 40)
 			throw new IOException($"too many levels of symbolic links resolving {path}");

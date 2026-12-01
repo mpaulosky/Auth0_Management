@@ -12,8 +12,11 @@ internal static class RequiredTools
 		["shfmt"] = "Install shfmt: apt-get install shfmt, brew install shfmt, or go install mvdan.cc/sh/v3/cmd/shfmt@latest.",
 	};
 
+	const UnixFileMode AnyExecute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+
 	/// <summary>
-	/// The full path of tool on path (this process's PATH when null). Fails the test, naming the tool and how to install it,
+	/// The full path of tool on path (this process's PATH when null): the first file of that name with an execute bit set, as the
+	/// shell finds it, so a file that can't be run doesn't shadow the tool behind it. Fails the test, naming the tool and how to install it,
 	/// when it isn't there.
 	/// </summary>
 	public static string Require(string tool, string? path = null)
@@ -23,7 +26,7 @@ internal static class RequiredTools
 			if (folder.Length == 0)
 				continue;
 			var candidate = System.IO.Path.Combine(folder, tool);
-			if (File.Exists(candidate))
+			if (File.Exists(candidate) && (File.GetUnixFileMode(candidate) & AnyExecute) != 0)
 				return System.IO.Path.GetFullPath(candidate);
 		}
 		var hint = HowToInstall.GetValueOrDefault(tool, $"Install {tool} and put it on PATH.");
