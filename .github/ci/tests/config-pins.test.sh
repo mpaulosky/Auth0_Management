@@ -153,9 +153,9 @@ pin_email() { unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.
 # fails loudly with "readonly function". That is all they enforce (#123). A line placed before them, or one that works
 # around the functions instead of redefining them, can still turn the email pin green: a FAILED=0 or a trap 'exit 0' EXIT;
 # a DEBUG trap that skips the email result; a redefined term_pins, which isn't readonly; git shadowed by a function, PATH
-# or hash, or pointed elsewhere by a GIT_* export or a changed ROOT; an alias of pin_email; a definition made readonly
-# above the original (with no set -e the script carries on with it); a shadowed builtin such as type, declare, grep or
-# command; or an edit to a pinned function's body. Nor can they guard against the PR that edits this file: its callers
+# or hash, or pointed elsewhere by a GIT_* export or a changed ROOT; an alias of result, unmatched or pin_email,
+# anywhere; a definition made readonly above the original (with no set -e the script carries on with it); a shadowed
+# builtin such as type, declare, grep or command; or an edit to a pinned function's body. Nor can they guard against the PR that edits this file: its callers
 # and CI run the PR's own copy. Arbitrary bash in this file can defeat any check in it; review is the control.
 readonly EMAIL_OUTSIDE_ALLOWLIST
 readonly -f pin_email
