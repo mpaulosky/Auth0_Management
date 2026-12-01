@@ -123,13 +123,17 @@ function copilotReviewsOf(...commits) {
 // { oid, findings: [bullet, ...] } is an off-diff review whose "Findings outside
 // the diff" section holds those bullets (as post_claude_review.cs writes them),
 // { oid, body } is a review with that body, and { oid, threads: n } raised n inline threads (comments.totalCount), which
-// makes the round dirty.
+// makes the round dirty. { oid, clean: true } is a clean review as post_claude_review.cs writes it (the marker, then
+// CLAUDE_CLEAN_HEADING), and { oid, clean: true, advisory: true } adds its advisory section.
 function claudeReviewsOf(...commits) {
   return {
     nodes: commits.map((commit, index) => {
-      const { oid, merge, marked, offDiff, at, threads, findings, body: given } = typeof commit === "string" ? { oid: commit } : commit;
+      const { oid, merge, marked, offDiff, at, threads, findings, clean, advisory, body: given } = typeof commit === "string" ? { oid: commit } : commit;
       const body = given !== undefined
         ? given
+        : clean
+          ? CLAUDE_MARKER + "\n" + CLAUDE_CLEAN_HEADING + "\n\n<details><summary><b>What changed in this PR</b></summary>\n\nLooked at the diff.\n\n</details>" +
+            (advisory ? "\n\n**Advisory (not blocking)**\n\n- A comment could say why." : "") + "\n\n<sub>Claude Review</sub>"
         : marked === false
           ? "Some other workflow's review."
           : findings
@@ -197,6 +201,8 @@ const COPILOT = "copilot-pull-request-reviewer";
 const ACTIONS = "github-actions";
 const CLAUDE_MARKER = "<!-- claude-review -->";
 const OFF_DIFF_MARKER = "<!-- claude-review:off-diff -->";
+// The headline of a Claude review with no findings (post_claude_review.cs's NoChangesRecommended), on the line after the marker.
+const CLAUDE_CLEAN_HEADING = "### 🟢 No changes recommended";
 // The comment PR Auto-Merge posts once a PR's review loop is exhausted
 // ends with this marker and the head it names.
 const EXHAUSTED_MARKER = "<!-- pr-automerge:review-loop-exhausted";
@@ -1452,15 +1458,21 @@ test("a sweep stops when reading Claude Review's runs hits a rate limit", async 
   assert.equal(thrown, claudeRunsError);
 });
 
-test("calls Claude in for the next head after fewer than MAX_CLAUDE_ROUNDS dirty rounds, whatever merges of main Claude reviewed", async () => {
-  // Three commits Claude reviewed, two of them merges of main, which are never rounds.
+test("calls Claude in for the next head after fewer than MAX_CLAUDE_ROUNDS dirty rounds, a merge of main Claude reviewed included", async () => {
+  // Two commits Claude reviewed, one of them a merge of main, which is never a round.
   const merges = [{ oid: "m1", merge: true, threads: 1 }, { oid: "m2", merge: true, threads: 1 }];
-  const pr = readyPr({ copilotReviews: DECLINED, claudeReviews: claudeReviewsOf(dirty("one"), ...merges) });
+  const pr = readyPr({ copilotReviews: DECLINED, claudeReviews: claudeReviewsOf(dirty("one"), merges[0]) });
   const { addedLabels, exhaustionPosts, logs } = await evaluate(pr);
 
   assert.deepEqual(addedLabels, [{ owner: OWNER, repo: "demo", issue_number: 7, labels: [CLAUDE_LABEL] }]);
   assert.deepEqual(exhaustionPosts, []);
   assert.ok(!logs.some((line) => line.includes("the owner decides")), logs.join("\n"));
+
+  // A third paid review, of the second merge, is no round but reaches Claude's review cap (#100).
+  const capped = await evaluate(readyPr({ copilotReviews: DECLINED, claudeReviews: claudeReviewsOf(dirty("one"), ...merges) }));
+  assert.deepEqual(capped.addedLabels, []);
+  assert.deepEqual(capped.exhaustionPosts, []);
+  assert.ok(capped.logs.some((line) => line.startsWith("notice: PR #7: Claude's review cap is reached")), capped.logs.join("\n"));
 });
 
 test("doesn't put review:claude back after a person took it off, but does after the cap removal", async () => {
@@ -2252,12 +2264,17 @@ test("exhausts the loop on Claude's dirty reviews of earlier commits once Copilo
   assert.equal(merges.length, 1);
 });
 
-test("doesn't exhaust the loop on Claude's clean reviews of earlier commits", async () => {
-  const pr = readyPr({ ...claudeOnly(), claudeReviews: claudeRounds("c c c"), comments: commentsOf(askedBy(ACTIONS, 31)) });
+test("doesn't exhaust the loop on Claude's clean reviews of earlier commits; the third reaches its cap, which holds the merge (#100)", async () => {
+  const pr = readyPr({ ...claudeOnly(), claudeReviews: claudeRounds("c c"), comments: commentsOf(askedBy(ACTIONS, 31)) });
   const { merges, exhaustionPosts } = await evaluate(pr);
 
   assert.deepEqual(merges, []);
   assert.deepEqual(exhaustionPosts, []);
+
+  const third = await evaluate(readyPr({ ...claudeOnly(), claudeReviews: claudeRounds("c c c"), comments: commentsOf(askedBy(ACTIONS, 31)) }));
+  assert.deepEqual(third.exhaustionPosts, []);
+  assert.deepEqual(third.merges, []);
+  assert.deepEqual(third.removedLabels.map((params) => params.name), [CLAUDE_LABEL]);
 });
 
 test("doesn't count Claude's reviews of earlier commits while Copilot's request is pending and they carry no quota note", async () => {
@@ -2560,9 +2577,16 @@ test("takes review:claude off once Claude's last MAX_CLAUDE_ROUNDS rounds were d
 
   assert.deepEqual(exhausted.removedLabels, [{ owner: OWNER, repo: "demo", issue_number: 7, name: CLAUDE_LABEL }]);
   assert.ok(exhausted.logs.some((line) => line.includes("removed review:claude")), exhausted.logs.join("\n"));
-  // Three commits Claude reviewed, one of them a merge of main: two rounds.
-  const withMerge = readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeRounds("d n d"), labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE() });
-  assert.deepEqual((await evaluate(withMerge, label)).removedLabels, []);
+  // Three commits Claude reviewed, one of them a merge of main: two rounds, so not exhausted, but three paid reviews,
+  // so Claude's review cap takes the label off (#100), with no exhaustion comment and no merge.
+  const withMerge = await evaluate(readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeRounds("d n d"), labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE() }), label);
+  assert.deepEqual(withMerge.removedLabels.map((params) => params.name), [CLAUDE_LABEL]);
+  assert.ok(withMerge.logs.some((line) => line.includes("Claude's review cap reached")), withMerge.logs.join("\n"));
+  assert.deepEqual(withMerge.exhaustionPosts, []);
+  assert.deepEqual(withMerge.merges, []);
+  // Two of them: neither.
+  const two = readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeRounds("d n"), labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE() });
+  assert.deepEqual((await evaluate(two, label)).removedLabels, []);
 });
 
 test("takes review:claude off at an exhausted loop of Copilot's rounds alone", async () => {
@@ -2857,11 +2881,15 @@ test("a reviewed merge of main is no round: the loop ends the same with and with
     ["d d d", "d m d m d", true]
   ]) {
     const claude = (pattern) => readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeRounds(pattern), labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE() });
-    const plain = outcomeOf(await evaluate(claude(without)));
-    const merged = outcomeOf(await evaluate(claude(withMerge)));
+    // What merges and what is documented ignore the merge; Claude's review of it is paid, though, and counts
+    // toward Claude's review cap (#100), which takes the label off at the third review.
+    const { removed: plainRemoved, ...plain } = outcomeOf(await evaluate(claude(without)));
+    const { removed, ...merged } = outcomeOf(await evaluate(claude(withMerge)));
 
     assert.deepEqual(merged, plain, `${without} against ${withMerge}`);
-    assert.deepEqual(merged, { merged: exhausted ? 1 : 0, documented: exhausted ? 1 : 0, removed: exhausted ? 1 : 0, added: 0 }, withMerge);
+    assert.deepEqual(merged, { merged: exhausted ? 1 : 0, documented: exhausted ? 1 : 0, added: 0 }, withMerge);
+    assert.equal(plainRemoved, exhausted || reviewCount(without) >= 3 ? 1 : 0, without);
+    assert.equal(removed, exhausted || reviewCount(withMerge) >= 3 ? 1 : 0, withMerge);
   }
 });
 
@@ -2874,7 +2902,8 @@ test("PR Auto-Merge's own update-branch merge, once reviewed, covers the head an
   assert.equal(copilot.merges.length, 1);
   assert.deepEqual(copilot.exhaustionPosts, []);
 
-  // The same, reviewed by Claude: it is no third round, so the label stays on.
+  // The same, reviewed by Claude: it is no third round, so the loop isn't exhausted and the PR merges on that review.
+  // It is Claude's third paid review, though, so its review cap takes the label off (#100).
   const claudePr = readyPr(head({
     copilotReviews: copilotReviewsOf(),
     claudeReviews: claudeReviewsOf(dirty("one"), dirty("two"), update),
@@ -2883,7 +2912,7 @@ test("PR Auto-Merge's own update-branch merge, once reviewed, covers the head an
   const claude = await evaluate(claudePr);
   assert.equal(claude.merges.length, 1);
   assert.deepEqual(claude.exhaustionPosts, []);
-  assert.deepEqual(claude.removedLabels, []);
+  assert.deepEqual(claude.removedLabels.map((params) => params.name), [CLAUDE_LABEL]);
 
   // Three dirty rounds under it: exhausted with or without it.
   const third = await evaluate(readyPr(head({ copilotReviews: copilotReviewsOf(dirty("one"), dirty("two"), dirty("three"), update) })));
@@ -2919,14 +2948,19 @@ test("exhausts Copilot's loop after MAX_CLAUDE_ROUNDS dirty rounds in a row, and
   }
 });
 
-test("exhausts Claude's loop the same way, taking review:claude off only then", async () => {
+// The number of Claude's paid reviews in a roundEntries pattern: every token, merges of main included (#100).
+const reviewCount = (pattern) => pattern.split(/\s+/).filter(Boolean).length;
+
+test("exhausts Claude's loop the same way, and takes review:claude off then or at its review cap, which merges nothing", async () => {
   for (const [pattern, exhausted, why] of LOOP_CASES) {
+    // #100: the label also comes off at Claude's third paid review in the loop, but only exhaustion merges the PR.
+    const removed = exhausted || reviewCount(pattern) >= 3;
     const pr = readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeRounds(pattern), labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE() });
     const result = await evaluate(pr);
 
     assert.equal(result.exhaustionPosts.length, exhausted ? 1 : 0, `${pattern}: ${why}`);
     assert.equal(result.merges.length, exhausted ? 1 : 0, `${pattern}: ${why}`);
-    assert.deepEqual(result.removedLabels.map((params) => params.name), exhausted ? [CLAUDE_LABEL] : [], `${pattern}: ${why}`);
+    assert.deepEqual(result.removedLabels.map((params) => params.name), removed ? [CLAUDE_LABEL] : [], `${pattern}: ${why}`);
   }
 });
 
@@ -2987,11 +3021,12 @@ test("counts a Claude review of an earlier commit as a round once Copilot is gon
 
 // Criterion 4: a new non-merge head nobody reviewed gets review:claude while the loop isn't exhausted.
 // #371's shape: a real commit reviewed with threads, two merges of main PR
-// Auto-Merge made, then a fix commit as the head; Copilot has no budget.
+// Auto-Merge made, then a fix commit as the head; Copilot has no budget. Claude reviewed the real commit and the first
+// merge: two paid reviews, under its review cap (#100); a review of the second merge too would reach it.
 function stalledPr(overrides = {}) {
   return readyPr({
     copilotReviews: copilotReviewsOf({ oid: "real", note: true }, { oid: "um1", merge: true, note: true }, { oid: "um2", merge: true, note: true }, { oid: HEAD, note: true }),
-    claudeReviews: claudeReviewsOf(dirty("real"), { oid: "um1", merge: true }, { oid: "um2", merge: true }),
+    claudeReviews: claudeReviewsOf(dirty("real"), { oid: "um1", merge: true }),
     ...overrides
   });
 }
@@ -3011,25 +3046,33 @@ test("queues the fix commit for review after a real commit with threads and two 
   assert.ok(!logs.some((line) => line.includes("the owner decides")), logs.join("\n"));
 });
 
-test("queues the fix commit whether Claude reviewed the merges of main or not", async () => {
-  for (const claudeReviews of [claudeReviewsOf(dirty("real")), claudeReviewsOf(dirty("real"), { oid: "um1", merge: true }), claudeReviewsOf(dirty("real"), { oid: "um1", merge: true }, { oid: "um2", merge: true, threads: 1 })]) {
+test("queues the fix commit whether Claude reviewed a merge of main or not, but not once its third paid review reached the cap", async () => {
+  for (const claudeReviews of [claudeReviewsOf(dirty("real")), claudeReviewsOf(dirty("real"), { oid: "um1", merge: true })]) {
     const { addedLabels } = await evaluate(stalledPr({ claudeReviews }), LABEL_REMOVED_BY_WORKFLOW);
 
     assert.deepEqual(addedLabels, LABEL_FOR_CLAUDE);
   }
+  // #100: the review of the second merge is Claude's third paid review in the loop.
+  const third = claudeReviewsOf(dirty("real"), { oid: "um1", merge: true }, { oid: "um2", merge: true, threads: 1 });
+  const capped = await evaluate(stalledPr({ claudeReviews: third }), LABEL_REMOVED_BY_WORKFLOW);
+  assert.deepEqual(capped.addedLabels, []);
+  assert.deepEqual(capped.merges, []);
+  assert.ok(capped.logs.some((line) => line.startsWith("notice: PR #7: Claude's review cap is reached")), capped.logs.join("\n"));
 });
 
-test("queues a new head after dirty, dirty, clean, dirty, and not after dirty ×3", async () => {
+test("queues a new head after dirty, clean, and not after dirty ×3 or Claude's third review (#100)", async () => {
   const headNoted = (pattern) => readyPr({
     copilotReviews: copilotReviewsOf(...roundEntries(pattern), { oid: HEAD, note: true }),
     claudeReviews: claudeRounds(pattern),
     quotaNotes: true
   });
-  const notExhausted = await evaluate(headNoted("d d c d"), LABEL_REMOVED_BY_WORKFLOW);
+  const notExhausted = await evaluate(headNoted("d c"), LABEL_REMOVED_BY_WORKFLOW);
   assert.deepEqual(notExhausted.addedLabels, LABEL_FOR_CLAUDE);
 
-  const exhausted = await evaluate(headNoted("d d d"), LABEL_REMOVED_BY_WORKFLOW);
-  assert.deepEqual(exhausted.addedLabels, []);
+  for (const pattern of ["d d d", "d c d", "d d c d"]) {
+    const exhausted = await evaluate(headNoted(pattern), LABEL_REMOVED_BY_WORKFLOW);
+    assert.deepEqual(exhausted.addedLabels, [], pattern);
+  }
 });
 
 test("doesn't queue the fix commit when review:claude is already on, or when a person took it off", async () => {
@@ -5714,4 +5757,353 @@ test("says in the workflow header that review:claude is ignored while Copilot ca
   assert.match(header, /not reviewed|wasn't reviewed|was not reviewed/i);
   assert.match(header, /write access/i);
   assert.ok(!/Exhaustion doesn't hold the merge, and neither do the threads\s+#?\s*still open then/.test(header.replace(/\n#\s*/g, " ")), "the old rule that no thread holds is gone");
+});
+
+// ── #100: review:claude comes off at Claude's review cap, or at a clean review of the head ──
+// The owner's rule (decision 605f825c): the label comes off once Claude Review has posted MAX_CLAUDE_ROUNDS reviews in
+// the review loop (each paid review counts: a re-review of one commit, a review of a merge commit), and as soon as
+// Claude's latest review of the head is clean: no thread, no finding outside the diff, and the clean headline
+// post_claude_review.cs writes only then. An advisory doesn't make a review dirty. The cap only takes the label off
+// and stops calling Claude in: every merge hold stays (decision f053cc75), and a head after it waits for a person.
+// Only MAX_CLAUDE_ROUNDS dirty rounds in a row exhaust the loop, as before.
+
+const CAP_LOG = "Claude's review cap reached (3 reviews in this review loop) on PR #7: removed review:claude";
+const CAP_NOTICE = "notice: PR #7: Claude's review cap is reached (3 reviews in this review loop)";
+const claudeLoop = (pattern, overrides = {}) =>
+  readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeRounds(pattern), labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE(), ...overrides });
+
+test("takes review:claude off at Claude's third review in the loop, clean or dirty, and holds an unreviewed head for a person", async () => {
+  for (const pattern of ["c c c", "d c d", "c d c", "d d c", "c c c c"]) {
+    const result = await evaluate(claudeLoop(pattern));
+
+    assert.deepEqual(result.removedLabels.map((params) => params.name), [CLAUDE_LABEL], pattern);
+    assert.ok(result.logs.some((line) => line.includes(CAP_LOG)), `${pattern}: ${result.logs.join("\n")}`);
+    assert.ok(result.logs.some((line) => line.startsWith(CAP_NOTICE) && line.includes("write access") && line.includes("merge it by hand")),
+      `${pattern}: ${result.logs.join("\n")}`);
+    assert.deepEqual(result.exhaustionPosts, [], pattern);
+    assert.deepEqual(result.merges, [], pattern);
+    assert.deepEqual(result.addedLabels, [], pattern);
+  }
+});
+
+test("the cap holds the merge on Claude's dirty third review of the head: its open thread, or its findings outside the diff", async () => {
+  const changes = CLAUDE_MARKER + "\n### 🟡 Changes recommended\n\nA bug.";
+  const thread = readyPr({
+    copilotReviews: copilotReviewsOf(),
+    claudeReviews: claudeReviewsOf({ oid: "r1" }, { oid: "r2" }, { oid: HEAD, threads: 1, body: changes }),
+    reviewThreads: threadsBy({ login: ACTIONS, review: "claude-3", reviewBody: CLAUDE_MARKER }),
+    labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE()
+  });
+  const offDiff = readyPr({
+    copilotReviews: copilotReviewsOf(),
+    claudeReviews: claudeReviewsOf({ oid: "r1" }, { oid: "r2" }, { oid: HEAD, findings: ["- `src/x.py:9`: A finding"] }),
+    labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE()
+  });
+  for (const [why, pr] of [["thread", thread], ["off-diff", offDiff]]) {
+    const result = await evaluate(pr);
+
+    assert.deepEqual(result.removedLabels.map((params) => params.name), [CLAUDE_LABEL], why);
+    assert.deepEqual(result.merges, [], why);
+    assert.deepEqual(result.exhaustionPosts, [], why);
+  }
+});
+
+test("a clean third review of the head takes the label off and merges on the normal path, with no exhaustion comment", async () => {
+  const pr = readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeReviewsOf(dirty("r1"), dirty("r2"), { oid: HEAD, clean: true }),
+    labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE() });
+  const result = await evaluate(pr);
+
+  assert.deepEqual(result.removedLabels.map((params) => params.name), [CLAUDE_LABEL]);
+  assert.equal(result.merges.length, 1);
+  assert.deepEqual(result.exhaustionPosts, []);
+});
+
+test("the cap counts every paid Claude review: a re-review of one commit, and reviews of merge commits", async () => {
+  const reReview = readyPr({
+    copilotReviews: copilotReviewsOf(),
+    claudeReviews: claudeReviewsOf({ oid: "r1", threads: 1 }, { oid: "r2", threads: 1 }, { oid: "r2", threads: 1 }),
+    labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE()
+  });
+  // #55's shape: reviews of a merge, a merge, a fix, a merge and a fix.
+  const pr55 = readyPr({
+    copilotReviews: copilotReviewsOf(),
+    claudeReviews: claudeReviewsOf({ oid: "m1", merge: true, threads: 1 }, { oid: "m2", merge: true, threads: 1 }, { oid: "r3" },
+      { oid: "m4", merge: true, threads: 1 }, { oid: "r5" }),
+    labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE()
+  });
+  for (const [why, pr] of [["re-review", reReview], ["#55", pr55], ["c m c", claudeLoop("c m c")]]) {
+    const result = await evaluate(pr);
+
+    assert.deepEqual(result.removedLabels.map((params) => params.name), [CLAUDE_LABEL], why);
+    assert.ok(result.logs.some((line) => line.includes("Claude's review cap reached")), `${why}: ${result.logs.join("\n")}`);
+    assert.deepEqual(result.addedLabels, [], why);
+  }
+});
+
+test("leaves review:claude on below Claude's third review, and Copilot's rounds don't count toward it", async () => {
+  for (const pattern of ["c", "c c", "d c", "c m", "d n"]) {
+    const result = await evaluate(claudeLoop(pattern));
+
+    assert.deepEqual(result.removedLabels, [], pattern);
+    assert.deepEqual(result.exhaustionPosts, [], pattern);
+    assert.deepEqual(result.merges, [], pattern);
+  }
+  // Three rounds, but only the last is Claude's.
+  const mixed = readyPr({
+    copilotReviews: copilotRounds("c c"),
+    claudeReviews: claudeReviewsOf({ oid: "r3", at: "2026-01-02T00:02:00Z" }),
+    labels: labelled(CLAUDE_LABEL),
+    ...COPILOT_GONE()
+  });
+  const result = await evaluate(mixed);
+  assert.deepEqual(result.removedLabels, []);
+  assert.deepEqual(result.exhaustionPosts, []);
+});
+
+test("calls Claude in for no later head once it has reviewed three times in the loop, and for the next one before that", async () => {
+  const three = await evaluate(readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeRounds("c c c"), ...COPILOT_GONE() }));
+  assert.deepEqual(three.addedLabels, []);
+  assert.deepEqual(three.exhaustionPosts, []);
+  assert.deepEqual(three.merges, []);
+  assert.ok(three.logs.some((line) => line.startsWith(CAP_NOTICE)), three.logs.join("\n"));
+
+  const two = await evaluate(readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeRounds("c c"), ...COPILOT_GONE() }));
+  assert.deepEqual(two.addedLabels.map((params) => params.labels), [[CLAUDE_LABEL]]);
+  assert.ok(!two.logs.some((line) => line.includes("review cap")), two.logs.join("\n"));
+});
+
+test("the owner's add after Claude's third review restarts the count: review:claude stays on, with no cap and no comment", async () => {
+  for (const comments of [documented(), commentsOf(askedBy(ACTIONS, 3600))]) {
+    const result = await evaluate(claudeLoop("c c c", { comments }), [labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT)]);
+
+    assert.deepEqual(result.removedLabels, []);
+    // A capped loop has no exhaustion to document.
+    assert.deepEqual(result.exhaustionPosts, []);
+    assert.deepEqual(result.merges, []);
+    assert.ok(!result.logs.some((line) => line.includes("review cap")), result.logs.join("\n"));
+    assert.ok(result.logs.some((line) => line.includes("no Copilot or Claude review of " + HEAD)), result.logs.join("\n"));
+  }
+  // Three more reviews after the add reach the cap again, counted in the new loop.
+  const again = claudeReviewsOf(...roundEntries("c c c"), { oid: "r4", at: "2026-01-02T03:00:00Z" }, { oid: "r5", at: "2026-01-02T03:01:00Z" },
+    { oid: "r6", at: "2026-01-02T03:02:00Z" });
+  const capped = await evaluate(claudeLoop("", { claudeReviews: again, comments: documented() }), [labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT)]);
+  assert.deepEqual(capped.removedLabels.map((params) => params.name), [CLAUDE_LABEL], capped.logs.join("\n"));
+  assert.ok(capped.logs.some((line) => line.includes(CAP_LOG)), capped.logs.join("\n"));
+});
+
+test("the exhaustion comment names what ended the loop and doesn't say what took review:claude off", async () => {
+  for (const pr of [exhaustedClaude(), readyPr({ copilotReviews: exhaustedCopilot() })]) {
+    const body = exhaustionBody(await evaluate(pr));
+
+    assert.ok(body.includes("The review loop ended at: 3 dirty rounds in a row."), body);
+    assert.ok(!body.includes("took it off"), body);
+  }
+});
+
+test("takes review:claude off as soon as Claude's review of the head comes back clean, with an advisory or not, and merges", async () => {
+  for (const reviews of [[{ oid: HEAD, clean: true }], [{ oid: HEAD, clean: true, advisory: true }], [dirty("one"), { oid: HEAD, clean: true }]]) {
+    const result = await evaluate(readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeReviewsOf(...reviews), labels: labelled(CLAUDE_LABEL) }));
+    const why = JSON.stringify(reviews);
+
+    assert.deepEqual(result.removedLabels.map((params) => params.name), [CLAUDE_LABEL], why);
+    assert.ok(result.logs.some((line) => line.includes(`Claude's review of ${HEAD} came back clean on PR #7: removed review:claude`)), `${why}: ${result.logs.join("\n")}`);
+    assert.deepEqual(result.exhaustionPosts, [], why);
+    assert.equal(result.merges.length, 1, why);
+  }
+});
+
+test("leaves review:claude on when Claude's latest review of the head isn't clean, or no review of the head is", async () => {
+  const changes = CLAUDE_MARKER + "\n### 🟡 Changes recommended\n\nA bug.";
+  for (const [why, reviews] of [
+    ["a thread", [{ oid: HEAD, body: changes, threads: 1 }]],
+    ["the clean headline, but a thread", [{ oid: HEAD, clean: true, threads: 1 }]],
+    ["findings outside the diff", [{ oid: HEAD, findings: ["- `src/x.py:9`: A finding"] }]],
+    ["no clean headline: post_claude_review.cs writes it whenever Claude found nothing", [HEAD]],
+    ["the headline without the marker: not Claude Review's", [{ oid: HEAD, body: CLAUDE_CLEAN_HEADING }]],
+    ["an earlier commit's clean review", [{ oid: "one", clean: true }]],
+    ["a clean review of the head, then one with a thread", [{ oid: HEAD, clean: true }, { oid: HEAD, body: changes, threads: 1 }]],
+    // The headline counts only on the line after the marker.
+    ["the clean headline further down, under Changes recommended", [{ oid: HEAD, body: changes + "\n\n" + CLAUDE_CLEAN_HEADING + "\n" }]],
+    ["findings outside the diff quoting the clean headline", [{ oid: HEAD, findings: ["- `src/x.py:9`: " + CLAUDE_CLEAN_HEADING] }]]
+  ]) {
+    // Copilot is gone, so the label isn't taken off for Copilot's sake when the head has no quota note.
+    const pr = readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeReviewsOf(...reviews), labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE() });
+    const result = await evaluate(pr);
+
+    assert.deepEqual(result.removedLabels, [], why);
+    assert.ok(!result.logs.some((line) => line.includes("came back clean")), `${why}: ${result.logs.join("\n")}`);
+  }
+});
+
+test("a clean review of the head from before the owner's restart leaves the new loop's review:claude on; one after it doesn't", async () => {
+  const before = claudeReviewsOf(dirty("one"), dirty("two"), { oid: HEAD, clean: true, at: "2026-01-02T00:02:00Z" });
+  const kept = await evaluate(readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: before, labels: labelled(CLAUDE_LABEL), comments: documented() }),
+    [labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT)]);
+  assert.deepEqual(kept.removedLabels, [], kept.logs.join("\n"));
+
+  const after = claudeReviewsOf(dirty("one"), dirty("two"), { oid: "three", clean: true, at: "2026-01-02T00:02:00Z" }, { oid: HEAD, clean: true, at: "2026-01-02T03:00:00Z" });
+  const removed = await evaluate(readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: after, labels: labelled(CLAUDE_LABEL), comments: documented() }),
+    [labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT)]);
+  assert.deepEqual(removed.removedLabels.map((params) => params.name), [CLAUDE_LABEL], removed.logs.join("\n"));
+  assert.ok(removed.logs.some((line) => line.includes("came back clean")), removed.logs.join("\n"));
+});
+
+test("a clean review of the head leaves review:claude on when the label events can't be read, since a restart can't be ruled out", async () => {
+  // Three paid reviews, so the loop's state is read; the clean one of the head may predate an owner's restart nobody can see.
+  const reviews = claudeReviewsOf(dirty("one"), dirty("two"), { oid: HEAD, clean: true, at: "2026-01-02T00:02:00Z" });
+  const pr = readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: reviews, labels: labelled(CLAUDE_LABEL), comments: documented() });
+  const result = await evaluate(pr, [labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT)], { eventsError: Object.assign(new Error("Server Error"), { status: 500 }) });
+
+  assert.deepEqual(result.removedLabels, [], result.logs.join("\n"));
+  assert.ok(!result.logs.some((line) => line.includes("came back clean")), result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.startsWith("warning: ") && line.includes("label events")), result.logs.join("\n"));
+});
+
+test("an add after Claude's third paid review restarts the loop even when the dirty run reaches three only after the add", async () => {
+  // m m d: the third paid review (the cap's) is r3 at 00:02. The owner adds the label at 02:00, and two dirty rounds follow,
+  // so the dirty run r3 r4 r5 reaches three at 03:01, after the add. The cap's review comes first, so the add is the restart.
+  const reviews = claudeReviewsOf(...roundEntries("m m d"), dirty("r4", { at: "2026-01-02T03:00:00Z" }), dirty("r5", { at: "2026-01-02T03:01:00Z" }));
+  const result = await evaluate(claudeLoop("", { claudeReviews: reviews }), [labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT)]);
+
+  // The new loop starts at the add: r4 and r5 are two dirty rounds and two paid reviews, short of exhaustion and of the cap.
+  assert.deepEqual(result.removedLabels, [], result.logs.join("\n"));
+  assert.deepEqual(result.exhaustionPosts, []);
+  assert.deepEqual(result.merges, []);
+  assert.ok(!result.logs.some((line) => line.includes("review cap") || line.includes("Review loop exhausted")), result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes("no Copilot or Claude review of " + HEAD)), result.logs.join("\n"));
+});
+
+test("says in the workflow header that review:claude comes off at Claude's review cap and at a clean review of the head", () => {
+  const lines = workflowLines();
+  const header = lines.slice(0, lines.findIndex((line) => line.startsWith('"on":'))).join("\n").replace(/\n#\s*/g, " ");
+
+  assert.match(header, /MAX_CLAUDE_ROUNDS reviews in this review loop/);
+  assert.match(header, /The cap releases no merge hold/);
+  assert.match(header, /comes back clean[^.]*takes review:claude off/);
+  // The cap doesn't exhaust the loop: an unreviewed head after it waits for a person.
+  assert.doesNotMatch(header, /cap[^.]*(merges|exhausts)/i);
+  assert.doesNotMatch(header, /the rule that took it off|which of the two rules/);
+});
+
+// ── A writer's re-add after a clean review, and merge-commit reviews in a restarted loop (PR #122's Copilot review) ──
+// Below the cap, a writer who adds review:claude back after a clean review took it off asks for a re-review of that
+// commit: the add restarts the loop, so the old clean review doesn't take the new label off and the old paid reviews
+// stop counting. PR Auto-Merge's own add is only ever for a head no review covers, so it never looks like one.
+const CLEAN_REMOVED_AT = "2026-01-02T00:30:00Z";
+const cleanThenReAdded = (login = OWNER) => [
+  labelEventAt("unlabeled", CLAUDE_LABEL, CLEAN_REMOVED_AT, ACTIONS),
+  labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT, login)
+];
+const reAddPr = (reviews) =>
+  readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeReviewsOf(...reviews), labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE() });
+
+test("a writer's re-add after a clean review of the head isn't taken off by that old review", async () => {
+  const result = await evaluate(reAddPr([dirty("one"), { oid: HEAD, clean: true }]), cleanThenReAdded());
+
+  assert.deepEqual(result.removedLabels, [], result.logs.join("\n"));
+  assert.ok(!result.logs.some((line) => line.includes("came back clean")), result.logs.join("\n"));
+});
+
+test("the re-review a writer's re-add asked for starts a new count: the paid reviews before the add don't reach the cap", async () => {
+  const result = await evaluate(reAddPr([dirty("one"), { oid: HEAD, clean: true }, dirty(HEAD, { at: "2026-01-02T03:00:00Z" })]), cleanThenReAdded());
+
+  assert.deepEqual(result.removedLabels, [], result.logs.join("\n"));
+  assert.ok(!result.logs.some((line) => line.includes("review cap")), result.logs.join("\n"));
+});
+
+test("a clean re-review after a writer's re-add takes the label off again and merges", async () => {
+  const result = await evaluate(reAddPr([dirty("one"), { oid: HEAD, clean: true }, { oid: HEAD, clean: true, at: "2026-01-02T03:00:00Z" }]), cleanThenReAdded());
+
+  assert.deepEqual(result.removedLabels.map((params) => params.name), [CLAUDE_LABEL], result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes("came back clean")), result.logs.join("\n"));
+  assert.equal(result.merges.length, 1);
+});
+
+test("an add for a new head after a clean review is no restart: PR Auto-Merge's own add doesn't reset Claude's review cap", async () => {
+  // c c, then the label is added for a new head, which Claude reviews: the third paid review reaches the cap.
+  const cleanTwice = [{ oid: "r1", clean: true }, { oid: "r2", clean: true }];
+  const result = await evaluate(reAddPr([...cleanTwice, { oid: HEAD, at: "2026-01-02T03:00:00Z" }]), cleanThenReAdded());
+  assert.deepEqual(result.removedLabels.map((params) => params.name), [CLAUDE_LABEL], result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes(CAP_LOG)), result.logs.join("\n"));
+
+  // Before Claude reviews the new head, the label stays on for it, in the old loop: its next review is the third.
+  const pending = await evaluate(reAddPr(cleanTwice), cleanThenReAdded());
+  assert.deepEqual(pending.removedLabels, [], pending.logs.join("\n"));
+});
+
+test("a writer's remove and re-add after a dirty review is no restart: the paid reviews still reach the cap", async () => {
+  // c d, then the owner takes review:claude off and puts it back: the review before the add raised threads, so the add
+  // asks for no re-review of a clean commit. Claude's next review of the head is the third paid one in the same loop.
+  const events = [labelEventAt("unlabeled", CLAUDE_LABEL, CLEAN_REMOVED_AT, OWNER), labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT, OWNER)];
+  const result = await evaluate(reAddPr([{ oid: HEAD, clean: true }, dirty(HEAD), dirty(HEAD, { at: "2026-01-02T03:00:00Z" })]), events);
+
+  assert.deepEqual(result.removedLabels.map((params) => params.name), [CLAUDE_LABEL], result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes(CAP_LOG)), result.logs.join("\n"));
+});
+
+test("a re-add by a login without write access after a clean review is no restart: the old clean review takes the label off", async () => {
+  const result = await evaluate(reAddPr([dirty("one"), { oid: HEAD, clean: true }]), cleanThenReAdded("colleague"), { permissions: { colleague: "read" } });
+
+  assert.deepEqual(result.removedLabels.map((params) => params.name), [CLAUDE_LABEL], result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes("came back clean")), result.logs.join("\n"));
+});
+
+test("a clean review of the head below the cap keeps review:claude and holds the merge when the label events can't be read", async () => {
+  // The label's read fails first, then the merge's: each fails closed on its own.
+  for (const eventsErrorAt of [1, 2]) {
+    const result = await evaluate(reAddPr([{ oid: HEAD, clean: true }]), cleanThenReAdded(),
+      { eventsError: Object.assign(new Error("Server Error"), { status: 500 }), eventsErrorAt });
+
+    if (eventsErrorAt === 1) {
+      assert.deepEqual(result.removedLabels, [], result.logs.join("\n"));
+    } else {
+      assert.deepEqual(result.merges, [], result.logs.join("\n"));
+      assert.ok(result.logs.some((line) => line.includes("its review loop's state couldn't be read")), result.logs.join("\n"));
+    }
+    assert.ok(result.logs.some((line) => line.startsWith("warning: ") && line.includes("label events")), result.logs.join("\n"));
+  }
+});
+
+test("a clean review of a merge head after a writer's restart doesn't undo the restart: its removal isn't the add's", async () => {
+  // c c c caps the loop; the owner restarts it; Claude reviews a merge of main cleanly and PR Auto-Merge takes the
+  // label off; the next head is in the new loop, with one paid review, so Claude is called in for it.
+  const reviews = claudeReviewsOf(...roundEntries("c c c"), { oid: "m4", merge: true, clean: true, at: "2026-01-02T03:00:00Z" });
+  const result = await evaluate(claudeLoop("", { claudeReviews: reviews, labels: labelled() }),
+    [labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT), labelEventAt("unlabeled", CLAUDE_LABEL, "2026-01-02T03:05:00Z", ACTIONS)]);
+
+  assert.ok(!result.logs.some((line) => line.includes("review cap")), result.logs.join("\n"));
+  assert.deepEqual(result.addedLabels.map((params) => params.labels), [[CLAUDE_LABEL]], result.logs.join("\n"));
+});
+
+
+test("a commit re-reviewed cleanly after a writer's restart is a clean round of the new loop: its dirty review before the restart doesn't carry over", async () => {
+  // d d d exhausts the old loop (documented); the owner restarts it; Claude reviews "three" again, cleanly, then four
+  // and five dirty: c d d is capped, not exhausted, so every merge hold stays. An unreviewed head waits for a person,
+  // and a reviewed one with Claude's open thread waits on the thread.
+  const newLoop = (last) => [
+    ...oldRounds(), { oid: "three", clean: true, at: "2026-01-02T03:00:00Z" }, newRound("four", 1), newRound(last, 2)
+  ];
+  const unreviewed = readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeReviewsOf(...newLoop("five")), comments: documented() });
+  const held = await evaluate(unreviewed, readded());
+  assert.deepEqual(held.merges, [], held.logs.join("\n"));
+  assert.deepEqual(held.exhaustionPosts, [], held.logs.join("\n"));
+  assert.ok(held.logs.some((line) => line.includes(CAP_NOTICE)), held.logs.join("\n"));
+
+  const threaded = readyPr({
+    copilotReviews: copilotReviewsOf(), claudeReviews: claudeReviewsOf(...newLoop(HEAD)), comments: documented(),
+    reviewThreads: threadsBy({ login: ACTIONS, review: "claude-6", reviewBody: CLAUDE_MARKER })
+  });
+  const onThread = await evaluate(threaded, readded());
+  assert.deepEqual(onThread.merges, [], onThread.logs.join("\n"));
+  assert.deepEqual(onThread.exhaustionPosts, [], onThread.logs.join("\n"));
+});
+
+test("an undocumented exhausted loop is still documented at a restart when the new loop re-reviews its last commit", async () => {
+  // d d d with no comment; the owner restarts; Claude reviews "three" again, cleanly. The old loop's rounds are its
+  // own reviews, so "three" is still its third dirty round: its comment is posted, and the unreviewed head waits.
+  const reviews = claudeReviewsOf(...oldRounds(), { oid: "three", clean: true, at: "2026-01-02T03:00:00Z" });
+  const result = await evaluate(readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: reviews, ...COPILOT_GONE() }), readded());
+
+  assert.equal(result.exhaustionPosts.length, 1, result.logs.join("\n"));
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
 });
