@@ -44,6 +44,30 @@ public sealed partial class CheckGhRepoTests
 		Assert.Equal(expected, GhRepoChecker.Kind(path));
 	}
 
+	// Python 3.12's Path.suffix (CI's python3 ran check_gh_repo.py): the name from its last dot, only when that dot is neither its first
+	// character nor its last. So a trailing dot is no suffix (3.14 gives "."), and "..sh" ends in .sh (3.14 gives "").
+	public static TheoryData<string, bool, string?> KindASuffixIsReadAsPython312DoesCases => new()
+	{
+		{ "x.", true, "shell" },
+		{ "x.", false, null },
+		{ "y..", true, "shell" },
+		{ "..sh", false, "shell" },
+		{ "..md", false, "markdown" },
+		{ "..py", true, null },
+		{ ".sh", false, null },
+		{ ".sh", true, "shell" },
+		{ "...", true, "shell" },
+	};
+
+	[Theory]
+	[MemberData(nameof(KindASuffixIsReadAsPython312DoesCases))]
+	public void Kind_ASuffix_IsReadAsPython312Does(string name, bool extensionlessIsShell, string? expected)
+	{
+		var path = Write(Path.Join(tmp, name), "x\n");
+
+		Assert.Equal(expected, GhRepoChecker.Kind(path, extensionlessIsShell));
+	}
+
 	[Fact]
 	public void Kind_AnExtensionlessFile_IsToldByItsShebang()
 	{

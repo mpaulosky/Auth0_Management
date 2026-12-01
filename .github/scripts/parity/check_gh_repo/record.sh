@@ -15,7 +15,8 @@
 #                    OSError's [Errno n] text in parentheses matched as any text, since .NET words it otherwise
 #   expected.calls   empty: the checker runs no gh
 #
-# It needs python3 and shfmt v3.14 or a later v3 on PATH; it says which versions it recorded with.
+# It needs python3 3.12 (the version CI ran check_gh_repo.py with: 3.14 reads a suffix otherwise, see case 205) and shfmt v3.14 or a
+# later v3 on PATH; it says which versions it recorded with.
 set -euo pipefail
 
 checker="${1:?usage: record.sh <check_gh_repo.py> [case...]}"

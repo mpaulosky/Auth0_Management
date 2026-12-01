@@ -271,8 +271,9 @@ jobs:
             exit 1
           fi
           # Built in $tmp, where the base's global.json is the only MSBuild input beside the script: no file of the PR's tree takes part.
+          # NUGET_PACKAGES too: the workflow's points into the PR's checkout, so the build restores into a package folder of its own.
           if ! (cd "$tmp" && DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_NOLOGO=1 \
-            MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 \
+            MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 NUGET_PACKAGES="$tmp/nuget" \
             dotnet build check_gh_repo.cs -o "$tmp/out" -p:UseSharedCompilation=false < /dev/null > "$tmp/build.log" 2>&1); then
             cat "$tmp/build.log"
             echo "::error::${BASE_REF}'s .github/scripts/check_gh_repo.cs at ${BASE_SHA} didn't build, so its rules can't be checked."
@@ -385,14 +386,22 @@ jobs:
         run: python -m ruff check --isolated --no-cache --select F,B --target-version py312 -- .github/scripts
 
       # Interim, until #6 removes this job: once every suite is ported to xUnit (#5 ported the last), pytest collects
-      # nothing and exits 5, which passes here and nowhere else. Any other failure still fails the step.
+      # nothing and exits 5. That passes only while .github/scripts/tests holds no test file, by the glob the pre-push
+      # hook's 78-pytest.sh skips on: with one there, pytest stopped finding it, and the step fails. Any other failure
+      # still fails the step.
       - name: Run pytest
         run: |
           status=0
           python -m pytest .github/scripts/tests || status=$?
           if [[ $status -eq 5 ]]; then
-            echo "No Python tests are left in .github/scripts/tests: they're all ported to xUnit."
-            exit 0
+            shopt -s nullglob
+            suites=(.github/scripts/tests/test_*.py .github/scripts/tests/*_test.py)
+            shopt -u nullglob
+            if [[ ${#suites[@]} -eq 0 ]]; then
+              echo "No Python tests are left in .github/scripts/tests: they're all ported to xUnit."
+              exit 0
+            fi
+            echo "::error::pytest collected nothing, but .github/scripts/tests holds ${suites[*]}."
           fi
           exit "$status"
 

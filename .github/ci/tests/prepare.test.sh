@@ -238,6 +238,27 @@ FAIL_DOWNLOAD=""
 expect_status "a failed shfmt download fails the setup" 1
 expect_output "a failed shfmt download is named" "downloading shfmt v3.14.1 failed"
 
+# prepare.sh names the shfmt jobs by hand, so the list is pinned to the repo: each test project under tests/ (its test_name is its
+# folder's, as discover_tests.cs gives it) gets shfmt exactly when a C# file of its own names check_gh_repo, the checker that runs it.
+repo_root="$(cd "$(dirname "$SCRIPT")/../.." && pwd)"
+projects=0
+for project in "$repo_root"/tests/*/; do
+  project="${project%/}"
+  compgen -G "$project/*.csproj" > /dev/null || continue
+  name="${project##*/}"
+  projects=$((projects + 1))
+  if grep -rlq --include='*.cs' --exclude-dir=bin --exclude-dir=obj check_gh_repo "$project"; then want=yes; else want=no; fi
+  new_repo
+  run "$REPO/stubs:$SYSBIN" test "$name"
+  if grep -q '^curl' "$LOG"; then got=yes; else got=no; fi
+  if [[ "$got" == "$want" ]]; then
+    pass "test $name gets shfmt only if it runs check_gh_repo ($want)"
+  else
+    fail "test $name gets shfmt only if it runs check_gh_repo" "it runs check_gh_repo: $want; prepare.sh installs shfmt: $got"
+  fi
+done
+if ((projects > 0)); then pass "the repo's test projects were found"; else fail "the repo's test projects were found" "none under $repo_root/tests"; fi
+
 echo
 echo "prepare.sh: $PASSED passed, $FAILED failed"
 [[ $FAILED -eq 0 ]]

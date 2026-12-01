@@ -2218,14 +2218,15 @@ namespace Baseline.GhRepo
 
 		public static string Join(string folder, string name) => Normalize(folder + "/" + name);
 
-		// Path.suffix: the last part's extension, from its last dot, its leading dots aside.
+		// Path.suffix as Python 3.12 reads it (the python3 CI ran check_gh_repo.py with): the last part from its last dot, but only when
+		// that dot is neither the part's first character nor its last. So "x." and ".sh" have no suffix and "..sh" has .sh; 3.14 differs
+		// on both ("." and "").
 		public static string Suffix(string path)
 		{
 			var name = Normalize(path);
 			name = name[(name.LastIndexOf('/') + 1)..];
-			var bare = name.TrimStart('.');
-			var dot = bare.LastIndexOf('.');
-			return dot >= 0 ? bare[dot..] : "";
+			var dot = name.LastIndexOf('.');
+			return dot > 0 && dot < name.Length - 1 ? name[dot..] : "";
 		}
 
 		public static bool IsSymlink(string path)

@@ -131,6 +131,17 @@ public sealed partial class GhRepoJobTests
 	}
 
 	[Fact]
+	public void GhRepoJob_CheckerBuild_TakesNoPackagesFromTheWorkspace()
+	{
+		// The workflow's NUGET_PACKAGES is under github.workspace, the PR's checkout: the base's checker is built with a package folder of its
+		// own under $tmp, so nothing the PR's tree holds feeds its restore.
+		var text = RunText(TheJob());
+
+		Assert.Matches(new Regex(@"\(cd ""?\$\{?tmp\}?""? && [^()]*?\bNUGET_PACKAGES=""?\$\{?tmp\}?/[^\s""]+""?\s[^()]*?dotnet build ""?check_gh_repo\.cs",
+			RegexOptions.Singleline), text);
+	}
+
+	[Fact]
 	public void GhRepoJob_Permissions_HoldNoSecretsAndNoWrite()
 	{
 		var job = TheJob();
