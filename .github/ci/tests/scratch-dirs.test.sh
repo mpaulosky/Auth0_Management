@@ -203,8 +203,8 @@ report "scratch-dirs.test.sh lists itself" ${problems[@]+"${problems[@]}"}
 # directory at the top level (a column-0 NAME="$(mktemp -d)") must be in SUITES or in EXEMPT, and each EXEMPT entry must still be
 # such a suite, so an exemption can't go stale.
 EXEMPT=(
-  # Each is guarded, but prints its own message rather than MESSAGE and ENTER, and is Template-owned (ADR 0016), so it's out
-  # of #105's scope; listed in SUITES, each would fail only the message checks.
+  # Each is guarded, but prints its own message rather than MESSAGE and ENTER, and was left out of #105's scope; listed in
+  # SUITES, each would fail only the message checks.
   scripts/tests/cleanup.test.sh
   scripts/tests/lint-edited-file.test.sh
   scripts/tests/work-issue.test.sh

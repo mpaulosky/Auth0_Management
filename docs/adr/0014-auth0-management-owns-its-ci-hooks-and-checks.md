@@ -1,7 +1,8 @@
 # 0014. Auth0_Management owns its CI, hooks and checks; nothing is re-applied from a Template
 
-- **Status:** Accepted, amended by [ADR 0016](0016-fixes-to-template-owned-files-are-tracked-for-the-port.md) (fixes to Template-owned
-  files are tracked for the port, so "No Template issue is filed" no longer holds)
+- **Status:** Accepted. [ADR 0016](0016-fixes-to-template-owned-files-are-tracked-for-the-port.md) amended it and is superseded by
+  [ADR 0017](0017-fixes-made-here-are-not-ported-to-the-template.md), so this record holds as written: no Template issue is filed and
+  nothing is re-applied from the Template
 - **Date:** 2026-11-28
 - **Amends:** [ADR 0009](0009-the-local-gate-mirrors-ci-on-every-push.md) (how the local gate runs) and
   [ADR 0012](0012-squad-is-kept-alongside-the-baseline.md) (how the Baseline is kept)
