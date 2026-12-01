@@ -147,6 +147,10 @@ public partial class ResolvedThreadsTests
 		var ran = Run(Pages(Page(false, Thread([Comment("Finding."), Comment("Not an issue.", login: "copilot-pull-request-reviewer", kind: "Bot")]))));
 
 		Assert.Equal(0, ran.ExitCode);
+		// The thread stays, with Claude's finding; only Copilot's reply is left out.
+		Assert.Contains("- src/App.cs:12, raised by Claude Review, resolved by owner:", ran.Threads, StringComparison.Ordinal);
+		Assert.Contains("    Finding.", ran.Threads, StringComparison.Ordinal);
+		Assert.DoesNotContain("Reply from copilot-pull-request-reviewer", ran.Threads, StringComparison.Ordinal);
 		Assert.DoesNotContain("Not an issue.", ran.Threads, StringComparison.Ordinal);
 	}
 

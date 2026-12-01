@@ -12,7 +12,9 @@ The columns, tab-separated:
 5. Only where the port or a later change altered the case: a note saying how. A row without one has four columns.
 
 A case that was dropped has `DROPPED` in the class column and its reason in the method column. A case a later change removed is
-dropped the same way, its reason naming the change and its note the xUnit case it was. A renamed case's row names the new method.
+dropped the same way, its reason naming the change and its note the xUnit case it was. A renamed case's row names the new method,
+and a replaced one's names the case that covers it now, with a note. The map is a record: only `ClaudeOnly_ThePytestMap_NamesOnlyCasesThatExist`
+reads it, and it skips the `DROPPED` rows.
 
 | Map | Area | Issue |
 | --- | --- | --- |

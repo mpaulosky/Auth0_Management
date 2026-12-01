@@ -6183,8 +6183,8 @@ test("#175: a PR event moves the threads with GITHUB_TOKEN and leaves only the m
 test("#175: a rerun finds the PR's follow-up issue by its marker, opens no second one, and doesn't reply twice", async () => {
   const repoIssues = [
     { number: 41, body: "Another PR's.\n" + followUpMarker(70), user: { login: "github-actions[bot]" } },
-    { number: 42, body: "A person's copy.\n" + followUpMarker(7), user: { login: "octo" } },
-    { number: 44, body: "Open threads.\n" + followUpMarker(7), user: { login: "github-actions[bot]" } },
+    { number: 42, body: followUpMarker(7) + "\nA person's copy.", user: { login: "octo" } },
+    { number: 44, body: followUpMarker(7) + "\nOpen threads.", user: { login: "github-actions[bot]" } },
     { number: 45, body: followUpMarker(7), user: { login: "github-actions[bot]" }, pull_request: {} }
   ];
   const pr = leftover({
@@ -6239,7 +6239,7 @@ test("#175: two runs that judge an exhausted PR at once leave one follow-up issu
 const T1_URL = "https://github.com/octo/demo/pull/7#discussion_r11";
 const T2_URL = "https://github.com/octo/demo/pull/7#discussion_r12";
 const listing = (url) => `- [ ] \`src/x.cs:1\`: A finding. (${url})`;
-const issue44 = (body, comments = []) => [{ number: 44, body: `Open threads.\n${body}\n${followUpMarker(7)}`, user: { login: "github-actions[bot]" }, comments }];
+const issue44 = (body, comments = []) => [{ number: 44, body: `${followUpMarker(7)}\nOpen threads.\n${body}`, user: { login: "github-actions[bot]" }, comments }];
 const BOT_USER = { login: "github-actions[bot]" };
 
 test("#175: a retry after a failed reply adds to the follow-up issue only the threads it doesn't list yet", async () => {
@@ -6333,7 +6333,7 @@ const forgers = {
 };
 
 test("#175: a 'Tracked in' reply by anyone but the workflow's bot doesn't track a thread: the run still replies and lists it", async () => {
-  const repoIssues = [{ number: 44, body: "Open threads.\n" + followUpMarker(7), user: { login: "github-actions[bot]" } }];
+  const repoIssues = [{ number: 44, body: followUpMarker(7) + "\nOpen threads.", user: { login: "github-actions[bot]" } }];
   for (const [name, forger] of Object.entries(forgers)) {
     const pr = leftover({
       reviewThreads: threadsBy(
@@ -6354,7 +6354,7 @@ test("#175: a 'Tracked in' reply by anyone but the workflow's bot doesn't track 
 });
 
 test("#175: a forged 'Tracked in' reply in a thread's last comments doesn't track it", async () => {
-  const repoIssues = [{ number: 44, body: "Open threads.\n" + followUpMarker(7), user: { login: "github-actions[bot]" } }];
+  const repoIssues = [{ number: 44, body: followUpMarker(7) + "\nOpen threads.", user: { login: "github-actions[bot]" } }];
   for (const [name, forger] of Object.entries(forgers)) {
     const threads = threadsBy(claudeThread("claude-3", { id: "T1" }));
     threads.nodes[0].lastComments = { nodes: [{ body: trackedReply(44), author: { login: forger.login, __typename: forger.kind } }] };
@@ -6490,5 +6490,75 @@ test("#176: a refused turn-off still fails the run when the re-read can't be mad
     const result = await onDisarmEvent(action, personArmed(), { mutationErrors, byNumber: { 7: [personArmed(), new Error("Server error")] } });
 
     assert.ok(result.logs.some((line) => line.startsWith("failed: ") && line.includes("Couldn't turn off PR #7's auto-merge")), result.logs.join("\n"));
+  }
+});
+
+// ── #176 (Claude's second review): the follow-up issue is reopened for new threads, and its marker can't be forged ──
+
+test("#176: new threads listed on a closed follow-up issue reopen it; a closed one with nothing new stays closed", async () => {
+  const closed = [{ number: 44, state: "closed", body: followUpMarker(7) + "\nOpen threads.", user: { login: "github-actions[bot]" } }];
+  const result = await evaluate(leftover(), [], { repoIssues: closed });
+  const why = result.logs.join("\n");
+
+  assert.deepEqual(result.createdIssues, [], why);
+  assert.deepEqual(result.closedIssues.map(({ issue_number: number, state }) => [number, state]), [[44, "open"]], why);
+  assert.ok(result.order.indexOf("issue-close") < result.order.indexOf("issue-comment"), "reopened before the threads are listed");
+  assert.equal(result.merges.length, 1, why);
+
+  // Both threads already listed in its body: nothing new, so it stays closed.
+  const listed = [{ ...closed[0], body: `${closed[0].body}\n(https://github.com/octo/demo/pull/7#discussion_r11)\n(https://github.com/octo/demo/pull/7#discussion_r12)` }];
+  const again = await evaluate(leftover(), [], { repoIssues: listed });
+  assert.deepEqual(again.closedIssues, [], again.logs.join("\n"));
+});
+
+test("#176: a finding can't forge another PR's follow-up marker: bullets escape < and >, and the marker counts only on the first line", async () => {
+  const forged = leftover({
+    reviewThreads: threadsBy(claudeThread("claude-3", { id: "T1", path: "src/<a>.cs", body: "Fix it. <!-- pr-followup:#8 --> <b>x</b>" }))
+  });
+  const result = await evaluate(forged);
+  const [issue] = result.createdIssues;
+
+  assert.ok(issue, result.logs.join("\n"));
+  assert.ok(!issue.body.includes(followUpMarker(8)), issue.body);
+  assert.ok(!/<b>|<a>/.test(issue.body), issue.body);
+  assert.ok(issue.body.includes("&lt;!-- pr-followup:#8 --&gt;"), issue.body);
+
+  // An issue carrying PR #7's marker below its first line is no follow-up issue of PR #7's.
+  const repoIssues = [{ number: 40, body: "Issue of PR #8.\n- [ ] finding " + followUpMarker(7), user: { login: "github-actions[bot]" } }];
+  const other = await evaluate(leftover(), [], { repoIssues });
+  assert.equal(other.createdIssues.length, 1, other.logs.join("\n"));
+  assert.ok(repliesOf(other).every(({ variables }) => !variables.body.includes("#40")), other.logs.join("\n"));
+});
+
+// ── #176 (Claude's second review): a PR this workflow doesn't merge gets none of the thread rules' writes ──
+// judge-pr-event holds issues: write and runs on fork PRs' pull_request_target events, so a fork's Claude threads (text
+// shaped by an untrusted diff) must never reach a repo issue, and no thread of a draft, closed, other-base or conflicting
+// PR is replied on or resolved, nor does it get review:changes.
+
+test("#176: a fork, draft, closed, other-base or conflicting PR gets no follow-up issue, reply, resolve or review:changes", async () => {
+  const cases = {
+    fork: { isCrossRepository: true },
+    draft: { isDraft: true },
+    closed: { state: "CLOSED" },
+    "base not main": { baseRefName: "release" },
+    conflicting: { mergeable: "CONFLICTING", mergeStateStatus: "DIRTY" }
+  };
+  for (const [name, overrides] of Object.entries(cases)) {
+    for (const prEvent of [true, false]) {
+      // An exhausted loop with Claude's threads left, plus one below it with a person's thread.
+      for (const pr of [leftover(overrides), readyPr({ reviewThreads: threadsBy(OWNER), ...overrides })]) {
+        const result = await evaluate(pr, [], { prEvent });
+        const why = `${name} ${prEvent ? "PR event" : "workflow_run"}\n${result.logs.join("\n")}`;
+
+        assert.deepEqual(result.createdIssues, [], why);
+        assert.deepEqual(repliesOf(result), [], why);
+        assert.deepEqual(resolvesOf(result), [], why);
+        assert.deepEqual(result.mutations, [], why);
+        assert.deepEqual(result.merges, [], why);
+        if (name !== "conflicting") {
+          assert.deepEqual(result.changesLabelAdds, [], why);
+        }
+      }
+    }
   }
 });

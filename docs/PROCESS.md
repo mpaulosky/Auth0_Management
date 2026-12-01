@@ -107,6 +107,10 @@ post, word for word. Keep it current: after every follow-up commit, update it so
 - **PR Auto-Merge squash-merges** a same-repo PR once its checks pass, Claude Review has reviewed its latest commit and every
   thread is resolved. To a ready PR whose head no Claude review covers it adds `review:claude` itself, which starts that
   review; `review:claude` starts a review of the head whoever adds it. PR Auto-Merge never asks Copilot for a review.
+  GitHub's native auto-merge would merge on the required checks alone, so PR Auto-Merge turns off a person's auto-merge
+  and posts one notice per head, until a Claude review covers the head with no unresolved thread and no finding outside
+  the diff. It then merges the PR itself, so there's no need to arm auto-merge again. The release-notes and blog-backfill
+  docs PRs and Dependabot's PRs keep their auto-merge: by the owner's decision (5ba93c16) bot PRs need no Claude review.
   A round is a review of a commit of yours (a merge of `main` into the PR is never one), and it is dirty when it raised
   a thread or a finding outside the diff. Every new commit nobody reviewed gets a review, until three dirty rounds in a
   row exhaust the loop (a clean round starts the count over). Only that exhausts it.

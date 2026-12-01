@@ -737,14 +737,17 @@ jobs:
 
             // One bullet of a follow-up issue: where the thread is, its finding
             // (first 300 characters, on one line, with no @mention that pings
-            // anyone) and a link to it.
+            // anyone) and a link to it. Claude's text is shaped by the PR's
+            // content, so & < > are escaped as quoted() does: it opens no tag
+            // and forges no marker, such as another PR's follow-up marker (#176).
             function followUpBullet(thread) {
+              const escaped = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
               const opening = thread.comments?.nodes?.[0] ?? {};
               const place = thread.line ?? thread.originalLine;
-              const where = printable(thread.path ? (place ? `${thread.path}:${place}` : thread.path) : "thread");
+              const where = escaped(printable(thread.path ? (place ? `${thread.path}:${place}` : thread.path) : "thread"));
               let finding = (opening.body ?? "").replace(/\s+/g, " ").trim();
               if (finding.length > 300) finding = finding.slice(0, 300) + "…";
-              finding = finding.replace(/@/g, "@" + String.fromCharCode(0x200b));
+              finding = escaped(finding).replace(/@/g, "@" + String.fromCharCode(0x200b));
               return `- [ ] \`${where}\`: ${finding || "(no text)"} (${opening.url ?? "no link"})`;
             }
 
@@ -770,8 +773,14 @@ jobs:
                   ...(pr.createdAt ? { since: pr.createdAt } : {}),
                   per_page: 100
                 });
+                // The marker counts only as the body's first line, where the
+                // run writes it: a bullet below can't make an issue another
+                // PR's (#176). state: "all" finds a closed one too, so racing
+                // runs agree on the lowest; listMissing reopens a closed one it
+                // adds threads to.
                 return issues
-                  .filter((issue) => !issue.pull_request && issue.user?.login === "github-actions[bot]" && (issue.body ?? "").includes(marker))
+                  .filter((issue) => !issue.pull_request && issue.user?.login === "github-actions[bot]" &&
+                    (issue.body ?? "").split("\n")[0].trim() === marker)
                   .sort((a, b) => a.number - b.number);
               };
               // Lists on issue the threads it doesn't list yet (decision
@@ -796,6 +805,12 @@ jobs:
                 };
                 const fresh = untracked(issue.number).filter((thread) => !listed(thread));
                 if (fresh.length > 0) {
+                  // New threads on an issue a person closed (done with the
+                  // earlier ones) would go unseen: reopen it first (#176).
+                  if (issue.state === "closed") {
+                    await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: "open" });
+                    core.info(`PR #${pullNumber}: reopened its follow-up issue #${issue.number} for new threads.`);
+                  }
                   await github.rest.issues.createComment({
                     owner,
                     repo,
@@ -2218,14 +2233,6 @@ jobs:
               return true;
             }
 
-            // No Claude review covers the head, and Claude is the only AI
-            // reviewer (#175): add review:claude, on the header's terms, so a
-            // review starts without anyone acting. Called only for a head no
-            // review covers, while the review loop isn't exhausted (loop, from
-            // reviewLoopState).
-            // Never throws on a PR event, where a failure would be a failed
-            // check on the PR; a sweep stops on an error that holds for the
-            // whole run, as an update does.
             // What a fresh read of the PR shows that makes callInClaude's add
             // stale, or null when it still calls for Claude: the head moved,
             // the label is on, a review of the head is in, or the loop is
@@ -2243,6 +2250,14 @@ jobs:
               return null;
             }
 
+            // No Claude review covers the head, and Claude is the only AI
+            // reviewer (#175): add review:claude, on the header's terms, so a
+            // review starts without anyone acting. Called only for a head no
+            // review covers, while the review loop isn't exhausted (loop, from
+            // reviewLoopState).
+            // Never throws on a PR event, where a failure would be a failed
+            // check on the PR; a sweep stops on an error that holds for the
+            // whole run, as an update does.
             async function callInClaude(pullNumber, pr, loop) {
               // Claude Review skips Dependabot's PRs (its merge-from-main job's
               // condition), so the label would bring no review: a notice, as no
