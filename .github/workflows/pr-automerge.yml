@@ -101,7 +101,10 @@ name: PR Auto-Merge
 # newest word on the PR. It adds the label for every new non-merge head nobody
 # has reviewed, even if this run took it off earlier (at a clean review of an
 # earlier head), but never after a person did (the loop, not the label, bounds
-# the reviews). It adds it with RELEASE_PR_PAT,
+# the reviews). Just before the add it reads the PR again and makes it only if
+# that fresh read still calls for Claude: the PAT's add is the owner's, which
+# restarts an exhausted loop, so a run on a stale read must not make it after
+# another run saw the loop exhausted (#176). It adds it with RELEASE_PR_PAT,
 # since a label added with GITHUB_TOKEN starts no workflow, so the PAT needs
 # Pull requests (or Issues) write. Claude Review reviews every push while the
 # label is on, so a fix for its findings is reviewed in turn, until a review
@@ -158,8 +161,10 @@ name: PR Auto-Merge
 # head once its required checks pass), and on merge-when-ready's runs, and
 # posts one notice per head, marked <!-- pr-automerge:auto-merge-off -->.
 # judge-pr-event, with contents: read, makes none: it judges such a PR as
-# one not armed. A refused turn-off fails the run, so it shows red and the
-# next run tries again. The PR is then judged as any other and
+# one not armed. A refused turn-off fails the run only when a fresh read shows
+# auto-merge still on (or can't be made), so it shows red and the next run
+# tries again; a refusal of a turn-off another run already made is harmless
+# and fails nothing (#176). The PR is then judged as any other and
 # merges here once a review covers its head (#175). The docs PRs release.yml
 # and backfill-blog-posts.yml arm (their branch, every commit but a merge
 # github-actions[bot]'s) and Dependabot's stay armed: the owner leaves those
@@ -2221,6 +2226,23 @@ jobs:
             // Never throws on a PR event, where a failure would be a failed
             // check on the PR; a sweep stops on an error that holds for the
             // whole run, as an update does.
+            // What a fresh read of the PR shows that makes callInClaude's add
+            // stale, or null when it still calls for Claude: the head moved,
+            // the label is on, a review of the head is in, or the loop is
+            // exhausted, capped, documented or unreadable. A failed read
+            // throws, so no add is made.
+            async function staleCallIn(pullNumber, pr) {
+              const fresh = await getPullRequestStatus(pullNumber);
+              if (!fresh || fresh.headRefOid !== pr.headRefOid) return "its head moved";
+              if (fresh.labels.nodes.some((label) => label.name === CLAUDE_LABEL)) return `${CLAUDE_LABEL} is on`;
+              if (reviewState(fresh).reviewedCommits.has(fresh.headRefOid)) return `a review of ${fresh.headRefOid}`;
+              const loop = await reviewLoopState(pullNumber, fresh);
+              if (loop.unreadable) return "a review loop whose state can't be read";
+              if (loop.exhausted || loop.markerNewest) return "its review loop exhausted";
+              if (loop.capped) return "Claude's review cap reached";
+              return null;
+            }
+
             async function callInClaude(pullNumber, pr, loop) {
               // Claude Review skips Dependabot's PRs (its merge-from-main job's
               // condition), so the label would bring no review: a notice, as no
@@ -2322,6 +2344,18 @@ jobs:
                     `PR #${pullNumber}: no Claude review covers ${head}, and @${remover || "unknown"} took ` +
                     `${CLAUDE_LABEL} off, so add it back or review and merge it by hand.`
                   );
+                  return;
+                }
+                // The PAT's add counts as the owner's, and an owner's add
+                // after the exhausting round restarts the loop. Several runs
+                // judge one PR at once, so pr may predate a round another run
+                // has since seen exhaust the loop: read the PR again and add
+                // only if the fresh read still calls for Claude (#176). The
+                // restart rule can't instead skip the PAT's adds: they are the
+                // owner's, and so is a real restart.
+                const stale = await staleCallIn(pullNumber, pr);
+                if (stale) {
+                  core.info(`Not adding ${CLAUDE_LABEL} to PR #${pullNumber}: a fresh read shows ${stale}.`);
                   return;
                 }
                 await patClient.rest.issues.addLabels({ owner, repo, issue_number: pullNumber, labels: [CLAUDE_LABEL] });
@@ -2448,8 +2482,23 @@ jobs:
                 if (sweeping && endsRun(error)) {
                   throw error;
                 }
-                // A refusal fails the run, so it shows red and the next run
-                // tries again.
+                // Another run may have turned it off first, and a refusal
+                // then is harmless: read the PR again, and fail the run (red,
+                // and the next run tries again) only while auto-merge is still
+                // on, or when that can't be read (#176). A failed check on a
+                // PR event's head would outlive a harmless refusal.
+                let stillOn = true;
+                try {
+                  stillOn = Boolean((await getPullRequestStatus(pullNumber))?.autoMergeRequest);
+                } catch (readError) {
+                  if (sweeping && endsRun(readError)) {
+                    throw readError;
+                  }
+                }
+                if (!stillOn) {
+                  core.info(`PR #${pullNumber}: the turn-off was refused (${error.message}), but auto-merge is off by now.`);
+                  return false;
+                }
                 core.setFailed(`Couldn't turn off PR #${pullNumber}'s auto-merge, though ${hold.log}: ${error.message}`);
                 return false;
               }

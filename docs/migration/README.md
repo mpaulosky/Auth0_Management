@@ -9,9 +9,10 @@ The columns, tab-separated:
 2. The xUnit class, with its namespace.
 3. The xUnit method.
 4. For a Theory, the row's arguments, comma-separated. Empty for a Fact.
-5. Only where the port changed the case's input: a note saying how. A row without one has four columns.
+5. Only where the port or a later change altered the case: a note saying how. A row without one has four columns.
 
-A case that was dropped has `DROPPED` in the class column and its reason in the method column.
+A case that was dropped has `DROPPED` in the class column and its reason in the method column. A case a later change removed is
+dropped the same way, its reason naming the change and its note the xUnit case it was. A renamed case's row names the new method.
 
 | Map | Area | Issue |
 | --- | --- | --- |

@@ -40,7 +40,12 @@ public partial class MergeCheckTests
 	[InlineData("id: check")]
 	public void ClaudeOnly_TheCheckoutAndTheMergeCheck_RunOnEveryEventTheJobTakes(string fragment)
 	{
-		var steps = MergeFromMainSteps.Split("\n      - name: ").Skip(1).Where(step => step.Contains(fragment, StringComparison.Ordinal)).ToList();
+		// Split at each step's start of line, so the first piece is whatever precedes the first step (comments, or nothing)
+		// and Skip(1) drops only that, never a step.
+		var steps = Regex.Split(MergeFromMainSteps, "^      - name: ", RegexOptions.Multiline)
+			.Skip(1)
+			.Where(step => step.Contains(fragment, StringComparison.Ordinal))
+			.ToList();
 
 		var step = Assert.Single(steps);
 		Assert.DoesNotMatch(new Regex("^        if:", RegexOptions.Multiline), step);
@@ -78,7 +83,8 @@ public partial class MergeCheckTests
 		var header = File.ReadAllText(Repo.Path(".github", "workflows", "pr-automerge.yml")).Split("\n\"on\":", 2)[0];
 		var prose = Regex.Replace(header, @"\n#\s*", " ");
 
-		Assert.Contains("A refused turn-off fails the run, so it shows red and the next run tries again", prose, StringComparison.Ordinal);
+		// #176: a refusal fails the run only when a fresh read shows auto-merge still on.
+		Assert.Contains("A refused turn-off fails the run only when a fresh read shows auto-merge still on", prose, StringComparison.Ordinal);
 		Assert.Contains("Bot PRs (release notes, blog backfill and Dependabot's) are exempt from Claude review by the owner's decision.", prose, StringComparison.Ordinal);
 		Assert.Contains("A bot docs PR is recognised by its branch name and commit authors only: the guard stops accidents, not someone with write access, who can already merge.", prose, StringComparison.Ordinal);
 		Assert.Contains("Fork PRs are outside this guard: they're never judged here, and only someone with write access can arm one.", prose, StringComparison.Ordinal);
@@ -176,6 +182,25 @@ public partial class MergeCheckTests
 	public void ClaudeOnly_TheReviewPrompt_DoesNotSayClaudeStandsInForCopilot()
 	{
 		Assert.DoesNotMatch(new Regex(@"stands in\s+(#\s+)?for Copilot", RegexOptions.IgnoreCase), Workflow);
+	}
+
+	// #176: the pytest map points at xUnit cases that exist. #175 removed the Copilot gate's cases (DROPPED rows) and renamed others.
+	[Fact]
+	public void ClaudeOnly_ThePytestMap_NamesOnlyCasesThatExist()
+	{
+		var rows = File.ReadAllLines(Repo.Path("docs", "migration", "pytest-map-claude-review.tsv"))
+			.Where(line => line.Length > 0)
+			.Select(line => line.Split('\t'))
+			.Where(columns => columns[1] != "DROPPED")
+			.ToList();
+
+		Assert.NotEmpty(rows);
+		var missing = rows
+			.Where(columns => typeof(MergeCheckTests).Assembly.GetType(columns[1])?.GetMethod(columns[2]) is null)
+			.Select(columns => $"{columns[1]}.{columns[2]}")
+			.Distinct()
+			.ToList();
+		Assert.Empty(missing);
 	}
 
 	[Fact]

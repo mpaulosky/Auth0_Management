@@ -3439,7 +3439,8 @@ const onDisarmEvent = (action, pr, options = {}, events = []) => evaluate(pr, ev
 // Nothing but the turn-off and its notice: no label, issue, update, merge, PAT call or judging (a second PR read).
 function onlyDisarmed(result, { failed = false } = {}) {
   const why = result.logs.join("\n");
-  assert.equal(result.queries.length, 1, why);
+  // A refused turn-off reads the PR again, to tell whether auto-merge is still on (#176).
+  assert.equal(result.queries.length, failed ? 2 : 1, why);
   assert.deepEqual(result.mutations.filter(({ name }) => name !== DISABLE_AUTO_MERGE.name), [], why);
   for (const writes of ["merges", "updates", "posted", "removedLabels", "addedLabels", "changesLabelAdds", "createdLabels", "createdIssues", "exhaustionPosts", "holdPosts", "issueComments"]) {
     assert.deepEqual(result[writes], [], `${writes}\n${why}`);
@@ -6407,4 +6408,87 @@ test("#175: both judging jobs may write issues (the follow-up issue and review:c
     assert.ok(jobLines(job).some((line) => /^ {6}issues: write$/.test(line)), job);
   }
   assert.doesNotMatch(scriptCode(), /convertPullRequestToDraft/);
+});
+
+// ── #176 (Claude's review of df6b2de): a stale run's add of review:claude restarts no exhausted loop ──
+// The PAT's actor is the owner, whose add of review:claude restarts an exhausted loop. A run holding a snapshot from
+// before Claude's last dirty round sees the loop short of exhaustion and the head unreviewed; if another run has
+// exhausted the loop since, its add would restart it with no person acting. So callInClaude reads the PR again just
+// before the add, and makes it only when the fresh read still calls for it.
+
+test("#176: a stale run reads the PR again before adding review:claude, and adds none once another run exhausted the loop", async () => {
+  // Two dirty rounds, the head unreviewed: then a third dirty round lands and the loop is exhausted.
+  const stale = readyPr({ claudeReviews: claudeRounds("d d") });
+  const fresh = readyPr({ claudeReviews: claudeRounds("d d d") });
+  const result = await evaluate([stale, stale, fresh]);
+  const why = result.logs.join("\n");
+
+  assert.deepEqual(result.addedLabels, [], why);
+  // Exhaustion is named, though three paid reviews reach the cap too.
+  assert.ok(result.logs.includes("Not adding review:claude to PR #7: a fresh read shows its review loop exhausted."), why);
+});
+
+test("#176: the re-read before the add skips it when the label is on by now, a review covers the head, the head moved, or the loop is capped", async () => {
+  // One dirty round, the head unreviewed, so a review of the head since leaves the loop short of the cap.
+  const stale = readyPr({ claudeReviews: claudeRounds("d") });
+  const cases = {
+    [`${CLAUDE_LABEL} is on`]: readyPr({ claudeReviews: claudeRounds("d"), labels: labelled(CLAUDE_LABEL) }),
+    [`a review of ${HEAD}`]: readyPr({ claudeReviews: claudeReviewsOf(...roundEntries("d"), { oid: HEAD, threads: 0, at: "2026-01-02T00:09:00Z" }) }),
+    "its head moved": readyPr({ claudeReviews: claudeRounds("d"), headRefOid: "moved" }),
+    // A clean round breaks the dirty run, so three paid reviews reach the cap with the loop not exhausted.
+    "Claude's review cap reached": readyPr({ claudeReviews: claudeRounds("d c d") })
+  };
+  for (const [reason, fresh] of Object.entries(cases)) {
+    const result = await evaluate([stale, stale, fresh]);
+    const why = `${reason}\n${result.logs.join("\n")}`;
+
+    assert.deepEqual(result.addedLabels, [], why);
+    assert.ok(result.logs.includes(`Not adding review:claude to PR #7: a fresh read shows ${reason}.`), why);
+  }
+});
+
+test("#176: a fresh read that still calls for Claude gets the add, and a failed re-read makes none", async () => {
+  const stale = readyPr({ claudeReviews: claudeRounds("d d") });
+  const same = await evaluate([stale, stale, stale]);
+  assert.deepEqual(same.addedLabels, LABEL_FOR_CLAUDE, same.logs.join("\n"));
+
+  const failed = await evaluate(stale, [], { byNumber: { 7: [stale, stale, new Error("Server error")] } });
+  assert.deepEqual(failed.addedLabels, [], failed.logs.join("\n"));
+  assert.ok(failed.logs.some((line) => line.startsWith("warning: ") && line.includes("review:claude")), failed.logs.join("\n"));
+});
+
+// ── #176 (Claude's review of df6b2de): a refusal to turn off auto-merge that's already off fails nothing ──
+// Two runs can both turn a person's auto-merge off; the second may be refused. On a refusal the run reads the PR again,
+// and fails only when auto-merge is still on: a red check on the head that outlives a harmless refusal would hold the
+// PR (it leaves it UNSTABLE).
+
+test("#176: a refused turn-off of auto-merge another run already turned off fails no run, in disarm-auto-merge, merge-when-ready or a sweep", async () => {
+  const mutationErrors = { [DISABLE_AUTO_MERGE.name]: new Error("Auto-merge is not enabled") };
+  const headRef = checksOn(HEAD, requiredCheck("Build Solution", { completedAt: "2026-01-01T00:00:00Z" }));
+  const armed = personArmed({ headRef });
+  const off = personArmed({ headRef, autoMergeRequest: null });
+  const runs = [
+    ...DISARM_ACTIONS.map((action) => [action, () => onDisarmEvent(action, [armed, off], { mutationErrors })]),
+    ["workflow_run", () => evaluate([armed, armed, off], [], { mutationErrors })],
+    ["sweep", () => evaluate([armed, armed, off], [], { push: true, mutationErrors })]
+  ];
+  for (const [name, go] of runs) {
+    const result = await go();
+    const why = `${name}\n${result.logs.join("\n")}`;
+
+    assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE], why);
+    assert.ok(!result.logs.some((line) => line.startsWith("failed: ")), why);
+    assert.ok(result.logs.some((line) => line.includes("auto-merge is off by now")), why);
+    assert.deepEqual(result.disarmPosts, [], why);
+    assert.deepEqual(result.merges, [], why);
+  }
+});
+
+test("#176: a refused turn-off still fails the run when the re-read can't be made", async () => {
+  const mutationErrors = { [DISABLE_AUTO_MERGE.name]: new Error("Resource not accessible by integration") };
+  for (const action of DISARM_ACTIONS) {
+    const result = await onDisarmEvent(action, personArmed(), { mutationErrors, byNumber: { 7: [personArmed(), new Error("Server error")] } });
+
+    assert.ok(result.logs.some((line) => line.startsWith("failed: ") && line.includes("Couldn't turn off PR #7's auto-merge")), result.logs.join("\n"));
+  }
 });
