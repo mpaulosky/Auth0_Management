@@ -103,6 +103,10 @@ pin_sandcastle() { unnamed Sandcastle "${SANDCASTLE_EXEMPT[@]}"; }
 # none of the records, so the capitalised word still fails in them.
 SANDCASTLE_LOWER_EXEMPT=(
   .github/scripts/tests/test_check_gh_repo.py # a .sandcastle/ path among its fixture files
+  # Its port (#5): the same fixture path, in the C# case, its parity case's source and its row in the map.
+  tests/Scripts.Tests.Unit/CheckGhRepo/CheckGhRepoTests.CheckRepo.cs
+  .github/scripts/parity/check_gh_repo/024-check-repo-only-walks-scripts-github-ci-and-skills/source
+  docs/migration/pytest-map-check-gh-repo.tsv
   # PR #11's post, which records its removal (sandcastle.yml and the label)
   docs/blogs/2026-11-29-pr-11-chore-standardize-on-the-repo-ci-baseline-template-phases-1-2-3-and-5.md
   # The hostile-markdown parity cases' recordings of a .sandcastle/ file (SANDCASTLE_DIR_EXEMPT below).
@@ -128,6 +132,9 @@ pin_re_apply() { unnamed re-Apply "${RE_APPLY_EXEMPT[@]}"; }
 SANDCASTLE_DIR_EXEMPT=(
   .github/ci/tests/config-pins.test.sh
   .github/scripts/tests/test_check_gh_repo.py
+  tests/Scripts.Tests.Unit/CheckGhRepo/CheckGhRepoTests.CheckRepo.cs
+  .github/scripts/parity/check_gh_repo/024-check-repo-only-walks-scripts-github-ci-and-skills/source
+  docs/migration/pytest-map-check-gh-repo.tsv
   .github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus/expected.tree/docs/blogs/2026-03-01-pr-2-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
   ".github/scripts/parity/backfill_blog_posts/11-the-hostile-markdown-corpus/gh/rest.repos_o_app_pulls_2_files%3Fper_page=100.json"
   .github/scripts/parity/release_post/08-the-hostile-markdown-corpus/expected.tree/docs/blogs/2026-03-01-pr-7-fix-n-code-k-i-amp-quoted-back-pipe-site-after.md
