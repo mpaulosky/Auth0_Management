@@ -231,9 +231,137 @@ public sealed class DiscoverTestsTests : IDisposable
 
 		var entry = Assert.Single(DiscoverTests.Discover(tmp, new StringWriter()).Entries);
 
-		Assert.Equal(new MatrixEntry("tests/Web.Tests.E2E/Web.Tests.E2E.csproj", "Web.Tests.E2E", "web-tests-e2e", true, true, true, "normal"), entry);
+		Assert.Equal(new MatrixEntry("tests/Web.Tests.E2E/Web.Tests.E2E.csproj", "Web.Tests.E2E", "web-tests-e2e", true, true, true, "normal", false), entry);
 		Assert.Equal("{\"include\": [{\"project_path\": \"tests/Web.Tests.E2E/Web.Tests.E2E.csproj\", \"test_name\": \"Web.Tests.E2E\", \"test_id\": \"web-tests-e2e\", " +
-				"\"build_before_test\": true, \"no_build\": true, \"requires_playwright\": true, \"verbosity\": \"normal\"}]}", DiscoverTests.Matrix([entry]));
+				"\"build_before_test\": true, \"no_build\": true, \"requires_playwright\": true, \"verbosity\": \"normal\", \"uses_test_env\": false}]}", DiscoverTests.Matrix([entry]));
+	}
+
+	// Issue #118: ci.yml loads the TEST_ENV secret only for a matrix entry whose uses_test_env is true. A project opts in with
+	// <UsesTestEnv>true</UsesTestEnv>, resolved as IsTestProject is; one that sets nothing gets no secret.
+	const string UsesTestEnv = "<UsesTestEnv>true</UsesTestEnv>";
+
+	static Dictionary<string, bool> UsesTestEnvByName(string root) =>
+			DiscoverTests.Discover(root, new StringWriter()).Entries.ToDictionary(entry => entry.TestName, entry => entry.UsesTestEnv);
+
+	[Fact]
+	public void UsesTestEnv_ProjectSettingNothing_IsFalse()
+	{
+		Project(tmp, "App.Tests", True);
+
+		Assert.Equal(new Dictionary<string, bool> { ["App.Tests"] = false }, UsesTestEnvByName(tmp));
+	}
+
+	[Fact]
+	public void UsesTestEnv_CsprojOptsIn_IsTrueForItOnly()
+	{
+		Project(tmp, "App.Tests", True + UsesTestEnv);
+		Project(tmp, "Other.Tests", True);
+
+		Assert.Equal(new Dictionary<string, bool> { ["App.Tests"] = true, ["Other.Tests"] = false }, UsesTestEnvByName(tmp));
+	}
+
+	[Fact]
+	public void UsesTestEnv_SetInDirectoryBuildPropsAndOverriddenInACsproj_ResolvesAsIsTestProjectDoes()
+	{
+		PropsFile(Path.Join(tmp, "tests"), True, When("$(MSBuildProjectName.EndsWith('.Tests'))", UsesTestEnv));
+		Project(tmp, "App.Tests");
+		Project(tmp, "Opted.Out.Tests", "<UsesTestEnv>false</UsesTestEnv>");
+		Project(tmp, "App.Smoke");
+
+		Assert.Equal(new Dictionary<string, bool> { ["App.Smoke"] = false, ["App.Tests"] = true, ["Opted.Out.Tests"] = false }, UsesTestEnvByName(tmp));
+	}
+
+	[Fact]
+	public void UsesTestEnv_ValueOtherThanTrueOrFalse_IsIgnored()
+	{
+		Project(tmp, "App.Tests", True + "<UsesTestEnv>yes</UsesTestEnv>");
+
+		Assert.False(UsesTestEnvByName(tmp)["App.Tests"]);
+	}
+
+	// IsTestProject fails open on a Condition this can't evaluate, but UsesTestEnv loads a secret, so it fails closed: the 'Or' below opts in
+	// neither project, and a warning names each project, the Condition and the file (#127, W1).
+	[Fact]
+	public void UsesTestEnv_ConditionItCannotEvaluate_CountsAsNotHoldingAndWarns()
+	{
+		const string Or = "'$(MSBuildProjectName)' == 'A.Tests' Or '$(MSBuildProjectName)' == 'Z.Tests'";
+		var tests = Path.Join(tmp, "tests");
+		PropsFile(tests, "", When("$(MSBuildProjectName.Contains('.Tests'))", True) + "\n  " + When(Or, UsesTestEnv));
+		Project(tmp, "A.Tests");
+		Project(tmp, "B.Tests");
+		var log = new StringWriter();
+
+		var uses = DiscoverTests.Discover(tmp, log).Entries.ToDictionary(entry => entry.TestName, entry => entry.UsesTestEnv);
+
+		Assert.Equal(new Dictionary<string, bool> { ["A.Tests"] = false, ["B.Tests"] = false }, uses);
+		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
+		foreach (var name in new[] { "A.Tests", "B.Tests" })
+			Assert.Contains($"::warning::{name}: can't evaluate Condition \"{Or}\" on UsesTestEnv in {props}; counting it as not holding\n", log.ToString());
+		Assert.DoesNotContain("::notice::", log.ToString());
+	}
+
+	// A property reference other than $(MSBuildProjectName) in a Condition's operand is one discovery can't resolve. Read as literal
+	// text, '$(MSBuildProjectName)' != '$(ExcludedProject)' holds for every project, the excluded one too, so on UsesTestEnv it counts as
+	// unevaluable: not holding, with a warning (#127, Copilot's thread on DiscoverTests.cs).
+	[Theory]
+	[InlineData("'$(MSBuildProjectName)' != '$(ExcludedProject)'")]
+	[InlineData("'$(MSBuildProjectName)' == '$(IncludedProject)'")]
+	[InlineData("!$(MSBuildProjectName.StartsWith('$(ExcludedPrefix)'))")]
+	[InlineData("$(MSBuildProjectName.Contains('$(IncludedPart)'))")]
+	public void UsesTestEnv_ConditionWithAnUnresolvedPropertyReference_CountsAsNotHoldingAndWarns(string condition)
+	{
+		var tests = Path.Join(tmp, "tests");
+		PropsFile(tests, True, When(condition, UsesTestEnv));
+		Project(tmp, "App.Tests");
+		var log = new StringWriter();
+
+		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
+
+		Assert.False(entry.UsesTestEnv);
+		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
+		Assert.Equal($"::warning::App.Tests: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting it as not holding\n",
+				log.ToString());
+	}
+
+	// IsTestProject keeps reading such a Condition literally, as it did before: '$(ExcludedProject)' is text no project name equals.
+	[Fact]
+	public void IsTestProject_ConditionWithAPropertyReference_IsStillReadLiterally()
+	{
+		PropsFile(Path.Join(tmp, "tests"), "", When("'$(MSBuildProjectName)' != '$(ExcludedProject)'", True));
+		Project(tmp, "App.Tests");
+		var log = new StringWriter();
+
+		Assert.Equal("App.Tests", Assert.Single(DiscoverTests.Discover(tmp, log).Entries).TestName);
+		Assert.Equal("", log.ToString());
+	}
+
+	// The owner's rule for #118: TEST_ENV goes only to the tests whose subject is the UI, and no other project gets it.
+	// Those are UI.Tests.Integration, which hosts the UI's Program, and UI.Tests.E2E, which starts the UI through the AppHost. Adding
+	// UsesTestEnv to any other project, or dropping it from one of these, fails here. Judged by project and variable names, never values.
+	// AppHost.Tests.Integration starts the AppHost and requests "/", but it tests the AppHost's wiring, so it doesn't opt in (owner
+	// decision 4bbec7f9). A follow-up moves that UI-facing test into UI.Tests.E2E.
+	[Fact]
+	public void Repo_TestProjectsUsingTestEnv_AreTheOnesWhoseSubjectIsTheUi()
+	{
+		var uses = UsesTestEnvByName(Repo.Root);
+
+		Assert.Equal(["UI.Tests.E2E", "UI.Tests.Integration"],
+				uses.Where(entry => entry.Value).Select(entry => entry.Key).Order(StringComparer.Ordinal));
+	}
+
+	// tests/Workflows.Tests (#3, PR #115) runs workflow steps, which can read the test host's environment through /proc/$PPID/environ, so
+	// it must never get TEST_ENV. Read with the repo's own Directory.Build.props files, and its csproj if it exists or one like #115's if not.
+	[Fact]
+	public void Repo_WorkflowsTests_DoesNotUseTestEnv()
+	{
+		File.Copy(Repo.Path("Directory.Build.props"), Path.Join(tmp, "Directory.Build.props"));
+		foreach (var props in Directory.GetFiles(Repo.Path("tests"), "Directory.Build.props", SearchOption.AllDirectories))
+			WriteFile(Path.Join(tmp, Path.GetRelativePath(Repo.Root, props)), File.ReadAllText(props));
+		var csproj = Repo.Path("tests", "Workflows.Tests", "Workflows.Tests.csproj");
+		WriteFile(Path.Join(tmp, "tests", "Workflows.Tests", "Workflows.Tests.csproj"),
+				File.Exists(csproj) ? File.ReadAllText(csproj) : "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    <PackageReference Include=\"xunit.v3.mtp-v2\" />\n  </ItemGroup>\n</Project>\n");
+
+		Assert.Equal(new Dictionary<string, bool> { ["Workflows.Tests"] = false }, UsesTestEnvByName(tmp));
 	}
 
 	[Fact]
@@ -351,10 +479,10 @@ public sealed class DiscoverTestsTests : IDisposable
 	public void Matrix_SpecialCharacters_EscapesWhatJsonDumpsEscapes()
 	{
 		// A name with a line break, which the parity suite can't hold (its line-ending check reads git's file list a line at a time).
-		var entry = new MatrixEntry("tests/a\nb\r\"\\\t\b\f\x01\x7f~é😀/x.csproj", "", "", false, false, false, "minimal");
+		var entry = new MatrixEntry("tests/a\nb\r\"\\\t\b\f\x01\x7f~é😀/x.csproj", "", "", false, false, false, "minimal", true);
 
 		Assert.Equal("{\"include\": [{\"project_path\": \"tests/a\\nb\\r\\\"\\\\\\t\\b\\f\\u0001\\u007f~\\u00e9\\ud83d\\ude00/x.csproj\", \"test_name\": \"\", \"test_id\": \"\", " +
-				"\"build_before_test\": false, \"no_build\": false, \"requires_playwright\": false, \"verbosity\": \"minimal\"}]}", DiscoverTests.Matrix([entry]));
+				"\"build_before_test\": false, \"no_build\": false, \"requires_playwright\": false, \"verbosity\": \"minimal\", \"uses_test_env\": true}]}", DiscoverTests.Matrix([entry]));
 		Assert.Equal("{\"include\": []}", DiscoverTests.Matrix([]));
 	}
 

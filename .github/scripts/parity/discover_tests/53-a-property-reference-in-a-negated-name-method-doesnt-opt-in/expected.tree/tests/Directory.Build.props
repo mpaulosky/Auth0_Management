@@ -1,0 +1,4 @@
+<Project>
+  <PropertyGroup Condition="$(MSBuildProjectName.Contains('.Tests'))"><IsTestProject>true</IsTestProject></PropertyGroup>
+  <PropertyGroup Condition="!$(MSBuildProjectName.StartsWith('$(ExcludedPrefix)'))"><UsesTestEnv>true</UsesTestEnv></PropertyGroup>
+</Project>
