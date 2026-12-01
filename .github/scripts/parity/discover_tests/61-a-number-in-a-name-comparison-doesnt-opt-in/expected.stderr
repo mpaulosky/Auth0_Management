@@ -1,0 +1,2 @@
+^::warning::1\.0: can't evaluate Condition "'\$\(MSBuildProjectName\)' != '1'" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting it as not holding$
+^::warning::App\.Tests: can't evaluate Condition "'\$\(MSBuildProjectName\)' != '1'" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting it as not holding$

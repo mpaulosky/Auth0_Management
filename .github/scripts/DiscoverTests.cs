@@ -67,6 +67,8 @@ static class DiscoverTests
 		return operand.AsSpan().IndexOfAny('$', '@', '%') >= 0;
 	}
 
+	internal static bool CultureMayDiffer(string name, string text, bool prefix, IReadOnlyCollection<CompareInfo> collations) => false;
+
 	// Whether element's Condition, if any, holds for project name. One this can't evaluate counts as holding for IsTestProject, logged as a
 	// notice, and as not holding for UsesTestEnv, logged as a warning. For UsesTestEnv, a Condition whose operand holds a '$', '@' or '%'
 	// can't be evaluated either.

@@ -349,6 +349,123 @@ public sealed class DiscoverTestsTests : IDisposable
 				log.ToString());
 	}
 
+	// Discovery compares ordinally, MSBuild doesn't always: StartsWith and EndsWith compare by the current culture, which skips a soft hyphen
+	// (U+00AD) or a zero-width joiner and weighs a combining accent, and == folds case ordinally, where discovery lowercases the way Python
+	// does (the Kelvin sign U+212A lowercases to 'k'). So on UsesTestEnv a Condition whose operand or project name holds any character
+	// outside printable ASCII counts as unevaluable: not holding, with a warning (#132, River's review).
+	[Theory]
+	[InlineData("!$(MSBuildProjectName.StartsWith('Excl­uded'))", "Excluded.Tests")]
+	[InlineData("!$(MSBuildProjectName.EndsWith('clu‍ded.Tests'))", "Excluded.Tests")]
+	[InlineData("$(MSBuildProjectName.Contains('é'))", "App.Tests")]
+	[InlineData("'$(MSBuildProjectName)' == 'Kelvin.Tests'", "Kelvin.Tests")]
+	[InlineData("'$(MSBuildProjectName)' != 'Excl­uded.Tests'", "Excluded.Tests")]
+	[InlineData("'$(MSBuildProjectName)' != 'Excluded.Tests\u007F'", "Excluded.Tests")]
+	[InlineData("'$(MSBuildProjectName)' == 'kelvin.tests'", "Kelvin.Tests")]
+	[InlineData("!$(MSBuildProjectName.StartsWith('Excluded'))", "Excl­uded.Tests")]
+	[InlineData("$(MSBuildProjectName.StartsWith('Excluded'))", "Excluded́.Tests")]
+	public void UsesTestEnv_ConditionWithANonAsciiOperandOrName_CountsAsNotHoldingAndWarns(string condition, string project)
+	{
+		var tests = Path.Join(tmp, "tests");
+		PropsFile(tests, True, When(condition, UsesTestEnv));
+		Project(tmp, project);
+		var log = new StringWriter();
+
+		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
+
+		Assert.False(entry.UsesTestEnv);
+		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
+		Assert.Equal($"::warning::{project}: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting it as not holding\n",
+				log.ToString());
+	}
+
+	// MSBuild's == and != compare two numbers as numbers ('1.0' == '1', '0x10' == '16', and NaN equals nothing) and two booleans as booleans
+	// ('On' == 'yes', 'true' == '!false'), where discovery compares text. So on UsesTestEnv a name comparison whose operand reads as a number
+	// or a boolean counts as unevaluable: not holding, with a warning (#132).
+	[Theory]
+	[InlineData("'$(MSBuildProjectName)' != '1'", "1.0")]
+	[InlineData("'$(MSBuildProjectName)' != '16'", "0x10")]
+	[InlineData("'$(MSBuildProjectName)' == 'NaN'", "NaN")]
+	[InlineData("'$(MSBuildProjectName)' != 'yes'", "On")]
+	[InlineData("'$(MSBuildProjectName)' != '!false'", "true")]
+	public void UsesTestEnv_NameComparisonWithANumberOrBooleanOperand_CountsAsNotHoldingAndWarns(string condition, string project)
+	{
+		var tests = Path.Join(tmp, "tests");
+		PropsFile(tests, True, When(condition, UsesTestEnv));
+		Project(tmp, project);
+		var log = new StringWriter();
+
+		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
+
+		Assert.False(entry.UsesTestEnv);
+		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
+		Assert.Equal($"::warning::{project}: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting it as not holding\n",
+				log.ToString());
+	}
+
+	// StartsWith and EndsWith compare by the culture MSBuild runs under, and some cultures read printable ASCII differently: Danish reads
+	// 'Aa' as one letter, so 'Aardvark.Tests' doesn't start with 'A' there, and Czech reads 'Ch' as one. On UsesTestEnv such a method counts
+	// as unevaluable when any culture's answer differs from the ordinal one (#132).
+	[Theory]
+	[InlineData("$(MSBuildProjectName.StartsWith('A'))", "Aardvark.Tests")]
+	[InlineData("$(MSBuildProjectName.StartsWith('C'))", "Chat.Tests")]
+	[InlineData("$(MSBuildProjectName.EndsWith('l'))", "Tests.Wall")]
+	public void UsesTestEnv_NameMethodSomeCultureReadsOtherwise_CountsAsNotHoldingAndWarns(string condition, string project)
+	{
+		var tests = Path.Join(tmp, "tests");
+		PropsFile(tests, True, When(condition, UsesTestEnv));
+		Project(tmp, project);
+		var log = new StringWriter();
+
+		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
+
+		Assert.False(entry.UsesTestEnv);
+		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
+		Assert.Equal($"::warning::{project}: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting it as not holding\n",
+				log.ToString());
+	}
+
+	// What every culture reads as the ordinal comparison does is still evaluated, with no warning, and so is an ASCII name compared with an
+	// ASCII operand that is neither a number nor a boolean, whatever its case.
+	[Theory]
+	[InlineData("$(MSBuildProjectName.StartsWith('A'))", "Bee.Tests", false)]
+	[InlineData("$(MSBuildProjectName.StartsWith('App'))", "App.Tests", true)]
+	[InlineData("$(MSBuildProjectName.EndsWith('.Tests'))", "App.Tests", true)]
+	[InlineData("'$(MSBuildProjectName)' == 'APP.tests'", "App.Tests", true)]
+	[InlineData("'$(MSBuildProjectName)' != 'App 1.Tests'", "App.Tests", true)]
+	public void UsesTestEnv_AsciiConditionEveryCultureAgreesOn_IsEvaluated(string condition, string project, bool expected)
+	{
+		PropsFile(Path.Join(tmp, "tests"), True, When(condition, UsesTestEnv));
+		Project(tmp, project);
+		var log = new StringWriter();
+
+		Assert.Equal(expected, Assert.Single(DiscoverTests.Discover(tmp, log).Entries).UsesTestEnv);
+		Assert.Equal("", log.ToString());
+	}
+
+	// With no culture but the ordinal one to ask (.NET's invariant globalization mode), whether a culture reads StartsWith or EndsWith otherwise
+	// is unknown, so it counts as one that might.
+	[Fact]
+	public void CultureMayDiffer_NoCulturesToAsk_IsTrue()
+	{
+		Assert.True(DiscoverTests.CultureMayDiffer("App.Tests", ".Tests", prefix: false, []));
+		Assert.True(DiscoverTests.CultureMayDiffer("App.Tests", "App", prefix: true, []));
+	}
+
+	// IsTestProject keeps reading a non-ASCII operand or name ordinally, as it did before.
+	[Theory]
+	[InlineData("!$(MSBuildProjectName.StartsWith('Excl­uded'))", "Excluded.Tests")]
+	[InlineData("'$(MSBuildProjectName)' != '1'", "1.0")]
+	[InlineData("$(MSBuildProjectName.StartsWith('A'))", "Aardvark.Tests")]
+	public void IsTestProject_ConditionCultureOrNumberSensitive_IsStillReadOrdinally(string condition, string project)
+	{
+		PropsFile(Path.Join(tmp, "tests"), "", When(condition, True));
+		Project(tmp, project);
+		var log = new StringWriter();
+
+		Assert.Equal(project, Assert.Single(DiscoverTests.Discover(tmp, log).Entries).TestName);
+		Assert.Equal("", log.ToString());
+	}
+
 	// IsTestProject keeps reading an escape or an item or metadata reference literally too: no project name equals that text.
 	[Theory]
 	[InlineData("'$(MSBuildProjectName)' != 'Excl%75ded'")]

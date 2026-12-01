@@ -1,0 +1,1 @@
+^::warning::Excl­uded\.Tests: can't evaluate Condition "!\$\(MSBuildProjectName\.StartsWith\('Excluded'\)\)" on UsesTestEnv in /.*/tests/Directory\.Build\.props; counting it as not holding$
