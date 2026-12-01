@@ -136,6 +136,14 @@ static class DiscoverTests
 			: CannotEvaluateExactly(condition, name) ? null
 			: ConditionHolds(condition, name);
 
+	// The value text holds as MSBuild reads a boolean: true or false in any ASCII case, compared as OrdinalIgnoreCase does, or null for any
+	// other text. MSBuild keeps the whitespace around a property's value, so ' true ' is neither.
+	static bool? ExactBoolean(string text) =>
+			!PrintableAscii(text) ? null
+			: string.Equals(text, "true", StringComparison.OrdinalIgnoreCase) ? true
+			: string.Equals(text, "false", StringComparison.OrdinalIgnoreCase) ? false
+			: null;
+
 	// A file's text as UTF-8, a byte that isn't UTF-8 read as U+FFFD, and with sig a leading byte order mark dropped (Python's utf-8-sig).
 	static string ReadText(string path, bool sig = false)
 	{
@@ -149,9 +157,11 @@ static class DiscoverTests
 	public static bool? DeclaredIsTestProject(string path, string name, TextWriter log) => Declared(path, name, "IsTestProject", log).Value;
 
 	// The true or false value a file sets for project name in the boolean property (its last one that applies), or null if it sets none,
-	// and, for UsesTestEnv, whether a declaration of it may apply under a Condition this can't evaluate exactly (Unevaluable). MSBuild may
-	// apply such a declaration, so whatever it sets and wherever it sits, it makes UsesTestEnv false, logged as a warning: skipping an opt-out
-	// would leave an earlier or inherited true in effect (#132). One whose group's or own Condition exactly doesn't hold can't apply.
+	// and, for UsesTestEnv, whether a declaration of it may apply under a Condition this can't evaluate exactly, or sets a value that isn't
+	// exactly true or false (Unevaluable). MSBuild may apply the first, and reads the second as something other than true, such as an empty
+	// opt-out (<UsesTestEnv></UsesTestEnv>, $(NoSecret)), so either makes UsesTestEnv false wherever it sits, logged as a warning: skipping
+	// it would leave an earlier or inherited true in effect (#132). One whose group's or own Condition exactly doesn't hold can't apply.
+	// IsTestProject reads only a true or false value, trimmed, in any case, and skips any other.
 	static (bool? Value, bool Unevaluable) Declared(string path, string name, string property, TextWriter log)
 	{
 		var tag = Py.Lower(property);
@@ -164,12 +174,12 @@ static class DiscoverTests
 				continue;
 			foreach (var element in group.Elements())
 			{
-				var text = Py.Lower(Py.Strip(Text(element)));
-				if (LocalName(element) != tag || text is not ("true" or "false"))
+				if (LocalName(element) != tag)
 					continue;
 				if (property != UsesTestEnvProperty)
 				{
-					if (Applies(group, name, property, path, log) && Applies(element, name, property, path, log))
+					var text = Py.Lower(Py.Strip(Text(element)));
+					if (text is ("true" or "false") && Applies(group, name, property, path, log) && Applies(element, name, property, path, log))
 						value = text == "true";
 					continue;
 				}
@@ -185,7 +195,13 @@ static class DiscoverTests
 									+ $"in {path}; counting {property} as false\n");
 					continue;
 				}
-				value = text == "true";
+				if (ExactBoolean(Text(element)) is not { } exact)
+				{
+					unevaluable = true;
+					Script.Write(log, $"::warning::{name}: can't read the value of {property} in {path} as true or false; counting {property} as false\n");
+					continue;
+				}
+				value = exact;
 			}
 		}
 		return (value, unevaluable);

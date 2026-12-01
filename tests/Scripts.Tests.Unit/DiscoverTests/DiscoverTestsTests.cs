@@ -271,12 +271,62 @@ public sealed class DiscoverTestsTests : IDisposable
 		Assert.Equal(new Dictionary<string, bool> { ["App.Smoke"] = false, ["App.Tests"] = true, ["Opted.Out.Tests"] = false }, UsesTestEnvByName(tmp));
 	}
 
-	[Fact]
-	public void UsesTestEnv_ValueOtherThanTrueOrFalse_IsIgnored()
+	// MSBuild reads an empty value, or a property reference this can't resolve ($(NoSecret) is empty when unset), as an empty UsesTestEnv:
+	// an opt-out, where skipping the declaration would leave the inherited true in effect. It keeps the whitespace around a value, so
+	// ' true ' is neither true nor false to it. Any declaration that may apply whose value isn't exactly true or false, in any case, makes
+	// UsesTestEnv false, even where a later one sets true, with a warning naming its file (#132, River's review).
+	[Theory]
+	[InlineData("<UsesTestEnv></UsesTestEnv>", "tests/App.Tests/App.Tests.csproj")]
+	[InlineData("<UsesTestEnv />", "tests/App.Tests/App.Tests.csproj")]
+	[InlineData("<UsesTestEnv>$(NoSecret)</UsesTestEnv>", "tests/App.Tests/App.Tests.csproj")]
+	[InlineData("<UsesTestEnv>yes</UsesTestEnv>", "tests/App.Tests/App.Tests.csproj")]
+	[InlineData("<UsesTestEnv> true </UsesTestEnv>", "tests/App.Tests/App.Tests.csproj")]
+	[InlineData("<UsesTestEnv>\n    true\n  </UsesTestEnv>", "tests/App.Tests/App.Tests.csproj")]
+	[InlineData("<UsesTestEnv> false </UsesTestEnv>", "tests/App.Tests/App.Tests.csproj")]
+	[InlineData("<UsesTestEnv>true</UsesTestEnv><UsesTestEnv>$(NoSecret)</UsesTestEnv><UsesTestEnv>true</UsesTestEnv>", "tests/App.Tests/App.Tests.csproj")]
+	[InlineData("", "tests/Directory.Build.props")]
+	public void UsesTestEnv_DeclarationThatMayApplyWithAValueOtherThanTrueOrFalse_IsFalseAndWarns(string csproj, string declaredIn)
 	{
-		Project(tmp, "App.Tests", True + "<UsesTestEnv>yes</UsesTestEnv>");
+		var tests = Path.Join(tmp, "tests");
+		PropsFile(tests, True + UsesTestEnv + (csproj == "" ? "<UsesTestEnv>$(NoSecret)</UsesTestEnv>" : ""));
+		Project(tmp, "App.Tests", csproj);
+		var log = new StringWriter();
 
-		Assert.False(UsesTestEnvByName(tmp)["App.Tests"]);
+		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
+
+		Assert.False(entry.UsesTestEnv);
+		var file = Path.Join(PyPath.Resolve(tmp), declaredIn);
+		Assert.Equal($"::warning::App.Tests: can't read the value of UsesTestEnv in {file} as true or false; counting UsesTestEnv as false\n",
+				log.ToString());
+	}
+
+	// MSBuild compares true and false case-insensitively ('$(UsesTestEnv)' == 'true' holds for True), so either in any case counts, with no
+	// warning.
+	[Theory]
+	[InlineData("True", true)]
+	[InlineData("TRUE", true)]
+	[InlineData("False", false)]
+	[InlineData("FALSE", false)]
+	public void UsesTestEnv_TrueOrFalseInAnyCase_IsReadAsMSBuildReadsIt(string value, bool expected)
+	{
+		PropsFile(Path.Join(tmp, "tests"), True + (expected ? "" : UsesTestEnv));
+		Project(tmp, "App.Tests", $"<UsesTestEnv>{value}</UsesTestEnv>");
+		var log = new StringWriter();
+
+		Assert.Equal(expected, Assert.Single(DiscoverTests.Discover(tmp, log).Entries).UsesTestEnv);
+		Assert.Equal("", log.ToString());
+	}
+
+	// A declaration that exactly can't apply counts for nothing, whatever its value.
+	[Fact]
+	public void UsesTestEnv_ValueOtherThanTrueOrFalseUnderAConditionThatDoesntHold_LeavesTheOptIn()
+	{
+		PropsFile(Path.Join(tmp, "tests"), True + UsesTestEnv, When("'$(MSBuildProjectName)' == 'Other.Tests'", "<UsesTestEnv></UsesTestEnv>"));
+		Project(tmp, "App.Tests");
+		var log = new StringWriter();
+
+		Assert.True(Assert.Single(DiscoverTests.Discover(tmp, log).Entries).UsesTestEnv);
+		Assert.Equal("", log.ToString());
 	}
 
 	// IsTestProject fails open on a Condition this can't evaluate, but UsesTestEnv loads a secret, so it fails closed: the 'Or' below opts in
@@ -302,7 +352,7 @@ public sealed class DiscoverTestsTests : IDisposable
 
 	// A property reference other than $(MSBuildProjectName) in a Condition's operand is one discovery can't resolve. Read as literal
 	// text, '$(MSBuildProjectName)' != '$(ExcludedProject)' holds for every project, the excluded one too, so on UsesTestEnv it counts as
-	// unevaluable: not holding, with a warning (#127, Copilot's thread on DiscoverTests.cs).
+	// unevaluable, which makes UsesTestEnv false, with a warning (#127, Copilot's thread on DiscoverTests.cs).
 	[Theory]
 	[InlineData("'$(MSBuildProjectName)' != '$(ExcludedProject)'")]
 	[InlineData("'$(MSBuildProjectName)' == '$(IncludedProject)'")]
@@ -325,7 +375,7 @@ public sealed class DiscoverTestsTests : IDisposable
 
 	// MSBuild reads more than $(...) in an operand: it decodes a %XX escape ('Excl%75ded' is 'Excluded'), and an @(Item) or %(Meta) there
 	// is an error (MSB4099, MSB4191). Discovery reads all of them as literal text, so on UsesTestEnv an operand holding any '$', '@' or '%'
-	// counts as unevaluable: not holding, with a warning (#127, River's review). A bare '$' counts too.
+	// counts as unevaluable, which makes UsesTestEnv false, with a warning (#127, River's review). A bare '$' counts too.
 	[Theory]
 	[InlineData("'$(MSBuildProjectName)' != 'Excl%75ded'")]
 	[InlineData("!$(MSBuildProjectName.StartsWith('Excl%75'))")]
@@ -352,7 +402,7 @@ public sealed class DiscoverTestsTests : IDisposable
 	// Discovery compares ordinally, MSBuild doesn't always: StartsWith and EndsWith compare by the current culture, which skips a soft hyphen
 	// (U+00AD) or a zero-width joiner and weighs a combining accent, and == folds case ordinally, where discovery lowercases the way Python
 	// does (the Kelvin sign U+212A lowercases to 'k'). So on UsesTestEnv a Condition whose operand or project name holds any character
-	// outside printable ASCII counts as unevaluable: not holding, with a warning (#132, River's review).
+	// outside printable ASCII counts as unevaluable, which makes UsesTestEnv false, with a warning (#132, River's review).
 	[Theory]
 	[InlineData("!$(MSBuildProjectName.StartsWith('Excl­uded'))", "Excluded.Tests")]
 	[InlineData("!$(MSBuildProjectName.EndsWith('clu‍ded.Tests'))", "Excluded.Tests")]
@@ -381,7 +431,7 @@ public sealed class DiscoverTestsTests : IDisposable
 
 	// MSBuild's == and != compare two numbers as numbers ('1.0' == '1', '0x10' == '16', and NaN equals nothing) and two booleans as booleans
 	// ('On' == 'yes', 'true' == '!false'), where discovery compares text. So on UsesTestEnv a name comparison whose operand reads as a number
-	// or a boolean counts as unevaluable: not holding, with a warning (#132).
+	// or a boolean counts as unevaluable, which makes UsesTestEnv false, with a warning (#132).
 	[Theory]
 	[InlineData("'$(MSBuildProjectName)' != '1'", "1.0")]
 	[InlineData("'$(MSBuildProjectName)' != '16'", "0x10")]

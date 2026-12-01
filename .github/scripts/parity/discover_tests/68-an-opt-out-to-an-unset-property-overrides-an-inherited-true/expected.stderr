@@ -1,0 +1,1 @@
+^::warning::1: can't read the value of UsesTestEnv in /.*/tests/1/1\.csproj as true or false; counting UsesTestEnv as false$
