@@ -149,14 +149,16 @@ pin_sandcastle_dir() { unnamed .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"; }
 EMAIL_OUTSIDE_ALLOWLIST='[A-Za-z0-9._%+-]@(?!(?:[A-Za-z0-9-]+\.)*(?:[Gg][Ii][Tt][Hh][Uu][Bb]\.[Cc][Oo][Mm]|[Aa][Nn][Tt][Hh][Rr][Oo][Pp][Ii][Cc]\.[Cc][Oo][Mm]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]\.(?:[Cc][Oo][Mm]|[Oo][Rr][Gg]|[Nn][Ee][Tt])|[A-Za-z0-9-]+\.(?:[Tt][Ee][Ss][Tt]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]|[Ii][Nn][Vv][Aa][Ll][Ii][Dd]|[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]))(?![A-Za-z0-9-]|\.[A-Za-z0-9]))[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9_])'
 pin_email() { unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.test.sh; }
 # readonly, as result and unmatched are where they're defined: no line after these can redefine result, unmatched or
-# pin_email, or change EMAIL_OUTSIDE_ALLOWLIST (printf -v, read, a second assignment), in either mode. A later definition
-# fails loudly with "readonly function". That is all they enforce (#123). A line placed before them, or one that works
-# around the functions instead of redefining them, can still turn the email pin green: a FAILED=0 or a trap 'exit 0' EXIT;
-# a DEBUG trap that skips the email result; a redefined term_pins, which isn't readonly; git shadowed by a function, PATH
-# or hash, or pointed elsewhere by a GIT_* export or a changed ROOT; an alias of result, unmatched or pin_email,
-# anywhere; a definition made readonly above the original (with no set -e the script carries on with it); a shadowed
-# builtin such as type, declare, grep or command; or an edit to a pinned function's body. Nor can they guard against the PR that edits this file: its callers
-# and CI run the PR's own copy. Arbitrary bash in this file can defeat any check in it; review is the control.
+# pin_email, or change EMAIL_OUTSIDE_ALLOWLIST (printf -v, read, a second assignment), in either mode. Bash refuses a
+# later definition, printing "readonly function", and the original keeps running; with no set -e, the refusal itself
+# doesn't fail the run. That is all they enforce (#123). A line placed before them, or one that works around the
+# functions instead of redefining them, can still turn the email pin green: a FAILED=0 or a trap 'exit 0' EXIT; a DEBUG
+# trap that skips the email result; a redefined term_pins, which isn't readonly; git shadowed by a function, PATH or
+# hash, or pointed elsewhere by a GIT_* export or a changed ROOT; an alias of result, unmatched or pin_email, anywhere;
+# a definition made readonly above the original (with no set -e the script carries on with it); a shadowed builtin such
+# as type, declare, grep or command; or an edit to a pinned function's body. Nor can they guard against the PR that
+# edits this file: its callers and CI run the PR's own copy. Arbitrary bash in this file can defeat any check in it;
+# review is the control.
 readonly EMAIL_OUTSIDE_ALLOWLIST
 readonly -f pin_email
 
