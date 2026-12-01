@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.63](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.63) | 2026-12-01 | docs(adr): Add ADR 0017, fixes made here are not ported to the Template | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-184-docs-adr-add-adr-0017-fixes-made-here-are-not-ported-to-the-template.md) |
 | [v0.0.62](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.62) | 2026-12-01 | fix(ci): Keep this repository's blog-post branch PRs out of the release queue (#92) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-173-fix-ci-keep-this-repository-s-blog-post-branch-prs-out-of-the-release-queue-92.md) |
 | [v0.0.61](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.61) | 2026-12-01 | chore(ci): Make Claude the only AI reviewer in Claude Review and PR Auto-Merge (#175) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-176-chore-ci-make-claude-the-only-ai-reviewer-in-claude-review-and-pr-auto-merge-175.md) |
 | [v0.0.60](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.60) | 2026-12-01 | fix(ci): Fail the blog check when cp can't copy the posts for config-pins (#166) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-172-fix-ci-fail-the-blog-check-when-cp-can-t-copy-the-posts-for-config-pins-166.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.56](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.56) | 2026-12-01 | fix(ci): Fail an unreadable blog post with its own error (#93) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-161-fix-ci-fail-an-unreadable-blog-post-with-its-own-error-93.md) |
 | [v0.0.55](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.55) | 2026-12-01 | fix(ci): Run code-metrics' action in a sandboxed container from a digest-pinned image (#96) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-143-fix-ci-run-code-metrics-action-in-a-sandboxed-container-from-a-digest-pinned-image-96.md) |
 | [v0.0.54](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.54) | 2026-12-01 | fix(ci): Run pr-automerge's PR events in a job that holds no RELEASE_PR_PAT | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-159-fix-ci-run-pr-automerge-s-pr-events-in-a-job-that-holds-no-release-pr-pat.md) |
-| [v0.0.53](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.53) | 2026-12-01 | fix(ci): Fail discovery on a walked build file that isn't XML however it's reached (#155) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-157-fix-ci-fail-discovery-on-a-walked-build-file-that-isn-t-xml-however-it-s-reached-155.md) |
 
 <!-- RELEASES_END -->
 

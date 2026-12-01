@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.63">v0.0.63</a></td>
+                <td>2026-12-01</td>
+                <td>docs(adr): Add ADR 0017, fixes made here are not ported to the Template</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-184-docs-adr-add-adr-0017-fixes-made-here-are-not-ported-to-the-template.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.62">v0.0.62</a></td>
                 <td>2026-12-01</td>
                 <td>fix(ci): Keep this repository&#x27;s blog-post branch PRs out of the release queue (#92)</td>
@@ -282,12 +288,6 @@
                 <td>fix(ci): Run pr-automerge&#x27;s PR events in a job that holds no RELEASE_PR_PAT</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-159-fix-ci-run-pr-automerge-s-pr-events-in-a-job-that-holds-no-release-pr-pat.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.53">v0.0.53</a></td>
-                <td>2026-12-01</td>
-                <td>fix(ci): Fail discovery on a walked build file that isn&#x27;t XML however it&#x27;s reached (#155)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-157-fix-ci-fail-discovery-on-a-walked-build-file-that-isn-t-xml-however-it-s-reached-155.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.63</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-184-docs-adr-add-adr-0017-fixes-made-here-are-not-ported-to-the-template.md">docs(adr): Add ADR 0017, fixes made here are not ported to the Template</a></h3>
+              <p class="post-excerpt">The owner decided that no port into the Template is planned. ADR 0016 had this repo track its fixes to the shared files for a port, through comments on an issue in the Template&#x27;s repo. Those…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/184">PR #184</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.62</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-159-fix-ci-run-pr-automerge-s-pr-events-in-a-job-that-holds-no-release-pr-pat.md">fix(ci): Run pr-automerge&#x27;s PR events in a job that holds no RELEASE_PR_PAT</a></h3>
               <p class="post-excerpt">pr-automerge.yml&#x27;s one job, merge-when-ready, ran in release and held RELEASE_PR_PAT on every trigger, pull_request_target included. That event runs for any PR, a fork&#x27;s too, and the job read the…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/159">PR #159</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.53</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-157-fix-ci-fail-discovery-on-a-walked-build-file-that-isn-t-xml-however-it-s-reached-155.md">fix(ci): Fail discovery on a walked build file that isn&#x27;t XML however it&#x27;s reached (#155)</a></h3>
-              <p class="post-excerpt">Claude&#x27;s review of #132 at c5df156 (the Low thread at .github/scripts/DiscoverTests.cs:216) found that discovery&#x27;s result for a build file that isn&#x27;t XML depended on the order files were reached…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/157">PR #157</a></p>
             </article>
           </li>
         </ul>
