@@ -273,6 +273,7 @@ public partial class EnvironmentSecretsTests
 		("release.yml", "release", "release"),
 		("release.yml", "docs", "release"),
 		("backfill-blog-posts.yml", "backfill", "release"),
+		// Every event but pull_request_target (#83): judge-pr-event, which holds no secret, takes that one.
 		("pr-automerge.yml", "merge-when-ready", "release"),
 		("code-metrics.yml", "publish", "release"),
 		("squad-issue-assign.yml", "assign-work", "release"),
@@ -291,6 +292,117 @@ public partial class EnvironmentSecretsTests
 
 		Assert.Equal(environment, EnvironmentOf(body));
 		Assert.NotEmpty(Secrets(body));
+	}
+
+	// #83: a pull_request_target run handles any PR's event, a fork's included, and reads what its author controls (the title, body,
+	// labels and branch name). So a placed job in a workflow that runs on it keeps the event out, and none of the workflow's other jobs
+	// names an environment or reads a secret but GITHUB_TOKEN (PullRequestTargetJobs_NameNoEnvironment_AndReadNoSecret). That keeps a
+	// secret out of the run on a PR's own event; it doesn't stop a job on another event reading the PR's data with one.
+	[Theory]
+	[MemberData(nameof(Placed))]
+	public void Placement_InAWorkflowOnPullRequestTarget_KeepsTheEventOut(string workflow, string job, string environment)
+	{
+		_ = environment;
+		var root = Root(workflow);
+		var body = Assert.Single(Jobs(root), each => each.Id == job).Body;
+
+		Assert.True(!Triggers(root).Contains("pull_request_target") || ExcludesPullRequestTarget(Text(body, "if")),
+				$"{workflow} {job} runs on pull_request_target with its secrets; its if: is '{Text(body, "if")}'");
+	}
+
+	[Fact]
+	public void PullRequestTargetJobs_NameNoEnvironment_AndReadNoSecret() =>
+			Assert.Empty(Workflows.SelectMany(workflow => PullRequestTargetFailures(workflow, Root(workflow))));
+
+	// Each job a pull_request_target run of the workflow can start that names an environment or reads a secret but GITHUB_TOKEN.
+	static IEnumerable<string> PullRequestTargetFailures(string workflow, YamlMappingNode root)
+	{
+		if (!Triggers(root).Contains("pull_request_target"))
+			yield break;
+		foreach (var (id, job) in Jobs(root).Where(job => !ExcludesPullRequestTarget(Text(job.Body, "if"))))
+		{
+			if (EnvironmentOf(job) is { } environment)
+				yield return $"{workflow} {id}: runs on pull_request_target in environment '{environment}'";
+			var secrets = Secrets(job);
+			if (secrets.Count > 0)
+				yield return $"{workflow} {id}: runs on pull_request_target and reads {string.Join(", ", secrets)}";
+		}
+	}
+
+	const string PullRequestTargetGuard = "github.event_name != 'pull_request_target' && (";
+
+	// Whether a job's if: keeps pull_request_target out whatever else it says: it reads `github.event_name != 'pull_request_target' && (…)`,
+	// in ${{ }} or not, with the parenthesis after && closing at its end, so the guard is an operand of the condition's top-level &&.
+	// Quoted strings, single or double, are blanked before the parentheses are counted, so one in a string counts for nothing
+	// (River on #159). A '' inside a single-quoted string reads as two strings side by side, which blanks the same text. A string
+	// left open, or a }} or ${{ outside a string (two expressions in one if:), reads as no guard.
+	static bool ExcludesPullRequestTarget(string condition)
+	{
+		var text = Whitespace().Replace(condition, " ").Trim();
+		if (text.StartsWith("${{", StringComparison.Ordinal) && text.EndsWith("}}", StringComparison.Ordinal))
+			text = text[3..^2].Trim();
+		if (!text.StartsWith(PullRequestTargetGuard, StringComparison.Ordinal))
+			return false;
+		var operand = QuotedString().Replace(text[(PullRequestTargetGuard.Length - 1)..], "_");
+		if (operand.IndexOfAny(['\'', '"']) >= 0 || operand.Contains("${{", StringComparison.Ordinal) ||
+				operand.Contains("}}", StringComparison.Ordinal))
+			return false;
+		var depth = 0;
+		for (var i = 0; i < operand.Length; i++)
+		{
+			depth += operand[i] switch { '(' => 1, ')' => -1, _ => 0 };
+			if (depth == 0)
+				return i == operand.Length - 1;
+		}
+		return false;
+	}
+
+	[GeneratedRegex(@"\s+")]
+	private static partial Regex Whitespace();
+
+	[GeneratedRegex(@"'[^']*'|""[^""]*""")]
+	private static partial Regex QuotedString();
+
+	[Theory]
+	[InlineData("${{ github.event_name != 'pull_request_target' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') }}", true)]
+	[InlineData("github.event_name != 'pull_request_target' &&\n  (github.ref == 'refs/heads/main')\n", true)]
+	[InlineData("github.event_name != 'pull_request_target' && (a) || (b)", false)]
+	[InlineData("github.event_name != 'pull_request_target' || (a)", false)]
+	[InlineData("always() || github.event_name != 'pull_request_target' && (a)", false)]
+	[InlineData("github.event_name == 'pull_request_target' && (a)", false)]
+	[InlineData("github.event_name != 'pull_request_target' && (a", false)]
+	[InlineData("", false)]
+	// River on #159: a parenthesis inside a quoted string is text, not grouping, so it neither closes the guard's
+	// operand early nor keeps it open.
+	[InlineData("github.event_name != 'pull_request_target' && (x != '(') || (y != ')')", false)]
+	[InlineData("github.event_name != 'pull_request_target' && (x != \"(\") || (y != \")\")", false)]
+	[InlineData("github.event_name != 'pull_request_target' && (x != 'it''s (') || (y != ')')", false)]
+	[InlineData("github.event_name != 'pull_request_target' && (github.head_ref != ')(')", true)]
+	[InlineData("github.event_name != 'pull_request_target' && (x != 'it''s )')", true)]
+	[InlineData("github.event_name != 'pull_request_target' && (x != \")(\")", true)]
+	[InlineData("${{ github.event_name != 'pull_request_target' && (x != '}} ${{') }}", true)]
+	// A string left open hides where the operand ends.
+	[InlineData("github.event_name != 'pull_request_target' && (x != 'a)", false)]
+	[InlineData("github.event_name != 'pull_request_target' && (x != \"a)", false)]
+	// Two ${{ }} in one if: isn't one expression, however its parentheses pair up; nor is a ${{ }} with text after it.
+	[InlineData("${{ github.event_name != 'pull_request_target' && (a }} || ${{ b) }}", false)]
+	[InlineData("${{ github.event_name != 'pull_request_target' }} && (a)", false)]
+	[InlineData("github.event_name != 'pull_request_target' && (a }} || ${{ b)", false)]
+	public void ExcludesPullRequestTarget_ReadsOnlyATopLevelGuard(string condition, bool excludes) =>
+			Assert.Equal(excludes, ExcludesPullRequestTarget(condition));
+
+	[Theory]
+	[InlineData("pull_request_target", "", "    environment: release\n", true)]
+	[InlineData("pull_request_target", "", "", true)]
+	[InlineData("pull_request_target", "    if: github.event_name != 'pull_request_target' && (true)\n", "    environment: release\n", false)]
+	[InlineData("pull_request_target", "    if: github.event_name != 'pull_request_target' && (x != '(') || (y != ')')\n", "    environment: release\n", true)]
+	[InlineData("push", "", "    environment: release\n", false)]
+	public void PullRequestTargetFailures_PlantedJob_FindsAnEnvironmentOrASecret(string trigger, string condition, string environment, bool found)
+	{
+		var root = Parse($"on: {trigger}\njobs:\n  go:\n    runs-on: ubuntu-latest\n{condition}{environment}    steps:\n" +
+				"      - run: echo\n        env:\n          X: ${{ secrets.RELEASE_PR_PAT }}\n          Y: ${{ secrets.GITHUB_TOKEN }}\n");
+
+		Assert.Equal(found, PullRequestTargetFailures("planted.yml", root).Any());
 	}
 
 	// The only jobs that name an environment are those above, so no job sits in one, and shows a deployment, without reading its secrets.
