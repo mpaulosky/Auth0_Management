@@ -6642,3 +6642,99 @@ test("a PR event takes Dependabot's hold comment down once auto-merge is armed, 
     assert.equal(onRun.posted.length, mergeStateStatus === "BEHIND" ? 1 : 0, onRun.logs.join("\n"));
   }
 });
+
+// ── #163: GitHub's auto-merge stalls on a CLEAN PR ──────────────────────────
+// #158 and #160, release-blog PRs that release.yml armed, stood CLEAN with every check green and auto-merge on, and
+// GitHub never merged them. Once AUTO_MERGE_STALL_MS (five minutes) has passed since the PR was armed and since its
+// head's last check finished, the PR is judged as any other and merged here, under every condition a merge here meets.
+
+const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60 * 1000).toISOString();
+const STALL_NOTICE = "notice: PR #7: GitHub hasn't merged it, though it's CLEAN, auto-merge has been enabled since";
+// A release-blog PR armed `armed` minutes ago, whose head's one check finished `checked` minutes ago.
+function armedPr({ armed = 10, checked = 9, ...overrides } = {}) {
+  return readyPr({
+    headRefName: "docs/release-notes",
+    autoMergeRequest: { enabledAt: minutesAgo(armed) },
+    headRef: checksOn(HEAD, requiredCheck("Hook tests", { completedAt: minutesAgo(checked) })),
+    ...overrides
+  });
+}
+// Left to GitHub's auto-merge: no merge, the skip's log line, and no stall notice.
+function skippedArmed({ merges, logs }, name) {
+  const why = `${name}\n${logs.join("\n")}`;
+  assert.deepEqual(merges, [], why);
+  assert.ok(logs.includes("Skipping PR #7: auto-merge is already enabled."), why);
+  assert.ok(!logs.some((line) => line.startsWith(STALL_NOTICE)), why);
+}
+
+test("merges a CLEAN PR whose auto-merge has stood unmerged for five minutes, at the head it checked (#163)", async () => {
+  const { merges, logs } = await evaluate(armedPr());
+
+  assert.deepEqual(merges, [{ owner: OWNER, repo: "demo", pull_number: 7, sha: HEAD, merge_method: "squash" }]);
+  assert.ok(logs.some((line) => line.startsWith(STALL_NOTICE) && line.includes("at least 9 minute(s) ago")), logs.join("\n"));
+});
+
+test("leaves an armed PR to GitHub until both its arming and its last check are five minutes old (#163)", async () => {
+  const cases = {
+    "armed four minutes ago": armedPr({ armed: 4, checked: 4 }),
+    "a check that finished four minutes ago": armedPr({ armed: 60, checked: 4 }),
+    "a status set a minute ago": armedPr({
+      headRef: checksOn(
+        HEAD,
+        requiredCheck("Hook tests", { completedAt: minutesAgo(9) }),
+        { __typename: "StatusContext", context: "deploy", state: "SUCCESS", createdAt: minutesAgo(1), isRequired: false }
+      )
+    })
+  };
+  for (const [name, pr] of Object.entries(cases)) {
+    skippedArmed(await evaluate(pr), name);
+  }
+  // Just past the line, it's stalled.
+  assert.equal((await evaluate(armedPr({ armed: 6, checked: 5.05 }))).merges.length, 1);
+});
+
+test("leaves an armed PR to GitHub when it can't tell how long the PR has stood (#163)", async () => {
+  const nineMinutes = requiredCheck("Hook tests", { completedAt: minutesAgo(9) });
+  const cases = {
+    "a check with no completedAt": armedPr({ headRef: checksOn(HEAD, requiredCheck("Hook tests")) }),
+    "an enabledAt that doesn't parse": armedPr({ autoMergeRequest: { enabledAt: "now" } }),
+    "checks of another commit": armedPr({ headRef: checksOn("old", nineMinutes) }),
+    "more checks than one page": armedPr({
+      headRef: { target: { oid: HEAD, statusCheckRollup: { contexts: { totalCount: 101, nodes: [nineMinutes] } } } }
+    })
+  };
+  for (const [name, pr] of Object.entries(cases)) {
+    skippedArmed(await evaluate(pr), name);
+  }
+});
+
+test("leaves a stalled armed PR to GitHub when it isn't CLEAN and MERGEABLE, or is Dependabot's (#163)", async () => {
+  const cases = {
+    BLOCKED: armedPr({ mergeStateStatus: "BLOCKED" }),
+    UNSTABLE: armedPr({ mergeStateStatus: "UNSTABLE" }),
+    "a conflict": armedPr({ mergeable: "CONFLICTING", mergeStateStatus: "DIRTY" })
+  };
+  for (const [name, pr] of Object.entries(cases)) {
+    skippedArmed(await evaluate(pr), name);
+  }
+  skippedArmed(await evaluate(armedPr({ author: { login: "dependabot" } }), [], { prCommits: DEPENDABOT_COMMITS }), "Dependabot's");
+});
+
+test("holds a stalled armed PR to the merge's conditions: a review of the head, and no unresolved thread (#163)", async () => {
+  const unreviewed = await evaluate(armedPr({ copilotReviews: copilotReviewsOf() }));
+  assert.deepEqual(unreviewed.merges, []);
+  assert.ok(unreviewed.logs.some((line) => line.startsWith(STALL_NOTICE)), unreviewed.logs.join("\n"));
+  assert.ok(unreviewed.logs.some((line) => line.includes(`no Copilot or Claude review of ${HEAD}`)), unreviewed.logs.join("\n"));
+
+  const threaded = await evaluate(armedPr({ reviewThreads: threadsBy(COPILOT) }));
+  assert.deepEqual(threaded.merges, []);
+  assert.ok(threaded.logs.some((line) => line.includes("1 unresolved review thread(s)")), threaded.logs.join("\n"));
+});
+
+test("a PR event leaves a stalled armed PR's merge to the PAT's job (#163)", async () => {
+  const onPr = await evaluate(armedPr(), [], { prEvent: true });
+
+  patless(onPr);
+  assert.deepEqual(onPr.merges, []);
+  assert.ok(leftForPat(onPr.logs, "the merge"), onPr.logs.join("\n"));
+});
