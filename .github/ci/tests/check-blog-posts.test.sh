@@ -31,7 +31,9 @@
 #       read, so it fails as a fault in the post, not a tool failure;
 #     - perl, grep or sort fails reading a post, or config-pins.test.sh can't run (any exit but 0, or 1 with no
 #       FAIL line);
-#     - a post can't be read, naming the post, as a tool failure: perl -ne exits 0 on a file it can't open (#93);
+#     - a post can't be read, naming the post, as a tool failure: perl -ne exits 0 on a file it can't open (#93). It
+#       gets that one error: it's left out of config-pins' copy, so cp never fails on it;
+#     - cp can't copy the readable posts into config-pins' scratch repo, without naming a post (#166);
 #     - the posts can't be listed (find or sort fails);
 #     - a post's name has a character outside [A-Za-z0-9._-], read in the C locale whatever the run's locale (é fails
 #       under en_US.UTF-8 too), reported without the name;
@@ -382,7 +384,9 @@ expect_shim_fail "a sort that fails reading a post's ADR paths fails the post" s
 # A post that can't be read fails with its own error, not by coupling: perl -ne warns on a file it can't open and exits
 # 0, which would read as a post with no links (#93). Root reads a chmod 000 file, so when the post stays readable the
 # case fails rather than skips: a skip would pass a run that never checked the guard. The guard runs before prose(), so
-# perl never warns "Can't open", and the post's later checks skip it, so it gets exactly one ::error::.
+# perl never warns "Can't open", and the post's later checks skip it. It's left out of the cp into config-pins' scratch
+# repo too (#166), so it gets exactly one ::error:: before the closing one: every ::error:: line is counted, not only
+# those naming the post, so a cp error for it fails the case.
 UNREADABLE="$(site unreadable 'See [ADR 0004](../adr/0004-a-record.md) and docs/adr/0004-a-record.md.')"
 chmod 000 "$UNREADABLE/docs/blogs/2026-01-01-pr-1-post.md"
 if [[ -r "$UNREADABLE/docs/blogs/2026-01-01-pr-1-post.md" ]]; then
@@ -398,15 +402,39 @@ else
     fail "an unreadable post fails with its own error" \
       "exit $STATUS, want 1, the output naming the post as unreadable and the tool-failure closing error, and no Reword it"
   fi
-  post_errors="$(grep -c '^::error::docs/blogs/2026-01-01-pr-1-post\.md: ' <<< "$OUTPUT")"
-  if [[ "$post_errors" == 1 && "$OUTPUT" != *"Can't open"* ]]; then
+  errors="$(grep '^::error::' <<< "$OUTPUT" | grep -vF "::error::$TOOL_FAILED")"
+  error_count="$(grep -c . <<< "$errors")"
+  if [[ "$errors" == "::error::docs/blogs/2026-01-01-pr-1-post.md: "* && "$error_count" == 1 &&
+    "$OUTPUT" != *"Can't open"* ]]; then
     pass "an unreadable post gets one error, before perl reads it"
   else
     fail "an unreadable post gets one error, before perl reads it" \
-      "$post_errors errors name the post, want 1, or perl warned Can't open, so the guard ran after prose()"
+      "$error_count ::error:: lines before the closing one, want 1, naming the post, and no Can't open from perl"
   fi
 fi
 chmod 644 "$UNREADABLE/docs/blogs/2026-01-01-pr-1-post.md"
+# An unreadable post among readable ones is left out of the cp, so cp neither fails nor prints an error, and the
+# readable post still reaches config-pins: its forbidden term is reported (#166).
+UNREADABLE_PAIR="$(site unreadable-pair 'A post.' "Done as in $TICKETS.")"
+chmod 000 "$UNREADABLE_PAIR/docs/blogs/2026-01-01-pr-1-post.md"
+if [[ -r "$UNREADABLE_PAIR/docs/blogs/2026-01-01-pr-1-post.md" ]]; then
+  OUTPUT="EUID $EUID"
+  fail "an unreadable post gets no cp error, and a readable one is still checked for terms" \
+    "chmod 000 left the post readable (run as root?)"
+else
+  run "$UNREADABLE_PAIR"
+  errors="$(grep '^::error::' <<< "$OUTPUT" | grep -vF "::error::$TOOL_FAILED")"
+  error_count="$(grep -c . <<< "$errors")"
+  if [[ $STATUS -eq 1 && "$OUTPUT" != *"cp:"* && "$OUTPUT" != *"cp couldn't"* && "$error_count" == 1 &&
+    "$errors" == "::error::docs/blogs/2026-01-01-pr-1-post.md: it can't be read"* &&
+    "$OUTPUT" == *"docs/blogs/2026-01-02-pr-2-post.md"* && "$OUTPUT" == *"$TICKETS"* ]]; then
+    pass "an unreadable post gets no cp error, and a readable one is still checked for terms"
+  else
+    fail "an unreadable post gets no cp error, and a readable one is still checked for terms" \
+      "exit $STATUS and $error_count errors before the closing one, want 1 and 1, no cp error, and the readable post's term hit"
+  fi
+fi
+chmod 644 "$UNREADABLE_PAIR/docs/blogs/2026-01-01-pr-1-post.md"
 # config-pins.test.sh that can't run (an exit other than 0) is a tool failure, not a term hit.
 expect_shim_fail "a config-pins run that fails leaves the terms unchecked and fails the check" bash '*config-pins.test.sh' \
   "terms weren't checked"
@@ -414,6 +442,17 @@ if [[ "$OUTPUT" == *"names a term the config pins forbid"* ]]; then
   fail "a config-pins run that fails isn't reported as a term hit" "the output says a post names a forbidden term"
 else
   pass "a config-pins run that fails isn't reported as a term hit"
+fi
+# A cp that fails copying the posts into config-pins' scratch repo fails the check with its own error, as a tool
+# failure, rather than leaving a post it didn't copy out of the terms check unreported (#166). The shim fails the cp
+# whose argument is the scratch docs/blogs/ folder, the only one that ends in it, so no chmod is needed and the case
+# runs the same as root. The error names no post: a post's name is printed only once it passes safe_name.
+expect_shim_fail "a cp that fails copying the posts for config-pins fails the check" cp '*/docs/blogs/' \
+  "cp couldn't copy the posts into config-pins' scratch repo"
+if [[ "$OUTPUT" == *"2026-01-01-pr-1-post"* ]]; then
+  fail "a cp that fails copying the posts names no post" "the output names the post"
+else
+  pass "a cp that fails copying the posts names no post"
 fi
 # Exit 1 is a term hit only with a FAIL line: config-pins runs set -u, and a variable it can't read aborts it, with
 # exit 1 on some bash versions and no FAIL line.
