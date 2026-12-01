@@ -75,7 +75,7 @@ static class DiscoverTests
 	// A project file's root element.
 	static XElement Load(string path) => XElement.Parse(ReadText(path, sig: true), LoadOptions.PreserveWhitespace);
 
-	// The exception that fails discovery on a build file it reads that isn't XML, as MSBuild fails on it, naming the file (XmlException's
+	// The exception that fails discovery on a project or build file it reads that isn't XML, as MSBuild fails on it, naming the file (XmlException's
 	// message doesn't).
 	static XmlException NotXml(string file, XmlException error) => new($"{file} isn't XML: {error.Message}", error);
 
@@ -122,8 +122,18 @@ static class DiscoverTests
 	public static bool IsTestProject(string csproj, string root, TextWriter log)
 	{
 		var name = Stem(Path.GetFileName(csproj));
-		if (DeclaredIsTestProject(csproj, name, log) is { } own)
-			return own;
+		// A .csproj that isn't XML fails discovery here, the first file read for it (#164).
+		bool? own;
+		try
+		{
+			own = DeclaredIsTestProject(csproj, name, log);
+		}
+		catch (XmlException error)
+		{
+			throw NotXml(csproj, error);
+		}
+		if (own.HasValue)
+			return own.Value;
 		var props = NearestProps(Path.GetDirectoryName(csproj)!, root);
 		while (props is not null)
 		{
