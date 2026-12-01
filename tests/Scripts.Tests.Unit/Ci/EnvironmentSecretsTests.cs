@@ -415,23 +415,277 @@ public partial class EnvironmentSecretsTests
 		Assert.All(others, job => Assert.Contains(job, placed));
 	}
 
-	// code-metrics runs the third-party dotnet/samples action in build, which has no environment and no secret, and opens the metrics PR in
-	// publish, which holds RELEASE_PR_PAT. So the action never shares a job with the PAT, and a run dispatched from a branch other than main
-	// still reports its metrics: only publish, which runs from main alone, needs the main-only release environment.
+	// code-metrics runs the third-party dotnet/samples action's code in build, which has no environment and no secret, and opens the metrics
+	// PR in publish, which holds RELEASE_PR_PAT. So the action never shares a job with the PAT, and a run dispatched from a branch other than
+	// main still reports its metrics: only publish, which runs from main alone, needs the main-only release environment.
 	[Fact]
 	public void CodeMetrics_Build_HoldsNoSecret_AndKeepsNoCredential()
 	{
 		var build = Assert.Single(Jobs("code-metrics.yml"), job => job.Id == "build").Body;
-		var checkout = Assert.Single(Steps(build), step => Uses(step).StartsWith("actions/checkout@", StringComparison.Ordinal));
+		var checkouts = Steps(build).Where(step => Uses(step).StartsWith("actions/checkout@", StringComparison.Ordinal)).ToList();
 
 		Assert.Null(EnvironmentOf(build));
 		Assert.Empty(Secrets(build));
-		Assert.Equal("false", Text(Child(checkout, "with"), "persist-credentials"));
-		Assert.Contains(Steps(build), step => Uses(step).StartsWith("dotnet/samples/", StringComparison.Ordinal));
+		// The metrics action's checkout and the repository's.
+		Assert.Equal(2, checkouts.Count);
+		Assert.All(checkouts, checkout => Assert.Equal("false", Text(Child(checkout, "with"), "persist-credentials")));
 
 		// "Re-run all jobs" re-runs build in the same run, and upload-artifact fails on a name that run already holds unless it overwrites.
 		var upload = Assert.Single(Steps(build), step => Text(step, "name") == "Upload CODE_METRICS.md");
 		Assert.Equal("true", Text(Child(upload, "with"), "overwrite"));
+	}
+
+	// #96: the runner gives a Docker action the job's Actions runtime token, its cache and results URLs and the docker socket, whatever the
+	// workflow says (actions/runner ContainerActionHandler.cs). On a dispatch from main the action could save cache entries scoped to main,
+	// which ci.yml's jobs restore. So build runs no Docker action: it checks the dotnet/samples action out at the pin, without a credential,
+	// builds its image itself and starts the container with docker run.
+	const string MetricsActionCommit = "acb39ceb13f910ae0f8f6298059c59102b749c41";
+
+	// mcr.microsoft.com/dotnet/sdk:6.0's multi-platform index, read without credentials on 2026-11-30: the Docker-Content-Digest of an
+	// anonymous GET of https://mcr.microsoft.com/v2/dotnet/sdk/manifests/6.0 asking for a manifest list, equal to the SHA-256 of its body.
+	// The action targets net6.0, so the SDK stays 6.0, frozen by its digest instead of a tag Microsoft can move.
+	const string Sdk6Image = "mcr.microsoft.com/dotnet/sdk:6.0@sha256:c8fdd06e430de9f4ddd066b475ea350d771f341b77dd5ff4c2fafa748e3f2ef2";
+
+	const string MetricsImage = "code-metrics:acb39ce";
+
+	[Fact]
+	public void CodeMetrics_Build_RunsNoThirdPartyAction_AndChecksTheMetricsActionOutAtThePin()
+	{
+		var build = Assert.Single(Jobs("code-metrics.yml"), job => job.Id == "build").Body;
+		var steps = Steps(build);
+		string[] allowed = ["actions/checkout@", "actions/upload-artifact@"];
+
+		Assert.All(steps.Where(step => Uses(step) != ""), step => Assert.Contains(allowed, prefix => Uses(step).StartsWith(prefix, StringComparison.Ordinal)));
+		var samples = Assert.Single(steps, step => Text(Child(step, "with"), "repository") == "dotnet/samples");
+		var with = Child(samples, "with");
+		Assert.StartsWith("actions/checkout@", Uses(samples), StringComparison.Ordinal);
+		Assert.Equal(MetricsActionCommit, Text(with, "ref"));
+		Assert.Equal("false", Text(with, "persist-credentials"));
+	}
+
+	// Both FROM lines of the image build are the digest-pinned SDK, and the Dockerfile is the step's own, read from stdin: the action's
+	// Dockerfile builds FROM the floating sdk:6.0 tag. No other FROM line is anywhere in the workflow.
+	[Fact]
+	public void CodeMetrics_Image_BuildsFromTheSdkPinnedByDigest()
+	{
+		var build = Assert.Single(Jobs("code-metrics.yml"), job => job.Id == "build").Body;
+		var run = Text(Assert.Single(Steps(build), step => Text(step, "name") == "Build the metrics image"), "run");
+		var command = Assert.Single(run.Split('\n'), line => line.TrimStart().StartsWith("docker ", StringComparison.Ordinal));
+
+		Assert.Equal(["docker", "build", "--tag", MetricsImage, "--file", "-"], command.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(6));
+		Assert.Equal([Sdk6Image, Sdk6Image], FromLine().Matches(run).Select(match => match.Groups["image"].Value));
+		Assert.Equal(2, Scalars(Root("code-metrics.yml")).Sum(text => FromLine().Matches(text).Count));
+	}
+
+	[GeneratedRegex(@"^\s*FROM\s+(?<image>\S+)", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
+	private static partial Regex FromLine();
+
+	// The metrics container gets a read-only copy of the checkout, an empty report folder and one output file, and nothing else: no
+	// ACTIONS_* variable, no docker socket or other volume, no --privileged or added capability, and no network. Every option is one this
+	// list knows, so a new one fails here.
+	[Fact]
+	public void CodeMetrics_Metrics_RunsTheImage_WithACopyOfTheCheckoutReadOnly_AReportFolderAndAnOutputFile()
+	{
+		var step = MetricsStep();
+		var (options, image, _) = DockerRun(Text(step, "run"));
+
+		Assert.Equal("", Uses(step));
+		Assert.Equal(MetricsImage, image);
+		Assert.Equal<IEnumerable<string>>(
+		[
+			"--rm",
+			"--network none",
+			"--cap-drop ALL",
+			"--security-opt no-new-privileges",
+			"--user \"$user\"",
+			"--env HOME=/tmp",
+			"--env DOTNET_CLI_HOME=/tmp",
+			"--env GITHUB_OUTPUT=/github/output",
+			"--mount type=bind,src=\"$report\",dst=/github/report",
+			"--mount type=bind,src=\"$source\",dst=/github/report/workspace,readonly",
+			"--mount type=bind,src=\"$output\",dst=/github/output",
+			"--workdir /github/report",
+		], options);
+		Assert.DoesNotContain(Scalars(step), text => text.Contains("ACTIONS_", StringComparison.OrdinalIgnoreCase));
+		Assert.DoesNotContain(Scalars(step), text => text.Contains("docker.sock", StringComparison.OrdinalIgnoreCase));
+	}
+
+	// #143 (River): with the workspace mounted read-write, .git included, the container, running as the runner's user, could plant a
+	// core.fsmonitor in .git/config, and actions/checkout's post step runs git submodule foreach on the host, which runs it holding
+	// ACTIONS_RUNTIME_TOKEN and the docker group. The same holds for anything else in the workspace the host runs or reads as config later
+	// (.github, the hooks path, NuGet.config, global.json, the caches' folders). So no mount is the workspace or under it: the container
+	// reads a fresh copy without .git, read-only, and may write only the empty report folder, where the action writes CODE_METRICS.md
+	// (it writes it into its dir and nowhere else), and the output file. Workflows.Tests' CodeMetricsContainerTests runs the step with a
+	// docker that writes every mount it can, and checks the hook never runs on the host.
+	[Fact]
+	public void CodeMetrics_Metrics_MountsNoPartOfTheWorkspace_AndWritesOnlyTheReportFolderAndOutputFile()
+	{
+		var run = Text(MetricsStep(), "run");
+		var (options, _, _) = DockerRun(run);
+		var mounts = options.Where(option => option.StartsWith("--mount ", StringComparison.Ordinal))
+			.Select(option => option["--mount ".Length..].Split(',')).ToList();
+		var lines = run.Split('\n').Select(line => line.Trim()).ToList();
+
+		Assert.DoesNotContain(options, option => option.StartsWith("-v ", StringComparison.Ordinal) || option.StartsWith("--volume", StringComparison.Ordinal));
+		Assert.All(mounts, mount => Assert.Equal("type=bind", mount[0]));
+		Assert.DoesNotContain(mounts, mount => mount.Any(part => (part.StartsWith("src=", StringComparison.Ordinal) || part.StartsWith("source=", StringComparison.Ordinal))
+			&& (part.Contains("WORKSPACE", StringComparison.OrdinalIgnoreCase) || part.Contains(".git", StringComparison.Ordinal))));
+		Assert.Equal(["src=\"$report\"", "src=\"$output\""], mounts.Where(mount => !mount.Contains("readonly")).Select(mount => mount[1]));
+		Assert.Equal(["src=\"$source\""], mounts.Where(mount => mount.Contains("readonly")).Select(mount => mount[1]));
+
+		// Both folders are new under RUNNER_TEMP (mkdir without -p fails on one that exists), and the copy leaves out every .git.
+		Assert.Contains("source=\"$RUNNER_TEMP/code-metrics-source\"", lines);
+		Assert.Contains("report=\"$RUNNER_TEMP/code-metrics-report\"", lines);
+		Assert.Contains("mkdir -- \"$source\" \"$report\" \"$report/workspace\"", lines);
+		Assert.Contains("tar -C \"$GITHUB_WORKSPACE\" --exclude=.git -cf - . | tar -C \"$source\" -xf -", lines);
+	}
+
+	// The action's arguments, as its action.yml passed them. The dir is the report folder, which holds the copy of the whole checkout
+	// (CodeMetricsTests' walk measures the checkout), and the workspace the copy, so the report's paths are the checkout's.
+	[Fact]
+	public void CodeMetrics_Metrics_PassesTheActionsArguments()
+	{
+		var step = MetricsStep();
+		var (_, _, arguments) = DockerRun(Text(step, "run"));
+		var env = Child(step, "env");
+
+		Assert.Equal(["-o", "\"$OWNER\"", "-n", "\"$REPOSITORY\"", "-b", "\"$BRANCH\"", "-d", "./", "-w", "/github/report/workspace"], arguments);
+		Assert.Equal("${{ github.repository_owner }}", Text(env, "OWNER"));
+		Assert.Equal("${{ github.repository }}", Text(env, "REPOSITORY"));
+		Assert.Equal("${{ github.ref }}", Text(env, "BRANCH"));
+	}
+
+	// The container writes its outputs to the output file, its summary text included. The step reads back only whether updated-metrics is
+	// True, and writes its own true or false: none of the container's text reaches GITHUB_OUTPUT.
+	[Fact]
+	public void CodeMetrics_Metrics_WritesOnlyItsOwnUpdatedFlag()
+	{
+		var lines = Text(MetricsStep(), "run").Split('\n').Select(line => line.Trim()).ToList();
+
+		Assert.Equal(["echo \"updated-metrics=$updated\" >> \"$GITHUB_OUTPUT\""], lines.Where(line => line.Contains("GITHUB_OUTPUT\"", StringComparison.Ordinal)));
+		Assert.Equal(["updated=false", "updated=true"], lines.Where(line => line.StartsWith("updated=", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+	}
+
+	static YamlMappingNode MetricsStep()
+	{
+		var build = Assert.Single(Jobs("code-metrics.yml"), job => job.Id == "build").Body;
+		return Assert.Single(Steps(build), step => Text(step, "id") == "dotnet-code-metrics");
+	}
+
+	// The docker run command in a step's script, its continuation lines joined: each option with its value, the image, and the arguments.
+	static (List<string> Options, string Image, List<string> Arguments) DockerRun(string run)
+	{
+		var command = Assert.Single(run.Replace("\\\n", " ", StringComparison.Ordinal).Split('\n'),
+				line => line.TrimStart().StartsWith("docker ", StringComparison.Ordinal));
+		var tokens = command.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+		Assert.Equal(["docker", "run"], tokens.Take(2));
+		List<string> options = [];
+		var at = 2;
+		while (at < tokens.Length && tokens[at].StartsWith('-'))
+		{
+			if (tokens[at] == "--rm")
+				options.Add(tokens[at++]);
+			else
+			{
+				Assert.True(at + 1 < tokens.Length, $"docker run option {tokens[at]} has no value");
+				options.Add($"{tokens[at]} {tokens[at + 1]}");
+				at += 2;
+			}
+		}
+		Assert.True(at < tokens.Length, "docker run names no image");
+		return (options, tokens[at], [.. tokens.Skip(at + 1)]);
+	}
+
+	// #96: the test job builds and runs what it restores, and a leg whose project opts in to TEST_ENV does so holding the secret. The NuGet
+	// cache is shared with every workflow on main, which run third-party actions that get the Actions runtime token and can save an entry
+	// under the exact key ci.yml computes from the checkout. So a leg that loads TEST_ENV restores from nuget.org and skips the cache, on
+	// the same flag that gates the secret. The rule is about any cache, not one action: an actions/cache step (restore and save too), or
+	// any step whose with: turns on a cache, such as setup-dotnet's or setup-node's cache: (Mal, #143 round 1).
+	const string NoTestEnvGate = "${{ !matrix.uses_test_env }}";
+
+	[Fact]
+	public void Ci_Test_SkipsTheNuGetCache_InALegThatHoldsTestEnv()
+	{
+		var test = TestJob(Root("ci.yml"));
+
+		Assert.Contains(Steps(test), step => Uses(step).StartsWith("actions/cache@", StringComparison.Ordinal));
+		Assert.Empty(UngatedCaches(test));
+		Assert.Equal("${{ matrix.uses_test_env }}", Text(Assert.Single(Steps(test), step => Text(step, "name") == "Load test secrets"), "if"));
+	}
+
+	// Edits that bring a shared cache back into a leg holding TEST_ENV, each made on the real ci.yml: UngatedCaches names the step.
+	[Theory]
+	[InlineData("setup-dotnet with cache: true", "Setup .NET")]
+	[InlineData("setup-node with cache: pnpm", "Setup Node")]
+	[InlineData("actions/cache/restore step", "Restore a cache")]
+	[InlineData("cache step without its if", "Cache NuGet packages")]
+	[InlineData("cache step gated on another flag", "Cache NuGet packages")]
+	public void UngatedCaches_AnEditThatCachesInATestEnvLeg_IsFound(string mutant, string step)
+	{
+		var test = TestJob(Root("ci.yml"));
+		var steps = (YamlSequenceNode)Child(test, "steps")!;
+		var setup = Assert.Single(Steps(test), each => Uses(each).StartsWith("actions/setup-dotnet@", StringComparison.Ordinal));
+		var cache = Assert.Single(Steps(test), each => Text(each, "name") == "Cache NuGet packages");
+		switch (mutant)
+		{
+			case "setup-dotnet with cache: true":
+				((YamlMappingNode)Child(setup, "with")!).Add("cache", "true");
+				break;
+			case "setup-node with cache: pnpm":
+				var node = new YamlMappingNode { { "name", "Setup Node" }, { "uses", "actions/setup-node@v6" } };
+				node.Add("with", new YamlMappingNode { { "cache", "pnpm" } });
+				steps.Children.Insert(steps.Children.IndexOf(setup) + 1, node);
+				break;
+			case "actions/cache/restore step":
+				var restore = new YamlMappingNode { { "name", "Restore a cache" }, { "uses", "actions/cache/restore@v5" } };
+				restore.Add("with", new YamlMappingNode { { "path", "x" }, { "key", "y" } });
+				steps.Children.Insert(steps.Children.IndexOf(setup) + 1, restore);
+				break;
+			case "cache step without its if":
+				Assert.True(cache.Children.Remove(new YamlScalarNode("if")));
+				break;
+			case "cache step gated on another flag":
+				cache.Children[new YamlScalarNode("if")] = new YamlScalarNode("${{ !matrix.requires_playwright }}");
+				break;
+			default:
+				Assert.Fail($"no mutant named {mutant}");
+				break;
+		}
+
+		Assert.Contains(step, UngatedCaches(test));
+	}
+
+	static YamlMappingNode TestJob(YamlMappingNode root) => Assert.Single(Jobs(root), job => job.Id == "test").Body;
+
+	// The names of the test job's steps that cache without the TEST_ENV gate: an actions/cache step of any kind, or a step whose with:
+	// sets cache or a cache-* input to anything but false or empty.
+	static List<string> UngatedCaches(YamlMappingNode test) =>
+			[.. Steps(test).Where(step => Caches(step) && Text(step, "if") != NoTestEnvGate)
+				.Select(step => Text(step, "name") is { Length: > 0 } name ? name : Uses(step))];
+
+	static bool Caches(YamlMappingNode step) =>
+			Uses(step).StartsWith("actions/cache@", StringComparison.Ordinal) || Uses(step).StartsWith("actions/cache/", StringComparison.Ordinal)
+			|| (Child(step, "with") is YamlMappingNode with && with.Children.Any(pair =>
+				((YamlScalarNode)pair.Key).Value is { } key && (key == "cache" || key.StartsWith("cache-", StringComparison.Ordinal))
+				&& !(pair.Value is YamlScalarNode { Value: null or "" or "false" })));
+
+	// #143 round 1 (Mal): the container runs as the runner's user with the workspace writable, so it could leave CODE_METRICS.md as a
+	// symlink, to /proc/self/environ say, which upload-artifact would follow on the host while holding the runtime token. So build takes
+	// the file only as a regular file of at most 1 MiB, copies it out of the workspace without following a link, and uploads the copy.
+	// Workflows.Tests' CodeMetricsCheckTests runs the check's script, under the deadline Processes.Run gives every process.
+	[Fact]
+	public void CodeMetrics_Upload_TakesTheCheckedCopy()
+	{
+		var build = Assert.Single(Jobs("code-metrics.yml"), job => job.Id == "build").Body;
+		var steps = Steps(build);
+		var check = Assert.Single(steps, step => Text(step, "id") == "check-code-metrics");
+		var upload = Assert.Single(steps, step => Text(step, "name") == "Upload CODE_METRICS.md");
+
+		Assert.True(steps.IndexOf(MetricsStep()) < steps.IndexOf(check) && steps.IndexOf(check) < steps.IndexOf(upload));
+		Assert.Equal(Text(upload, "if"), Text(check, "if"));
+		Assert.Null(Child(check, "env"));
+		Assert.Null(Child(check, "continue-on-error"));
+		Assert.Equal("${{ runner.temp }}/code-metrics/CODE_METRICS.md", Text(Child(upload, "with"), "path"));
 	}
 
 	[Fact]
