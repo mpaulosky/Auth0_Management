@@ -4,6 +4,9 @@
 # and .editorconfig leave the files Squad writes alone) and D4 (no Sandcastle
 # workflow). It also pins what phase 2 removed, so it doesn't come back.
 # Usage: bash .github/ci/tests/config-pins.test.sh [--terms-only <work tree>]
+# Exit 0 when every pin passes and 1 when one fails; a git grep that fails (exit 2 or more; 1 is no match) fails its pin.
+# With --terms-only, exit 2 when a git grep fails or the work tree can't be entered, so a caller such as
+# check-blog-posts.sh can tell a run that couldn't read the files from a term hit.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -16,6 +19,7 @@ if [[ "${1:-}" == --terms-only ]]; then
 fi
 PASSED=0
 FAILED=0
+GREP_FAILED=0
 result() {
   if [[ "$2" == 0 ]]; then
     PASSED=$((PASSED + 1))
@@ -36,11 +40,21 @@ gone() {
   local path
   for path in "$@"; do [[ ! -e "$ROOT/$path" ]] || return 1; done
 }
+# grep_failed <status> <options> <text>: true when git grep's status is 1, no match. Any other (2 or more: a git without
+# PCRE exits 128 on grep -P) says on stderr which grep failed, counts it in GREP_FAILED and returns 2, so the pin fails
+# and --terms-only exits 2, not 1 as for a term hit (#94). It's only called with a status that isn't 0.
+grep_failed() {
+  [[ $1 != 1 ]] || return 0
+  echo "config-pins: git grep $2 failed (exit $1) looking for $3, so its pin can't tell what names it" >&2
+  GREP_FAILED=$((GREP_FAILED + 1))
+  return 2
+}
 # unnamed <text> <file>...: true when no tracked file but the ones given names the text.
 unnamed() {
   local text="$1" hits
   shift
-  hits="$(git -C "$ROOT" grep -lF -- "$text" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}" || true)"
+  hits="$(git -C "$ROOT" grep -lF -- "$text" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}")" \
+    || grep_failed $? -lF "$text" || return
   [[ -z "$hits" ]] || {
     echo "     named in: ${hits//$'\n'/ }"
     return 1
@@ -50,7 +64,8 @@ unnamed() {
 unnamed_i() {
   local text="$1" hits
   shift
-  hits="$(git -C "$ROOT" grep -liF -- "$text" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}" || true)"
+  hits="$(git -C "$ROOT" grep -liF -- "$text" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}")" \
+    || grep_failed $? -liF "$text" || return
   [[ -z "$hits" ]] || {
     echo "     named in: ${hits//$'\n'/ }"
     return 1
@@ -60,7 +75,8 @@ unnamed_i() {
 unmatched() {
   local regex="$1" hits
   shift
-  hits="$(git -C "$ROOT" grep -lIP -- "$regex" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}" || true)"
+  hits="$(git -C "$ROOT" grep -lIP -- "$regex" -- . ':!.squad' ':!.claude' "${@/#/:(exclude,literal)}")" \
+    || grep_failed $? -lIP "$regex" || return
   [[ -z "$hits" ]] || {
     echo "     matched in: ${hits//$'\n'/ }"
     return 1
@@ -208,6 +224,7 @@ if [[ $TERMS_ONLY == true ]]; then
   term_pins
   echo
   echo "config pins (terms only): $PASSED passed, $FAILED failed"
+  [[ $GREP_FAILED -eq 0 ]] || exit 2
   [[ $FAILED -eq 0 ]]
   exit
 fi
@@ -322,10 +339,55 @@ result "every file CHECK_OWNED_FILES_EXEMPT lists still names check_owned_files"
 still_named re-Apply "${RE_APPLY_EXEMPT[@]}"
 result "every file RE_APPLY_EXEMPT lists still names re-Apply" $?
 
+# A git grep that fails (exit 2 or more; 1 is no match) fails the pin that ran it, naming the grep on stderr, and
+# --terms-only exits 2, so check-blog-posts.sh can tell it from a term hit (#94). A git built without PCRE exits 128 on grep -P.
+# Each case puts a git first on PATH that exits with the given status on grep and runs the real git otherwise.
+grep_failures() {
+  local scratch status shim helper err code out ok fails
+  scratch="$(mktemp -d)" || {
+    result "grep_failures could not make its scratch directory" 1
+    return 1
+  }
+  git init -q "$scratch/repo"
+  for status in 1 2 128; do
+    shim="$scratch/shim-$status"
+    mkdir "$shim"
+    # The shebang and the real git are resolved before the shim folder goes on PATH, so the shim can't find itself.
+    # shellcheck disable=SC2016 # the shim's own $3 and $@, written as they are
+    printf '#!%s\n[[ "${3:-}" == grep ]] && exit %d\nexec %q "$@"\n' "$(type -P bash)" "$status" "$(type -P git)" \
+      > "$shim/git"
+    chmod +x "$shim/git"
+    for helper in unnamed unnamed_i unmatched; do
+      # The assignments hold only for the call, and the substitution's subshell keeps any change from this shell.
+      err="$({ ROOT="$scratch/repo" PATH="$shim:$PATH" "$helper" Sandcastle > /dev/null; } 2>&1)"
+      code=$? ok=0
+      if [[ $status == 1 ]]; then
+        [[ $code == 0 && -z "$err" ]] || ok=1
+        result "$helper reads a git grep exit 1 as no hits" "$ok"
+      else
+        [[ $code == 2 && "$err" == *"git grep"*"failed (exit $status)"*Sandcastle* ]] || ok=1
+        result "$helper fails with exit 2 and names the grep when git grep exits $status" "$ok"
+      fi
+    done
+  done
+  out="$(PATH="$scratch/shim-128:$PATH" bash "${BASH_SOURCE[0]}" --terms-only "$scratch/repo" 2> "$scratch/err")"
+  code=$? ok=0
+  # Every pin that ran a grep fails and says so on stderr, and the run exits 2, not 1, the exit for a term hit.
+  fails="$(grep -c '^FAIL - ' <<< "$out")"
+  [[ $code == 2 && $fails -gt 0 && $fails == "$(grep -c 'git grep .*failed (exit 128)' "$scratch/err")" ]] || ok=1
+  result "--terms-only exits 2 when git grep exits 128, with a FAIL and a git grep error for each pin" "$ok"
+  out="$(PATH="$scratch/shim-1:$PATH" bash "${BASH_SOURCE[0]}" --terms-only "$scratch/repo" 2>&1)"
+  code=$? ok=0
+  [[ $code == 0 && "$out" == *", 0 failed" ]] || ok=1
+  result "--terms-only passes when git grep exits 1, finding nothing" "$ok"
+  rm -rf "$scratch"
+}
+grep_failures
+
 # The ADR and plan exemptions, on scratch repos: each of the four pins above passes on just the files it lists, and
 # still fails on any other file naming its word, a new ADR or another plan included.
 # planted <scratch> <pin function> <path> <text>: the pin's exit with only <path>, holding <text>, tracked in a new
-# repo under <scratch>.
+# repo under <scratch>. 1 is a hit and 2 a failed grep, so a case that expects a hit scores $? != 1, not ! $? (#94).
 planted() {
   local repo="$1/$2-${3//\//-}"
   mkdir -p "$repo/$(dirname "$3")"
@@ -396,7 +458,7 @@ exemptions() {
       "$BACKFILL_11/gh/rest.repos_o_app_pulls_2_files?per_page=100.json" \
       "$RELEASE_08/gh/rest.repos_o_app_pulls_7_files?per_page=100.json" "${others[@]}"; do
       planted "$scratch" "$pin" "$path" "We dropped $word."
-      result "$pin still fails on $path naming $word" "$((! $?))"
+      result "$pin still fails on $path naming $word" "$(($? != 1))"
     done
     for path in "${exempt[@]}"; do
       planted "$scratch" "$pin" "$path" "We dropped $word."
@@ -418,12 +480,12 @@ widened() {
   for path in "${SANDCASTLE_LOWER_EXEMPT[@]}" .github/scripts/tests/pr-automerge.test.mjs \
     .github/ci/tests/check-blog-posts.test.sh tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Sections.cs; do
     planted "$scratch" pin_sandcastle "$path" "We dropped Sandcastle."
-    result "pin_sandcastle still fails on $path naming Sandcastle" "$((! $?))"
+    result "pin_sandcastle still fails on $path naming Sandcastle" "$(($? != 1))"
   done
   for path in .github/scripts/tests/pr-automerge.test.mjs .github/ci/tests/check-blog-posts.test.sh \
     tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Sections.cs; do
     planted "$scratch" pin_sandcastle_i "$path" "It held sandcastle:needs-human PRs."
-    result "pin_sandcastle_i fails on $path naming sandcastle:needs-human" "$((! $?))"
+    result "pin_sandcastle_i fails on $path naming sandcastle:needs-human" "$(($? != 1))"
   done
   rm -rf "$scratch"
 }
@@ -448,7 +510,7 @@ emails() {
   for address in someone@gmail.com a.b@outlook.com me@proton.me x@mail.example.co.uk user@evil.com x@ssh.evil.com \
     a@Qithub.com; do
     planted "$scratch/${address//[@.]/-}" pin_email docs/notes.md "Contact $address."
-    result "pin_email fails on $address" "$((! $?))"
+    result "pin_email fails on $address" "$(($? != 1))"
   done
   for address in 12345+someone@users.noreply.github.com noreply@anthropic.com dev@example.com ops@git.example.com \
     a@b.example.test user@evil.example; do
@@ -463,7 +525,7 @@ emails() {
     for ending in $'\xe8\xaf\xb7' $'\xc3\xa9' $'\xe3\x81\xae' -x " x"; do
       name="$locale-$(printf '%s' "$ending" | od -An -tx1 | tr -d ' \n')"
       LC_ALL="$locale" planted "$scratch/$name" pin_email docs/notes.md "Contact someone@gmail.com${ending}."
-      result "pin_email fails on an address followed by \"$ending\" under LC_ALL=$locale" "$((! $?))"
+      result "pin_email fails on an address followed by \"$ending\" under LC_ALL=$locale" "$(($? != 1))"
     done
     for ending in _x 1; do
       LC_ALL="$locale" planted "$scratch/$locale-$ending" pin_email docs/notes.md "Contact someone@gmail.com${ending}."
@@ -479,7 +541,7 @@ emails() {
       "someone@gmail.co"$'\xe2\x84\xaa'"_x"; do
       name="$locale-$(printf '%s' "$text" | od -An -tx1 | tr -d ' \n')"
       LC_ALL="$locale" planted "$scratch/$name" pin_email docs/notes.md "Contact ${text}."
-      result "pin_email fails on \"$text\" under LC_ALL=$locale" "$((! $?))"
+      result "pin_email fails on \"$text\" under LC_ALL=$locale" "$(($? != 1))"
     done
     for text in "dev@example.com"$'\xc5\xbf' "x@github.com"$'\xe2\x84\xaa' "x@gma"$'\xc5\xbf'"l.com" "x@gmai"$'\xe2\x84\xaa'".com" \
       "x@GitHub.COM" "x@Mail.Example.Test"; do
@@ -491,6 +553,32 @@ emails() {
   rm -rf "$scratch"
 }
 emails
+# A pin whose git grep fails fails every planted case, the ones that expect a hit included, so a grep failure can't
+# read as a hit either (#94). Each group runs again in a subshell with its own counts and a git first on PATH whose
+# grep exits 128. zero_counts isn't defined yet here, so the subshell sets the counts itself.
+grep_failed_groups() {
+  local scratch group out ok
+  scratch="$(mktemp -d)" || {
+    result "grep_failed_groups could not make its scratch directory" 1
+    return 1
+  }
+  mkdir "$scratch/shim"
+  # shellcheck disable=SC2016 # the shim's own $3 and $@, written as they are
+  printf '#!%s\n[[ "${3:-}" == grep ]] && exit 128\nexec %q "$@"\n' "$(type -P bash)" "$(type -P git)" > "$scratch/shim/git"
+  chmod +x "$scratch/shim/git"
+  for group in exemptions widened emails; do
+    out="$(
+      PASSED=0 FAILED=0
+      PATH="$scratch/shim:$PATH" "$group" > /dev/null 2>&1
+      echo "passed=$PASSED failed=$FAILED"
+    )"
+    ok=0
+    [[ $out =~ ^passed=0\ failed=[1-9][0-9]*$ ]] || ok=1
+    result "every $group case fails when git grep exits 128 ($out)" "$ok"
+  done
+  rm -rf "$scratch"
+}
+grep_failed_groups
 # The allowlist is GitHub's and Anthropic's domains and the reserved example names (RFC 2606, RFC 6761) and nothing else, so a
 # registrable domain such as evil.com, which anyone can own, can't be added to it unseen (#74). The whole pattern is checked,
 # not just the allowlist's group, as an edit anywhere in it changes which addresses pass: it must be EMAIL_PREFIX, the reviewed
@@ -625,7 +713,7 @@ zero_counts() {
 }
 scratch_failures() {
   local group out status line check
-  for group in exemptions widened emails pin_email_definition; do
+  for group in grep_failures grep_failed_groups exemptions widened emails pin_email_definition; do
     out="$(
       zero_counts
       TMPDIR="${BASH_SOURCE[0]}/no-such-dir" "$group" 2>&1
