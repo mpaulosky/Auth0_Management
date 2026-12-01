@@ -445,8 +445,8 @@ for url in ssh://git@github.com:22/acme/r.git https://github.com:443/Acme/R.git/
   o=$(EXPECT_GH_BASE_REPO=acme/r PATH="$work/shim:$PATH" SHIM_ORIGIN_URL="$url" bash scripts/cleanup.sh --dry-run 2>&1)
   check "origin $url: a PR from Acme/R counts" "grep -q 'remove chore/owner-case' <<<\"\$o\""
 done
-for url in https://evil.example/github.com/acme/r https://github.com.evil/acme/r https://x:y@evil.example/github.com/acme/r; do
-  o=$(PATH="$work/shim:$PATH" SHIM_ORIGIN_URL="$url" bash scripts/cleanup.sh --dry-run 2>&1)
+for url in https://evil.example/github.com/acme/r https://github.com.evil.example/acme/r https://x:y@evil.example/github.com/acme/r; do
+  o=$(EXPECT_GH_BASE_REPO=acme/r PATH="$work/shim:$PATH" SHIM_ORIGIN_URL="$url" bash scripts/cleanup.sh --dry-run 2>&1)
   check "origin $url is not read as acme/r" "! grep -q 'remove chore/owner-case' <<<\"\$o\""
 done
 o=$(PATH="$work/shim:$PATH" SHIM_ORIGIN_URL=https://github.com/acme/other bash scripts/cleanup.sh --dry-run 2>&1)
