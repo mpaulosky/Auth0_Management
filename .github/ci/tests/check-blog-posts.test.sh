@@ -387,6 +387,16 @@ else
   fail "a config-pins exit 1 with no FAIL line is a tool failure, not a term hit" \
     "exit $STATUS, want 1, terms weren't checked and the tool-failure closing error, and no Reword it or names a term"
 fi
+# A git grep that fails inside config-pins (exit 128, as a git without PCRE gives on grep -P) makes it exit 2: a tool
+# failure, not a term hit (#94).
+run_shimmed git grep 128
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"couldn't run (exit 2)"* && "$OUTPUT" == *"$TOOL_FAILED"* &&
+  "$OUTPUT" == *"git grep"*"failed (exit 128)"* && "$OUTPUT" != *"Reword it"* && "$OUTPUT" != *"names a term"* ]]; then
+  pass "a git grep that fails in config-pins is a tool failure, not a term hit"
+else
+  fail "a git grep that fails in config-pins is a tool failure, not a term hit" \
+    "exit $STATUS, want 1, config-pins' exit 2, its git grep error and the tool-failure closing error, and no Reword it"
+fi
 # A find or sort that fails listing the posts ends the run before any post is read, as there's no list to read.
 # expect_list_fail <name> <tool> <glob> <status>
 expect_list_fail() {
