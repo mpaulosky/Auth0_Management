@@ -2071,6 +2071,21 @@ static class ReleasePost
 		return pos;
 	}
 
+	// The text without its blank lines at the start and its whitespace at the end, its lines joined with "\n". The first line that isn't
+	// blank is kept whole: its indentation is what makes it indented code (#69), so stripping the whole text would turn it into a paragraph.
+	static string TrimBlankLines(string text)
+	{
+		var lines = LineEnding.Split(text);
+		var start = 0;
+		while (start < lines.Length && Py.Strip(lines[start]).Length == 0)
+			start++;
+		var kept = string.Join("\n", lines[start..]);
+		var end = kept.Length;
+		while (end > 0 && Py.IsSpace(kept[end - 1]))
+			end--;
+		return kept[..end];
+	}
+
 	public static string RenderPost(JsonNode? pr, string titleLine, string tag, string mergedDate, IReadOnlyList<JsonNode?> commits,
 			IReadOnlyList<JsonNode?> files, string? summary, string model, string? root = null)
 	{
@@ -2103,7 +2118,7 @@ static class ReleasePost
 		];
 		if (!string.IsNullOrEmpty(summary))
 			sections.Add(SummarySection(summary));
-		var body = Py.Strip(Text(Get(pr, "body")) ?? "");
+		var body = TrimBlankLines(Text(Get(pr, "body")) ?? "");
 		if (body.Length == 0)
 			body = "No PR description was provided.";
 		sections.Add($"## PR description\n\n{NestHeadings(SanitizeMarkdown(body))}\n");
