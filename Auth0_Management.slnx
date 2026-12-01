@@ -14,5 +14,6 @@
 		<Project Path="tests/UI.Tests.Unit/UI.Tests.Unit.csproj" />
 		<Project Path="tests/UI.Tests.Integration/UI.Tests.Integration.csproj" />
 		<Project Path="tests/UI.Tests.E2E/UI.Tests.E2E.csproj" />
+		<Project Path="tests/Workflows.Tests/Workflows.Tests.csproj" />
 	</Folder>
 </Solution>

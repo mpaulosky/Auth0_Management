@@ -9,7 +9,9 @@
 # expose-dnx.test.sh came first: before #105, a failed mktemp -d there could leave WORK as the current folder, as a plain cd ""
 # succeeds before bash 5.3, and its EXIT trap deleted it. This suite lists itself; its nested runs stop right after the trap with
 # exit 3, so its own guards are held to the same checks. Run at the top level with SCRATCH_DIRS_NESTED inherited, it fails, and a
-# case checks that. The suites run under this script's own bash.
+# case checks that. A run three deep (SCRATCH_DIRS_DEPTH) exits 4 before its guards, so losing that stop can't recurse without
+# end; cases check that, that the depth is exported, and that an inherited value other than 0 or 1 stops it the same way without
+# being evaluated. The suites run under this script's own bash.
 # Usage: bash .github/ci/tests/scratch-dirs.test.sh
 set -uo pipefail
 
@@ -17,6 +19,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 MESSAGE="::error::could not make a scratch directory"
 ENTER="::error::could not enter the scratch directory"
 NESTED="::error::scratch-dirs: SCRATCH_DIRS_NESTED is set, so this run checks nothing"
+DEEP="::error::scratch-dirs: nested "
 SUITES=(
   .github/ci/tests/check-blog-posts.test.sh
   .github/ci/tests/check-coverage.test.sh
@@ -31,6 +34,19 @@ SUITES=(
   scripts/tests/sync-copilot-review.test.sh
   scripts/tests/watch-pr.test.sh
 )
+# A bound that doesn't depend on the stop after the trap: a run is at most two deep (the top level and the runs it starts).
+# Without that stop, the inherited case's run would start another without end, so the third level exits 4 and the parents fail.
+# The inherited value is matched as a string and never evaluated, since bash arithmetic runs a command in an array subscript;
+# anything but unset, empty, 0 or 1 stops here, and the line is constant, so it never echoes the value.
+case "${SCRATCH_DIRS_DEPTH:-0}" in
+  0) SCRATCH_DIRS_DEPTH=1 ;;
+  1) SCRATCH_DIRS_DEPTH=2 ;;
+  *)
+    echo "${DEEP}3 deep, so the stop after the trap is gone"
+    exit 4
+    ;;
+esac
+export SCRATCH_DIRS_DEPTH
 
 tmp="$(mktemp -d)" || {
   echo "$MESSAGE"
@@ -67,10 +83,30 @@ report() {
   result "$name" "$#"
   for problem in "$@"; do echo "     $problem"; done
 }
+# has_line <line> <text>: whether <text> holds <line> as a whole line. A substring check would also match a nested run's own
+# report, whose FAIL detail quotes the line.
+has_line() {
+  [[ $'\n'"$2"$'\n' == *$'\n'"$1"$'\n'* ]]
+}
 
-# A mktemp that succeeds but names a folder that doesn't exist, so the suite's cd -P step is the one that fails.
+# The bound only holds if each run passes its depth on, so the runs this one starts must see SCRATCH_DIRS_DEPTH as 1. Without
+# that, and without the stop after the trap, the inherited case below would start runs without end, so a failure here ends
+# the run before any of the cases that start one.
+problems=()
+seen="$(printenv SCRATCH_DIRS_DEPTH)"
+[[ "$seen" == 1 ]] || problems+=("its runs see SCRATCH_DIRS_DEPTH as \"$seen\", not 1")
+report "scratch-dirs.test.sh passes its depth to the runs it starts" ${problems[@]+"${problems[@]}"}
+((FAILED == 0)) || {
+  echo
+  echo "scratch dirs: $PASSED passed, $FAILED failed"
+  exit 1
+}
+
+# A mktemp that succeeds but names a folder that doesn't exist, so the suite's cd -P step is the one that fails. It works the
+# folder out from its own path at run time, so WORK (under TMPDIR, which could hold "$(...)") is never written into the script.
 mkdir -p "$WORK/bin"
-printf '#!/bin/sh\necho "%s/no-such-dir"\n' "$WORK" > "$WORK/bin/mktemp"
+# shellcheck disable=SC2016 # The $ signs are the stub's own, expanded when it runs.
+printf '#!/bin/sh\nprintf "%%s\\n" "$(dirname -- "$0")/../no-such-dir"\n' > "$WORK/bin/mktemp"
 chmod +x "$WORK/bin/mktemp"
 
 for suite in "${SUITES[@]}"; do
@@ -104,9 +140,58 @@ out="$(cd "$WORK" && SCRATCH_DIRS_NESTED=1 "$BASH" "$ROOT/.github/ci/tests/scrat
 status=$?
 problems=()
 [[ $status != 0 ]] || problems+=("it exited 0")
-[[ "$out" == *"$NESTED"* ]] || problems+=("it printed no \"$NESTED\"")
+has_line "$NESTED" "$out" || problems+=("it printed no line \"$NESTED\"")
 [[ "$out" != *" passed, "* ]] || problems+=("it ran its cases")
 report "scratch-dirs.test.sh, with SCRATCH_DIRS_NESTED inherited, fails" ${problems[@]+"${problems[@]}"}
+
+# Run as a third level, this suite must stop before its guards with DEEP and exit 4. TMPDIR is under its own file, so a bound
+# that came after the first guard would stop there with exit 1 instead. SCRATCH_DIRS_NESTED is set too, so a run without the
+# bound stops at the trap at the latest, rather than starting another.
+SELF_TMPDIR="$ROOT/.github/ci/tests/scratch-dirs.test.sh/no-such-dir"
+out="$(cd "$WORK" && SCRATCH_DIRS_DEPTH=2 SCRATCH_DIRS_NESTED=1 TMPDIR="$SELF_TMPDIR" \
+  "$BASH" "$ROOT/.github/ci/tests/scratch-dirs.test.sh" 2>&1)"
+status=$?
+problems=()
+[[ $status == 4 ]] || problems+=("it exited $status, not 4")
+has_line "${DEEP}3 deep, so the stop after the trap is gone" "$out" || problems+=("it printed no \"${DEEP}3 deep\" line")
+[[ "$out" != *" passed, "* ]] || problems+=("it ran its cases")
+report "scratch-dirs.test.sh, run three deep, stops before its guards" ${problems[@]+"${problems[@]}"}
+
+# Run two deep, this suite must pass 2 on, so a third level stops. A stub mktemp records the depth it sees and fails, so the run
+# stops at its first guard, before it can start another.
+mkdir -p "$WORK/depth-bin"
+# shellcheck disable=SC2016 # The $ signs are the stub's own, expanded when it runs.
+printf '#!/bin/sh\nprintenv SCRATCH_DIRS_DEPTH > "$(dirname -- "$0")/seen"\nexit 1\n' > "$WORK/depth-bin/mktemp"
+chmod +x "$WORK/depth-bin/mktemp"
+out="$(cd "$WORK" && SCRATCH_DIRS_DEPTH=1 SCRATCH_DIRS_NESTED=1 PATH="$WORK/depth-bin:$PATH" \
+  "$BASH" "$ROOT/.github/ci/tests/scratch-dirs.test.sh" 2>&1)"
+status=$?
+seen="$(cat "$WORK/depth-bin/seen" 2> /dev/null)"
+problems=()
+[[ $status == 1 ]] || problems+=("it exited $status, not 1")
+[[ "$out" == *"$MESSAGE"* ]] || problems+=("it printed no \"$MESSAGE\"")
+[[ "$seen" == 2 ]] || problems+=("its runs see SCRATCH_DIRS_DEPTH as \"$seen\", not 2")
+report "scratch-dirs.test.sh, run two deep, passes its depth to the runs it starts" ${problems[@]+"${problems[@]}"}
+
+# An inherited SCRATCH_DIRS_DEPTH is matched as a string, never evaluated: in bash arithmetic, an array subscript in it runs a
+# command. Any value but 0 or 1 must stop the run before its guards, as three deep does, and run nothing. The touch in the first
+# two values writes into the folder the run starts in, so a run that evaluated one leaves the file behind.
+n=0
+# shellcheck disable=SC2016 # The $( ) in the first two values is the payload, kept literal.
+for value in 'BASH_VERSINFO[$(touch pwned)]' 'ROOT[$(touch pwned)]' 08 '1 1' -1 9223372036854775807; do
+  n=$((n + 1))
+  dir="$WORK/depth-$n"
+  mkdir -p "$dir"
+  out="$(cd "$dir" && SCRATCH_DIRS_DEPTH="$value" SCRATCH_DIRS_NESTED=1 TMPDIR="$SELF_TMPDIR" \
+    "$BASH" "$ROOT/.github/ci/tests/scratch-dirs.test.sh" 2>&1)"
+  status=$?
+  problems=()
+  [[ $status == 4 ]] || problems+=("it exited $status, not 4")
+  has_line "${DEEP}3 deep, so the stop after the trap is gone" "$out" || problems+=("it printed no \"${DEEP}3 deep\" line")
+  [[ ! -e "$dir/pwned" ]] || problems+=("it ran the command in the value")
+  report "scratch-dirs.test.sh, with SCRATCH_DIRS_DEPTH=\"$value\" inherited, stops before its guards and runs nothing" \
+    ${problems[@]+"${problems[@]}"}
+done
 
 # Listing itself is what holds its own guards to the checks above.
 problems=()

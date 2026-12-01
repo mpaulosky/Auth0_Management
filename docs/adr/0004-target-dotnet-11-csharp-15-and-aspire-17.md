@@ -1,6 +1,6 @@
 # 0004. Target .NET 11 and C# 15, with Aspire 17
 
-- **Status:** Accepted (the retarget is planned, not yet done), amended by [ADR 0015](0015-aspire-17-moves-before-the-net-11-retarget.md) (Aspire 17 moves first, on its own)
+- **Status:** Accepted (the retarget is done: #108, merged as `dad02bf` on 2026-11-30), amended by [ADR 0015](0015-aspire-17-moves-before-the-net-11-retarget.md) (Aspire 17 moves first, on its own)
 - **Date:** 2026-11-28
 
 ## Context

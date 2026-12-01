@@ -2,8 +2,8 @@
 
 ## Technologies & Frameworks
 
-- [.NET 10](https://dotnet.microsoft.com/download/dotnet/10.0) – Main platform
-- [C# 14.0](https://learn.microsoft.com/dotnet/csharp/whats-new/csharp-14) – Latest C# language features
+- [.NET 11](https://dotnet.microsoft.com/download/dotnet/11.0) – Main platform
+- [C# 15](https://learn.microsoft.com/dotnet/csharp/whats-new/csharp-15) – Latest C# language features
 - [Blazor Web App](https://learn.microsoft.com/aspnet/core/blazor/) – Interactive server-side rendering UI framework
 - [ASP.NET Core Identity](https://learn.microsoft.com/aspnet/core/security/authentication/identity) – Authentication and authorization
 - [Entity Framework Core 10.0](https://learn.microsoft.com/ef/core/) – ORM for database access with code-first migrations

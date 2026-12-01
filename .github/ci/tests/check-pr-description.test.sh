@@ -26,7 +26,9 @@
 #   - Exempt, with a notice: a PR by dependabot[bot] (PR_AUTHOR) or whose title holds [skip-release], matched
 #     case-sensitively, as ReleaseQueue.Owed matches them, since neither gets a post. Every other PR is checked, and the
 #     job has no if:, so the required check reports on every PR.
-#   - Exit 0 when all of it passes, 1 when a part fails, 2 when PR_NUMBER isn't a number.
+#   - Exit 0 when all of it passes; 1 when a part fails, when grep or sort fails reading one, when config-pins.test.sh
+#     can't run (any exit but 0, or 1 with no FAIL line: a tool failure, with no Reword), or when the scratch repo can't
+#     be made; 2 when PR_NUMBER isn't a number.
 #
 # Each case runs the script with fixture text and a fixture root, so nothing in the repo is read or changed, except the
 # last cases, which check the script and the workflow that runs it.
@@ -246,6 +248,52 @@ if [[ $STATUS -eq 1 && "$OUTPUT" == *"grep failed"* ]]; then
   pass "a grep that fails fails the check"
 else
   fail "a grep that fails fails the check" "exit $STATUS, want 1 and the output naming the failed grep"
+fi
+
+# A sort that fails fails the check too, rather than reading as no matches (#98). The shim fails every sort -u, and
+# the body names an ADR path, so a check that drops sort's status would pass it with nothing read.
+mkdir -p "$TMP/sort-shim"
+# shellcheck disable=SC2016 # the shim's own $arg and $@, written as they are
+printf '#!/usr/bin/env bash\nfor arg; do [[ "$arg" == -u ]] && exit 2; done\nexec %q "$@"\n' "$(type -P sort)" > "$TMP/sort-shim/sort"
+chmod +x "$TMP/sort-shim/sort"
+OUTPUT="$(cd "$TMP" && PATH="$TMP/sort-shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$CLEAN" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"sort failed"* ]]; then
+  pass "a sort that fails fails the check"
+else
+  fail "a sort that fails fails the check" "exit $STATUS, want 1 and the output naming the failed sort"
+fi
+
+# config-pins that can't run is a tool failure, not a term hit, and no rewording fixes it (#94). A git first on PATH
+# whose grep exits 128, as a git without PCRE does on grep -P, makes config-pins exit 2.
+mkdir -p "$TMP/git-shim"
+# shellcheck disable=SC2016 # the shim's own $3 and $@, written as they are
+printf '#!%s\n[[ "${3:-}" == grep ]] && exit 128\nexec %q "$@"\n' "$(type -P bash)" "$(type -P git)" > "$TMP/git-shim/git"
+chmod +x "$TMP/git-shim/git"
+OUTPUT="$(cd "$TMP" && PATH="$TMP/git-shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$CLEAN" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"couldn't run (exit 2)"* && "$OUTPUT" == *"git grep"*"failed (exit 128)"* &&
+  "$OUTPUT" != *"names a term"* && "$OUTPUT" != *"Reword"* ]]; then
+  pass "a git grep that fails in config-pins is a tool failure, not a term hit"
+else
+  fail "a git grep that fails in config-pins is a tool failure, not a term hit" \
+    "exit $STATUS, want 1, config-pins' exit 2 and its git grep error, and no names a term or Reword"
+fi
+# Exit 1 is a term hit only with a FAIL line: a bash that exits 1 running config-pins, printing nothing, is a tool
+# failure. The check itself runs on the real bash, so only its config-pins call reaches the shim.
+mkdir -p "$TMP/bash-shim"
+# shellcheck disable=SC2016 # the shim's own $1 and $@, written as they are
+printf '#!%s\n[[ "${1:-}" == *config-pins.test.sh ]] && exit 1\nexec %q "$@"\n' "$(type -P bash)" "$(type -P bash)" \
+  > "$TMP/bash-shim/bash"
+chmod +x "$TMP/bash-shim/bash"
+OUTPUT="$(cd "$TMP" && PATH="$TMP/bash-shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$CLEAN" PR_COMMITS="" \
+  "$(type -P bash)" "$SCRIPT" "$SITE" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"couldn't run (exit 1)"* && "$OUTPUT" != *"names a term"* && "$OUTPUT" != *"Reword"* ]]; then
+  pass "a config-pins exit 1 with no FAIL line is a tool failure, not a term hit"
+else
+  fail "a config-pins exit 1 with no FAIL line is a tool failure, not a term hit" \
+    "exit $STATUS, want 1, config-pins' exit 1, and no names a term or Reword"
 fi
 
 # ReleaseQueue.Owed writes no post for a Dependabot PR or a PR whose title holds [skip-release], so the check passes

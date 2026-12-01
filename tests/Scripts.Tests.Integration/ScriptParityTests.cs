@@ -107,3 +107,21 @@ public sealed class SecurityAuditParityTests() : ScriptParityTests("security_aud
 	[MemberData(nameof(Cases))]
 	public Task SecurityAuditCli_RecordedCase_MatchesTheRecording(string name) => AssertMatchesTheRecordingAsync(name);
 }
+
+// Each script's cases are numbered NN-name, and no two share a number (#127): a reused number makes a case's place in the list ambiguous,
+// and the second case of a number is easy to mistake for a copy of the first.
+public sealed class ParityCaseNumberTests
+{
+	public static TheoryData<string> Scripts =>
+			new(Directory.EnumerateDirectories(Repo.Cases()).Select(Path.GetFileName).Order(StringComparer.Ordinal)!);
+
+	[Theory]
+	[MemberData(nameof(Scripts))]
+	public void Cases_EachNumber_IsUsedOnce(string script)
+	{
+		var numbers = ParityCase.Names(script).Select(name => name.Split('-')[0]).ToList();
+
+		Assert.All(numbers, number => Assert.Matches(@"^[0-9]+$", number));
+		Assert.Empty(numbers.GroupBy(number => number).Where(group => group.Count() > 1).Select(group => group.Key));
+	}
+}
