@@ -595,7 +595,14 @@ jobs:
         with:
           global-json-file: global.json
 
+      # Skipped in a leg that loads TEST_ENV, which restores from nuget.org
+      # instead (#96). The cache is shared with every workflow on main, whose
+      # third-party actions get the Actions runtime token and can save an
+      # entry under this exact key, computed from the checkout. A leg holding
+      # the secret builds and runs what it restores, so it doesn't take the
+      # packages from there. Same flag as "Load test secrets" below.
       - name: Cache NuGet packages
+        if: ${{ !matrix.uses_test_env }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ github.workspace }}/.nuget/packages

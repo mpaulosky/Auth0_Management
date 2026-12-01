@@ -12,10 +12,17 @@ namespace Baseline.Tests;
 // environment. Then they list what the action would find. That has to be the solution's projects, no more: a fixture measured again,
 // wherever it's added, fails here. A step the walk can't be sure of (if:, continue-on-error: or an expression in env:) still runs, and
 // must leave the files as they were; anything else the walk can't model fails it (#119's reviews, Mal).
+// Since #96 the action is no uses: step. build checks it out from dotnet/samples, builds its image, removes the checkout, and runs the
+// image with docker run on a read-only copy of the whole workspace less .git (#143), in the step whose id is dotnet-code-metrics. The walk
+// goes up to that step, and measures every project file in the folder, so a project the action's checkout leaves behind is measured too.
 public partial class CodeMetricsTests
 {
-	const string ActionPrefix = "dotnet/samples/github-actions/DotNet.GitHubAction@";
+	const string MetricsStepId = "dotnet-code-metrics";
 	const string CheckoutPrefix = "actions/checkout@";
+	const string ActionCheckoutRemoval = "Remove the metrics action's checkout";
+
+	// The project file the walk writes under the path of a checkout of another repository, standing for that repository's projects.
+	const string ThirdPartyProject = "github-actions/DotNet.GitHubAction/DotNet.GitHubAction/DotNet.GitHubAction.csproj";
 	const string RemovalStep = "Remove the parity fixtures";
 	const string RemovalLine = "rm -rf -- .github/scripts/parity";
 
@@ -35,13 +42,13 @@ public partial class CodeMetricsTests
 		Assert.NotEqual(SolutionProjects(), measured);
 	}
 
-	// With the checkout but none of the run: steps before the action, the parity fixtures are measured, as they were on run 46501137667.
+	// With the checkouts but none of the run: steps before the action, the parity fixtures are measured, as they were on run 46501137667.
 	[Fact]
 	public void Measured_WithOnlyTheCheckoutBeforeTheAction_FindsTheParityFixtures()
 	{
 		var root = Workflow();
 		var steps = BuildSteps(root);
-		var runs = steps.Children.Cast<YamlMappingNode>().Where(step => Text(step, "run") != "").ToList();
+		var runs = steps.Children.Cast<YamlMappingNode>().TakeWhile(step => Text(step, "id") != MetricsStepId).Where(step => Text(step, "run") != "").ToList();
 		Assert.Contains(runs, step => Text(step, "name") == RemovalStep);
 		foreach (var step in runs)
 			steps.Children.Remove(step);
@@ -54,6 +61,11 @@ public partial class CodeMetricsTests
 	[Fact]
 	public void Measured_ARemovalThroughGitHubWorkspace_RemovesTheFixtures() =>
 			Assert.Equal(SolutionProjects(), Measured(Mutated("removal through GITHUB_WORKSPACE"), TrackedProjects()));
+
+	// Without the step that removes it, the metrics action's checkout stays in the workspace, and the action measures its projects.
+	[Fact]
+	public void Measured_TheMetricsActionsCheckoutLeftInPlace_IsFound() =>
+			Assert.Contains("code-metrics-action/" + ThirdPartyProject, Measured(Mutated("action checkout left in place"), TrackedProjects()));
 
 	// Workflow edits that bring #111 back, each made on the real code-metrics.yml. They leave the fixtures in place, and the walk sees it.
 	[Theory]
@@ -73,7 +85,9 @@ public partial class CodeMetricsTests
 	[InlineData("env on the workflow", "env:")]
 	[InlineData("cache step before the action", "actions/cache@")]
 	[InlineData("checkout with a path", "path")]
-	[InlineData("dir from an expression", "dir")]
+	[InlineData("action checkout without a path", "'Check out the metrics action' checks out dotnet/samples with no path")]
+	[InlineData("action checkout with a path outside the workspace", "'Check out the metrics action' checks out dotnet/samples outside")]
+	[InlineData("docker run before the metrics step", "'Start a container' failed")]
 	[InlineData("removal with if: false", "if:")]
 	[InlineData("removal with continue-on-error", "continue-on-error:")]
 	[InlineData("removal with an expression in env", "env:")]
@@ -137,8 +151,9 @@ public partial class CodeMetricsTests
 		var steps = BuildSteps(root);
 		var list = steps.Children.Cast<YamlMappingNode>().ToList();
 		var removal = Assert.Single(list, step => Text(step, "name") == RemovalStep);
-		var checkout = Assert.Single(list, step => Text(step, "uses").StartsWith(CheckoutPrefix, StringComparison.Ordinal));
-		var action = Assert.Single(list, step => Text(step, "uses").StartsWith(ActionPrefix, StringComparison.Ordinal));
+		var checkout = Assert.Single(list, step => Text(step, "uses").StartsWith(CheckoutPrefix, StringComparison.Ordinal) && Child(Child(step, "with"), "repository") is null);
+		var actionCheckout = Assert.Single(list, step => Text(Child(step, "with"), "repository") == "dotnet/samples");
+		var action = Assert.Single(list, step => Text(step, "id") == MetricsStepId);
 		var at = steps.Children.IndexOf(removal);
 		Assert.True(steps.Children.IndexOf(checkout) < at && at < steps.Children.IndexOf(action), "the removal step isn't between checkout and the action");
 		var line = Text(removal, "run");
@@ -183,10 +198,17 @@ public partial class CodeMetricsTests
 			case "checkout with a path":
 				Assert.IsType<YamlMappingNode>(Child(checkout, "with")).Add("path", "repo");
 				break;
-			case "dir from an expression":
-				var with = Assert.IsType<YamlMappingNode>(Child(action, "with"));
-				Assert.Equal("${{ './' }}", Text(with, "dir"));
-				with.Children[new YamlScalarNode("dir")] = Scalar("${{ github.workspace }}");
+			case "action checkout left in place":
+				Assert.True(steps.Children.Remove(Assert.Single(list, step => Text(step, "name") == ActionCheckoutRemoval)));
+				break;
+			case "action checkout without a path":
+				Assert.True(Assert.IsType<YamlMappingNode>(Child(actionCheckout, "with")).Children.Remove(new YamlScalarNode("path")));
+				break;
+			case "action checkout with a path outside the workspace":
+				Assert.IsType<YamlMappingNode>(Child(actionCheckout, "with")).Children[new YamlScalarNode("path")] = Scalar("../code-metrics-action");
+				break;
+			case "docker run before the metrics step":
+				steps.Children.Insert(at + 1, Map(("name", Scalar("Start a container")), ("run", Scalar("docker run --rm -v \"$GITHUB_WORKSPACE:/w\" busybox true"))));
 				break;
 			case "removal with an expression in env":
 				removal.Add("env", Map(("X", Scalar("${{ github.ref }}"))));
@@ -276,6 +298,8 @@ public partial class CodeMetricsTests
 	// - actions/checkout writes the project files, and again at each later checkout, putting back any a step removed. It may take only
 	//   persist-credentials: path, sparse-checkout and the rest change what it writes. A checkout with if: or continue-on-error: fails
 	//   the walk, since on the runner it may write nothing.
+	// - a checkout of another repository (with: repository:) writes ThirdPartyProject under its path:, which it must have, inside the
+	//   folder and without an expression. It may take only repository, ref, path, sparse-checkout and persist-credentials.
 	// - any other uses: step fails the walk, since it can't say what that step does.
 	// - a step with shell: or working-directory: fails it: the walk runs bash at the root.
 	// - every run: step runs, and must exit 0, even under continue-on-error: the walk can't know what a failed step did on the runner.
@@ -283,7 +307,8 @@ public partial class CodeMetricsTests
 	//   expression as its raw text. A run: script with an expression in it fails the walk before it runs. A step that runs sudo, or writes GITHUB_ENV or GITHUB_PATH, fails the walk.
 	// - a step the walk can't be sure of, one with if:, continue-on-error: or an expression in env:, must leave every file and folder
 	//   as it found them. ("Print manual run reason" has an if: and an expression in env:, and only echoes.)
-	// Then the action's dir, written as is or as a quoted string in an expression, is globbed for **/*.csproj and **/*.vbproj.
+	// - docker is a stub (DockerStub): docker build does nothing, and any other docker command fails the step.
+	// Then the whole folder, the workspace the container gets, is globbed for **/*.csproj and **/*.vbproj.
 	// Accepted residual: a step that branches on a runner variable the walk doesn't set (RUNNER_OS, GITHUB_REF, ...) can still act
 	// differently on the runner. The walk guards against an accidental regression; a reviewer reads a deliberate one in the diff.
 	static SortedSet<string> Measured(YamlMappingNode root, IEnumerable<string> projects)
@@ -292,8 +317,8 @@ public partial class CodeMetricsTests
 		foreach (var key in new[] { "env", "defaults" }.Where(key => Child(root, key) is not null || Child(build, key) is not null))
 			Assert.Fail($"code-metrics.yml sets {key}: on the workflow or on build, which the walk doesn't model");
 		var steps = BuildSteps(root).Children.Cast<YamlMappingNode>().ToList();
-		var action = steps.FindIndex(step => Text(step, "uses").StartsWith(ActionPrefix, StringComparison.Ordinal));
-		Assert.True(action >= 0, "build has no dotnet/samples metrics step");
+		var action = steps.FindIndex(step => Text(step, "id") == MetricsStepId);
+		Assert.True(action >= 0, $"build has no {MetricsStepId} step");
 		var folder = Directory.CreateTempSubdirectory("code-metrics.").FullName;
 		try
 		{
@@ -305,7 +330,24 @@ public partial class CodeMetricsTests
 				{
 					foreach (var key in new[] { "if", "continue-on-error" }.Where(key => Child(step, key) is not null))
 						Assert.Fail($"step '{name}' has {key}: on checkout, and the walk always writes the project files");
-					var inputs = Child(step, "with") is YamlMappingNode with ? with.Children.Keys.Select(key => ((YamlScalarNode)key).Value!) : [];
+					var inputs = Child(step, "with") is YamlMappingNode with ? with.Children.Keys.Select(key => ((YamlScalarNode)key).Value!).ToList() : [];
+					if (Text(Child(step, "with"), "repository") is { Length: > 0 } repository)
+					{
+						if (inputs.Except(["repository", "ref", "path", "sparse-checkout", "persist-credentials"]).ToList() is { Count: > 0 } passed)
+							Assert.Fail($"step '{name}' passes checkout {string.Join(", ", passed)}, which the walk doesn't model");
+						if (Text(Child(step, "with"), "path") is not { Length: > 0 } path)
+							Assert.Fail($"step '{name}' checks out {repository} with no path, over the repository's own files");
+						else
+						{
+							var into = Path.GetFullPath(Path.Join(folder, path));
+							if (!into.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal) || path.Contains("${{", StringComparison.Ordinal))
+								Assert.Fail($"step '{name}' checks out {repository} outside the workspace, at {path}");
+							var planted = Path.Join(into, ThirdPartyProject);
+							Directory.CreateDirectory(Path.GetDirectoryName(planted)!);
+							File.WriteAllText(planted, "");
+						}
+						continue;
+					}
 					if (inputs.Except(["persist-credentials"]).ToList() is { Count: > 0 } other)
 						Assert.Fail($"step '{name}' passes checkout {string.Join(", ", other)}, which the walk doesn't model");
 					foreach (var project in projects)
@@ -337,10 +379,7 @@ public partial class CodeMetricsTests
 					Assert.Fail($"step '{name}' changed the files, and has {string.Join(", ", unsure)}, so the walk can't tell what it does on the runner");
 			}
 
-			var dir = Literal(Text(Child(steps[action], "with"), "dir"));
-			if (dir.Contains("${{", StringComparison.Ordinal))
-				Assert.Fail($"the action's dir is {dir}, an expression the walk can't evaluate");
-			return new(Directory.EnumerateFiles(Path.GetFullPath(Path.Join(folder, dir)), "*", SearchOption.AllDirectories)
+			return new(Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
 					.Where(file => file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase))
 					.Select(file => Path.GetRelativePath(folder, file).Replace('\\', '/')), StringComparer.Ordinal);
 		}
@@ -380,8 +419,12 @@ public partial class CodeMetricsTests
 				UseShellExecute = false,
 			};
 			var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+			var stubs = Directory.CreateDirectory(Path.Join(runner, "bin")).FullName;
+			File.WriteAllText(Path.Join(stubs, "docker"), DockerStub);
+			if (!OperatingSystem.IsWindows())
+				File.SetUnixFileMode(Path.Join(stubs, "docker"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 			start.Environment.Clear();
-			start.Environment["PATH"] = path;
+			start.Environment["PATH"] = $"{stubs}{Path.PathSeparator}{path}";
 			start.Environment["HOME"] = Directory.CreateDirectory(Path.Join(runner, "home")).FullName;
 			foreach (var file in RunnerFiles)
 			{
@@ -409,14 +452,18 @@ public partial class CodeMetricsTests
 		}
 	}
 
+	// docker, as the walk runs it: docker build exits 0 and does nothing, as it changes no file in the workspace; any other docker command
+	// fails the step, since a container could change the workspace in a way the walk can't see.
+	const string DockerStub = """
+		#!/bin/sh
+		if [ "${1:-}" = build ]; then exit 0; fi
+		echo "the walk runs docker build only, not docker $*" >&2
+		exit 1
+
+		""";
+
 	[GeneratedRegex(@"(?<![\w-])sudo(?![\w-])")]
 	private static partial Regex Sudo();
-
-	// dir as the action gets it: written as is, or as a quoted string in an expression, ${{ './' }}.
-	static string Literal(string value) => QuotedExpression().Match(value) is { Success: true } match ? match.Groups["text"].Value : value;
-
-	[GeneratedRegex(@"^\$\{\{\s*'(?<text>[^']*)'\s*\}\}$")]
-	private static partial Regex QuotedExpression();
 
 	static YamlMappingNode Workflow()
 	{

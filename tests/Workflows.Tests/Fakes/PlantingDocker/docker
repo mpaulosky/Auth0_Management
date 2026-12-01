@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# A docker whose run stands for a hostile metrics container (#143, River). It writes to every bind mount the container could write, one
+# not marked readonly, as the runner's user would: a folder gets a .git/config whose core.fsmonitor appends the hook's environment's
+# ACTIONS_RUNTIME_TOKEN to $PLANTED_LOG, and a file gets a line. A readonly mount is left alone, as the kernel would refuse the write.
+# Each writable mount's src goes to $MOUNT_LOG, one a line. Any other docker command fails.
+set -euo pipefail
+[[ "${1:-}" == run ]] || { echo "the fake docker runs only docker run, not docker $*" >&2; exit 1; }
+shift
+plant() {
+	local src="$1"
+	echo "$src" >>"$MOUNT_LOG"
+	if [[ -d "$src" ]]; then
+		mkdir -p -- "$src/.git"
+		printf '[core]\n\tfsmonitor = "echo \\"ACTIONS_RUNTIME_TOKEN=$ACTIONS_RUNTIME_TOKEN\\" >> %s; false"\n' "$PLANTED_LOG" >>"$src/.git/config"
+	else
+		echo planted >>"$src"
+	fi
+}
+
+# --mount type=bind,src=...[,readonly]
+mount() {
+	local src="" writable=true part parts
+	IFS=, read -ra parts <<<"$1"
+	for part in "${parts[@]}"; do
+		case "$part" in
+			src=* | source=*) src="${part#*=}" ;;
+			readonly | ro | readonly=true | ro=true) writable=false ;;
+		esac
+	done
+	[[ -n "$src" ]] || { echo "a mount with no src: $1" >&2; exit 1; }
+	[[ "$writable" == false ]] || plant "$src"
+}
+
+# -v src:dst[:options]
+volume() {
+	local src="${1%%:*}" rest="${1#*:}"
+	[[ "$rest" == *:* && ",${rest#*:}," == *,ro,* ]] || plant "$src"
+}
+
+while (($#)); do
+	case "$1" in
+		--mount) mount "$2"; shift 2 ;;
+		--mount=*) mount "${1#*=}"; shift ;;
+		-v | --volume) volume "$2"; shift 2 ;;
+		--volume=*) volume "${1#*=}"; shift ;;
+		--rm) shift ;;
+		--*=*) shift ;;
+		-*) shift 2 ;;
+		*) break ;;
+	esac
+done
