@@ -11,5 +11,16 @@ internal static class Fakes
 	public static string Folder(string name) => Repo.Path("tests", "Workflows.Tests", "Fakes", name);
 
 	/// <summary>A PATH with the fake name's folder first, then this process's PATH.</summary>
-	public static string OnPath(string name) => $"{Folder(name)}:{Environment.GetEnvironmentVariable("PATH")}";
+	public static string OnPath(string name) => OnPath(name, Environment.GetEnvironmentVariable("PATH"));
+
+	/// <summary>
+	/// A PATH with the fake name's folder first, then path. The fakes are bash scripts, so it fails the test, naming bash and how to
+	/// install it, when that PATH has no bash: a Python step would read the fake's failure to start as the API failing.
+	/// </summary>
+	internal static string OnPath(string name, string? path)
+	{
+		var onPath = $"{Folder(name)}{System.IO.Path.PathSeparator}{path}";
+		RequiredTools.Require("bash", onPath);
+		return onPath;
+	}
 }
