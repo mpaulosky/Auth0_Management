@@ -123,6 +123,8 @@ public sealed partial class GhRepoJobTests
 
 		Assert.Matches(@"dotnet build ""?check_gh_repo\.cs""?", text);
 		Assert.Matches(@"dotnet ""?\$\{?\w+\}?/out/check_gh_repo\.dll""? --repo ""?\$\{?GITHUB_WORKSPACE\}?""?", text);
+		// Run from the temp folder, not the PR's checkout, so no program the PR holds is found in the cwd (#165's H1).
+		Assert.Matches(@"\(cd ""?\$\{?tmp\}?""? && dotnet ""?\$\{?tmp\}?/out/check_gh_repo\.dll""?", text);
 		// The PR's own copy of the checker must not be built or run.
 		Assert.DoesNotMatch(@"dotnet[^\n]*\s\.?/?\.github/scripts/check_gh_repo\.cs", text);
 		Assert.DoesNotMatch(@"python3?[^\n]*\s\.?/?\.github/scripts/check_gh_repo\.py", text);

@@ -788,7 +788,7 @@ namespace Baseline.GhRepo
 					};
 			}
 			var path = Environment.GetEnvironmentVariable("PATH");
-			return (shfmtFolder, new Dictionary<string, string>(StringComparer.Ordinal) { ["PATH"] = path ?? "/bin:/usr/bin" });
+			return (shfmtFolder, new Dictionary<string, string>(StringComparer.Ordinal) { ["PATH"] = path ?? DefaultPath });
 		}
 
 		void RemoveShfmtFolder()
@@ -889,11 +889,16 @@ namespace Baseline.GhRepo
 		}
 
 		// Runs call.Program with call.Arguments, call.Input on stdin, in call.WorkingDirectory, with exactly call.Environment. Past
-		// call.Timeout it kills the process and throws TimeoutException; a process that can't start throws Win32Exception.
+		// call.Timeout it kills the process and throws TimeoutException; a process that can't start throws Win32Exception. A bare
+		// call.Program is looked up with FindOnPath in call.Environment's PATH, never in the cwd (see there).
 		public static ShfmtOutput RunProcessDefault(ShfmtCall call)
 		{
 			ArgumentNullException.ThrowIfNull(call);
-			var start = new ProcessStartInfo(call.Program)
+			var program = call.Program.Contains('/', StringComparison.Ordinal)
+				? call.Program
+				: FindOnPath(call.Program, call.Environment.TryGetValue("PATH", out var searched) ? searched : DefaultPath)
+					?? throw new Win32Exception(2, $"no executable {call.Program} in an absolute PATH folder");
+			var start = new ProcessStartInfo(program)
 			{
 				UseShellExecute = false,
 				RedirectStandardInput = true,
@@ -946,6 +951,46 @@ namespace Baseline.GhRepo
 			catch (InvalidOperationException)
 			{
 				// It exited already.
+			}
+		}
+
+		// The PATH shfmt is looked up in and runs with when the checker's own environment has none.
+		const string DefaultPath = "/bin:/usr/bin";
+
+		// The absolute path of the first regular, executable file named program in a folder of path (a PATH value), or null. An empty or
+		// relative entry is skipped: it names a folder of the cwd, and the gh-repo job's cwd can be the PR's checkout, where a PR could
+		// plant its own shfmt. For the same reason the lookup isn't left to Process.Start, which on Unix tries the host's folder and then
+		// the cwd before PATH; Python's subprocess.run, which this replaces, searched PATH only.
+		public static string? FindOnPath(string program, string path)
+		{
+			ArgumentNullException.ThrowIfNull(program);
+			ArgumentNullException.ThrowIfNull(path);
+			foreach (var folder in path.Split(':'))
+			{
+				if (!folder.StartsWith('/'))
+					continue;
+				var candidate = Path.Join(folder, program);
+				if (IsExecutableFile(candidate))
+					return candidate;
+			}
+			return null;
+		}
+
+		// Whether path is, or links to, a regular file with an execute bit set.
+		static bool IsExecutableFile(string path)
+		{
+			const UnixFileMode Execute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+			try
+			{
+				FileSystemInfo file = new FileInfo(path);
+				if (file.LinkTarget is not null)
+					file = file.ResolveLinkTarget(returnFinalTarget: true) ?? file;
+				return file is FileInfo { Exists: true } found && (found.Attributes & FileAttributes.Directory) == 0
+					&& (found.UnixFileMode & Execute) != 0;
+			}
+			catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+			{
+				return false;
 			}
 		}
 

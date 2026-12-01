@@ -136,4 +136,69 @@ public sealed partial class CheckGhRepoTests
 		Assert.False(GhRepoChecker.IsStatement(elifBranch));
 		Assert.False(GhRepoChecker.IsStatement(elifBranch!["Else"]));
 	}
+
+	// H1 on #165: shfmt is looked up in absolute PATH folders only. A relative entry names a folder of the cwd (this one reaches a
+	// planted shfmt from the test host's cwd, read and never changed); the cwd itself, and an empty entry, are covered by
+	// CheckGhRepoShfmtLookupTests, which runs the checker as a child process with a cwd of its own.
+	[Fact]
+	public void FindOnPath_ARelativeEntryThatReachesAPlantedShfmt_IsSkipped()
+	{
+		var planted = FakeShfmt("echo planted\n");
+		var real = LinkFakeShfmt(Path.Join(tmp, "real", "shfmt"), "echo real\n");
+		var relative = Path.GetRelativePath(Environment.CurrentDirectory, Path.GetDirectoryName(planted)!);
+		Assert.False(Path.IsPathRooted(relative));
+
+		var found = GhRepoChecker.FindOnPath("shfmt", $":{relative}:./{relative}:{Path.GetDirectoryName(real)}");
+
+		Assert.Equal(real, found);
+	}
+
+	[Fact]
+	public void FindOnPath_AFolderAPlainFileAndABrokenLinkNamedShfmt_AreSkipped()
+	{
+		Directory.CreateDirectory(Path.Join(tmp, "a", "shfmt"));
+		Write(Path.Join(tmp, "b", "shfmt"), "#!/bin/sh\necho not executable\n");
+		Directory.CreateDirectory(Path.Join(tmp, "c"));
+		File.CreateSymbolicLink(Path.Join(tmp, "c", "shfmt"), Path.Join(tmp, "nowhere"));
+		var real = LinkFakeShfmt(Path.Join(tmp, "d", "shfmt"), "echo real\n");
+
+		var found = GhRepoChecker.FindOnPath("shfmt", string.Join(':', new[] { "a", "b", "c", "d" }.Select(name => Path.Join(tmp, name))));
+
+		Assert.Equal(real, found);
+	}
+
+	[Fact]
+	public void FindOnPath_NoShfmtInAnyAbsoluteFolder_IsNull()
+	{
+		Directory.CreateDirectory(Path.Join(tmp, "empty"));
+
+		Assert.Null(GhRepoChecker.FindOnPath("shfmt", $"::.:{Path.Join(tmp, "empty")}:{Path.Join(tmp, "missing")}"));
+	}
+
+	[Fact]
+	public void RunProcessDefault_NoShfmtOnTheCallsPath_ThrowsWin32ExceptionAndRunsNothing()
+	{
+		var planted = FakeShfmt($": > '{Path.Join(tmp, "ran")}'\n");
+		var relative = Path.GetRelativePath(Environment.CurrentDirectory, Path.GetDirectoryName(planted)!);
+		var call = new ShfmtCall("shfmt", ["--version"], [], TimeSpan.FromSeconds(10), tmp,
+			new Dictionary<string, string> { ["PATH"] = $":{relative}:{Path.Join(tmp, "missing")}" });
+
+		var error = Assert.Throws<System.ComponentModel.Win32Exception>(() => GhRepoChecker.RunProcessDefault(call));
+
+		Assert.Equal("no executable shfmt in an absolute PATH folder", error.Message);
+		Assert.False(File.Exists(Path.Join(tmp, "ran")));
+	}
+
+	[Fact]
+	public void RunProcessDefault_ABareShfmt_RunsTheOneOnTheCallsPath()
+	{
+		var real = LinkFakeShfmt(Path.Join(tmp, "real", "shfmt"), "echo \"$0\"\n");
+		var call = new ShfmtCall("shfmt", ["--version"], [], TimeSpan.FromSeconds(10), tmp,
+			new Dictionary<string, string> { ["PATH"] = $"{Path.Join(tmp, "missing")}:{Path.GetDirectoryName(real)}" });
+
+		var output = GhRepoChecker.RunProcessDefault(call);
+
+		Assert.Equal(0, output.ExitCode);
+		Assert.Equal(real + "\n", Encoding.UTF8.GetString(output.Stdout));
+	}
 }

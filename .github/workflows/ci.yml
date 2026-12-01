@@ -278,7 +278,8 @@ jobs:
             echo "::error::${BASE_REF}'s .github/scripts/check_gh_repo.cs at ${BASE_SHA} didn't build, so its rules can't be checked."
             exit 1
           fi
-          dotnet "$tmp/out/check_gh_repo.dll" --repo "$GITHUB_WORKSPACE"
+          # Run from $tmp, not the PR's checkout, so no program the PR holds can be found in the cwd (#165's H1: a planted ./shfmt).
+          (cd "$tmp" && dotnet "$tmp/out/check_gh_repo.dll" --repo "$GITHUB_WORKSPACE")
 
   build:
     name: Build Solution
