@@ -1,0 +1,3 @@
+<Project Sdk="OptOut.Sdk/1.0.0">
+  <PropertyGroup><UsesTestEnv>true</UsesTestEnv></PropertyGroup>
+</Project>

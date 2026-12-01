@@ -146,9 +146,15 @@ static class DiscoverTests
 	// Whether element has an attribute named name, in any case.
 	static bool Has(XElement element, string name) => element.Attributes().Any(attribute => Py.Lower(attribute.Name.LocalName) == name);
 
+	// The SDKs the .NET SDK ships for a project's Sdk attribute, resolved from its own folder. Any other name, or one with a version, may be
+	// resolved from a NuGet feed the repo names.
+	static readonly HashSet<string> DotNetSdks = new(["Microsoft.NET.Sdk", "Microsoft.NET.Sdk.Web", "Microsoft.NET.Sdk.Razor", "Microsoft.NET.Sdk.Worker",
+			"Microsoft.NET.Sdk.BlazorWebAssembly", "Microsoft.NET.Sdk.WindowsDesktop"], StringComparer.Ordinal);
+
 	// Whether the project opts in to the TEST_ENV secret: only when its own .csproj holds one plain <UsesTestEnv>true</UsesTestEnv> (true in
-	// any ASCII case) in an unconditioned top-level PropertyGroup, as discover_tests.cs's header describes. Any other UsesTestEnv its build
-	// may read, and any Import in the .csproj, makes it false, each logged as a warning naming the file and the reason.
+	// any ASCII case) in an unconditioned top-level PropertyGroup, as discover_tests.cs's header describes. Any other UsesTestEnv in the files
+	// this reads, any Import or Sdk element in the .csproj, an Sdk attribute other than one of DotNetSdks, and a Directory.Build.rsp make it
+	// false, each logged as a warning naming the file and the reason.
 	public static bool UsesTestEnv(string csproj, string root, TextWriter log)
 	{
 		var name = Stem(Path.GetFileName(csproj));
@@ -156,6 +162,11 @@ static class DiscoverTests
 		List<(string Path, string Reason)> problems = [];
 		if (project.Descendants().Any(element => LocalName(element) == "import"))
 			problems.Add((csproj, "there's an Import"));
+		foreach (var sdk in project.Attributes().Where(attribute => Py.Lower(attribute.Name.LocalName) == "sdk").Select(attribute => attribute.Value)
+				.Where(sdk => !Py.Strip(sdk).Split(';').All(DotNetSdks.Contains)))
+			problems.Add((csproj, $"the Sdk \"{sdk}\" isn't one the .NET SDK ships"));
+		if (HasSdkElement(project))
+			problems.Add((csproj, SdkElement));
 		var declarations = project.Descendants().Where(element => LocalName(element) == UsesTestEnvTag).ToList();
 		var reasons = declarations.Select(declaration => NotPlain(declaration, project)).OfType<string>().Distinct().ToList();
 		problems.AddRange(reasons.Select(reason => (csproj, reason)));
@@ -166,6 +177,7 @@ static class DiscoverTests
 			if (Load(file).Descendants().Any(element => LocalName(element) == UsesTestEnvTag))
 				problems.Add((file, "UsesTestEnv is set outside the project's .csproj"));
 		}
+		ProjectExtensions(csproj, problems);
 		foreach (var (path, reason) in problems)
 			Script.Write(log, $"::warning::{name}: {reason} in {path}; counting UsesTestEnv as false\n");
 		return problems.Count == 0 && declarations is [var only] && PlainBoolean(only) == true;
@@ -191,7 +203,8 @@ static class DiscoverTests
 
 	// The files other than the .csproj that MSBuild may read the project's properties from: its .csproj.user, the BuildFiles in its folder and
 	// each one up to root, and each file one of those imports by a plain path, in turn. An Import of anything else, which this can't follow,
-	// is added to problems; the one of the next Directory.Build.props or .targets up is skipped, as that file is read anyway.
+	// is added to problems; the one of the next Directory.Build.props or .targets up is skipped, as that file is read anyway. A
+	// Directory.Build.rsp in the folders it walks is added to problems too.
 	static List<string> FilesAround(string csproj, string root, List<(string Path, string Reason)> problems)
 	{
 		List<string> files = [];
@@ -201,7 +214,10 @@ static class DiscoverTests
 			if (!File.Exists(file) || !seen.Add(file))
 				return;
 			files.Add(file);
-			foreach (var import in Load(file).Descendants().Where(element => LocalName(element) == "import"))
+			var xml = Load(file);
+			if (HasSdkElement(xml))
+				problems.Add((file, SdkElement));
+			foreach (var import in xml.Descendants().Where(element => LocalName(element) == "import"))
 			{
 				var project = import.Attribute("Project")?.Value ?? "";
 				if (ImportsNextFileUp.IsMatch(project))
@@ -218,9 +234,52 @@ static class DiscoverTests
 		{
 			foreach (var name in BuildFiles)
 				Add(Path.Join(folder, name));
+			// MSBuild reads the switches in each Directory.Build.rsp from the project's folder up as part of its command line. One sets
+			// UsesTestEnv without naming it (-p:Uses"Test"Env=false, or @ another file), so any one counts, whatever it holds.
+			var responseFile = Path.Join(folder, "Directory.Build.rsp");
+			if (File.Exists(responseFile))
+				problems.Add((responseFile, "there's a Directory.Build.rsp, whose switches MSBuild reads"));
 			if (folder == root || Path.GetDirectoryName(folder) is not { } parent)
 				return files;
 			folder = parent;
+		}
+	}
+
+	const string SdkElement = "there's an Sdk element";
+
+	// Whether a project file has an Sdk element, which imports an SDK's props and targets as the Project's Sdk attribute does.
+	static bool HasSdkElement(XElement project) => project.Descendants().Any(element => LocalName(element) == "sdk");
+
+	// An Import NuGet writes into obj/: a package's file under $(NuGetPackageRoot), never above it.
+	static bool ImportsAPackage(XElement import) =>
+			!Has(import, "sdk") && import.Attribute("Project")?.Value is { } project
+			&& project.StartsWith("$(NuGetPackageRoot)", StringComparison.Ordinal) && !project.Contains("..", StringComparison.Ordinal);
+
+	// The files the SDK imports from the project's obj/ (MSBuildProjectExtensionsPath, at its default): <project file>.*.props before the
+	// project's body and <project file>.*.targets after it, as a restore writes them (NuGet's .nuget.g.props and .nuget.g.targets). Read as
+	// text, one naming UsesTestEnv in any case is added to problems, and so is one importing anything but a package under $(NuGetPackageRoot)
+	// or with an Sdk element. Matched in any case, and in name order.
+	static void ProjectExtensions(string csproj, List<(string Path, string Reason)> problems)
+	{
+		var obj = Path.Join(Path.GetDirectoryName(csproj)!, "obj");
+		if (!Directory.Exists(obj))
+			return;
+		var prefix = Path.GetFileName(csproj) + ".";
+		var files = Directory.EnumerateFiles(obj).Where(file => Path.GetFileName(file) is var name
+				&& name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+				&& (name.EndsWith(".props", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)));
+		foreach (var file in files.Order(StringComparer.Ordinal))
+		{
+			if (ReadText(file).Contains(UsesTestEnvTag, StringComparison.OrdinalIgnoreCase))
+			{
+				problems.Add((file, "UsesTestEnv is named in a file the SDK imports from obj/"));
+				continue;
+			}
+			var xml = Load(file);
+			if (HasSdkElement(xml))
+				problems.Add((file, SdkElement));
+			foreach (var import in xml.Descendants().Where(element => LocalName(element) == "import" && !ImportsAPackage(element)))
+				problems.Add((file, $"can't follow the Import of \"{import.Attribute("Project")?.Value ?? ""}\""));
 		}
 	}
 

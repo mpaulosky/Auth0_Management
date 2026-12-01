@@ -1,0 +1,1 @@
+^::warning::App\.Tests: UsesTestEnv is named in a file the SDK imports from obj/ in /.*/tests/App\.Tests/obj/App\.Tests\.csproj\.optout\.targets; counting UsesTestEnv as false$

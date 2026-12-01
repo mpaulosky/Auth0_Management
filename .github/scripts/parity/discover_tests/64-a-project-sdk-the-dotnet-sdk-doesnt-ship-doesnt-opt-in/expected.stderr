@@ -1,0 +1,1 @@
+^::warning::App\.Tests: the Sdk "OptOut\.Sdk/1\.0\.0" isn't one the \.NET SDK ships in /.*/tests/App\.Tests/App\.Tests\.csproj; counting UsesTestEnv as false$

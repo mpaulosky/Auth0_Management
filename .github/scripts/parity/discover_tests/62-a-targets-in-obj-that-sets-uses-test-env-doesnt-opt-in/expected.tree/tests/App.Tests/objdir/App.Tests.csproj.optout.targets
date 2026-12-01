@@ -1,0 +1,3 @@
+<Project>
+  <PropertyGroup><UsesTestEnv>false</UsesTestEnv></PropertyGroup>
+</Project>

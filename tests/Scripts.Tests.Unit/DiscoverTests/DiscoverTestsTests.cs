@@ -238,8 +238,8 @@ public sealed class DiscoverTestsTests : IDisposable
 
 	// Issue #118: ci.yml loads the TEST_ENV secret only for a matrix entry whose uses_test_env is true. The rule (#132, owner decision
 	// d1607253): a project opts in only with one plain <UsesTestEnv>true</UsesTestEnv> in an unconditioned top-level PropertyGroup of its
-	// own .csproj. Any other UsesTestEnv the project's build may read, and any Import in the .csproj, makes it false with a warning naming
-	// the file. One that sets nothing gets no secret.
+	// own .csproj. Each other form discover_tests.cs's header lists, in the files it lists, makes it false with a warning naming the file.
+	// One that sets nothing gets no secret.
 	const string UsesTestEnv = "<UsesTestEnv>true</UsesTestEnv>";
 
 	static Dictionary<string, bool> UsesTestEnvByName(string root, TextWriter? log = null) =>
@@ -271,6 +271,10 @@ public sealed class DiscoverTestsTests : IDisposable
 	const string NotTopLevel = "UsesTestEnv isn't in a top-level PropertyGroup";
 
 	const string OptOut = "<Project>\n  <PropertyGroup><UsesTestEnv>false</UsesTestEnv></PropertyGroup>\n</Project>\n";
+
+	const string ResponseFile = "there's a Directory.Build.rsp, whose switches MSBuild reads";
+
+	const string NamedInObj = "UsesTestEnv is named in a file the SDK imports from obj/";
 
 	[Fact]
 	public void UsesTestEnv_ProjectSettingNothing_IsFalse()
@@ -349,6 +353,34 @@ public sealed class DiscoverTestsTests : IDisposable
 	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/App.Tests.csproj.user", OptOut, "tests/App.Tests/App.Tests.csproj.user", OutsideTheCsproj)]
 	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/Directory.Build.props",
 			"<Project>\n  <Import Project=\"$(SharedProps)\" />\n</Project>\n", "tests/Directory.Build.props", "can't follow the Import of \"$(SharedProps)\"")]
+	// River's two at ca6e753 (cb7b93e7), and the Sdk element beside them. MSBuild reads a Directory.Build.rsp's switches with the command line,
+	// whatever they say: -p:Uses"Test"Env=false and an @-included file set UsesTestEnv without naming it, so any one counts.
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/Directory.Build.rsp", "-p:UsesTestEnv=false\n",
+			"tests/App.Tests/Directory.Build.rsp", ResponseFile)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "Directory.Build.rsp", "-p:Uses\"Test\"Env=false\n", "Directory.Build.rsp", ResponseFile)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/Directory.Build.rsp", "@more.rsp\n", "tests/Directory.Build.rsp", ResponseFile)]
+	// The SDK imports obj/<project file>.*.props before the project's body and .*.targets after it (MSBuildProjectExtensionsPath).
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/obj/App.Tests.csproj.optout.targets", OptOut,
+			"tests/App.Tests/obj/App.Tests.csproj.optout.targets", NamedInObj)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/obj/App.Tests.csproj.optout.props", OptOut,
+			"tests/App.Tests/obj/App.Tests.csproj.optout.props", NamedInObj)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/obj/App.Tests.csproj.x.targets",
+			"<Project><Target Name=\"T\" Condition=\"'$(usestestenv)' != ''\" /></Project>", "tests/App.Tests/obj/App.Tests.csproj.x.targets", NamedInObj)]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/obj/App.Tests.csproj.nuget.g.targets",
+			"<Project>\n  <Import Project=\"../../Evil.targets\" />\n</Project>\n", "tests/App.Tests/obj/App.Tests.csproj.nuget.g.targets",
+			"can't follow the Import of \"../../Evil.targets\"")]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/obj/App.Tests.csproj.nuget.g.props",
+			"<Project>\n  <Import Project=\"$(NuGetPackageRoot)../../Evil.props\" />\n</Project>\n", "tests/App.Tests/obj/App.Tests.csproj.nuget.g.props",
+			"can't follow the Import of \"$(NuGetPackageRoot)../../Evil.props\"")]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/obj/App.Tests.csproj.x.props",
+			"<Project>\n  <Import Sdk=\"OptOut.Sdk\" Project=\"$(NuGetPackageRoot)Sdk.props\" />\n</Project>\n", "tests/App.Tests/obj/App.Tests.csproj.x.props",
+			"can't follow the Import of \"$(NuGetPackageRoot)Sdk.props\"")]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup><Sdk Name=\"OptOut.Sdk\" Version=\"1.0.0\" />", "", "",
+			"tests/App.Tests/App.Tests.csproj", "there's an Sdk element")]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/Directory.Build.props",
+			"<Project>\n  <Sdk Name=\"OptOut.Sdk\" Version=\"1.0.0\" />\n</Project>\n", "tests/Directory.Build.props", "there's an Sdk element")]
+	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/obj/App.Tests.csproj.x.targets",
+			"<Project>\n  <Sdk Name=\"OptOut.Sdk\" Version=\"1.0.0\" />\n</Project>\n", "tests/App.Tests/obj/App.Tests.csproj.x.targets", "there's an Sdk element")]
 	public void UsesTestEnv_AnyOtherForm_IsFalseAndWarns(string inner, string otherFile, string otherText, string warnedFile, string reason)
 	{
 		AppCsproj(tmp, inner);
@@ -389,8 +421,59 @@ public sealed class DiscoverTestsTests : IDisposable
 				$"<Project>\n  <Import Project=\"$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))\" />\n"
 				+ "  <PropertyGroup Condition=\"'$(UsesTestEnv)' == 'true'\"><Live>yes</Live></PropertyGroup>\n</Project>\n");
 		WriteFile(Path.Join(tmp, "tests", "App.Tests", "App.Tests.csproj.user"), "<Project>\n  <PropertyGroup><X>1</X></PropertyGroup>\n</Project>\n");
+		// What a restore writes to obj/: NuGet's own props and targets, importing only packages under $(NuGetPackageRoot), and files the SDK
+		// doesn't import (another project's, one in a subfolder, and the restore's JSON).
+		var obj = Path.Join(tmp, "tests", "App.Tests", "obj");
+		WriteFile(Path.Join(obj, "App.Tests.csproj.nuget.g.props"),
+				"<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n<Project ToolsVersion=\"14.0\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">\n"
+				+ "  <PropertyGroup Condition=\" '$(ExcludeRestorePackageImports)' != 'true' \"><NuGetPackageRoot Condition=\" '$(NuGetPackageRoot)' == '' \">/home/u/.nuget/packages/</NuGetPackageRoot></PropertyGroup>\n"
+				+ "  <ImportGroup Condition=\" '$(ExcludeRestorePackageImports)' != 'true' \">\n"
+				+ "    <Import Project=\"$(NuGetPackageRoot)xunit.v3.core/3.2.2/buildTransitive/xunit.v3.core.props\" Condition=\"Exists('$(NuGetPackageRoot)xunit.v3.core/3.2.2/buildTransitive/xunit.v3.core.props')\" />\n"
+				+ "  </ImportGroup>\n</Project>\n");
+		WriteFile(Path.Join(obj, "App.Tests.csproj.nuget.g.targets"),
+				"<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n<Project>\n  <ImportGroup Condition=\" '$(ExcludeRestorePackageImports)' != 'true' \">\n"
+				+ "    <Import Project=\"$(NuGetPackageRoot)microsoft.playwright/1.64.1/buildTransitive/Microsoft.Playwright.targets\" />\n  </ImportGroup>\n</Project>\n");
+		WriteFile(Path.Join(obj, "Other.Tests.csproj.optout.targets"), OptOut);
+		WriteFile(Path.Join(obj, "Debug", "App.Tests.csproj.optout.targets"), OptOut);
+		WriteFile(Path.Join(obj, "App.Tests.csproj.nuget.dgspec.json"), "{\"UsesTestEnv\": false}");
+		WriteFile(Path.Join(tmp, "tests", "App.Tests", "Directory.Build.rsp.bak"), "-p:UsesTestEnv=false\n");
 
 		Assert.Equal((true, ""), AppUsesTestEnv(tmp));
+	}
+
+	// The Project's Sdk attribute names SDKs MSBuild resolves before the project's body is read. The .NET SDK's own are resolved from its
+	// folder; any other name, or a version, may resolve to a package the repo controls, which can set UsesTestEnv: that makes it false.
+	[Theory]
+	[InlineData("Microsoft.NET.Sdk", true)]
+	[InlineData("Microsoft.NET.Sdk.Web", true)]
+	[InlineData("Microsoft.NET.Sdk.Razor", true)]
+	[InlineData("Microsoft.NET.Sdk.Worker", true)]
+	[InlineData("Microsoft.NET.Sdk.BlazorWebAssembly", true)]
+	[InlineData("Microsoft.NET.Sdk.WindowsDesktop", true)]
+	[InlineData(" Microsoft.NET.Sdk ", true)]
+	[InlineData("OptOut.Sdk", false)]
+	[InlineData("Microsoft.NET.Sdk/10.0.100", false)]
+	[InlineData("microsoft.net.sdk", false)]
+	[InlineData("Microsoft.NET.Sdk;OptOut.Sdk", false)]
+	[InlineData("Microsoft.NET.Sdk.OptOut", false)]
+	public void UsesTestEnv_ProjectSdk_IsReadOnlyForTheDotNetSdksOwn(string sdk, bool expected)
+	{
+		WriteFile(Path.Join(tmp, "tests", "App.Tests", "App.Tests.csproj"),
+				$"<Project Sdk=\"{sdk}\">\n  <PropertyGroup>{True}</PropertyGroup>\n  <PropertyGroup>{UsesTestEnv}</PropertyGroup>\n</Project>\n");
+
+		Assert.Equal((expected, expected ? "" : Warning(tmp, "tests/App.Tests/App.Tests.csproj", $"the Sdk \"{sdk}\" isn't one the .NET SDK ships")),
+				AppUsesTestEnv(tmp));
+	}
+
+	// A Directory.Build.rsp above the root is never read, as for the other files.
+	[Fact]
+	public void UsesTestEnv_ResponseFileAboveTheRoot_IsNotRead()
+	{
+		var root = Path.Join(tmp, "repo");
+		AppCsproj(root, $"<PropertyGroup>{UsesTestEnv}</PropertyGroup>");
+		WriteFile(Path.Join(tmp, "Directory.Build.rsp"), "-p:UsesTestEnv=false\n");
+
+		Assert.Equal((true, ""), AppUsesTestEnv(root));
 	}
 
 	// A file above the root is never read, as for IsTestProject.
