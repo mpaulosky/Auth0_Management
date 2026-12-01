@@ -138,7 +138,28 @@ jobs:
           fi
           echo "updated-metrics=$updated" >> "$GITHUB_OUTPUT"
 
-      # Hands the updated file to publish, only when publish will run. build is the only writer of the artifact, and publish
+      # The container wrote the workspace as the runner's user, so it could
+      # leave CODE_METRICS.md as a symlink (to /proc/self/environ, say) that
+      # upload-artifact would follow on the host, holding the runtime token.
+      # Take it only as a regular file of at most 1 MiB, and copy it out of
+      # the workspace without following a link. The container has exited.
+      - name: Check CODE_METRICS.md
+        if: ${{ inputs.publish && github.ref == 'refs/heads/main' && steps.dotnet-code-metrics.outputs.updated-metrics == 'true' }}
+        run: |
+          set -euo pipefail
+          file="$GITHUB_WORKSPACE/CODE_METRICS.md"
+          if [[ -L "$file" || ! -f "$file" ]]; then
+            echo "::error::CODE_METRICS.md isn't a regular file."
+            exit 1
+          fi
+          if (( $(stat -c %s "$file") > 1048576 )); then
+            echo "::error::CODE_METRICS.md is over 1 MiB."
+            exit 1
+          fi
+          mkdir -p -- "$RUNNER_TEMP/code-metrics"
+          cp --no-dereference -- "$file" "$RUNNER_TEMP/code-metrics/CODE_METRICS.md"
+
+      # Hands the checked copy to publish, only when publish will run. build is the only writer of the artifact, and publish
       # downloads it by name from the same run, so overwrite lets "Re-run all jobs" replace the earlier attempt's copy.
       # retention-days: 1 means re-running only publish more than a day later finds no artifact: dispatch a new run instead.
       - name: Upload CODE_METRICS.md
@@ -146,7 +167,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: code-metrics
-          path: CODE_METRICS.md
+          path: ${{ runner.temp }}/code-metrics/CODE_METRICS.md
           if-no-files-found: error
           overwrite: true
           retention-days: 1
