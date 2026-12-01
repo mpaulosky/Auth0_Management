@@ -1,1 +1,0 @@
-^::warning::App\.Tests: git tracks this file in the project's obj/ in /.*/tests/App\.Tests/obj/App\.Tests\.csproj\.nuget\.g\.targets; counting UsesTestEnv as false$

@@ -153,8 +153,8 @@ static class DiscoverTests
 
 	// Whether the project opts in to the TEST_ENV secret: only when its own .csproj holds one plain <UsesTestEnv>true</UsesTestEnv> (true in
 	// any ASCII case) in an unconditioned top-level PropertyGroup, as discover_tests.cs's header describes. Any other UsesTestEnv in the files
-	// this reads, any Import in the .csproj, any Sdk element or an Sdk attribute other than one of DotNetSdks in the files this reads, a
-	// Directory.Build.rsp and a file git tracks in obj/ make it false, each logged as a warning naming the file and the reason.
+	// this reads, any Import in the .csproj, any Sdk element or an Sdk attribute other than one of DotNetSdks in the files this reads, and a
+	// Directory.Build.rsp make it false, each logged as a warning naming the file and the reason. obj/ is never read.
 	public static bool UsesTestEnv(string csproj, string root, TextWriter log)
 	{
 		var name = Stem(Path.GetFileName(csproj));
@@ -173,7 +173,6 @@ static class DiscoverTests
 			if (Load(file).Descendants().Any(element => LocalName(element) == UsesTestEnvTag))
 				problems.Add((file, "UsesTestEnv is set outside the project's .csproj"));
 		}
-		TrackedInObj(csproj, problems);
 		foreach (var (path, reason) in problems)
 			Script.Write(log, $"::warning::{name}: {reason} in {path}; counting UsesTestEnv as false\n");
 		return problems.Count == 0 && declarations is [var only] && PlainBoolean(only) == true;
@@ -249,56 +248,6 @@ static class DiscoverTests
 			problems.Add((path, $"the Sdk \"{sdk}\" isn't one the .NET SDK ships"));
 		if (project.Descendants().Any(element => LocalName(element) == "sdk"))
 			problems.Add((path, "there's an Sdk element"));
-	}
-
-	// Adds to problems each file git tracks in the project's obj/, at any depth, in git's order. The SDK imports props and targets from
-	// there (MSBuildProjectExtensionsPath, at its default), and a restore writes them untracked, so a tracked one was put there by hand:
-	// it counts whatever it holds. An obj/ git can't be asked about (git missing, failing, or no repo) counts too; no obj/ needs no git.
-	static void TrackedInObj(string csproj, List<(string Path, string Reason)> problems)
-	{
-		var obj = Path.Join(Path.GetDirectoryName(csproj)!, "obj");
-		if (!Directory.Exists(obj))
-			return;
-		var listed = GitLsFiles(obj);
-		if (listed is null)
-		{
-			problems.Add((obj, "git can't list the files it tracks in the project's obj/"));
-			return;
-		}
-		foreach (var file in listed)
-			problems.Add((Path.Join(obj, file), "git tracks this file in the project's obj/"));
-	}
-
-	// git ls-files -z in folder: the paths git tracks under it, relative to it, or null when git can't be run or fails. git runs with no GIT_
-	// variable from discovery's environment, so a hook's GIT_DIR or GIT_INDEX_FILE can't point it at another repo or index.
-	static List<string>? GitLsFiles(string folder)
-	{
-		try
-		{
-			var start = new System.Diagnostics.ProcessStartInfo(Script.Which("git", Environment.GetEnvironmentVariable("PATH")))
-			{
-				RedirectStandardInput = true,
-				RedirectStandardOutput = true,
-				RedirectStandardError = true,
-				UseShellExecute = false,
-				WorkingDirectory = folder,
-			};
-			foreach (var key in start.Environment.Keys.Where(key => key.StartsWith("GIT_", StringComparison.Ordinal)).ToList())
-				start.Environment.Remove(key);
-			foreach (var arg in new[] { "ls-files", "-z", "--", "." })
-				start.ArgumentList.Add(arg);
-			using var git = System.Diagnostics.Process.Start(start)!;
-			git.StandardInput.Close();
-			var err = git.StandardError.ReadToEndAsync();
-			var output = git.StandardOutput.ReadToEnd();
-			git.WaitForExit();
-			err.Wait();
-			return git.ExitCode == 0 ? [.. output.Split('\0', StringSplitOptions.RemoveEmptyEntries)] : null;
-		}
-		catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
-		{
-			return null;
-		}
 	}
 
 	// The matrix entry for one test project. UsesTestEnv is the project's opt-in to the TEST_ENV secret (#118).

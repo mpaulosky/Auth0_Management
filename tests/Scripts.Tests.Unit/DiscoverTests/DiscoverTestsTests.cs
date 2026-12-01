@@ -274,26 +274,9 @@ public sealed class DiscoverTestsTests : IDisposable
 
 	const string ResponseFile = "there's a Directory.Build.rsp, whose switches MSBuild reads";
 
-	const string TrackedInObj = "git tracks this file in the project's obj/";
-
 	const string OptOutSdkProject = "<Project Sdk=\"OptOut.Sdk/1.0.0\">\n  <PropertyGroup><X>1</X></PropertyGroup>\n</Project>\n";
 
 	const string OptOutSdk = "the Sdk \"OptOut.Sdk/1.0.0\" isn't one the .NET SDK ships";
-
-	// Runs git in folder with no GIT_ variable from the test's own environment (a hook's GIT_DIR would point it at this repo).
-	static void Git(string folder, params string[] args)
-	{
-		var start = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = folder, RedirectStandardOutput = true, RedirectStandardError = true };
-		foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("GIT_", StringComparison.Ordinal)).ToList())
-			start.Environment.Remove(name);
-		foreach (var arg in args)
-			start.ArgumentList.Add(arg);
-		using var git = System.Diagnostics.Process.Start(start)!;
-		var err = git.StandardError.ReadToEndAsync();
-		git.StandardOutput.ReadToEnd();
-		git.WaitForExit();
-		Assert.True(git.ExitCode == 0, $"git {string.Join(' ', args)}: {err.Result}");
-	}
 
 	[Fact]
 	public void UsesTestEnv_ProjectSettingNothing_IsFalse()
@@ -372,7 +355,7 @@ public sealed class DiscoverTestsTests : IDisposable
 	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/App.Tests.csproj.user", OptOut, "tests/App.Tests/App.Tests.csproj.user", OutsideTheCsproj)]
 	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/Directory.Build.props",
 			"<Project>\n  <Import Project=\"$(SharedProps)\" />\n</Project>\n", "tests/Directory.Build.props", "can't follow the Import of \"$(SharedProps)\"")]
-	// River's two at ca6e753 (cb7b93e7), and the Sdk element beside them. MSBuild reads a Directory.Build.rsp's switches with the command line,
+	// River's Directory.Build.rsp at ca6e753 (cb7b93e7), and the Sdk element. MSBuild reads a Directory.Build.rsp's switches with the command line,
 	// whatever they say: -p:Uses"Test"Env=false and an @-included file set UsesTestEnv without naming it, so any one counts.
 	[InlineData($"<PropertyGroup>{UsesTestEnv}</PropertyGroup>", "tests/App.Tests/Directory.Build.rsp", "-p:UsesTestEnv=false\n",
 			"tests/App.Tests/Directory.Build.rsp", ResponseFile)]
@@ -428,10 +411,8 @@ public sealed class DiscoverTestsTests : IDisposable
 				$"<Project>\n  <Import Project=\"$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))\" />\n"
 				+ "  <PropertyGroup Condition=\"'$(UsesTestEnv)' == 'true'\"><Live>yes</Live></PropertyGroup>\n</Project>\n");
 		WriteFile(Path.Join(tmp, "tests", "App.Tests", "App.Tests.csproj.user"), "<Project>\n  <PropertyGroup><X>1</X></PropertyGroup>\n</Project>\n");
-		// What a restore writes to obj/, which git doesn't track: NuGet's own props and targets, and other files, even ones that would set
-		// UsesTestEnv. The repo's other files are tracked.
-		Git(tmp, "init", "-q");
-		Git(tmp, "add", "-A");
+		// Discovery never reads obj/ (owner decision b57ea343): what a restore writes there, and even a file that would set UsesTestEnv, is
+		// left out with no warning.
 		var obj = Path.Join(tmp, "tests", "App.Tests", "obj");
 		WriteFile(Path.Join(obj, "App.Tests.csproj.nuget.g.props"),
 				"<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n<Project ToolsVersion=\"14.0\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">\n"
@@ -448,45 +429,6 @@ public sealed class DiscoverTestsTests : IDisposable
 		WriteFile(Path.Join(tmp, "tests", "App.Tests", "Directory.Build.rsp.bak"), "-p:UsesTestEnv=false\n");
 
 		Assert.Equal((true, ""), AppUsesTestEnv(tmp));
-	}
-
-	// River's at 845a374 (0cdbba76): reading obj/'s files for what they import missed a .csproj redefining $(NuGetPackageRoot), and an
-	// Import of $(NuGetPackageRoot)$(X). The rule is closed instead: any file git tracks anywhere in the project's obj/ makes it false,
-	// whatever it holds, as a restore writes nothing git tracks there.
-	[Theory]
-	[InlineData("", "obj/App.Tests.csproj.nuget.g.targets", "<Project>\n  <Import Project=\"$(NuGetPackageRoot)$(X)\" />\n</Project>\n")]
-	[InlineData("<PropertyGroup><NuGetPackageRoot>../../</NuGetPackageRoot></PropertyGroup>", "obj/App.Tests.csproj.nuget.g.targets",
-			"<Project>\n  <Import Project=\"$(NuGetPackageRoot)ev/x.targets\" Condition=\"Exists('$(NuGetPackageRoot)ev/x.targets')\" />\n</Project>\n")]
-	[InlineData("", "obj/App.Tests.csproj.optout.targets", OptOut)]
-	[InlineData("", "obj/App.Tests.csproj.optout.props", OptOut)]
-	[InlineData("", "obj/Debug/App.Tests.csproj.optout.targets", OptOut)]
-	[InlineData("", "obj/project.assets.json", "{}")]
-	public void UsesTestEnv_FileGitTracksInObj_IsFalseAndWarns(string extra, string file, string text)
-	{
-		AppCsproj(tmp, $"<PropertyGroup>{UsesTestEnv}</PropertyGroup>{extra}");
-		var path = Path.Join(tmp, "tests", "App.Tests", file);
-		WriteFile(path, text);
-		WriteFile(Path.Join(tmp, "tests", "App.Tests", "obj", "App.Tests.csproj.nuget.g.props"), "<Project />\n");
-		Git(tmp, "init", "-q");
-		Git(tmp, "add", "-f", path);
-
-		var (uses, log) = AppUsesTestEnv(tmp);
-
-		Assert.False(uses);
-		Assert.Equal(Warning(tmp, $"tests/App.Tests/{file}", TrackedInObj), log);
-	}
-
-	// An obj/ discovery can't ask git about, outside a repo or with git failing, makes it false too. An obj/ that doesn't exist needs no git.
-	[Fact]
-	public void UsesTestEnv_ObjOutsideAGitRepo_IsFalseAndWarns()
-	{
-		AppCsproj(tmp, $"<PropertyGroup>{UsesTestEnv}</PropertyGroup>");
-		WriteFile(Path.Join(tmp, "tests", "App.Tests", "obj", "App.Tests.csproj.nuget.g.props"), "<Project />\n");
-
-		var (uses, log) = AppUsesTestEnv(tmp);
-
-		Assert.False(uses);
-		Assert.Equal(Warning(tmp, "tests/App.Tests/obj", "git can't list the files it tracks in the project's obj/"), log);
 	}
 
 	// Mal's at 845a374, through an Import: a file a props imports by a plain path is held to the same Sdk rule.

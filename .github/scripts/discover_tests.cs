@@ -35,10 +35,9 @@
 // of the next Directory.Build.props or .targets up is read anyway). In the .csproj and every one of those files: any Sdk element, and a
 // Project Sdk attribute naming anything but Microsoft.NET.Sdk or its .Web, .Razor, .Worker, .BlazorWebAssembly or .WindowsDesktop (in
 // that case, with no version). Any Directory.Build.rsp in the project's folder or one above it up to the repo root, whatever it holds
-// (MSBuild reads its switches, which can set UsesTestEnv without naming it). Any file git tracks anywhere in the project's obj/, whatever
-// it holds (the SDK imports props and targets from there; a restore writes them untracked, and those are never read), and an obj/ that git
-// can't list (git missing or failing, or no repo); with no obj/, git isn't run. Discovery reads nothing else for this: not the packages
-// a project references, an SDK's own files, an obj/ moved elsewhere, or the command line and environment CI builds with. A plain
+// (MSBuild reads its switches, which can set UsesTestEnv without naming it). Discovery reads nothing else for this: not the project's
+// obj/ (the props and targets the SDK imports from MSBuildProjectExtensionsPath; obj/ is git-ignored, and a file forced into it is left
+// to review), the packages a project references, an SDK's own files, or the command line and environment CI builds with. A plain
 // <UsesTestEnv>false</UsesTestEnv> is false with no warning, and so is a project that sets nothing.
 //
 // The projects are every name ending in .csproj under tests/, in pathlib's sorted order (by path part, so tests/a/x.csproj comes before
