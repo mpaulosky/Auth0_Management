@@ -30,7 +30,10 @@
 // 'Or' or $(Configuration). That fallback is the only guard on the opt-in in a repo without a test pinning which projects set it.
 // On UsesTestEnv, one of those shapes whose x holds any '$', '@' or '%' can't be read either: a property reference ('$(ExcludedProject)'),
 // an item or metadata reference ('@(Excluded)', '%(Excluded.Identity)') or a %XX escape ('Excl%75ded', which MSBuild reads as 'Excluded').
-// x would be compared as literal text, so a != would hold for the excluded project too. On IsTestProject x stays literal.
+// x would be compared as literal text, so a != would hold for the excluded project too. Nor can one whose x or project name holds a
+// character outside printable ASCII, a StartsWith or EndsWith any culture answers otherwise than an ordinal comparison does (MSBuild
+// compares them by culture: Danish reads 'Aa' as one letter), or an == or != whose x reads as a number or a boolean (MSBuild compares
+// '1.0' == '1' and 'On' == 'yes' as such). On IsTestProject x stays literal and every comparison ordinal.
 //
 // The projects are every name ending in .csproj under tests/, in pathlib's sorted order (by path part, so tests/a/x.csproj comes before
 // tests/a-b/x.csproj); a symlinked folder is not searched. A repo with no projects under tests/ gets has_tests=false, so the test matrix

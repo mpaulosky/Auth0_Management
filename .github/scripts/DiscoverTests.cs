@@ -54,29 +54,77 @@ static class DiscoverTests
 	// evaluate, since counting one as holding would hand the secret to every project under it.
 	const string UsesTestEnvProperty = "UsesTestEnv";
 
-	// Whether a Condition of a shape ConditionHolds reads compares the name with text MSBuild doesn't read literally: any '$', '@' or '%',
-	// as in a property reference ('$(ExcludedProject)'), an item or metadata reference ('@(Excluded)', '%(Excluded.Identity)', which MSBuild
-	// rejects there) or a %XX escape ('Excl%75ded', which MSBuild reads as 'Excluded'). ConditionHolds reads that text literally, so
-	// '$(MSBuildProjectName)' != 'Excl%75ded' holds for every project, the excluded one too. For UsesTestEnv such a Condition counts as one
-	// this can't evaluate (#127).
-	static bool HasUnresolvedOperand(string condition)
+	// Whether a Condition of a shape ConditionHolds reads may hold for MSBuild where ConditionHolds says it doesn't, or the other way round.
+	// For UsesTestEnv such a Condition counts as one this can't evaluate. ConditionHolds compares text ordinally, and MSBuild doesn't always:
+	// - An operand holding any '$', '@' or '%' isn't literal text to MSBuild: a property reference ('$(ExcludedProject)'), an item or
+	//   metadata reference ('@(Excluded)', '%(Excluded.Identity)', which MSBuild rejects there) or a %XX escape ('Excl%75ded', which MSBuild
+	//   reads as 'Excluded'), so '$(MSBuildProjectName)' != 'Excl%75ded' would hold for every project, the excluded one too (#127).
+	// - An operand or project name holding a character outside printable ASCII: StartsWith and EndsWith compare by culture, which skips a
+	//   soft hyphen (U+00AD) or a zero-width joiner and weighs a combining accent, and == folds case ordinally, where ConditionHolds
+	//   lowercases as Python does (the Kelvin sign U+212A lowercases to 'k') (#132).
+	// - A StartsWith or EndsWith that some culture answers otherwise, even in ASCII: Danish reads 'Aa' as one letter, so 'Aardvark.Tests'
+	//   doesn't start with 'A' there. MSBuild uses the culture it runs under, so every culture this knows must agree with the ordinal answer.
+	//   Contains is ordinal in MSBuild too.
+	// - An == or != whose operand reads as a number or a boolean: MSBuild compares two numbers as numbers ('1.0' == '1') and two booleans
+	//   as booleans ('On' == 'yes').
+	static bool CannotEvaluateExactly(string condition, string name)
 	{
 		condition = Py.Strip(condition);
-		var operand = NameMethod.Match(condition) is { Success: true } method ? method.Groups[3].Value
-				: NameComparison.Match(condition) is { Success: true } comparison ? comparison.Groups[2].Value : "";
-		return operand.AsSpan().IndexOfAny('$', '@', '%') >= 0;
+		if (NameMethod.Match(condition) is { Success: true } method)
+		{
+			var (function, text) = (method.Groups[2].Value, method.Groups[3].Value);
+			return !Literal(text) || !PrintableAscii(name)
+					|| function != "Contains" && CultureMayDiffer(name, text, function == "StartsWith", Collations.Value);
+		}
+		if (NameComparison.Match(condition) is { Success: true } comparison)
+		{
+			var text = comparison.Groups[2].Value;
+			return !Literal(text) || !PrintableAscii(name) || ReadsAsNumberOrBoolean(text);
+		}
+		return false;
 	}
 
-	internal static bool CultureMayDiffer(string name, string text, bool prefix, IReadOnlyCollection<CompareInfo> collations) => false;
+	static bool PrintableAscii(string text) => !text.AsSpan().ContainsAnyExceptInRange(' ', '~');
+
+	// Text MSBuild reads literally and compares as ConditionHolds does: printable ASCII with no '$', '@' or '%'.
+	static bool Literal(string text) => PrintableAscii(text) && text.AsSpan().IndexOfAny('$', '@', '%') < 0;
+
+	// Every culture .NET knows but the invariant one. In .NET's invariant globalization mode that is none.
+	static readonly Lazy<CompareInfo[]> Collations = new(() =>
+			[.. CultureInfo.GetCultures(CultureTypes.AllCultures).Where(culture => culture.Name != "").Select(culture => culture.CompareInfo)]);
+
+	// Whether some culture in collations answers name.StartsWith(text) (prefix) or name.EndsWith(text) otherwise than the ordinal
+	// comparison does. With no cultures to ask, that's unknown, so true.
+	internal static bool CultureMayDiffer(string name, string text, bool prefix, IReadOnlyCollection<CompareInfo> collations)
+	{
+		if (collations.Count == 0)
+			return true;
+		var ordinal = prefix ? name.StartsWith(text, StringComparison.Ordinal) : name.EndsWith(text, StringComparison.Ordinal);
+		return collations.Any(collation =>
+				(prefix ? collation.IsPrefix(name, text, CompareOptions.None) : collation.IsSuffix(name, text, CompareOptions.None)) != ordinal);
+	}
+
+	static readonly string[] Booleans = ["true", "false", "on", "off", "yes", "no"];
+
+	// Whether MSBuild might read text as a number (decimal, or hex with 0x) or a boolean (true, on, yes, false, off, no, each optionally
+	// negated with !, in any case). Broader than MSBuild's own test, so a near miss counts too.
+	static bool ReadsAsNumberOrBoolean(string text)
+	{
+		var trimmed = text.Trim();
+		var unsigned = trimmed.TrimStart('+', '-');
+		return double.TryParse(trimmed, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out _)
+				|| unsigned.Length > 2 && unsigned[0] == '0' && unsigned[1] is 'x' or 'X' && !unsigned.AsSpan(2).ContainsAnyExcept("0123456789abcdefABCDEF")
+				|| Booleans.Contains(trimmed.TrimStart('!'), StringComparer.OrdinalIgnoreCase);
+	}
 
 	// Whether element's Condition, if any, holds for project name. One this can't evaluate counts as holding for IsTestProject, logged as a
-	// notice, and as not holding for UsesTestEnv, logged as a warning. For UsesTestEnv, a Condition whose operand holds a '$', '@' or '%'
-	// can't be evaluated either.
+	// notice, and as not holding for UsesTestEnv, logged as a warning. For UsesTestEnv, a Condition MSBuild might read otherwise than
+	// ConditionHolds does (CannotEvaluateExactly) can't be evaluated either.
 	static bool Applies(XElement element, string name, string property, string path, TextWriter log)
 	{
 		if (element.Attribute("Condition")?.Value is not { } condition)
 			return true;
-		if ((property != UsesTestEnvProperty || !HasUnresolvedOperand(condition)) && ConditionHolds(condition, name) is { } holds)
+		if ((property != UsesTestEnvProperty || !CannotEvaluateExactly(condition, name)) && ConditionHolds(condition, name) is { } holds)
 			return holds;
 		if (property == UsesTestEnvProperty)
 		{

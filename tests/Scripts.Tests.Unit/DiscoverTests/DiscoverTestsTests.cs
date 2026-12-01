@@ -363,6 +363,7 @@ public sealed class DiscoverTestsTests : IDisposable
 	[InlineData("'$(MSBuildProjectName)' == 'kelvin.tests'", "Kelvin.Tests")]
 	[InlineData("!$(MSBuildProjectName.StartsWith('Excluded'))", "Excl­uded.Tests")]
 	[InlineData("$(MSBuildProjectName.StartsWith('Excluded'))", "Excluded́.Tests")]
+	[InlineData("$(MSBuildProjectName.Contains('.Tests'))", "Excl­uded.Tests")]
 	public void UsesTestEnv_ConditionWithANonAsciiOperandOrName_CountsAsNotHoldingAndWarns(string condition, string project)
 	{
 		var tests = Path.Join(tmp, "tests");
@@ -384,6 +385,7 @@ public sealed class DiscoverTestsTests : IDisposable
 	[Theory]
 	[InlineData("'$(MSBuildProjectName)' != '1'", "1.0")]
 	[InlineData("'$(MSBuildProjectName)' != '16'", "0x10")]
+	[InlineData("'$(MSBuildProjectName)' != '0x10'", "16")]
 	[InlineData("'$(MSBuildProjectName)' == 'NaN'", "NaN")]
 	[InlineData("'$(MSBuildProjectName)' != 'yes'", "On")]
 	[InlineData("'$(MSBuildProjectName)' != '!false'", "true")]
