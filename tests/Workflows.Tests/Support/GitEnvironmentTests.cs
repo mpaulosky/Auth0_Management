@@ -1,7 +1,7 @@
 namespace Workflows.Tests.Support;
 
-// A developer's git config (a global hook, commit signing, an identity) must not reach a test's repositories, a repository's own hooks
-// don't run, and git reaches no remote but a local path.
+// A developer's git config (a global hook, commit signing, an identity) isn't read in a test's repositories, a repository's own hooks
+// don't run, and git uses no transport but a local path.
 public class GitEnvironmentTests
 {
 	[Fact]
