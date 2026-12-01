@@ -5,9 +5,9 @@
 # check on every PR, runs this, so a bad post fails its own blog PR rather than reaching main.
 # Usage: bash .github/ci/check-blog-posts.sh [<root>]   (default <root>: this repo)
 # Checks <root>/docs/blogs/*.md. Exit 0 when every post passes (or there are none). Exit 1 when a post fails, its front
-# matter never closed or holding a '...' line included; when a post can't be read; when perl,
-# grep or sort fails reading one, cp can't copy them for config-pins.test.sh, or it can't run; when the posts can't be listed; when a post's name
-# has a character outside [A-Za-z0-9._-]; or when there's no <root>/docs/blogs.
+# matter never closed or holding a '...' line included; when a post can't be read; when perl, grep or sort fails
+# reading one, cp can't copy the readable ones for config-pins.test.sh, or config-pins.test.sh can't run; when the posts
+# can't be listed; when a post's name has a character outside [A-Za-z0-9._-]; or when there's no <root>/docs/blogs.
 set -uo pipefail
 
 # prose <post>: the post without its fenced blocks, indented code and code spans, so text shaped like a link inside
@@ -96,10 +96,15 @@ tool_failed=0
 declare -A unreadable=()
 
 # The forbidden terms: config-pins' own pins, run over a scratch repo that tracks only the posts, at their own paths.
-# A cp that fails is a tool failure: a post it didn't copy would skip the terms check unreported (#166). The error names
-# no post; cp's own, above it, names only posts that passed safe_name.
+# Only the readable posts are copied: an unreadable one fails below with its own error, once (#93). A cp that fails is
+# a tool failure: a post it didn't copy would skip the terms check unreported (#166). The error names no post; cp's own,
+# above it, names only posts that passed safe_name.
+readable=()
+for post in "${posts[@]}"; do
+  [[ -r "$post" ]] && readable+=("$post")
+done
 mkdir -p "$scratch/docs/blogs"
-if ((${#posts[@]} > 0)) && ! cp -- "${posts[@]}" "$scratch/docs/blogs/"; then
+if ((${#readable[@]} > 0)) && ! cp -- "${readable[@]}" "$scratch/docs/blogs/"; then
   echo "::error::cp couldn't copy the posts into config-pins' scratch repo, so their terms weren't all checked."
   failed=1
   tool_failed=1
