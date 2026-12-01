@@ -5984,3 +5984,84 @@ test("says in the workflow header that review:claude comes off at Claude's revie
   assert.doesNotMatch(header, /cap[^.]*(merges|exhausts)/i);
   assert.doesNotMatch(header, /the rule that took it off|which of the two rules/);
 });
+
+// ── A writer's re-add after a clean review, and merge-commit reviews in a restarted loop (PR #122's Copilot review) ──
+// Below the cap, a writer who adds review:claude back after a clean review took it off asks for a re-review of that
+// commit: the add restarts the loop, so the old clean review doesn't take the new label off and the old paid reviews
+// stop counting. PR Auto-Merge's own add is only ever for a head no review covers, so it never looks like one.
+const CLEAN_REMOVED_AT = "2026-01-02T00:30:00Z";
+const cleanThenReAdded = (login = OWNER) => [
+  labelEventAt("unlabeled", CLAUDE_LABEL, CLEAN_REMOVED_AT, ACTIONS),
+  labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT, login)
+];
+const reAddPr = (reviews) =>
+  readyPr({ copilotReviews: copilotReviewsOf(), claudeReviews: claudeReviewsOf(...reviews), labels: labelled(CLAUDE_LABEL), ...COPILOT_GONE() });
+
+test("a writer's re-add after a clean review of the head isn't taken off by that old review", async () => {
+  const result = await evaluate(reAddPr([dirty("one"), { oid: HEAD, clean: true }]), cleanThenReAdded());
+
+  assert.deepEqual(result.removedLabels, [], result.logs.join("\n"));
+  assert.ok(!result.logs.some((line) => line.includes("came back clean")), result.logs.join("\n"));
+});
+
+test("the re-review a writer's re-add asked for starts a new count: the paid reviews before the add don't reach the cap", async () => {
+  const result = await evaluate(reAddPr([dirty("one"), { oid: HEAD, clean: true }, dirty(HEAD, { at: "2026-01-02T03:00:00Z" })]), cleanThenReAdded());
+
+  assert.deepEqual(result.removedLabels, [], result.logs.join("\n"));
+  assert.ok(!result.logs.some((line) => line.includes("review cap")), result.logs.join("\n"));
+});
+
+test("a clean re-review after a writer's re-add takes the label off again and merges", async () => {
+  const result = await evaluate(reAddPr([dirty("one"), { oid: HEAD, clean: true }, { oid: HEAD, clean: true, at: "2026-01-02T03:00:00Z" }]), cleanThenReAdded());
+
+  assert.deepEqual(result.removedLabels.map((params) => params.name), [CLAUDE_LABEL], result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes("came back clean")), result.logs.join("\n"));
+  assert.equal(result.merges.length, 1);
+});
+
+test("an add for a new head after a clean review is no restart: PR Auto-Merge's own add doesn't reset Claude's review cap", async () => {
+  // c c, then the label is added for a new head, which Claude reviews: the third paid review reaches the cap.
+  const cleanTwice = [{ oid: "r1", clean: true }, { oid: "r2", clean: true }];
+  const result = await evaluate(reAddPr([...cleanTwice, { oid: HEAD, at: "2026-01-02T03:00:00Z" }]), cleanThenReAdded());
+  assert.deepEqual(result.removedLabels.map((params) => params.name), [CLAUDE_LABEL], result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes(CAP_LOG)), result.logs.join("\n"));
+
+  // Before Claude reviews the new head, the label stays on for it, in the old loop: its next review is the third.
+  const pending = await evaluate(reAddPr(cleanTwice), cleanThenReAdded());
+  assert.deepEqual(pending.removedLabels, [], pending.logs.join("\n"));
+});
+
+test("a re-add by a login without write access after a clean review is no restart: the old clean review takes the label off", async () => {
+  const result = await evaluate(reAddPr([dirty("one"), { oid: HEAD, clean: true }]), cleanThenReAdded("colleague"), { permissions: { colleague: "read" } });
+
+  assert.deepEqual(result.removedLabels.map((params) => params.name), [CLAUDE_LABEL], result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes("came back clean")), result.logs.join("\n"));
+});
+
+test("a clean review of the head below the cap keeps review:claude and holds the merge when the label events can't be read", async () => {
+  // The label's read fails first, then the merge's: each fails closed on its own.
+  for (const eventsErrorAt of [1, 2]) {
+    const result = await evaluate(reAddPr([{ oid: HEAD, clean: true }]), cleanThenReAdded(),
+      { eventsError: Object.assign(new Error("Server Error"), { status: 500 }), eventsErrorAt });
+
+    if (eventsErrorAt === 1) {
+      assert.deepEqual(result.removedLabels, [], result.logs.join("\n"));
+    } else {
+      assert.deepEqual(result.merges, [], result.logs.join("\n"));
+      assert.ok(result.logs.some((line) => line.includes("its review loop's state couldn't be read")), result.logs.join("\n"));
+    }
+    assert.ok(result.logs.some((line) => line.startsWith("warning: ") && line.includes("label events")), result.logs.join("\n"));
+  }
+});
+
+test("a clean review of a merge head after a writer's restart doesn't undo the restart: its removal isn't the add's", async () => {
+  // c c c caps the loop; the owner restarts it; Claude reviews a merge of main cleanly and PR Auto-Merge takes the
+  // label off; the next head is in the new loop, with one paid review, so Claude is called in for it.
+  const reviews = claudeReviewsOf(...roundEntries("c c c"), { oid: "m4", merge: true, clean: true, at: "2026-01-02T03:00:00Z" });
+  const result = await evaluate(claudeLoop("", { claudeReviews: reviews, labels: labelled() }),
+    [labelEventAt("labeled", CLAUDE_LABEL, RE_ADDED_AT), labelEventAt("unlabeled", CLAUDE_LABEL, "2026-01-02T03:05:00Z", ACTIONS)]);
+
+  assert.ok(!result.logs.some((line) => line.includes("review cap")), result.logs.join("\n"));
+  assert.deepEqual(result.addedLabels.map((params) => params.labels), [[CLAUDE_LABEL]], result.logs.join("\n"));
+});
+

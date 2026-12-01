@@ -1413,12 +1413,16 @@ jobs:
             // cap (#100), which takes review:claude off and calls no Claude in
             // but, unlike exhausted, holds no merge. start: the restart's time.
             // Once the dirty rounds have reached MAX_CLAUDE_ROUNDS in a row
-            // anywhere, or the paid reviews the cap, the loop is walked through
-            // its restarts.
+            // anywhere, or the paid reviews the cap, or a clean review of
+            // Claude's may have been asked for again, the loop is walked
+            // through its restarts.
             // The restart is the first review:claude added after the round that
             // got a generation there (its MAX_CLAUDE_ROUNDS-th dirty round in a
-            // row, or the paid review that reached the cap), by a login with write access
-            // (hasWriteAccess); only rounds submitted after it count, whether
+            // row, or the paid review that reached the cap), or below the cap
+            // after a clean review to ask for that commit's re-review, by a
+            // login with write access
+            // (hasWriteAccess); only rounds and paid reviews submitted after
+            // it count, whether
             // an exhaustion comment exists or not. First, not last: PR
             // Auto-Merge's own PAT adds the label for a later head in the new
             // loop, and a restart at that add would discard the loop's rounds
@@ -1446,12 +1450,23 @@ jobs:
             async function reviewLoopState(pullNumber, pr) {
               const allRounds = reviewRounds(reviewState(pr).counted);
               const allPaid = paidClaudeReviewTimes(pr);
+              // Claude's reviews with a known time, oldest first: what a re-add
+              // after a clean review is read against.
+              const claudeTimed = reviewState(pr).claudeReviews
+                .map((review) => ({ oid: review.commit?.oid, at: Date.parse(review.submittedAt ?? ""), clean: isCleanClaudeReview(review) }))
+                .filter((review) => !Number.isNaN(review.at))
+                .sort((a, b) => a.at - b.at);
+              // A clean review that a re-add can follow: of the head, or of a
+              // commit Claude reviewed again later.
+              const reReviewable = claudeTimed.some((review, index) => {
+                return review.clean && (review.oid === pr.headRefOid || claudeTimed.slice(index + 1).some((later) => later.oid === review.oid));
+              });
               let { markers, unread } = exhaustionMarkers(pr);
               const state = {
                 rounds: allRounds, exhausted: false, capped: false, markerNewest: false, documented: false, unread,
                 unreadable: false, restarted: false, start: -Infinity, undocumentedRestart: false, oldRounds: [], oldExhausted: false
               };
-              if (longestDirtyRun(allRounds) < MAX_CLAUDE_ROUNDS && allPaid.length < MAX_CLAUDE_ROUNDS) {
+              if (longestDirtyRun(allRounds) < MAX_CLAUDE_ROUNDS && allPaid.length < MAX_CLAUDE_ROUNDS && !reReviewable) {
                 return state;
               }
               // Only the case of more comments than the page: a comments read that
@@ -1486,7 +1501,10 @@ jobs:
               const removals = claudeEvents
                 .filter((event) => event.event === "unlabeled" && event.actor?.login?.toLowerCase().replace(/\[bot\]$/, "") === "github-actions")
                 .map((event) => Date.parse(event.created_at));
-              const roundTimes = allRounds.map((round) => round.at).filter((at) => at > -Infinity);
+              // Every paid review bounds a removal too, a merge commit's
+              // included: a clean review of a merge head takes the label off
+              // after an add, and that removal isn't the add's.
+              const roundTimes = [...allRounds.map((round) => round.at), ...allPaid].filter((at) => at > -Infinity);
               // The times Copilot's review was requested. PR Auto-Merge removes
               // an add made while Copilot can review at once; a removal after
               // a request that came later was made for that request, not for
@@ -1521,12 +1539,22 @@ jobs:
                 if (paid.length >= MAX_CLAUDE_ROUNDS && (hit === null || paid[MAX_CLAUDE_ROUNDS - 1] < hit)) {
                   hit = paid[MAX_CLAUDE_ROUNDS - 1];
                 }
-                // Short of the cap, or a round with no known time: no restart can be recognised.
-                if (hit === null || hit === -Infinity) {
+                // A round with no known time: no restart can be recognised.
+                if (hit === -Infinity) {
                   break;
                 }
+                // Below the cap, an add asks for a re-review when the loop's
+                // latest review before it came back clean (the label came off
+                // then) and is of the commit Claude reviews next, or of the
+                // head while no review has come since: PR Auto-Merge's own add
+                // is only ever for a head no review covers.
+                const reAdd = (add) => {
+                  const before = claudeTimed.findLast((review) => review.at > start && review.at < add.at);
+                  const after = claudeTimed.find((review) => review.at > add.at);
+                  return Boolean(before?.clean) && (after ? after.oid === before.oid : pr.headRefOid === before.oid);
+                };
                 let restart = null;
-                for (const add of adds.filter((candidate) => candidate.at > hit)) {
+                for (const add of adds.filter((candidate) => candidate.at > start && ((hit !== null && candidate.at > hit) || reAdd(candidate)))) {
                   try {
                     if (await hasWriteAccess(add.actor)) {
                       restart = add;
@@ -1587,17 +1615,22 @@ jobs:
               }
             }
 
+            // Whether a review of Claude Review's came back clean (#100): the
+            // marker, then CLAUDE_CLEAN_HEADING, which post_claude_review.cs
+            // writes only when Claude found nothing, and no thread (the
+            // headline would say so; the count is checked too). An advisory
+            // sits further down and doesn't count.
+            function isCleanClaudeReview(review) {
+              return (review.body ?? "").split("\n")[1] === CLAUDE_CLEAN_HEADING && (review.comments?.totalCount ?? 0) === 0;
+            }
+
             // Whether Claude's latest review of the head itself came back
-            // clean (#100): the marker, then CLAUDE_CLEAN_HEADING, which
-            // post_claude_review.cs writes only when Claude found nothing, and
-            // no thread (the headline would say so; the count is checked
-            // too). An advisory sits further down and doesn't count. A
-            // review from before the loop's restart (loop, from
-            // reviewLoopState) is the old loop's: it doesn't take off the
-            // label that restarted it.
+            // clean (isCleanClaudeReview). A review from before the loop's
+            // restart (loop, from reviewLoopState) is the old loop's: it
+            // doesn't take off the label that restarted it.
             function cleanClaudeReviewOfHead(pr, loop) {
               const review = reviewState(pr).claudeReviews.findLast((candidate) => candidate.commit?.oid === pr.headRefOid);
-              if (!review || review.body.split("\n")[1] !== CLAUDE_CLEAN_HEADING || (review.comments?.totalCount ?? 0) > 0) {
+              if (!review || !isCleanClaudeReview(review)) {
                 return false;
               }
               return !loop.restarted || Date.parse(review.submittedAt ?? "") > loop.start;
