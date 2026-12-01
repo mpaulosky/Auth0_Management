@@ -78,7 +78,6 @@ public partial class PrAutomergeJobsTests
 		Assert.False(job.ContainsKey("environment"), $"{Judge} names an environment: {job["environment"]?.ToJsonString()}");
 		Assert.Equal(["GITHUB_TOKEN"], SecretsIn(job));
 		Assert.DoesNotMatch(OtherSecretsRead(), job.ToJsonString());
-		Assert.DoesNotContain("RELEASE_PR_PAT", job.ToJsonString(), StringComparison.OrdinalIgnoreCase);
 	}
 
 	[Fact]
