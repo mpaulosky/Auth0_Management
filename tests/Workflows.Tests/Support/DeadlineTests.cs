@@ -20,6 +20,16 @@ public sealed class DeadlineTests
 	static readonly TimeSpan Ceiling = TimeSpan.FromSeconds(60);
 
 	[Fact]
+	public void WallClock_ItsTests_RunInItsDefinitionAlone()
+	{
+		// xUnit applies DisableParallelization only when it finds the definition; a name it can't match makes an ordinary collection.
+		var collection = TestContext.Current.TestCollection;
+
+		Assert.NotNull(collection);
+		Assert.Equal(typeof(WallClock).FullName, collection.TestCollectionClassName);
+	}
+
+	[Fact]
 	public void RunStep_PastItsDeadline_FailsAndKillsTheStepAndItsChildren()
 	{
 		using var folder = new TempFolder();
@@ -59,6 +69,35 @@ public sealed class DeadlineTests
 		finally
 		{
 			// A fallback, so a regression doesn't leave the orphan running for five minutes.
+			if (File.Exists(pidFile))
+				Kill(ReadPid(pidFile));
+		}
+	}
+
+	[Fact]
+	public void RunStep_AChildInASessionOfItsOwn_FailsAtTheDeadlineAndKillsTheChild()
+	{
+		using var folder = new TempFolder();
+		var pidFile = folder.File("child.pid");
+		try
+		{
+			var watch = Stopwatch.StartNew();
+
+			// The child leaves the step's session and process group but stays the step's child, holding its stdout. Killing the group
+			// first would kill the step, the child's parent, and the child, reparented, would drop out of the step's process tree.
+			var failure = Record.Exception(() => Steps.RunStep(
+				Step("python3 -c 'import os, time; os.setsid(); time.sleep(300)' &\necho $! > \"$PID_FILE\"\nwait\n"),
+				new Dictionary<string, string> { ["PID_FILE"] = pidFile }, deadline: Deadline));
+
+			Assert.True(watch.Elapsed < Ceiling, $"it took {watch.Elapsed} to stop");
+			Assert.NotNull(failure);
+			Assert.Contains("deadline", failure.Message, StringComparison.Ordinal);
+			var child = ReadPid(pidFile);
+			Assert.False(IsRunning(child), $"the step's child {child}, in a session of its own, is still running");
+		}
+		finally
+		{
+			// A fallback, so a regression doesn't leave the child running for five minutes.
 			if (File.Exists(pidFile))
 				Kill(ReadPid(pidFile));
 		}
