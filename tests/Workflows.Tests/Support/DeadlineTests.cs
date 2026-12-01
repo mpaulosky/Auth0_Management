@@ -3,17 +3,19 @@ using System.Globalization;
 
 namespace Workflows.Tests.Support;
 
-// The suite's one collection for wall-clock tests: they run alone, so a busy machine running other tests beside them doesn't stretch
-// what they time. Any test that times something joins it.
-[CollectionDefinition(nameof(WallClock), DisableParallelization = true)]
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1515", Justification = "xUnit finds a collection definition only when it is public.")]
-public sealed class WallClock;
-
 // Every process a test starts has one deadline, over its exit, both its outputs and the write of its stdin. Past it the test fails,
 // even when a process the step left behind holds its output open, or the step never reads its stdin.
-[Collection(nameof(WallClock))]
+// The class is also the suite's one collection for wall-clock tests, WallClock: they run alone, so a busy machine running other
+// tests beside them doesn't stretch what they time. Any test that times something joins it with [Collection(DeadlineTests.WallClock)].
+// The definition is this test class rather than an empty one of its own: xUnit needs it public (xUnit1027), and an empty public
+// class is one CA1515 asks to make internal.
+[CollectionDefinition(WallClock, DisableParallelization = true)]
+[Collection(WallClock)]
 public sealed class DeadlineTests
 {
+	/// <summary>The collection that runs its tests alone, for any test that times something.</summary>
+	public const string WallClock = nameof(WallClock);
+
 	static WorkflowStep Step(string run) => new("test.yml", "test", "Test step", run, new Dictionary<string, string>());
 
 	static readonly TimeSpan Deadline = TimeSpan.FromSeconds(2);
@@ -26,7 +28,7 @@ public sealed class DeadlineTests
 		var collection = TestContext.Current.TestCollection;
 
 		Assert.NotNull(collection);
-		Assert.Equal(typeof(WallClock).FullName, collection.TestCollectionClassName);
+		Assert.Equal(typeof(DeadlineTests).FullName, collection.TestCollectionClassName);
 	}
 
 	[Fact]

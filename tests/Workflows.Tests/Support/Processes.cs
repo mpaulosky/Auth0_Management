@@ -26,9 +26,9 @@ internal static class Processes
 	/// Runs tool (found with <see cref="RequiredTools.Require"/> on env's PATH) with args, in an environment that holds env and nothing
 	/// else, with stdin written to it and closed. It runs in workingDirectory, which can't be in the checkout, or by default in a temp
 	/// folder of its own that is removed after. It starts as a process group of its own. One deadline covers its exit, both its
-	/// outputs and the write of its stdin: past it, its process group and every process under it are killed and the test fails. That
-	/// holds when the process never reads its stdin, and when it has exited but a process it left behind holds its output open: that
-	/// one is still in the group, so it goes too.
+	/// outputs and the write of its stdin: past it, every process under it, then its process group, are killed and the test fails. That
+	/// holds when the process never reads its stdin, when a child under it has a session of its own, and when it has exited but a
+	/// process it left behind holds its output open: that one is still in the group, so it goes too.
 	/// </summary>
 	public static ProcessResult Run(string tool, IEnumerable<string> args, IReadOnlyDictionary<string, string> env, string? stdin = null,
 		string? workingDirectory = null, TimeSpan? deadline = null)
@@ -62,10 +62,13 @@ internal static class Processes
 		if (!Task.WhenAll(process.WaitForExitAsync(), stdout, stderr, write).Wait(limit))
 		{
 			var exited = process.HasExited;
-			// The group first, while its leader's pid still names it, then whatever under the leader left the group.
-			_ = kill(-process.Id, SigKill);
+			// The tree first, while every process in it is still under the leader: Kill stops each process and lists its children
+			// before it kills it, so a child that left the group (a session of its own) is found before its parent dies and it is
+			// reparented out of reach. Then the group, for an orphan the tree no longer holds; the kernel keeps the leader's pid
+			// from being reused while any process in its group lives, so it still names the group.
 			if (!exited)
 				process.Kill(entireProcessTree: true);
+			_ = kill(-process.Id, SigKill);
 			Assert.Fail($"{tool} {string.Join(' ', args)} ran past its {limit.TotalSeconds}-second deadline. "
 				+ (exited
 					? "It had exited, but its output never closed: a process it left behind held it. Its process group was killed."
