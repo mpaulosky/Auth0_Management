@@ -7,7 +7,8 @@ using System.Xml.Linq;
 namespace Baseline;
 
 // One test project's matrix entry, its fields in the order the matrix's JSON gives them.
-sealed record MatrixEntry(string ProjectPath, string TestName, string TestId, bool BuildBeforeTest, bool NoBuild, bool RequiresPlaywright, string Verbosity);
+sealed record MatrixEntry(string ProjectPath, string TestName, string TestId, bool BuildBeforeTest, bool NoBuild, bool RequiresPlaywright, string Verbosity,
+		bool UsesTestEnv = false);
 
 static class DiscoverTests
 {
@@ -49,14 +50,36 @@ static class DiscoverTests
 	static string Text(XElement element) =>
 			string.Concat(element.Nodes().TakeWhile(node => node is not XElement).OfType<XText>().Select(text => text.Value));
 
-	// Whether element's Condition, if any, holds for project name; one this can't evaluate counts as holding, and is logged.
-	static bool Applies(XElement element, string name, string path, TextWriter log)
+	// The property that opts a project in to the TEST_ENV secret (#118). Unlike IsTestProject, it fails closed on a Condition this can't
+	// evaluate, since counting one as holding would hand the secret to every project under it.
+	const string UsesTestEnvProperty = "UsesTestEnv";
+
+	// Whether a Condition of a shape ConditionHolds reads compares the name with text holding a property reference, such as
+	// '$(ExcludedProject)'. ConditionHolds reads that text literally, so '$(MSBuildProjectName)' != '$(ExcludedProject)' holds for every
+	// project, the excluded one too. For UsesTestEnv such a Condition counts as one this can't evaluate (#127).
+	static bool HasUnresolvedOperand(string condition)
+	{
+		condition = Py.Strip(condition);
+		var operand = NameMethod.Match(condition) is { Success: true } method ? method.Groups[3].Value
+				: NameComparison.Match(condition) is { Success: true } comparison ? comparison.Groups[2].Value : "";
+		return operand.Contains("$(", StringComparison.Ordinal);
+	}
+
+	// Whether element's Condition, if any, holds for project name. One this can't evaluate counts as holding for IsTestProject, logged as a
+	// notice, and as not holding for UsesTestEnv, logged as a warning. For UsesTestEnv, a Condition whose operand holds a property
+	// reference can't be evaluated either.
+	static bool Applies(XElement element, string name, string property, string path, TextWriter log)
 	{
 		if (element.Attribute("Condition")?.Value is not { } condition)
 			return true;
-		if (ConditionHolds(condition, name) is { } holds)
+		if ((property != UsesTestEnvProperty || !HasUnresolvedOperand(condition)) && ConditionHolds(condition, name) is { } holds)
 			return holds;
-		Script.Write(log, $"::notice::{name}: can't evaluate Condition \"{condition}\" on IsTestProject in {path}; counting it as holding\n");
+		if (property == UsesTestEnvProperty)
+		{
+			Script.Write(log, $"::warning::{name}: can't evaluate Condition \"{condition}\" on {property} in {path}; counting it as not holding\n");
+			return false;
+		}
+		Script.Write(log, $"::notice::{name}: can't evaluate Condition \"{condition}\" on {property} in {path}; counting it as holding\n");
 		return true;
 	}
 
@@ -70,8 +93,12 @@ static class DiscoverTests
 	}
 
 	// The IsTestProject value a file sets for project name (its last one that applies), or null if it sets none.
-	public static bool? DeclaredIsTestProject(string path, string name, TextWriter log)
+	public static bool? DeclaredIsTestProject(string path, string name, TextWriter log) => Declared(path, name, "IsTestProject", log);
+
+	// The true or false value a file sets for project name in the boolean property (its last one that applies), or null if it sets none.
+	static bool? Declared(string path, string name, string property, TextWriter log)
 	{
+		var tag = Py.Lower(property);
 		var project = XElement.Parse(ReadText(path, sig: true), LoadOptions.PreserveWhitespace);
 		bool? value = null;
 		foreach (var group in project.Elements())
@@ -81,9 +108,9 @@ static class DiscoverTests
 			foreach (var element in group.Elements())
 			{
 				var text = Py.Lower(Py.Strip(Text(element)));
-				if (LocalName(element) != "istestproject" || text is not ("true" or "false"))
+				if (LocalName(element) != tag || text is not ("true" or "false"))
 					continue;
-				if (Applies(group, name, path, log) && Applies(element, name, path, log))
+				if (Applies(group, name, property, path, log) && Applies(element, name, property, path, log))
 					value = text == "true";
 			}
 		}
@@ -108,15 +135,19 @@ static class DiscoverTests
 	static string Stem(string name) => name == ".csproj" ? name : name[..^".csproj".Length];
 
 	// Whether IsTestProject resolves to true for this project, as discover_tests.cs's header describes.
-	public static bool IsTestProject(string csproj, string root, TextWriter log)
+	public static bool IsTestProject(string csproj, string root, TextWriter log) => Resolves(csproj, root, "IsTestProject", log);
+
+	// Whether the boolean property resolves to true for this project: the .csproj's own value, then the nearest Directory.Build.props and
+	// the ones it imports, as discover_tests.cs's header describes for IsTestProject. Unset anywhere, it's false.
+	static bool Resolves(string csproj, string root, string property, TextWriter log)
 	{
 		var name = Stem(Path.GetFileName(csproj));
-		if (DeclaredIsTestProject(csproj, name, log) is { } own)
+		if (Declared(csproj, name, property, log) is { } own)
 			return own;
 		var props = NearestProps(Path.GetDirectoryName(csproj)!, root);
 		while (props is not null)
 		{
-			if (DeclaredIsTestProject(props, name, log) is { } value)
+			if (Declared(props, name, property, log) is { } value)
 				return value;
 			var folder = Path.GetDirectoryName(props)!;
 			if (folder == root || !ImportsParentProps.IsMatch(ReadText(props)))
@@ -126,8 +157,8 @@ static class DiscoverTests
 		return false;
 	}
 
-	// The matrix entry for one test project.
-	public static MatrixEntry Entry(string csproj, string root)
+	// The matrix entry for one test project. UsesTestEnv is the project's opt-in to the TEST_ENV secret (#118).
+	public static MatrixEntry Entry(string csproj, string root, TextWriter log)
 	{
 		var folder = Path.GetFileName(Path.GetDirectoryName(csproj)!);
 		var lowered = Py.Lower(folder);
@@ -136,7 +167,8 @@ static class DiscoverTests
 		// Playwright projects must be built before browsers can be installed.
 		var prebuild = isE2e || usesPlaywright;
 		return new MatrixEntry(csproj[(root.EndsWith('/') ? root.Length : root.Length + 1)..], folder,
-				lowered.Replace('.', '-').Replace('_', '-'), prebuild, prebuild, usesPlaywright, isE2e ? "normal" : "minimal");
+				lowered.Replace('.', '-').Replace('_', '-'), prebuild, prebuild, usesPlaywright, isE2e ? "normal" : "minimal",
+				Resolves(csproj, root, UsesTestEnvProperty, log));
 	}
 
 	// pathlib's folder.glob("**/*.csproj"): every entry whose name ends in .csproj in folder and each folder under it, a symlink to a
@@ -173,7 +205,7 @@ static class DiscoverTests
 		root = PyPath.Resolve(root);
 		var tests = Path.Join(root, "tests");
 		List<string> projects = Directory.Exists(tests) ? [.. Csprojs(tests).Order(PyPath.Order)] : [];
-		return (projects, [.. projects.Where(csproj => IsTestProject(csproj, root, log)).Select(csproj => Entry(csproj, root))]);
+		return (projects, [.. projects.Where(csproj => IsTestProject(csproj, root, log)).Select(csproj => Entry(csproj, root, log))]);
 	}
 
 	// json.dumps({"include": entries}): its ", " and ": " separators, and every character outside printable ASCII escaped as \uXXXX.
@@ -202,7 +234,7 @@ static class DiscoverTests
 		static string Bool(bool value) => value ? "true" : "false";
 		var items = entries.Select(entry => $"{{\"project_path\": {Str(entry.ProjectPath)}, \"test_name\": {Str(entry.TestName)}, \"test_id\": {Str(entry.TestId)}, " +
 				$"\"build_before_test\": {Bool(entry.BuildBeforeTest)}, \"no_build\": {Bool(entry.NoBuild)}, \"requires_playwright\": {Bool(entry.RequiresPlaywright)}, " +
-				$"\"verbosity\": {Str(entry.Verbosity)}}}");
+				$"\"verbosity\": {Str(entry.Verbosity)}, \"uses_test_env\": {Bool(entry.UsesTestEnv)}}}");
 		return $"{{\"include\": [{string.Join(", ", items)}]}}";
 	}
 

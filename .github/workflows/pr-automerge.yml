@@ -176,8 +176,9 @@ name: PR Auto-Merge
   # Review posts with GITHUB_TOKEN, which starts no workflows, so its own
   # completion is the signal instead. Every workflow that runs on
   # pull_request for more than closed is listed, Copilot Review Sync among
-  # them, since it may be the last to finish (test_pr_automerge_triggers.py
-  # checks it, and that every name here is a workflow the repo has).
+  # them, since it may be the last to finish (PrAutomergeTriggersTests in
+  # tests/Workflows.Tests checks it, and that every name here is a workflow
+  # the repo has).
   workflow_run:
     workflows:
       - "Build and Test Suite"
