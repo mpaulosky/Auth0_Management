@@ -11,7 +11,8 @@
 # exit 3, so its own guards are held to the same checks. Run at the top level with SCRATCH_DIRS_NESTED inherited, it fails, and a
 # case checks that. A run three deep (SCRATCH_DIRS_DEPTH) exits 4 before its guards, so losing that stop can't recurse without
 # end; cases check that, that the depth is exported, and that an inherited value other than 0 or 1 stops it the same way without
-# being evaluated. The suites run under this script's own bash.
+# being evaluated. The suites run under this script's own bash. A last case holds SUITES to the tree: every suite that makes a
+# top-level scratch directory must be listed, or exempt with its reason in EXEMPT.
 # Usage: bash .github/ci/tests/scratch-dirs.test.sh
 set -uo pipefail
 
@@ -201,7 +202,13 @@ report "scratch-dirs.test.sh lists itself" ${problems[@]+"${problems[@]}"}
 # SUITES is kept by hand, so a case holds it to the tree: every suite under the three test folders that makes its scratch
 # directory at the top level (a column-0 NAME="$(mktemp -d)") must be in SUITES or in EXEMPT, and each EXEMPT entry must still be
 # such a suite, so an exemption can't go stale.
-EXEMPT=()
+EXEMPT=(
+  # Each is guarded, but prints its own message rather than MESSAGE and ENTER, and is Template-owned (ADR 0016), so it's out
+  # of #105's scope; listed in SUITES, each would fail only the message checks.
+  scripts/tests/cleanup.test.sh
+  scripts/tests/lint-edited-file.test.sh
+  scripts/tests/work-issue.test.sh
+)
 SCRATCH_ASSIGN='^[A-Za-z_][A-Za-z0-9_]*="\$\(mktemp -d\)"'
 problems=()
 found=()
