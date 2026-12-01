@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# The gh CopilotGateTests puts first on PATH: it answers gh api with canned JSON by REST path. It's run from this checked-in file
+# and never written by a test, so no test can hold it open for writing while another runs it (ETXTBSY, "Text file busy").
+#
+# FAKE_GH_ROUTES names a JSON file of routes, keyed by the path after repos/$REPOSITORY/ (or the whole path when it doesn't
+# start with that). A route is {"payload": ...}, served as JSON; {"__raw__": text}, printed as it is; or {"__error__": text},
+# which fails with text on stderr. A path with no route fails as GitHub's 404 does. --paginate with --slurp wraps the payload
+# in a list, as one page; --jq or -q filters it with jq. Each call's arguments go to FAKE_GH_LOG as a JSON list, one per line.
+set -uo pipefail
+
+jq -cn '$ARGS.positional' --args -- "$@" >> "$FAKE_GH_LOG"
+if [[ ${1:-} != api ]]; then
+  printf 'unexpected gh call: %s\n' "$*" >&2
+  exit 2
+fi
+path=${2%%\?*}
+path=${path#/}
+prefix="repos/$REPOSITORY/"
+[[ $path == "$prefix"* ]] && path=${path#"$prefix"}
+route=$(jq -c --arg path "$path" '.[$path]' "$FAKE_GH_ROUTES")
+if [[ $route == null ]] || jq -e 'has("__error__")' <<< "$route" > /dev/null; then
+  jq -r '(.__error__? // "HTTP 404: Not Found")' <<< "$route" >&2
+  exit 1
+fi
+if jq -e 'has("__raw__")' <<< "$route" > /dev/null; then
+  jq -r '.__raw__' <<< "$route"
+  exit 0
+fi
+shift 2
+paginate=false slurp=false filter=""
+while (($# > 0)); do
+  case $1 in
+    --paginate) paginate=true ;;
+    --slurp) slurp=true ;;
+    --jq | -q)
+      filter=${2:-}
+      shift
+      ;;
+  esac
+  shift
+done
+payload=$(jq -c '.payload' <<< "$route")
+if [[ $paginate == true && $slurp == true ]]; then
+  payload=$(jq -c '[.]' <<< "$payload")
+fi
+if [[ -n $filter ]]; then
+  jq -r "$filter" <<< "$payload"
+  exit
+fi
+printf '%s\n' "$payload"

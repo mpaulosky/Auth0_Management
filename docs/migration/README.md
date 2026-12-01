@@ -15,3 +15,4 @@ A case that was dropped has `DROPPED` in the class column and its reason in the 
 | Map | Area | Issue |
 | --- | --- | --- |
 | `pytest-map-workflows.tsv` | The workflow-structure suites, in `tests/Workflows.Tests` | #3 |
+| `pytest-map-claude-review.tsv` | The `test_claude_review_*.py` step suites, in `tests/Workflows.Tests/ClaudeReview` | #4 |

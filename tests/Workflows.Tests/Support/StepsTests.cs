@@ -215,4 +215,40 @@ public class StepsTests
 		Assert.True(result.ExitCode == 0, result.Stderr);
 		Assert.Equal("1\nafter\n2\n", result.Stdout);
 	}
+
+	[Fact]
+	public void Heredoc_AHeredocInABashBlock_IsTheHeredocAloneAndRunsWithPython3()
+	{
+		var step = Step("echo before\npython3 -I - <<'PY'\nimport sys\nprint('in', sys.flags.isolated)\nPY\necho after\n");
+
+		var heredoc = Steps.Heredoc(step);
+		var result = Steps.RunStep(heredoc, NoEnv);
+
+		Assert.Equal("python3 -I - <<'PY'\nimport sys\nprint('in', sys.flags.isolated)\nPY\n", heredoc.Run);
+		Assert.Equal((step.Workflow, step.Id, step.Name), (heredoc.Workflow, heredoc.Id, heredoc.Name));
+		Assert.True(result.ExitCode == 0, result.Stderr);
+		Assert.Equal("in 1\n", result.Stdout);
+	}
+
+	[Theory]
+	[InlineData("echo no heredoc\n")]
+	[InlineData("python3 -I - <<'PY'\nprint(1)\nPY\npython3 -I - <<'PY'\nprint(2)\nPY\n")]
+	[InlineData("python3 -I - <<'PY'\nprint(1)\n")]
+	public void Heredoc_NoneTwoOrAnUnclosedOne_IsRejected(string run) =>
+		Assert.Throws<ArgumentException>(() => Steps.Heredoc(Step(run)));
+
+	[Fact]
+	public void Python_ABody_RunsAsALoneHeredoc()
+	{
+		var step = Steps.Python("print('hi')\n");
+
+		var result = Steps.RunStep(step, NoEnv);
+
+		Assert.Equal("python3 -I - <<'PY'\nprint('hi')\nPY\n", step.Run);
+		Assert.Equal("hi\n", result.Stdout);
+	}
+
+	[Fact]
+	public void Python_ABodyWithItsOwnTerminatorLine_IsRejected() =>
+		Assert.Throws<ArgumentException>(() => Steps.Python("print(1)\nPY\nprint(2)\n"));
 }
