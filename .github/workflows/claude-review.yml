@@ -14,9 +14,11 @@ name: Claude Review
 # posted MAX_CLAUDE_ROUNDS reviews in the loop (Claude's review cap, which holds
 # the merge and sends a later head to a person), and when its latest review of
 # the head comes back clean (#100). At
-# an exhausted loop it documents the open threads in one comment: those Claude
-# Review opened no longer hold the merge, any other thread does, and the
-# comment says whether the head was reviewed. A login with write access adding
+# an exhausted loop it posts one comment that lists the open threads and says
+# whether the head was reviewed. The threads Claude Review opened and left
+# unresolved go to one follow-up issue: PR Auto-Merge replies on each with the
+# issue's number and resolves it, so they no longer hold the merge; a thread
+# anyone else opened holds the merge until it's resolved. A login with write access adding
 # review:claude after the exhausting round starts a new loop. It reviews every
 # new head while the label is on, except a clean merge of main into a reviewed
 # commit (see below).

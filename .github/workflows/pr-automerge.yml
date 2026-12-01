@@ -35,7 +35,8 @@ name: PR Auto-Merge
 # resolved and the required checks green merges. At exhaustion the run takes
 # review:claude off and, once the PR is otherwise ready (not BEHIND, no
 # conflict, its required checks green), or at once when no review covers the
-# head (see below), posts one comment. The comment names the
+# head (see below) or a thread Claude Review didn't open is unresolved (the PR
+# waits for a person then, and isn't brought up to date), posts one comment. The comment names the
 # head and says whether a review covers it ("The head `abc1234` was not
 # reviewed."), names what ended the loop (MAX_CLAUDE_ROUNDS dirty rounds in a
 # row), says whether review:claude is off, and lists every thread still
@@ -49,7 +50,11 @@ name: PR Auto-Merge
 # labelled squad, type:chore and the PR's squad:<member> labels) or finds the
 # one it opened before, replies on each thread "Tracked in #N; resolving here
 # so the PR can merge." (once) and resolves it, all with GITHUB_TOKEN. A failed
-# write holds the merge for the next run. Any other thread (a person's,
+# write holds the merge for the next run. Several runs can judge one PR at once,
+# so each looks again after its writes: a run that opened an issue closes it as
+# a duplicate when a lower-numbered one has the marker, and uses that one, and a
+# run deletes its own reply when an earlier "Tracked in" reply is on the thread.
+# Any other thread (a person's,
 # Copilot's or any other app's, or one whose author can't be read) is never
 # moved and still holds it (the comment marks it): no such thread is the
 # loop's to give up on. Once the comment is posted and no
@@ -58,7 +63,8 @@ name: PR Auto-Merge
 # held the merge past the cap; now only one Claude Review didn't open does.
 # Whenever unresolved threads hold the merge (any thread below an exhausted
 # loop, one Claude Review didn't open at one), the run puts review:changes on
-# the PR with GITHUB_TOKEN, so the squad sees there are threads to fix (decision
+# the PR with GITHUB_TOKEN, as soon as it has read the loop and before any other
+# wait (a head no review covers, a red check, BEHIND) ends the run, so the squad sees there are threads to fix (decision
 # 52a34c26), creating the label if the repository lacks it, and takes it off
 # once no thread is unresolved. It never converts a PR to draft for that: a
 # draft gets no Claude review of the fix, and marking it ready again with
@@ -694,23 +700,32 @@ jobs:
               return `- [ ] \`${where}\`: ${finding || "(no text)"} (${opening.url ?? "no link"})`;
             }
 
-            // The PR's follow-up issue: the one a thread's reply already names,
-            // else the issue github-actions opened with the PR's marker, else a
-            // new one listing threads. A comment on an existing issue lists the
-            // threads it doesn't name yet. Returns the issue's number.
+            // The PR's follow-up issue, found by its marker alone (no thread's
+            // reply is read for it): the lowest-numbered issue github-actions
+            // opened with the PR's marker in its body, else a new one listing
+            // threads. A comment on an existing issue lists the threads it
+            // doesn't name yet. Several runs can judge one PR at once (workflow_run
+            // completions, the sweep, judge-pr-event), and each can list no
+            // issue and open one: so a run that opened one lists them again,
+            // and when a lower-numbered one has the marker too, it closes its
+            // own as a duplicate of that one and returns that one. A failed
+            // close only warns. Returns the issue's number.
             async function followUpIssue(pullNumber, pr, threads) {
               const marker = followUpMarker(pullNumber);
               const untracked = (issue) => threads.filter((thread) => !threadTracked(thread, issue));
-              const issues = await github.paginate(github.rest.issues.listForRepo, {
-                owner,
-                repo,
-                state: "all",
-                ...(pr.createdAt ? { since: pr.createdAt } : {}),
-                per_page: 100
-              });
-              const found = issues
-                .filter((issue) => !issue.pull_request && issue.user?.login === "github-actions[bot]" && (issue.body ?? "").includes(marker))
-                .sort((a, b) => a.number - b.number)[0];
+              const markedIssues = async () => {
+                const issues = await github.paginate(github.rest.issues.listForRepo, {
+                  owner,
+                  repo,
+                  state: "all",
+                  ...(pr.createdAt ? { since: pr.createdAt } : {}),
+                  per_page: 100
+                });
+                return issues
+                  .filter((issue) => !issue.pull_request && issue.user?.login === "github-actions[bot]" && (issue.body ?? "").includes(marker))
+                  .sort((a, b) => a.number - b.number);
+              };
+              const found = (await markedIssues())[0];
               if (found) {
                 const fresh = untracked(found.number);
                 if (fresh.length > 0) {
@@ -737,7 +752,22 @@ jobs:
                   "merge; each still needs a fix or a decision.\n\n" +
                   threads.map(followUpBullet).join("\n")
               });
-              return data.number;
+              const first = (await markedIssues())[0];
+              if (!first || first.number >= data.number) {
+                return data.number;
+              }
+              try {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: data.number,
+                  body: `Duplicate of #${first.number}: another PR Auto-Merge run opened that one for PR #${pullNumber} at the same time.`
+                });
+                await github.rest.issues.update({ owner, repo, issue_number: data.number, state: "closed", state_reason: "not_planned" });
+              } catch (error) {
+                core.warning(`PR #${pullNumber}: couldn't close #${data.number}, a duplicate of its follow-up issue #${first.number}: ${error.message}`);
+              }
+              return first.number;
             }
 
             // Whether a thread already has the reply naming issue.
@@ -747,10 +777,13 @@ jobs:
 
             // At an exhausted loop, Claude's unresolved threads go to the PR's
             // follow-up issue: a reply naming it on each (once), then a resolve.
+            // Another run judging the PR at once may reply too, so after its
+            // reply a run reads the thread again and deletes its own when an
+            // earlier "Tracked in #N" reply is there: each thread keeps one.
             // Threads Claude Review didn't open are left alone: they hold the
             // merge. All with GITHUB_TOKEN (issues: write, pull-requests: write),
             // so a PR event's run does it too (#83). Returns how many it moved,
-            // or null when a write failed, which holds the merge.
+            // or null when a write or that read failed, which holds the merge.
             async function moveClaudeThreads(pullNumber, pr) {
               const threads = pr.reviewThreads.nodes.filter((thread) => !thread.isResolved && isClaudeThread(thread.comments?.nodes?.[0]));
               if (threads.length === 0) return 0;
@@ -758,12 +791,29 @@ jobs:
                 const issue = await followUpIssue(pullNumber, pr, threads);
                 for (const thread of threads) {
                   if (!threadTracked(thread, issue)) {
-                    await github.graphql(
+                    const reply = await github.graphql(
                       `mutation($thread: ID!, $body: String!) {
                          addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $thread, body: $body }) { comment { id } }
                        }`,
                       { thread: thread.id, body: trackedReply(issue) }
                     );
+                    const own = reply?.addPullRequestReviewThreadReply?.comment?.id;
+                    const read = await github.graphql(
+                      `query($thread: ID!) {
+                         node(id: $thread) { ... on PullRequestReviewThread { comments(last: 100) { nodes { id body } } } }
+                       }`,
+                      { thread: thread.id }
+                    );
+                    const comments = read?.node?.comments?.nodes ?? [];
+                    const at = comments.findIndex((comment) => comment?.id === own);
+                    if (own && comments.slice(0, Math.max(at, 0)).some((comment) => trackedIn(comment))) {
+                      await github.graphql(
+                        `mutation($id: ID!) {
+                           deletePullRequestReviewComment(input: { id: $id }) { clientMutationId }
+                         }`,
+                        { id: own }
+                      );
+                    }
                   }
                   await github.graphql(
                     `mutation($thread: ID!) {
@@ -2264,9 +2314,10 @@ jobs:
                 return;
               }
               // review:changes comes off once no thread is unresolved, whatever
-              // else the PR waits on; it goes on where threads hold it (below).
-              if (pr.reviewThreads.totalCount <= pr.reviewThreads.nodes.length &&
-                  !pr.reviewThreads.nodes.some((thread) => !thread.isResolved)) {
+              // else the PR waits on; it goes on where threads hold it, once
+              // the loop is read (below), before any other wait ends the run.
+              const openThreads = pr.reviewThreads.nodes.filter((thread) => !thread.isResolved);
+              if (pr.reviewThreads.totalCount <= pr.reviewThreads.nodes.length && openThreads.length === 0) {
                 await setChangesLabel(pullNumber, pr, false);
               }
 
@@ -2309,6 +2360,16 @@ jobs:
               // reviewCovering), exhausted review loop or not (#125).
               const { claudeReviews, reviewedCommits } = reviewState(pr);
               const loop = await reviewLoopState(pullNumber, pr);
+              // review:changes goes on wherever unresolved threads hold the
+              // merge (decision 52a34c26), whatever else the PR waits on: any
+              // thread below an exhausted loop, and one Claude Review didn't
+              // open at one (Claude's own go to the follow-up issue then). A
+              // person's thread holds either way, so a loop that can't be read
+              // still puts it on for one.
+              const persons = personThreads(pr);
+              if (persons.length > 0 || (openThreads.length > 0 && !loop.unreadable && !loop.exhausted)) {
+                await setChangesLabel(pullNumber, pr, true);
+              }
               if (loop.unreadable) {
                 core.info(`Waiting on PR #${pullNumber}: its review loop's state couldn't be read.`);
                 return;
@@ -2339,6 +2400,38 @@ jobs:
                 claudeHead: reviewedHead,
                 review: reviewedHead ? claudeReviews.findLast((review) => review.commit?.oid === reviewedHead) : undefined
               });
+
+              // At an exhausted loop with a review covering the head: documents
+              // the exhaustion (before a merge, so the record exists on the
+              // merged PR), then sends Claude's leftover threads to one
+              // follow-up issue and resolves them (decision refining 52a34c26).
+              // Neither those threads nor Claude's findings outside the diff
+              // hold the merge then: the comment and the issue keep them.
+              // Returns how many threads it moved, or null when the PR waits:
+              // the comment isn't posted yet, more threads than one page (a
+              // thread Claude Review didn't open can't be ruled out), or a
+              // failed write.
+              const settleExhaustion = async () => {
+                const found = claudeReviewOfHead();
+                const labelOff = labelRemoved ?? !pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL);
+                const details = { reviewedHead, labelOff };
+                // A record of the head when no review covered it (the hold's,
+                // below) doesn't document it now a review does: a review of a
+                // merge commit is no round, so loop.documented can't tell (#142).
+                const current = { ...loop, documented: loop.documented && !loop.recordUnreviewed };
+                if (!(await documentExhaustion(pullNumber, pr, current, offDiffFindings(found.review), found.claudeHead, details))) {
+                  core.info(`Waiting on PR #${pullNumber}: the exhausted review loop isn't documented yet.`);
+                  return null;
+                }
+                if (pr.reviewThreads.totalCount > pr.reviewThreads.nodes.length) {
+                  core.notice(
+                    `PR #${pullNumber}: its review loop is exhausted, but it has more review threads than one page, ` +
+                    "so a thread Claude Review didn't open can't be ruled out; merge it by hand."
+                  );
+                  return null;
+                }
+                return moveClaudeThreads(pullNumber, pr);
+              };
 
               // A loop that an add of review:claude has replaced and no comment
               // documents is documented now, before any round of the new loop
@@ -2399,12 +2492,23 @@ jobs:
                 }
 
                 // Every unresolved thread holds the merge below an exhausted
-                // loop, whoever opened it, and review:changes shows it.
+                // loop, whoever opened it (review:changes went on above).
                 if (unresolved > 0) {
                   core.info(`Waiting on PR #${pullNumber}: ${unresolved} unresolved review thread(s).`);
-                  await setChangesLabel(pullNumber, pr, true);
                   return;
                 }
+              } else if (persons.length > 0) {
+                // At an exhausted loop a thread Claude Review didn't open still
+                // holds the merge, as below one: the PR waits for a person, so
+                // it isn't brought up to date. The exhaustion is documented at
+                // once, as for a head no review covers, and Claude's leftover
+                // threads go to the follow-up issue (settleExhaustion).
+                await settleExhaustion();
+                core.info(
+                  `Waiting on PR #${pullNumber}: ${persons.length} unresolved review thread(s) Claude Review didn't open hold the merge, ` +
+                  "though its review loop is exhausted."
+                );
+                return;
               }
 
               // A bot thread resolved with no reply leaves the PR without a
@@ -2454,45 +2558,11 @@ jobs:
 
               if (loop.exhausted) {
                 // The PR is ready: a review covers its head (an unreviewed
-                // head was held above), and BEHIND, a conflict and the
+                // head was held above), no thread Claude Review didn't open is
+                // unresolved (held above too), and BEHIND, a conflict and the
                 // required checks are settled.
-                // Document the exhaustion, before the merge so the record
-                // exists on the merged PR. Neither Claude's threads still open
-                // nor its findings outside the diff hold the merge now: the
-                // comment is where they are kept.
-                const found = claudeReviewOfHead();
-                const labelOff = labelRemoved ?? !pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL);
-                const details = { reviewedHead, labelOff };
-                // A record of the head when no review covered it (the hold's,
-                // above) doesn't document it now a review does: a review of a
-                // merge commit is no round, so loop.documented can't tell (#142).
-                const current = { ...loop, documented: loop.documented && !loop.recordUnreviewed };
-                if (!(await documentExhaustion(pullNumber, pr, current, offDiffFindings(found.review), found.claudeHead, details))) {
-                  core.info(`Waiting on PR #${pullNumber}: the exhausted review loop isn't documented yet.`);
-                  return;
-                }
-                // A thread Claude Review didn't open still holds the merge, and
-                // so does one that may be: past the first 100 threads it can't be told.
-                if (pr.reviewThreads.totalCount > pr.reviewThreads.nodes.length) {
-                  core.notice(
-                    `PR #${pullNumber}: its review loop is exhausted, but it has more review threads than one page, ` +
-                    "so a thread Claude Review didn't open can't be ruled out; merge it by hand."
-                  );
-                  return;
-                }
-                // Claude's leftover threads go to one follow-up issue and are
-                // resolved (decision refining 52a34c26); a failed write holds.
-                const moved = await moveClaudeThreads(pullNumber, pr);
+                const moved = await settleExhaustion();
                 if (moved === null) {
-                  return;
-                }
-                const persons = personThreads(pr);
-                if (persons.length > 0) {
-                  core.info(
-                    `Waiting on PR #${pullNumber}: ${persons.length} unresolved review thread(s) Claude Review didn't open hold the merge, ` +
-                    "though its review loop is exhausted."
-                  );
-                  await setChangesLabel(pullNumber, pr, true);
                   return;
                 }
                 if (moved > 0) {

@@ -357,12 +357,20 @@ async function evaluate(pr, events = [], options = {}) {
     repoIssues = [],
     issueCreateError,
     mutationErrors = {},
-    changesLabelExists = true
+    changesLabelExists = true,
+    // What two runs that judge one PR at once share (sharedWorld): the follow-up issues GITHUB_TOKEN opened, each
+    // thread's replies (GraphQL reads a thread's comments from here), and a rendezvous that holds each run at an issue
+    // create and at each reply until the other gets there too. Unset, the run has a world of its own.
+    world = sharedWorld(1)
   } = options;
   // The follow-up issues and the comments on them GITHUB_TOKEN made, the GraphQL mutations (thread replies and
   // resolves) in order, the review:changes adds and the labels created.
   const createdIssues = [];
   const issueComments = [];
+  // The follow-up issues this run closed, the comments it closed them with, and the threads it read again.
+  const closedIssues = [];
+  const duplicateComments = [];
+  const threadReads = [];
   const mutations = [];
   const changesLabelAdds = [];
   const createdLabels = [];
@@ -485,6 +493,12 @@ async function evaluate(pr, events = [], options = {}) {
           issueComments.push(params);
           return { data: { id: 6000 + issueComments.length - 1 } };
         }
+        // The comment that closes a run's own follow-up issue as a duplicate of an earlier one.
+        if (params.issue_number !== 7 && (params.body ?? "").startsWith("Duplicate of #")) {
+          order.push("issue-duplicate");
+          duplicateComments.push(params);
+          return { data: { id: 5000 + duplicateComments.length - 1 } };
+        }
         // Nor is the comment that holds a Dependabot PR for a person.
         if ((params.body ?? "").includes(DEPENDABOT_HOLD_MARKER)) {
           order.push("hold");
@@ -545,9 +559,19 @@ async function evaluate(pr, events = [], options = {}) {
         if (issueCreateError) {
           throw issueCreateError;
         }
+        await world.meet("create");
         createdIssues.push(params);
-        const number = 300 + createdIssues.length - 1;
+        const number = world.nextIssue++;
+        world.issues.push({ number, body: params.body, user: { login: "github-actions[bot]" }, state: "open" });
         return { data: { number, html_url: `https://github.com/octo/demo/issues/${number}` } };
+      }),
+      update: viaToken("issues.update", async (params) => {
+        order.push("issue-close");
+        closedIssues.push(params);
+        const issue = world.issues.find(({ number }) => number === params.issue_number);
+        if (issue && params.state) {
+          issue.state = params.state;
+        }
       }),
       listForRepo: viaToken("issues.listForRepo", async () => {
         throw new Error("issues.listForRepo is only called through paginate");
@@ -624,7 +648,28 @@ async function evaluate(pr, events = [], options = {}) {
         if (mutationErrors[name]) {
           throw mutationErrors[name];
         }
+        if (name === "addPullRequestReviewThreadReply") {
+          const id = `reply-${world.replyCount++}`;
+          (world.replies[variables.thread] ??= []).push({ id, body: variables.body, author: { login: ACTIONS } });
+          await world.meet(`reply:${variables.thread}`);
+          return { addPullRequestReviewThreadReply: { comment: { id } } };
+        }
+        if (name === "deletePullRequestReviewComment") {
+          for (const replies of Object.values(world.replies)) {
+            const at = replies.findIndex(({ id }) => id === variables.id);
+            if (at !== -1) replies.splice(at, 1);
+          }
+        }
         return {};
+      }
+      // A read of one review thread's comments, oldest first: its opening comment, then the replies made to it.
+      if (variables.thread !== undefined) {
+        threadReads.push(variables.thread);
+        return {
+          node: {
+            comments: { nodes: [{ id: `opening-${variables.thread}`, body: "A finding.", author: { login: ACTIONS } }, ...(world.replies[variables.thread] ?? [])] }
+          }
+        };
       }
       queries.push(query);
       const number = variables.number;
@@ -675,7 +720,7 @@ async function evaluate(pr, events = [], options = {}) {
       }
       if (method === rest.issues.listForRepo) {
         issueListRequests.push(params);
-        return repoIssues;
+        return [...repoIssues, ...world.issues.map((issue) => ({ ...issue }))];
       }
       if (method === rest.issues.listComments) {
         commentRequests.push(params);
@@ -833,7 +878,31 @@ async function evaluate(pr, events = [], options = {}) {
     merges, updates, posted, logs, eventRequests, queries, patTokens, calls, graphqlRequests, rulesRequests, removedLabels,
     addedLabels, listRequests, runRequests, headRunRequests, asked, requests, order, exhaustionPosts, deletedComments,
     permissionRequests, commentRequests, addedLabelAt, holdPosts, context, createdIssues, issueComments, mutations,
-    changesLabelAdds, createdLabels, issueListRequests
+    changesLabelAdds, createdLabels, issueListRequests, closedIssues, duplicateComments, threadReads
+  };
+}
+
+// What runs that judge one PR at once share (evaluate's world): the follow-up issues opened, numbered from 300, and
+// each thread's replies. meet(name) holds a run until `parties` runs have reached the same name, so two runs both list
+// the issues before either opens one, and both reply on a thread before either reads it again.
+function sharedWorld(parties = 2) {
+  const meetings = new Map();
+  return {
+    issues: [],
+    nextIssue: 300,
+    replies: {},
+    replyCount: 0,
+    meet(name) {
+      let meeting = meetings.get(name);
+      if (!meeting) {
+        let release;
+        meeting = { arrived: 0, done: new Promise((resolve) => { release = resolve; }) };
+        meeting.release = release;
+        meetings.set(name, meeting);
+      }
+      if (++meeting.arrived >= parties) meeting.release();
+      return meeting.done;
+    }
   };
 }
 
@@ -2215,7 +2284,8 @@ test("merges an exhausted loop whose head a clean merge from main covers, with t
 });
 
 test("still holds an exhausted loop's merge for a failing or running required check, a conflict and BEHIND", async () => {
-  const threads = { reviewThreads: threadsBy(COPILOT) };
+  // Claude's own thread: one Claude Review didn't open would hold the PR before any of these, BEHIND's update included.
+  const threads = { reviewThreads: threadsBy(claudeThread("claude-1")) };
   const cases = {
     "a failed required check": { mergeStateStatus: "BLOCKED", headRef: checksOn(HEAD, requiredCheck("Build Solution", { conclusion: "FAILURE" })) },
     "a running required check": { mergeStateStatus: "BLOCKED", headRef: checksOn(HEAD, requiredCheck("Build Solution", { status: "IN_PROGRESS", conclusion: null })) },
@@ -3689,6 +3759,7 @@ const TOKEN_CALLS = [
   "issues.getLabel",
   "issues.createLabel",
   "issues.create",
+  "issues.update",
   "issues.listForRepo",
   "pulls.list",
   "pulls.listCommits",
@@ -4439,14 +4510,18 @@ test("the exhaustion comment of a reviewed head waits until the PR is not BEHIND
   assert.equal(ready.merges.length, 1);
 });
 
-test("a person's thread doesn't keep the comment from a PR that is BEHIND, whose update goes ahead", async () => {
-  const behind = await evaluate(readyPr({ claudeReviews: exhaustedReviewed(), reviewThreads: threadsBy(OWNER), mergeStateStatus: "BEHIND" }));
+test("a person's thread holds an exhausted loop's PR that is BEHIND or red before any update, and the comment is posted at once", async () => {
+  const red = { mergeStateStatus: "BLOCKED", headRef: checksOn(HEAD, requiredCheck("Build Solution", { conclusion: "FAILURE" })) };
+  for (const shape of [{ mergeStateStatus: "BEHIND" }, red, {}]) {
+    const held = await evaluate(readyPr({ claudeReviews: exhaustedReviewed(), reviewThreads: threadsBy(OWNER), ...shape }));
+    const why = `${JSON.stringify(shape)}\n${held.logs.join("\n")}`;
 
-  assert.equal(behind.updates.length, 1);
-  assert.deepEqual(behind.merges, []);
-  const ready = await evaluate(readyPr({ claudeReviews: exhaustedReviewed(), reviewThreads: threadsBy(OWNER) }));
-  assert.equal(ready.exhaustionPosts.length, 1);
-  assert.deepEqual(ready.merges, []);
+    assert.deepEqual(held.updates, [], why);
+    assert.deepEqual(held.merges, [], why);
+    assert.ok(heldByPerson(held.logs), why);
+    assert.deepEqual(held.changesLabelAdds, [{ owner: OWNER, repo: "demo", issue_number: 7, labels: [CHANGES_LABEL] }], why);
+    assert.equal(held.exhaustionPosts.length, 1, why);
+  }
 });
 
 test("a new dirty round after the comment gets a new comment", async () => {
@@ -5612,6 +5687,48 @@ test("#175: review:changes already on is not added again, and comes off once no 
   assert.deepEqual(waiting.removedLabels, changesRemoval, waiting.logs.join("\n"));
 });
 
+// The label goes on wherever unresolved threads hold the merge, before any other wait can end the run: a head no review
+// covers (whose run calls Claude in and returns), a red or BEHIND PR, and an exhausted loop's head no review covers.
+test("#175: review:changes goes on a PR whose head no review covers when an unresolved thread holds it, with no update", async () => {
+  for (const thread of [OWNER, claudeThread("claude-1")]) {
+    for (const shape of [{}, { mergeStateStatus: "BEHIND" }]) {
+      const result = await evaluate(readyPr({ claudeReviews: UNREVIEWED_HEAD, reviewThreads: threadsBy(thread), ...shape }));
+      const why = `${JSON.stringify([thread, shape])}\n${result.logs.join("\n")}`;
+
+      assert.deepEqual(result.changesLabelAdds, changesAdd, why);
+      assert.deepEqual(result.updates, [], why);
+      assert.deepEqual(result.merges, [], why);
+    }
+  }
+});
+
+test("#175: review:changes goes on a red or BEHIND PR below an exhausted loop, and on an exhausted loop's unreviewed head with a person's thread", async () => {
+  const red = { mergeStateStatus: "BLOCKED", headRef: checksOn(HEAD, requiredCheck("Build Solution", { conclusion: "FAILURE" })) };
+  const cases = [
+    { reviewThreads: threadsBy(claudeThread("claude-1")), ...red },
+    { reviewThreads: threadsBy(OWNER), mergeStateStatus: "BEHIND" },
+    { claudeReviews: exhaustedRounds(), reviewThreads: threadsBy(OWNER) },
+    { claudeReviews: exhaustedRounds(), reviewThreads: threadsBy(OWNER), mergeStateStatus: "BEHIND" }
+  ];
+  for (const shape of cases) {
+    const result = await evaluate(readyPr(shape));
+    const why = `${JSON.stringify(shape)}\n${result.logs.join("\n")}`;
+
+    assert.deepEqual(result.changesLabelAdds, changesAdd, why);
+    assert.deepEqual(result.updates, [], why);
+    assert.deepEqual(result.merges, [], why);
+  }
+});
+
+test("#175: Claude's own threads at an exhausted loop put no review:changes on a PR that isn't ready to move them yet", async () => {
+  const red = { mergeStateStatus: "BLOCKED", headRef: checksOn(HEAD, requiredCheck("Build Solution", { conclusion: "FAILURE" })) };
+  for (const shape of [{ claudeReviews: exhaustedReviewed(), ...red }, { claudeReviews: exhaustedRounds() }]) {
+    const result = await evaluate(readyPr({ reviewThreads: threadsBy(claudeThread("claude-1")), ...shape }));
+
+    assert.deepEqual(result.changesLabelAdds, [], `${JSON.stringify(shape)}\n${result.logs.join("\n")}`);
+  }
+});
+
 // ── At an exhausted loop Claude's leftover threads go to one follow-up issue ──
 // The run opens one issue listing them (marked FOLLOWUP_MARKER for the PR), replies on each "Tracked in #N; resolving
 // here so the PR can merge.", resolves each, and goes on to the merge. A thread Claude Review didn't open is never moved:
@@ -5689,6 +5806,35 @@ test("#175: a rerun finds the PR's follow-up issue by its marker, opens no secon
   assert.equal(result.merges.length, 1);
 });
 
+// Several runs can judge one exhausted PR at once (workflow_run completions, the sweep, judge-pr-event). Each lists the
+// issues, finds none and opens one, then replies on every thread: one issue per PR (decision ac4bb248) needs each run to
+// look again after its writes.
+test("#175: two runs that judge an exhausted PR at once leave one follow-up issue and one reply on each thread, and merge", { timeout: 10000 }, async () => {
+  const world = sharedWorld(2);
+  const runs = await Promise.all([evaluate(leftover(), [], { world }), evaluate(leftover(), [], { world })]);
+  const logs = runs.flatMap(({ logs }) => logs).join("\n");
+
+  assert.equal(runs.reduce((sum, { createdIssues }) => sum + createdIssues.length, 0), 2, "both runs listed no issue, so both opened one");
+  assert.deepEqual(world.issues.filter(({ state }) => state !== "closed").map(({ number }) => number), [300], logs);
+  // The run that opened #301 closes it, saying which issue the PR's threads are in.
+  const closed = runs.flatMap(({ closedIssues }) => closedIssues);
+  assert.deepEqual(closed.map(({ issue_number: number, state }) => [number, state]), [[301, "closed"]], logs);
+  const said = runs.flatMap(({ duplicateComments }) => duplicateComments);
+  assert.deepEqual(said.map(({ issue_number: number }) => number), [301]);
+  assert.match(said[0].body, /^Duplicate of #300\b/);
+  // Every reply names the PR's one issue, and each thread keeps one of them.
+  for (const run of runs) {
+    assert.deepEqual([...new Set(repliesOf(run).map(({ variables }) => variables.body))], [trackedReply(300)], logs);
+  }
+  assert.deepEqual(Object.fromEntries(Object.entries(world.replies).map(([thread, replies]) => [thread, replies.map(({ body }) => body)])), {
+    T1: [trackedReply(300)],
+    T2: [trackedReply(300)]
+  });
+  for (const run of runs) {
+    assert.equal(run.merges.length, 1, run.logs.join("\n"));
+  }
+});
+
 test("#175: a thread Claude Review didn't open is never moved: it holds the exhausted loop's merge and gets review:changes", async () => {
   const pr = leftover({
     reviewThreads: threadsBy(claudeThread("claude-3", { id: "T1" }), { login: OWNER, id: "P1" }, { login: COPILOT, id: "C1" })
@@ -5722,6 +5868,20 @@ test("#175: a resolved Claude thread whose reply names its follow-up issue is no
   const { logs } = await evaluate(pr);
 
   assert.deepEqual(unrepliedNotices(logs), [], logs.join("\n"));
+});
+
+// The comment above followUpIssue says how the issue is found, and the code finds it by its marker alone.
+test("#175: followUpIssue's comment says the issue is found by its marker alone, the lowest-numbered first", () => {
+  const lines = inlineScript().split("\n");
+  const at = lines.findIndex((line) => line.startsWith("async function followUpIssue("));
+  assert.notEqual(at, -1);
+  let start = at;
+  while (start > 0 && lines[start - 1].startsWith("//")) start--;
+  const doc = lines.slice(start, at).map((line) => line.replace(/^\/\/\s?/, "")).join(" ");
+
+  assert.doesNotMatch(doc, /reply already names/);
+  assert.match(doc, /marker/);
+  assert.match(doc, /lowest/);
 });
 
 test("#175: both jobs may write issues (the follow-up issue and review:changes) and never convert a PR to draft", () => {

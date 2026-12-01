@@ -57,6 +57,17 @@ public partial class MergeCheckTests
 	}
 
 	[Fact]
+	public void ClaudeOnly_TheHeader_SaysAnExhaustedLoopsClaudeThreadsGoToOneFollowUpIssue_AndAreRepliedOnAndResolved()
+	{
+		var prose = Regex.Replace(ClaudeReviewHeader, @"\n#\s*", " ");
+
+		Assert.DoesNotContain("documents the open threads in one comment", prose, StringComparison.Ordinal);
+		Assert.Contains("one follow-up issue", prose, StringComparison.Ordinal);
+		Assert.Matches(new Regex(@"replies on each[^.]*resolves it"), prose);
+		Assert.Contains("a thread anyone else opened holds the merge", prose, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void ClaudeOnly_ACopilotReviewOfTheCommitAMergeFromMainSitsOn_DoesNotSkipTheReview()
 	{
 		using var repo = new History();
