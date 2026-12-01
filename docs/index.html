@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.45">v0.0.45</a></td>
+                <td>2026-12-01</td>
+                <td>fix(ci): Guard the other suites&#x27; scratch directories (#105)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-136-fix-ci-guard-the-other-suites-scratch-directories-105.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.44">v0.0.44</a></td>
                 <td>2026-12-01</td>
                 <td>test(workflows): Add tests/Workflows.Tests and port the workflow-structure pytest suites</td>
@@ -282,12 +288,6 @@
                 <td>chore: Retarget to net11.0 with C# 15 by default</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-108-chore-retarget-to-net11-0-with-c-15-by-default.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.35">v0.0.35</a></td>
-                <td>2026-11-30</td>
-                <td>ci: Run each job that reads a secret in the environment that holds it</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-81-ci-run-each-job-that-reads-a-secret-in-the-environment-that-holds-it.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.45</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-136-fix-ci-guard-the-other-suites-scratch-directories-105.md">fix(ci): Guard the other suites&#x27; scratch directories (#105)</a></h3>
+              <p class="post-excerpt">The follow-on to #106 for #105. #106 guarded expose-dnx.test.sh and added scratch-dirs.test.sh, which listed only that suite and itself. This PR guards the other ten suites that make a top-level…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/136">PR #136</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.44</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-108-chore-retarget-to-net11-0-with-c-15-by-default.md">chore: Retarget to net11.0 with C# 15 by default</a></h3>
               <p class="post-excerpt">Phase 6 of the integration plan (D8, F3, ADR 0015). The repo built with SDK 11.0.100 but targeted net10.0 with LangVersion 14.0, and the Microsoft.AspNetCore.* pins were 10.0.15. The owner took…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/108">PR #108</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-11-30">30 Nov 2026</time><span class="post-tag">v0.0.35</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-81-ci-run-each-job-that-reads-a-secret-in-the-environment-that-holds-it.md">ci: Run each job that reads a secret in the environment that holds it</a></h3>
-              <p class="post-excerpt">PR A of #52&#x27;s plan: each job that reads a secret now names the environment that holds it, code-metrics is split so its third-party action never shares a job with the PAT, and a structure test pins…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/81">PR #81</a></p>
             </article>
           </li>
         </ul>
