@@ -459,6 +459,11 @@ jobs:
             // finds most PRs BEHIND, so ask again a few times before waiting.
             const MERGE_STATE_RETRIES = 4;
             const MERGE_STATE_RETRY_MS = Number(process.env.MERGE_STATE_RETRY_MS || 5000);
+            // How long a PR with auto-merge armed may stand CLEAN, since it was
+            // armed and since its head's last check finished, before GitHub's
+            // auto-merge counts as stalled (#163). GitHub merges a release-blog
+            // PR within seconds of its last check when auto-merge fires.
+            const AUTO_MERGE_STALL_MS = 5 * 60 * 1000;
             const PASSED = ["SUCCESS", "NEUTRAL", "SKIPPED"];
             // This workflow's own checks, its two jobs' names. A
             // pull_request_target run reports on the head (judge-pr-event's
@@ -725,6 +730,32 @@ jobs:
             function headCommit(pr) {
               const commit = pr.headRef?.target;
               return commit?.oid === pr.headRefOid ? commit : null;
+            }
+
+            // How long (ms) a PR with auto-merge armed has stood CLEAN and
+            // unmerged, once that's AUTO_MERGE_STALL_MS or more: since it was
+            // armed and since its head's last check finished, whichever came
+            // later. Otherwise null, and GitHub's auto-merge is left to merge
+            // it: when the PR isn't CLEAN and MERGEABLE, when it's
+            // Dependabot's (dependabot-auto-merge.yml and the hold handle
+            // those), and when any of those times can't be read (a check
+            // still running, a report of another commit, more checks than one
+            // page, an enabledAt that doesn't parse).
+            function autoMergeStalledFor(pr) {
+              if (DEPENDABOT_PR_AUTHORS.includes(pr.author?.login) || pr.mergeable !== "MERGEABLE" || pr.mergeStateStatus !== "CLEAN") {
+                return null;
+              }
+              const contexts = headCommit(pr)?.statusCheckRollup?.contexts;
+              if (!contexts || contexts.totalCount > contexts.nodes.length) {
+                return null;
+              }
+              const times = [
+                pr.autoMergeRequest?.enabledAt,
+                ...contexts.nodes.map((check) => (check.__typename === "StatusContext" ? check.createdAt : check.completedAt))
+              ].map((time) => (typeof time === "string" ? Date.parse(time) : NaN));
+              // A time that can't be read makes this NaN, which is never past the line.
+              const stalledFor = Date.now() - Math.max(...times);
+              return stalledFor >= AUTO_MERGE_STALL_MS ? stalledFor : null;
             }
 
             // Name -> the newest run of each check on the head. A check run
@@ -2546,9 +2577,9 @@ jobs:
 
               // release.yml and backfill-blog-posts.yml turn on auto-merge for
               // their own docs PRs, and dependabot-auto-merge.yml for
-              // Dependabot's; GitHub merges those, so leave them alone. But
-              // GitHub never brings one up to date, so do that once its checks
-              // pass: it needs no review.
+              // Dependabot's; GitHub merges those, so leave them alone, unless
+              // GitHub's merge has stalled (below). But GitHub never brings one
+              // up to date, so do that once its checks pass: it needs no review.
               if (pr.autoMergeRequest) {
                 if (DEPENDABOT_PR_AUTHORS.includes(pr.author?.login)) {
                   await takeDownHold(pullNumber, pr);
@@ -2557,8 +2588,21 @@ jobs:
                   await bringUpToDate(pullNumber, pr, { holdOnFailure: false });
                   return;
                 }
-                core.info(`Skipping PR #${pullNumber}: auto-merge is already enabled.`);
-                return;
+                // GitHub's auto-merge sometimes never fires on a CLEAN PR
+                // (#163: #158 and #160 stood clean, armed and unmerged until a
+                // person stepped in). Once it has stood so for
+                // AUTO_MERGE_STALL_MS, the PR is judged below as any other,
+                // under every condition a merge here meets.
+                const stalledFor = autoMergeStalledFor(pr);
+                if (stalledFor === null) {
+                  core.info(`Skipping PR #${pullNumber}: auto-merge is already enabled.`);
+                  return;
+                }
+                core.notice(
+                  `PR #${pullNumber}: GitHub hasn't merged it, though it's CLEAN, auto-merge has been enabled since ` +
+                  `${pr.autoMergeRequest.enabledAt} and its last check finished at least ${Math.floor(stalledFor / 60000)} minute(s) ago ` +
+                  "(#163), so it's judged for a merge here."
+                );
               }
               if (DEPENDABOT_PR_AUTHORS.includes(pr.author?.login)) {
                 await holdDependabot(pullNumber, pr);
