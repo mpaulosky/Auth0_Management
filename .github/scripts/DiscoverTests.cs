@@ -54,13 +54,25 @@ static class DiscoverTests
 	// evaluate, since counting one as holding would hand the secret to every project under it.
 	const string UsesTestEnvProperty = "UsesTestEnv";
 
+	// Whether a Condition of a shape ConditionHolds reads compares the name with text holding a property reference, such as
+	// '$(ExcludedProject)'. ConditionHolds reads that text literally, so '$(MSBuildProjectName)' != '$(ExcludedProject)' holds for every
+	// project, the excluded one too. For UsesTestEnv such a Condition counts as one this can't evaluate (#127).
+	static bool HasUnresolvedOperand(string condition)
+	{
+		condition = Py.Strip(condition);
+		var operand = NameMethod.Match(condition) is { Success: true } method ? method.Groups[3].Value
+				: NameComparison.Match(condition) is { Success: true } comparison ? comparison.Groups[2].Value : "";
+		return operand.Contains("$(", StringComparison.Ordinal);
+	}
+
 	// Whether element's Condition, if any, holds for project name. One this can't evaluate counts as holding for IsTestProject, logged as a
-	// notice, and as not holding for UsesTestEnv, logged as a warning.
+	// notice, and as not holding for UsesTestEnv, logged as a warning. For UsesTestEnv, a Condition whose operand holds a property
+	// reference can't be evaluated either.
 	static bool Applies(XElement element, string name, string property, string path, TextWriter log)
 	{
 		if (element.Attribute("Condition")?.Value is not { } condition)
 			return true;
-		if (ConditionHolds(condition, name) is { } holds)
+		if ((property != UsesTestEnvProperty || !HasUnresolvedOperand(condition)) && ConditionHolds(condition, name) is { } holds)
 			return holds;
 		if (property == UsesTestEnvProperty)
 		{

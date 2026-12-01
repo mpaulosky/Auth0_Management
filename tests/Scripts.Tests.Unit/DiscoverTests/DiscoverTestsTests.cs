@@ -300,6 +300,41 @@ public sealed class DiscoverTestsTests : IDisposable
 		Assert.DoesNotContain("::notice::", log.ToString());
 	}
 
+	// A property reference other than $(MSBuildProjectName) in a Condition's operand is one discovery can't resolve. Read as literal
+	// text, '$(MSBuildProjectName)' != '$(ExcludedProject)' holds for every project, the excluded one too, so on UsesTestEnv it counts as
+	// unevaluable: not holding, with a warning (#127, Copilot's thread on DiscoverTests.cs).
+	[Theory]
+	[InlineData("'$(MSBuildProjectName)' != '$(ExcludedProject)'")]
+	[InlineData("'$(MSBuildProjectName)' == '$(IncludedProject)'")]
+	[InlineData("!$(MSBuildProjectName.StartsWith('$(ExcludedPrefix)'))")]
+	[InlineData("$(MSBuildProjectName.Contains('$(IncludedPart)'))")]
+	public void UsesTestEnv_ConditionWithAnUnresolvedPropertyReference_CountsAsNotHoldingAndWarns(string condition)
+	{
+		var tests = Path.Join(tmp, "tests");
+		PropsFile(tests, True, When(condition, UsesTestEnv));
+		Project(tmp, "App.Tests");
+		var log = new StringWriter();
+
+		var entry = Assert.Single(DiscoverTests.Discover(tmp, log).Entries);
+
+		Assert.False(entry.UsesTestEnv);
+		var props = Path.Join(PyPath.Resolve(tests), "Directory.Build.props");
+		Assert.Equal($"::warning::App.Tests: can't evaluate Condition \"{condition}\" on UsesTestEnv in {props}; counting it as not holding\n",
+				log.ToString());
+	}
+
+	// IsTestProject keeps reading such a Condition literally, as it did before: '$(ExcludedProject)' is text no project name equals.
+	[Fact]
+	public void IsTestProject_ConditionWithAPropertyReference_IsStillReadLiterally()
+	{
+		PropsFile(Path.Join(tmp, "tests"), "", When("'$(MSBuildProjectName)' != '$(ExcludedProject)'", True));
+		Project(tmp, "App.Tests");
+		var log = new StringWriter();
+
+		Assert.Equal("App.Tests", Assert.Single(DiscoverTests.Discover(tmp, log).Entries).TestName);
+		Assert.Equal("", log.ToString());
+	}
+
 	// The owner's rule for #118: TEST_ENV goes only to the tests whose subject is the UI, and no other project gets it.
 	// Those are UI.Tests.Integration, which hosts the UI's Program, and UI.Tests.E2E, which starts the UI through the AppHost. Adding
 	// UsesTestEnv to any other project, or dropping it from one of these, fails here. Judged by project and variable names, never values.
