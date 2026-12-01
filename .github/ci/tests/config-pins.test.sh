@@ -287,15 +287,17 @@ result "claude-review.yml, pr-automerge.yml and lint-edited-file.test.sh name no
 term_pins
 ! grep -qF 'code-review` skill' "$ROOT/docs/PROCESS.md"
 result "docs/PROCESS.md points at no code-review skill: the repo has none" $?
-# post_claude_review.cs is the one entry script a test project compiles, where dotnet format reads its #! line wrong;
-# the other entry scripts keep theirs.
+# post_claude_review.cs and claude_review_steps.cs, the scripts Claude Review builds from the base, are the entry scripts a test
+# project compiles, where dotnet format reads a #! line wrong; the other entry scripts keep theirs.
 ! head -n 1 "$ROOT/.github/scripts/post_claude_review.cs" | grep -q '^#!'
 result "post_claude_review.cs has no #! line" $?
-# shebanged: the number of entry scripts but post_claude_review.cs, or 1 when one doesn't open with the #! line.
+! head -n 1 "$ROOT/.github/scripts/claude_review_steps.cs" | grep -q '^#!'
+result "claude_review_steps.cs has no #! line" $?
+# shebanged: the number of entry scripts but those two, or 1 when one doesn't open with the #! line.
 shebanged() {
   local script count=0
   for script in "$ROOT"/.github/scripts/[a-z]*.cs; do
-    if [[ "$script" != */post_claude_review.cs ]]; then
+    if [[ "$script" != */post_claude_review.cs && "$script" != */claude_review_steps.cs ]]; then
       if [[ "$(head -n 1 "$script")" != '#!/usr/bin/env dotnet' ]]; then
         echo "     no #! line: ${script#"$ROOT"/}"
         return 1
