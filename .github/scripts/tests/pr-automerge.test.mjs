@@ -207,6 +207,8 @@ const CLAUDE_CLEAN_HEADING = "### 🟢 No changes recommended";
 // ends with this marker and the head it names.
 const EXHAUSTED_MARKER = "<!-- pr-automerge:review-loop-exhausted";
 const exhaustedMarker = (head) => `${EXHAUSTED_MARKER} ${head} -->`;
+// That comment carries this marker too when no review covered the head it names.
+const UNREVIEWED_MARKER = "<!-- pr-automerge:exhausted-unreviewed -->";
 // The comment PR Auto-Merge posts, once per PR, on a Dependabot PR whose
 // auto-merge isn't armed: a person reviews and merges that one.
 const DEPENDABOT_HOLD_MARKER = "<!-- pr-automerge:dependabot-hold -->";
@@ -406,7 +408,8 @@ async function evaluate(pr, events = [], options = {}) {
     // The exhaustion comment: an error thrown by posting it,
     // by deleting a duplicate of it, and a rival run's comment of the same
     // exhaustion, which shows listed before this run's own once this run posted it
-    // (the first read, before this run posted, never shows it).
+    // (the first read, before this run posted, never shows it); "unreviewed" makes
+    // it a record of a head no review covered, as the hold posts it.
     exhaustionCommentError,
     deleteCommentError,
     exhaustionRival = false,
@@ -508,7 +511,8 @@ async function evaluate(pr, events = [], options = {}) {
         ? [{
           databaseId: 8000,
           author: { login: ACTIONS },
-          body: "**PR Auto-Merge: the review loop is exhausted.**\n\nNothing is left open.\n\n" + exhaustedMarker(shown.headRefOid),
+          body: "**PR Auto-Merge: the review loop is exhausted.**\n\nNothing is left open.\n\n" +
+            (exhaustionRival === "unreviewed" ? `${UNREVIEWED_MARKER}\n` : "") + exhaustedMarker(shown.headRefOid),
           createdAt: POSTED_AT
         }]
         : [];
@@ -3312,6 +3316,51 @@ test("posts a new comment for a dirty round that lands after the comment", async
   assert.equal(merges.length, 1);
 });
 
+// Mal's rejection on #142 (decision 49f31d87): a review of a merge commit is no round, so the hold's record of an
+// unreviewed head stayed "documented" once Copilot reviewed that head, and the PR merged under a record that said
+// it wasn't reviewed and missed the review's threads.
+test("posts a new comment when a review now covers the merge-commit head the hold's comment said wasn't reviewed, then merges", async () => {
+  const rounds = [
+    dirty("one", { at: "2026-01-02T00:00:00Z" }),
+    dirty("two", { at: "2026-01-02T00:01:00Z" }),
+    dirty("three", { at: "2026-01-02T00:02:00Z" })
+  ];
+  // The hold: the merge-commit head is unreviewed, so the comment says so and the PR waits.
+  const held = await evaluate(readyPr({ copilotReviews: copilotReviewsOf(...rounds) }));
+  assert.equal(held.exhaustionPosts.length, 1, held.logs.join("\n"));
+  assert.deepEqual(held.merges, []);
+  const holdRecord = { ...exhaustionComment("2026-01-03T00:00:00Z"), body: held.exhaustionPosts[0].body };
+  assert.ok(holdRecord.body.includes("was not reviewed"), holdRecord.body);
+
+  // Copilot then reviews the merge-commit head, dirty, opening a thread the hold's comment never listed.
+  const pr = readyPr({
+    copilotReviews: copilotReviewsOf(...rounds, dirty(HEAD, { merge: true, at: "2026-01-04T00:00:00Z" })),
+    comments: commentsOf(holdRecord),
+    reviewThreads: threadsBy({ login: COPILOT, path: "src/merged.py", line: 7, body: "A finding on the merge commit" })
+  });
+  const { exhaustionPosts, merges, deletedComments, order, logs } = await evaluate(pr);
+  const why = logs.join("\n");
+
+  assert.equal(exhaustionPosts.length, 1, why);
+  const body = exhaustionPosts[0].body;
+  assert.ok(body.includes(`The head \`${HEAD.slice(0, 7)}\` was reviewed.`), body);
+  assert.ok(!body.includes("isn't merged without a review of its head"), body);
+  assert.ok(body.includes("`src/merged.py:7` A finding on the merge commit"), body);
+  // The hold's comment is no rival of the new one: the new one stays.
+  assert.deepEqual(deletedComments, [], why);
+  assert.equal(merges.length, 1, why);
+  assert.ok(order.indexOf("exhaustion-record") < order.indexOf("merge"), order.join(","));
+
+  // And once the reviewed head's comment is on record, a later run posts nothing more.
+  const again = await evaluate(readyPr({
+    copilotReviews: copilotReviewsOf(...rounds, dirty(HEAD, { merge: true, at: "2026-01-04T00:00:00Z" })),
+    comments: commentsOf(holdRecord, { ...exhaustionComment("2026-01-05T00:00:00Z"), body }),
+    reviewThreads: pr.reviewThreads
+  }));
+  assert.deepEqual(again.exhaustionPosts, [], again.logs.join("\n"));
+  assert.equal(again.merges.length, 1, again.logs.join("\n"));
+});
+
 test("posts no comment while the loop isn't exhausted", async () => {
   for (const overrides of [{ copilotReviews: copilotRounds("d d") }, { copilotReviews: copilotRounds("d d c") }]) {
     assert.deepEqual((await evaluate(readyPr(overrides))).exhaustionPosts, []);
@@ -3521,6 +3570,15 @@ test("keeps only the earliest of two runs' exhaustion comments: a run whose own 
   const del = result.order.indexOf("exhaustion-delete");
   const merge = result.order.indexOf("merge");
   assert.ok(post !== -1 && post < del && del < merge, result.order.join(","));
+});
+
+// The hold's record of an unreviewed head is no rival of a reviewed head's record (#142), but is of another hold's.
+test("two runs holding an unreviewed head keep only the earliest of their comments", async () => {
+  const result = await evaluate(readyPr({ copilotReviews: exhaustedCopilot() }), [], { exhaustionRival: "unreviewed" });
+
+  heldUnreviewed(result);
+  assert.ok(result.exhaustionPosts[0].body.includes(UNREVIEWED_MARKER), result.exhaustionPosts[0].body);
+  assert.deepEqual(result.deletedComments, [{ owner: OWNER, repo: "demo", comment_id: 9000 }]);
 });
 
 test("a run whose own exhaustion comment is first deletes nothing", async () => {

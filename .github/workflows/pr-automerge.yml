@@ -44,7 +44,9 @@ name: PR Auto-Merge
 # row), says whether review:claude is off, and lists every thread still
 # unresolved and every off-diff finding of Claude's on the head (it ends with
 # EXHAUSTED_MARKER and the head, so it is posted once per exhaustion; a new
-# dirty round after it gets a new comment). The threads Copilot and Claude
+# dirty round after it gets a new comment, and so does a head a review covers
+# after the newest comment said no review did, as a review of a merge commit
+# is no round: that comment carries UNREVIEWED_MARKER). The threads Copilot and Claude
 # Review opened no longer hold the merge: the comment is where they are kept,
 # so they can be resolved later. A thread opened by a person, or whose author
 # can't be read, still holds it (the comment marks it): a person's open thread
@@ -373,6 +375,9 @@ jobs:
             // review loop, followed by the head and " -->".
             const EXHAUSTED_MARKER = "<!-- pr-automerge:review-loop-exhausted";
             const exhaustedMarker = (head) => `${EXHAUSTED_MARKER} ${head} -->`;
+            // Marks a comment that documented a head no review covered: it
+            // documents no head a review covers now (see reviewLoopState).
+            const UNREVIEWED_MARKER = "<!-- pr-automerge:exhausted-unreviewed -->";
             // At most this many threads and findings are listed in that comment.
             const EXHAUSTION_BULLETS = 50;
             // A listed thread's or finding's first line is cut to this many characters.
@@ -1324,6 +1329,12 @@ jobs:
               return login === "github-actions" && (comment.body ?? "").includes(EXHAUSTED_MARKER);
             }
 
+            // Whether a record of an exhausted loop documented a head no
+            // review covered (exhaustionComment marks it).
+            function isUnreviewedRecord(comment) {
+              return isExhaustionRecord(comment) && comment.body.includes(UNREVIEWED_MARKER);
+            }
+
             // The exhaustion comments among the PR's last 100 comments, oldest
             // first, and whether the comments couldn't be read in full: they
             // weren't read, or more exist than were read and no comment of
@@ -1450,7 +1461,9 @@ jobs:
             // adds it. documented: the newest comment is no older than the
             // newest round, so this exhaustion is on record (the comment names
             // a head, but a head changed by update-branch while exhausted must
-            // not make a second one). undocumentedRestart: a restart replaced an
+            // not make a second one). recordUnreviewed: the newest comment
+            // documented a head no review covered (UNREVIEWED_MARKER).
+            // undocumentedRestart: a restart replaced an
             // exhausted loop (a capped one has nothing to document) that no
             // comment documents; the caller documents it first, before
             // any round of the new loop counts. unread: the comments couldn't
@@ -1474,7 +1487,8 @@ jobs:
               let { markers, unread } = exhaustionMarkers(pr);
               const state = {
                 rounds: allRounds, exhausted: false, capped: false, markerNewest: false, documented: false, unread,
-                unreadable: false, restarted: false, start: -Infinity, undocumentedRestart: false, oldRounds: [], oldExhausted: false
+                unreadable: false, restarted: false, start: -Infinity, undocumentedRestart: false, oldRounds: [], oldExhausted: false,
+                recordUnreviewed: false
               };
               if (longestDirtyRun(allRounds) < MAX_CLAUDE_ROUNDS && allPaid.length < MAX_CLAUDE_ROUNDS && !reReviewable) {
                 return state;
@@ -1601,6 +1615,7 @@ jobs:
                 capped: paid.length >= MAX_CLAUDE_ROUNDS,
                 markerNewest: hit !== null && markerTimes.some((at) => at >= hit),
                 documented: markers.length > 0 && (!newest || markerTimes.at(-1) >= newest.at),
+                recordUnreviewed: isUnreviewedRecord(markers.at(-1)),
                 undocumentedRestart: state.restarted && state.oldExhausted && !markerTimes.some((at) => at >= oldNewest)
               };
             }
@@ -2080,7 +2095,8 @@ jobs:
             // findings of Claude's review of the head that nobody answered
             // (their first line), at most EXHAUSTION_BULLETS in all. It ends
             // with the hidden marker naming the head, after this run's own id,
-            // which tells two runs' comments apart (see documentExhaustion).
+            // which tells two runs' comments apart (see documentExhaustion),
+            // and, when no review covers the head, UNREVIEWED_MARKER.
             // reviewedHead: the commit whose review covers the head (the head
             // itself, or the one under a chain of clean merges from main), or
             // null. labelOff: review:claude is off (the removal succeeded, or
@@ -2159,7 +2175,7 @@ jobs:
                 "**PR Auto-Merge: the review loop is exhausted.**",
                 `${lead}${headSentence} ${rest}`,
                 ...sections,
-                `<!-- pr-automerge:exhausted-id ${runId} -->\n${exhaustedMarker(pr.headRefOid)}`
+                `<!-- pr-automerge:exhausted-id ${runId} -->\n${reviewedHead ? "" : `${UNREVIEWED_MARKER}\n`}${exhaustedMarker(pr.headRefOid)}`
               ].join("\n\n");
             }
 
@@ -2229,7 +2245,11 @@ jobs:
                 if (own === -1) {
                   continue;
                 }
-                const rival = records.slice(0, own).some((record) => Date.parse(record.createdAt) >= newestRound);
+                // A record of a head no review covered is no rival of one a
+                // review covers: that one supersedes it.
+                const rival = records.slice(0, own).some((record) => {
+                  return Date.parse(record.createdAt) >= newestRound && !(details.reviewedHead && isUnreviewedRecord(record));
+                });
                 if (rival) {
                   try {
                     await github.rest.issues.deleteComment({ owner, repo, comment_id: created.data.id });
@@ -2688,7 +2708,11 @@ jobs:
                 }
                 const labelOff = labelRemoved ?? !pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL);
                 const details = { reviewedHead, labelOff, cannotReview: copilotCannotReview(pr) };
-                if (!(await documentExhaustion(pullNumber, pr, loop, offDiffFindings(found.review), found.claudeHead, details))) {
+                // A record of the head when no review covered it (the hold's,
+                // above) doesn't document it now a review does: a review of a
+                // merge commit is no round, so loop.documented can't tell (#142).
+                const current = { ...loop, documented: loop.documented && !loop.recordUnreviewed };
+                if (!(await documentExhaustion(pullNumber, pr, current, offDiffFindings(found.review), found.claudeHead, details))) {
                   core.info(`Waiting on PR #${pullNumber}: the exhausted review loop isn't documented yet.`);
                   return;
                 }

@@ -115,7 +115,9 @@ post, word for word. Keep it current: after every follow-up commit, update it so
   open, and merges the PR once its required checks pass and it has no conflict, if a review covers its head. The threads Copilot and Claude Review
   opened don't hold it, so answer them on the merged PR in a follow-up; a thread opened by a person still does, and the
   comment says which. A head no review covers still holds the merge at exhaustion, as at the cap: PR Auto-Merge doesn't
-  call Claude in or bring the PR up to date, posts the comment at once and a notice, and the PR waits for a person. If
+  call Claude in or bring the PR up to date, posts the comment at once and a notice, and the PR waits for a person. When
+  a review covers the head after that, PR Auto-Merge posts a new comment saying so, with the threads open then, before
+  it merges. If
   Copilot was never asked to review the PR, PR Auto-Merge asks it once first, and while Copilot's request for the head
   is pending the PR waits for that review, with a notice. To start a new loop on a PR that is still open and where
   Copilot can't review the head, add `review:claude` again, as a login with write access to the repository, or review
