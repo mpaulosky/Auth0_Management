@@ -38,7 +38,7 @@ together.
   set, so a `squad:copilot` assignment fails with a message saying so.
 - **`TEST_ENV`** (`ci`): ci.yml's `test` job, which `load_test_env.cs` reads. The job loads it only for a test project that opts in with
   `<UsesTestEnv>true</UsesTestEnv>` in its `.csproj` (`discover_tests.cs` emits the flag as `uses_test_env`, #118):
-  only the projects that run against the UI project, `UI.Tests.E2E` and `UI.Tests.Integration`. Every other project's job, such as
+  only the tests whose subject is the UI, `UI.Tests.E2E` and `UI.Tests.Integration`. Every other project's job, such as
   `Workflows.Tests`, never has it in its environment. A unit test pins that set as a merge gate, not a block at run time: a PR that adds
   an opt-in runs with the secret in that PR's own CI run, and the pin fails the run, so the PR can't merge.
 - **`SECURITY_AUDIT_TOKEN`** (`security-audit`): security-audit.yml's `audit` job (#9).
