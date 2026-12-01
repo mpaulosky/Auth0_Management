@@ -75,7 +75,7 @@ static class DiscoverTests
 	// A project file's root element.
 	static XElement Load(string path) => XElement.Parse(ReadText(path, sig: true), LoadOptions.PreserveWhitespace);
 
-	// The exception that fails discovery on a build file it reads that isn't XML, as MSBuild fails on it, naming the file (XmlException's
+	// The exception that fails discovery on a project or build file it reads that isn't XML, as MSBuild fails on it, naming the file (XmlException's
 	// message doesn't).
 	static XmlException NotXml(string file, XmlException error) => new($"{file} isn't XML: {error.Message}", error);
 
