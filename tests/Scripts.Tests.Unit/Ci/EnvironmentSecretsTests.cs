@@ -296,7 +296,8 @@ public partial class EnvironmentSecretsTests
 
 	// #83: a pull_request_target run handles any PR's event, a fork's included, and reads what its author controls (the title, body,
 	// labels and branch name). So a placed job in a workflow that runs on it keeps the event out, and none of the workflow's other jobs
-	// names an environment or reads a secret but GITHUB_TOKEN (PullRequestTargetJobs_NameNoEnvironment_AndReadNoSecret).
+	// names an environment or reads a secret but GITHUB_TOKEN (PullRequestTargetJobs_NameNoEnvironment_AndReadNoSecret). That keeps a
+	// secret out of the run on a PR's own event; it doesn't stop a job on another event reading the PR's data with one.
 	[Theory]
 	[MemberData(nameof(Placed))]
 	public void Placement_InAWorkflowOnPullRequestTarget_KeepsTheEventOut(string workflow, string job, string environment)

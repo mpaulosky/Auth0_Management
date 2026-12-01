@@ -227,6 +227,13 @@ permissions: {}
 # merge-when-ready for the PR's head (PrAutomergeTriggersTests checks it),
 # and the sweeps cover the rest. merge-when-ready takes every other event and
 # holds RELEASE_PR_PAT in release. Neither job's if: lets the other's events in.
+# The split keeps the PAT out of pull_request_target runs only. merge-when-ready
+# still reads what a PR's author controls (title, body, labels, branch name,
+# checks and reviews) through the API while it holds the PAT, on workflow_run,
+# push, schedule and dispatch runs. That's acceptable: it checks nothing out,
+# so only main's script runs; its expressions read only the event's name and
+# ref, so none of that data becomes code; and each merge is pinned to the head
+# SHA it judged.
 jobs:
   merge-when-ready:
     name: Merge same-repo PRs when ready
@@ -2923,10 +2930,12 @@ jobs:
             }
 
   # pull_request_target only (#83): any PR's event, a fork's included. No
-  # environment, and no secret but GITHUB_TOKEN, so nothing the PR's author
-  # controls is read in a job that holds RELEASE_PR_PAT. It runs
-  # merge-when-ready's script, which makes no PAT client on a PR event and
-  # leaves each of the PAT's calls to merge-when-ready's next run.
+  # environment, and no secret but GITHUB_TOKEN, so no run on a PR's own
+  # event holds RELEASE_PR_PAT. It runs merge-when-ready's script, which
+  # makes no PAT client on a PR event and leaves each of the PAT's calls to
+  # merge-when-ready's next run. That job still reads what the PR's author
+  # controls while it holds the PAT: the jobs: comment says why that's
+  # acceptable.
   judge-pr-event:
     name: Judge a PR event without RELEASE_PR_PAT
     # merge-when-ready's scopes, but contents: read: this job merges and

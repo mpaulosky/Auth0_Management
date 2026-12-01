@@ -86,6 +86,11 @@ fails when one does. Such a run handles any PR's event, a fork's included, and r
 update-branch, `@dependabot rebase`, adding `review:claude` and the ask for Copilot's review) to `merge-when-ready`'s next run. Every type
 of PR event it runs on also starts a workflow that `merge-when-ready`'s `workflow_run` trigger lists.
 
+The split keeps the PAT out of `pull_request_target` runs, not away from the PR's data. `merge-when-ready` still reads what the PR's
+author controls (title, body, labels, branch name, checks and reviews) through the API while it holds `RELEASE_PR_PAT`, on its
+`workflow_run`, push, schedule and dispatch runs. That's accepted because it checks nothing out, so only main's script runs; its
+expressions read only the event's name and ref, so none of that data becomes code; and each merge is pinned to the head SHA it judged.
+
 ## Rotating a secret
 
 `gh secret set` without `--body` prompts for the value, so it stays out of the shell's history:
