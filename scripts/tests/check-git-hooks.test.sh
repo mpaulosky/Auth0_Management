@@ -19,7 +19,16 @@ command -v python3 > /dev/null 2>&1 || {
 PASSED=0
 FAILED=0
 
-WORK="$(mktemp -d)"
+# Two checked steps, and the trap only after both (#105): a failed mktemp -d or cd stops the suite before it writes anywhere.
+tmp="$(mktemp -d)" || {
+  echo "::error::could not make a scratch directory"
+  exit 1
+}
+WORK="$(cd -P -- "$tmp" && pwd -P)" || {
+  echo "::error::could not enter the scratch directory $tmp"
+  rm -rf "$tmp"
+  exit 1
+}
 trap 'chmod -R u+w "$WORK" 2> /dev/null; rm -rf "$WORK"' EXIT
 
 # Keep the developer's git config out of every git call here, the setup ones

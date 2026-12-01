@@ -56,7 +56,23 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 STEPS_SRC="$REPO_ROOT/.github/hooks/pre-push.d"
 
-WORK="$(mktemp -d)"
+# Checked before the scratch directory (#105): checked after it, a missing jq would stop the suite there and hide a guard that
+# didn't stop it.
+if ! command -v jq &> /dev/null; then
+  echo "pre-push.d.test.sh needs jq (check-coverage.sh reads the report with it)." >&2
+  exit 1
+fi
+
+# Two checked steps, and the trap only after both (#105): a failed mktemp -d or cd stops the suite before it writes anywhere.
+tmp="$(mktemp -d)" || {
+  echo "::error::could not make a scratch directory"
+  exit 1
+}
+WORK="$(cd -P -- "$tmp" && pwd -P)" || {
+  echo "::error::could not enter the scratch directory $tmp"
+  rm -rf "$tmp"
+  exit 1
+}
 trap 'rm -rf "$WORK"' EXIT
 
 PASSED=0
@@ -87,11 +103,6 @@ check() {
   shift
   if "$@"; then pass "$name"; else fail "$name" "'$*' was false (exit $STATUS)"; fi
 }
-
-if ! command -v jq &> /dev/null; then
-  echo "pre-push.d.test.sh needs jq (check-coverage.sh reads the report with it)." >&2
-  exit 1
-fi
 
 # ── The sandbox: system utilities only, no dotnet, pnpm, node, python or linters ──
 SYS="$WORK/sys"

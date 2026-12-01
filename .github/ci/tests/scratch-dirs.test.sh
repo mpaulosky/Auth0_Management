@@ -11,7 +11,8 @@
 # exit 3, so its own guards are held to the same checks. Run at the top level with SCRATCH_DIRS_NESTED inherited, it fails, and a
 # case checks that. A run three deep (SCRATCH_DIRS_DEPTH) exits 4 before its guards, so losing that stop can't recurse without
 # end; cases check that, that the depth is exported, and that an inherited value other than 0 or 1 stops it the same way without
-# being evaluated. The suites run under this script's own bash.
+# being evaluated. The suites run under this script's own bash. A last case holds SUITES to the tree: every suite that makes a
+# top-level scratch directory must be listed, or exempt with its reason in EXEMPT.
 # Usage: bash .github/ci/tests/scratch-dirs.test.sh
 set -uo pipefail
 
@@ -21,8 +22,18 @@ ENTER="::error::could not enter the scratch directory"
 NESTED="::error::scratch-dirs: SCRATCH_DIRS_NESTED is set, so this run checks nothing"
 DEEP="::error::scratch-dirs: nested "
 SUITES=(
+  .github/ci/tests/check-blog-posts.test.sh
+  .github/ci/tests/check-coverage.test.sh
+  .github/ci/tests/check-pr-description.test.sh
   .github/ci/tests/expose-dnx.test.sh
+  .github/ci/tests/prepare.test.sh
   .github/ci/tests/scratch-dirs.test.sh
+  .github/hooks/tests/pre-commit.test.sh
+  .github/hooks/tests/pre-push.d.test.sh
+  .github/hooks/tests/pre-push.test.sh
+  scripts/tests/check-git-hooks.test.sh
+  scripts/tests/sync-copilot-review.test.sh
+  scripts/tests/watch-pr.test.sh
 )
 # A bound that doesn't depend on the stop after the trap: a run is at most two deep (the top level and the runs it starts).
 # Without that stop, the inherited case's run would start another without end, so the third level exits 4 and the parents fail.
@@ -187,6 +198,34 @@ done
 problems=()
 [[ " ${SUITES[*]} " == *" .github/ci/tests/scratch-dirs.test.sh "* ]] || problems+=("SUITES doesn't list it")
 report "scratch-dirs.test.sh lists itself" ${problems[@]+"${problems[@]}"}
+
+# SUITES is kept by hand, so a case holds it to the tree: every suite under the three test folders that makes its scratch
+# directory at the top level (a column-0 NAME="$(mktemp -d)") must be in SUITES or in EXEMPT, and each EXEMPT entry must still be
+# such a suite, so an exemption can't go stale.
+EXEMPT=(
+  # Each is guarded, but prints its own message rather than MESSAGE and ENTER, and is Template-owned (ADR 0016), so it's out
+  # of #105's scope; listed in SUITES, each would fail only the message checks.
+  scripts/tests/cleanup.test.sh
+  scripts/tests/lint-edited-file.test.sh
+  scripts/tests/work-issue.test.sh
+)
+SCRATCH_ASSIGN='^[A-Za-z_][A-Za-z0-9_]*="\$\(mktemp -d\)"'
+problems=()
+found=()
+while IFS= read -r path; do
+  found+=("${path#"$ROOT"/}")
+done < <(find "$ROOT/.github/ci/tests" "$ROOT/.github/hooks/tests" "$ROOT/scripts/tests" -name '*.test.sh' -type f \
+  -exec grep -lE "$SCRATCH_ASSIGN" {} + | sort)
+((${#found[@]} > 0)) || problems+=("it found no suite that makes a scratch directory")
+for suite in ${found[@]+"${found[@]}"}; do
+  [[ " ${SUITES[*]} " == *" $suite "* || " ${EXEMPT[*]-} " == *" $suite "* ]] \
+    || problems+=("$suite makes a scratch directory but isn't in SUITES or EXEMPT")
+done
+for suite in ${EXEMPT[@]+"${EXEMPT[@]}"}; do
+  [[ " ${found[*]-} " == *" $suite "* ]] || problems+=("EXEMPT lists $suite, which makes no top-level scratch directory")
+  [[ " ${SUITES[*]} " != *" $suite "* ]] || problems+=("$suite is in both SUITES and EXEMPT")
+done
+report "every suite that makes a top-level scratch directory is in SUITES or EXEMPT" ${problems[@]+"${problems[@]}"}
 
 echo
 echo "scratch dirs: $PASSED passed, $FAILED failed"
