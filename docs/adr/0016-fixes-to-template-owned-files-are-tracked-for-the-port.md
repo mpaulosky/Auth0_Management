@@ -1,6 +1,6 @@
 # 0016. Fixes to Template-owned files are made here and tracked for the port
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR 0017](0017-fixes-made-here-are-not-ported-to-the-template.md)
 - **Date:** 2026-11-30
 - **Amends:** [ADR 0014](0014-auth0-management-owns-its-ci-hooks-and-checks.md) (no Template issue is filed)
 

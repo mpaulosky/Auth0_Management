@@ -22,6 +22,7 @@ made for this app take 0003, 0004 and 0008 onward. `AdrLinkTests` fails if a cit
 | [0011](0011-pnpm-fails-on-stale-dependencies.md) | pnpm fails on stale dependencies instead of reinstalling | Accepted |
 | [0012](0012-squad-is-kept-alongside-the-baseline.md) | Squad is kept alongside the Baseline | Accepted (amended by 0014) |
 | [0013](0013-no-sandcastle-for-now.md) | No Sandcastle for now | Accepted |
-| [0014](0014-auth0-management-owns-its-ci-hooks-and-checks.md) | Auth0_Management owns its CI, hooks and checks; nothing is re-applied from a Template | Accepted (amended by 0016) |
+| [0014](0014-auth0-management-owns-its-ci-hooks-and-checks.md) | Auth0_Management owns its CI, hooks and checks; nothing is re-applied from a Template | Accepted (0016's amendment superseded by 0017) |
 | [0015](0015-aspire-17-moves-before-the-net-11-retarget.md) | Aspire 17 moves before the .NET 11 retarget | Accepted |
-| [0016](0016-fixes-to-template-owned-files-are-tracked-for-the-port.md) | Fixes to Template-owned files are made here and tracked for the port | Accepted |
+| [0016](0016-fixes-to-template-owned-files-are-tracked-for-the-port.md) | Fixes to Template-owned files are made here and tracked for the port | Superseded by 0017 |
+| [0017](0017-fixes-made-here-are-not-ported-to-the-template.md) | Fixes made here are not ported to the Template | Accepted |
