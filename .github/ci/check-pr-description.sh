@@ -5,8 +5,9 @@
 # fails those checks fails its blog PR, or main's AdrLinkTests, after the PR has merged, when its text can't be fixed in
 # review (#51).
 # The PR Description workflow's "PR description" job runs this on every PR. A PR that gets no post passes with a notice,
-# matched as ReleaseQueue.Owed matches it: one by dependabot[bot] (PR_AUTHOR, the exact login), or one whose title holds
-# [skip-release] (case-sensitive). Every other PR is checked.
+# matched by the Dependabot and title-marker rules of ReleaseQueue.Owed: one by dependabot[bot] (PR_AUTHOR, the exact
+# login), or one whose title holds [skip-release] (case-sensitive). Every other PR is checked, a PR from this repo's
+# docs/release-notes branch too, which Owed also leaves out.
 # Usage: PR_NUMBER=<n> PR_AUTHOR=<login> PR_TITLE=<title> PR_BODY=<description> PR_COMMITS=<subjects, one per line> \
 #          bash .github/ci/check-pr-description.sh [<root>]
 # <root> holds the docs/adr records (default: this repo). Exit 0 when all of it passes; 1 when a part fails, when grep
