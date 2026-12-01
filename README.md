@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.43](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.43) | 2026-12-01 | fix: Skip the parity fixtures when code-metrics measures the projects (#111) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-119-fix-skip-the-parity-fixtures-when-code-metrics-measures-the-projects-111.md) |
 | [v0.0.42](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.42) | 2026-12-01 | fix(ci): Load TEST_ENV only for test projects that opt in (#118) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-127-fix-ci-load-test-env-only-for-test-projects-that-opt-in-118.md) |
 | [v0.0.41](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.41) | 2026-11-30 | fix(ci): Fail the config pin whose git grep fails, and exit 2 (#94) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-126-fix-ci-fail-the-config-pin-whose-git-grep-fails-and-exit-2-94.md) |
 | [v0.0.40](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.40) | 2026-11-30 | fix(ci): Stop expose-dnx.test.sh without a scratch directory, before it can delete its folder | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-106-fix-ci-stop-expose-dnx-test-sh-without-a-scratch-directory-before-it-can-delete-its-folder.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.36](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.36) | 2026-11-30 | chore: Retarget to net11.0 with C# 15 by default | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-108-chore-retarget-to-net11-0-with-c-15-by-default.md) |
 | [v0.0.35](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.35) | 2026-11-30 | ci: Run each job that reads a secret in the environment that holds it | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-81-ci-run-each-job-that-reads-a-secret-in-the-environment-that-holds-it.md) |
 | [v0.0.34](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.34) | 2026-11-30 | fix(config-pins): Record a FAIL when a group can't make its scratch directory | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-104-fix-config-pins-record-a-fail-when-a-group-can-t-make-its-scratch-directory.md) |
-| [v0.0.33](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.33) | 2026-11-30 | fix(config-pins): Drop evil.com from the email allowlist, and use the reserved evil.example | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-11-30-pr-97-fix-config-pins-drop-evil-com-from-the-email-allowlist-and-use-the-reserved-evil-example.md) |
 
 <!-- RELEASES_END -->
 
