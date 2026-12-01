@@ -6693,6 +6693,21 @@ test("leaves an armed PR to GitHub until both its arming and its last check are 
   assert.equal((await evaluate(armedPr({ armed: 6, checked: 5.05 }))).merges.length, 1);
 });
 
+test("times a commit status from when it was set: one set well past the line lets the stalled PR merge (#163)", async () => {
+  // A status has no completedAt; read as one, it'd make the time unreadable and the PR never stalled.
+  const { merges, logs } = await evaluate(armedPr({
+    headRef: checksOn(
+      HEAD,
+      requiredCheck("Hook tests", { completedAt: minutesAgo(9) }),
+      { __typename: "StatusContext", context: "deploy", state: "SUCCESS", createdAt: minutesAgo(7), isRequired: false }
+    )
+  }));
+
+  assert.deepEqual(merges, [{ owner: OWNER, repo: "demo", pull_number: 7, sha: HEAD, merge_method: "squash" }]);
+  // Timed from the status, the latest of the three.
+  assert.ok(logs.some((line) => line.startsWith(STALL_NOTICE) && line.includes("at least 7 minute(s) ago")), logs.join("\n"));
+});
+
 test("leaves an armed PR to GitHub when it can't tell how long the PR has stood (#163)", async () => {
   const nineMinutes = requiredCheck("Hook tests", { completedAt: minutesAgo(9) });
   const cases = {
@@ -6712,7 +6727,8 @@ test("leaves a stalled armed PR to GitHub when it isn't CLEAN and MERGEABLE, or 
   const cases = {
     BLOCKED: armedPr({ mergeStateStatus: "BLOCKED" }),
     UNSTABLE: armedPr({ mergeStateStatus: "UNSTABLE" }),
-    "a conflict": armedPr({ mergeable: "CONFLICTING", mergeStateStatus: "DIRTY" })
+    "a conflict": armedPr({ mergeable: "CONFLICTING", mergeStateStatus: "DIRTY" }),
+    "CLEAN, but its mergeability not yet worked out": armedPr({ mergeable: "UNKNOWN", mergeStateStatus: "CLEAN" })
   };
   for (const [name, pr] of Object.entries(cases)) {
     skippedArmed(await evaluate(pr), name);
