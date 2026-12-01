@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.57">v0.0.57</a></td>
+                <td>2026-12-01</td>
+                <td>fix(ci): Name the Directory.Build.props IsTestProject reads when it isn&#x27;t XML (#154)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-162-fix-ci-name-the-directory-build-props-istestproject-reads-when-it-isn-t-xml-154.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.56">v0.0.56</a></td>
                 <td>2026-12-01</td>
                 <td>fix(ci): Fail an unreadable blog post with its own error (#93)</td>
@@ -282,12 +288,6 @@
                 <td>fix(pr-automerge): Hold an exhausted loop&#x27;s merge of a head no review covers</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-142-fix-pr-automerge-hold-an-exhausted-loop-s-merge-of-a-head-no-review-covers.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.47">v0.0.47</a></td>
-                <td>2026-12-01</td>
-                <td>fix(pr-automerge): Take review:claude off at Claude&#x27;s 3rd round on a PR or a clean review of the head</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-122-fix-pr-automerge-take-review-claude-off-at-claude-s-3rd-round-on-a-pr-or-a-clean-review-of-the-head.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.57</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-162-fix-ci-name-the-directory-build-props-istestproject-reads-when-it-isn-t-xml-154.md">fix(ci): Name the Directory.Build.props IsTestProject reads when it isn&#x27;t XML (#154)</a></h3>
+              <p class="post-excerpt">IsTestProject reads the project&#x27;s nearest Directory.Build.props, and each one it imports, before the UsesTestEnv walk runs. A props there that isn&#x27;t XML failed discovery with an XmlException that…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/162">PR #162</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.56</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-142-fix-pr-automerge-hold-an-exhausted-loop-s-merge-of-a-head-no-review-covers.md">fix(pr-automerge): Hold an exhausted loop&#x27;s merge of a head no review covers</a></h3>
               <p class="post-excerpt">When three dirty rounds in a row exhausted the review loop, PR Auto-Merge stopped waiting for a review of the PR&#x27;s head. A fix pushed after the third dirty round could merge with no Copilot or…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/142">PR #142</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.47</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-122-fix-pr-automerge-take-review-claude-off-at-claude-s-3rd-round-on-a-pr-or-a-clean-review-of-the-head.md">fix(pr-automerge): Take review:claude off at Claude&#x27;s 3rd round on a PR or a clean review of the head</a></h3>
-              <p class="post-excerpt">PR Auto-Merge took review:claude off only after 3 dirty rounds in a row. A clean round left it on, so the next push or ready-for-review started another paid Claude review (#55 got a 4th). The…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/122">PR #122</a></p>
             </article>
           </li>
         </ul>
