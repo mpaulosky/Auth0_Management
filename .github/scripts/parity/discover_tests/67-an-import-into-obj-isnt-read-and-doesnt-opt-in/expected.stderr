@@ -1,0 +1,1 @@
+^::warning::App\.Tests: won't read the Import of "App\.Tests/obj/optout\.targets", which is in obj/ or bin/ or outside the repo in /.*/tests/Directory\.Build\.props; counting UsesTestEnv as false$

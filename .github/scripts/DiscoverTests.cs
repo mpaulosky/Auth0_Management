@@ -198,36 +198,59 @@ static class DiscoverTests
 
 	// The files other than the .csproj that MSBuild may read the project's properties from: its .csproj.user, the BuildFiles in its folder and
 	// each one up to root, and each file one of those imports by a plain path, in turn. An Import of anything else, which this can't follow,
-	// is added to problems; the one of the next Directory.Build.props or .targets up is skipped, as that file is read anyway. A
-	// Directory.Build.rsp in the folders it walks is added to problems too.
+	// is added to problems; the one of the next Directory.Build.props or .targets up is skipped, as that file is read anyway, but only with
+	// no Sdk and from a Directory.Build.props or .targets in a walked folder. An Import that resolves outside root or into an obj or bin
+	// folder is added to problems and not read, and so is an imported file that isn't XML. A Directory.Build.rsp in the folders it walks is
+	// added to problems too.
 	static List<string> FilesAround(string csproj, string root, List<(string Path, string Reason)> problems)
 	{
 		List<string> files = [];
 		HashSet<string> seen = [];
-		void Add(string file)
+		// The project's folder and each one above it up to root: the folders whose build files the walk below reads.
+		HashSet<string> walked = [];
+		for (var up = Path.GetDirectoryName(csproj); up is not null; up = up == root ? null : Path.GetDirectoryName(up))
+			walked.Add(up);
+		void Add(string file, bool imported)
 		{
 			if (!File.Exists(file) || !seen.Add(file))
 				return;
+			XElement xml;
+			try
+			{
+				xml = Load(file);
+			}
+			catch (XmlException) when (imported)
+			{
+				problems.Add((file, "the file isn't XML"));
+				return;
+			}
 			files.Add(file);
-			var xml = Load(file);
 			SdkProblems(xml, file, problems);
+			var readsNextFileUp = Path.GetFileName(file) is "Directory.Build.props" or "Directory.Build.targets"
+					&& walked.Contains(Path.GetDirectoryName(file)!);
 			foreach (var import in xml.Descendants().Where(element => LocalName(element) == "import"))
 			{
 				var project = import.Attribute("Project")?.Value ?? "";
-				if (ImportsNextFileUp.IsMatch(project))
+				if (readsNextFileUp && !Has(import, "sdk") && ImportsNextFileUp.IsMatch(project))
 					continue;
 				if (project == "" || Has(import, "sdk") || project.AsSpan().IndexOfAny("$@%*?;") >= 0)
+				{
 					problems.Add((file, $"can't follow the Import of \"{project}\""));
+					continue;
+				}
+				var target = Path.GetFullPath(project.Trim().Replace('\\', '/'), Path.GetDirectoryName(file)!);
+				if (OutsideWhatIsRead(target, root))
+					problems.Add((file, $"won't read the Import of \"{project}\", which is in obj/ or bin/ or outside the repo"));
 				else
-					Add(Path.GetFullPath(project.Trim().Replace('\\', '/'), Path.GetDirectoryName(file)!));
+					Add(target, imported: true);
 			}
 		}
-		Add(csproj + ".user");
+		Add(csproj + ".user", imported: false);
 		var folder = Path.GetDirectoryName(csproj)!;
 		while (true)
 		{
 			foreach (var name in BuildFiles)
-				Add(Path.Join(folder, name));
+				Add(Path.Join(folder, name), imported: false);
 			// MSBuild reads the switches in each Directory.Build.rsp from the project's folder up as part of its command line. One sets
 			// UsesTestEnv without naming it (-p:Uses"Test"Env=false, or @ another file), so any one counts, whatever it holds.
 			var responseFile = Path.Join(folder, "Directory.Build.rsp");
@@ -237,6 +260,14 @@ static class DiscoverTests
 				return files;
 			folder = parent;
 		}
+	}
+
+	// Whether an imported path is one discovery doesn't read: outside root, or with an obj or bin folder (in any case) on its way from root.
+	static bool OutsideWhatIsRead(string path, string root)
+	{
+		var relative = Path.GetRelativePath(root, path);
+		return relative == ".." || relative.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(relative)
+				|| relative.Split('/').SkipLast(1).Any(part => Py.Lower(part) is "obj" or "bin");
 	}
 
 	// Adds to problems the SDKs a project file brings in that discovery doesn't trust: any Sdk element, and a Project Sdk attribute (in any

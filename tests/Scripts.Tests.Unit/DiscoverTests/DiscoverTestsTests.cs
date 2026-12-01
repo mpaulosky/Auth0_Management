@@ -431,6 +431,52 @@ public sealed class DiscoverTestsTests : IDisposable
 		Assert.Equal((true, ""), AppUsesTestEnv(tmp));
 	}
 
+	const string ImportNextTargetsUpPath = "$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))";
+
+	const string ImportNextTargetsUp = $"<Import Project=\"{ImportNextTargetsUpPath}\" />";
+
+	const string ImportNextPropsUp = "$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))";
+
+	// Copilot's two at 943dbb7. The next-file-up Import is skipped only in a Directory.Build.props or .targets in the project's folder or one
+	// above it, as the file it reaches is one discovery reads anyway; anywhere else, or with an Sdk, it's an Import discovery can't follow.
+	// An Import that resolves into an obj/ or bin/ folder, or outside the repo, isn't read: discovery reads no obj/ (owner decision
+	// 623592c9). An imported file that isn't XML is a problem, not an abort. files holds each path and its text in turn, under tmp.
+	[Theory]
+	// Copilot's first: build/nested/Shared.props reaches build/Directory.Build.targets, which the walk up from the project never reads.
+	[InlineData(new[] { "tests/Directory.Build.props", "<Project>\n  <Import Project=\"../build/nested/Shared.props\" />\n</Project>\n",
+			"build/nested/Shared.props", $"<Project>\n  {ImportNextTargetsUp}\n</Project>\n", "build/Directory.Build.targets", OptOut },
+			"build/nested/Shared.props", $"can't follow the Import of \"{ImportNextTargetsUpPath}\"")]
+	// The same Import with an Sdk, in a props the walk reads.
+	[InlineData(new[] { "tests/Directory.Build.props", $"<Project>\n  <Import Project=\"{ImportNextPropsUp}\" Sdk=\"OptOut.Sdk\" />\n</Project>\n" },
+			"tests/Directory.Build.props", $"can't follow the Import of \"{ImportNextPropsUp}\"")]
+	// Copilot's second: an Import into the project's obj/.
+	[InlineData(new[] { "tests/Directory.Build.props", "<Project>\n  <Import Project=\"App.Tests/obj/optout.targets\" />\n</Project>\n",
+			"tests/App.Tests/obj/optout.targets", OptOut },
+			"tests/Directory.Build.props", "won't read the Import of \"App.Tests/obj/optout.targets\", which is in obj/ or bin/ or outside the repo")]
+	[InlineData(new[] { "tests/Directory.Build.props", "<Project>\n  <Import Project=\"../build/bin/x.props\" />\n</Project>\n", "build/bin/x.props", OptOut },
+			"tests/Directory.Build.props", "won't read the Import of \"../build/bin/x.props\", which is in obj/ or bin/ or outside the repo")]
+	[InlineData(new[] { "Directory.Build.props", "<Project>\n  <Import Project=\"../outside.props\" />\n</Project>\n", "../outside.props", OptOut },
+			"Directory.Build.props", "won't read the Import of \"../outside.props\", which is in obj/ or bin/ or outside the repo")]
+	// Transitive: a props imports a file that imports one in obj/, which isn't XML.
+	[InlineData(new[] { "tests/Directory.Build.props", "<Project>\n  <Import Project=\"../build/Shared.props\" />\n</Project>\n",
+			"build/Shared.props", "<Project>\n  <Import Project=\"../tests/App.Tests/OBJ/x.targets\" />\n</Project>\n", "tests/App.Tests/OBJ/x.targets", "<Project>" },
+			"build/Shared.props", "won't read the Import of \"../tests/App.Tests/OBJ/x.targets\", which is in obj/ or bin/ or outside the repo")]
+	// An imported file that isn't XML.
+	[InlineData(new[] { "tests/Directory.Build.props", "<Project>\n  <Import Project=\"../build/Broken.props\" />\n</Project>\n", "build/Broken.props", "<Project>" },
+			"build/Broken.props", "the file isn't XML")]
+	public void UsesTestEnv_ImportOutsideWhatDiscoveryReads_IsFalseAndWarns(string[] files, string warnedFile, string reason)
+	{
+		var root = Path.Join(tmp, "repo");
+		AppCsproj(root, $"<PropertyGroup>{UsesTestEnv}</PropertyGroup>");
+		for (var i = 0; i < files.Length; i += 2)
+			WriteFile(Path.GetFullPath(Path.Join(root, files[i])), files[i + 1]);
+
+		var (uses, log) = AppUsesTestEnv(root);
+
+		Assert.False(uses);
+		Assert.Equal(Warning(root, warnedFile, reason), log);
+	}
+
 	// Mal's at 845a374, through an Import: a file a props imports by a plain path is held to the same Sdk rule.
 	[Fact]
 	public void UsesTestEnv_SdkInAFileAPropsImports_IsFalseAndWarns()

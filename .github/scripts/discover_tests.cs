@@ -31,8 +31,11 @@
 // .csproj: UsesTestEnv with a Condition or in a PropertyGroup with one; in a Choose, a Target or an item; set more than once; a value
 // other than plain true or false (empty, a property reference, whitespace around it, or an element, comment or CDATA section in it); and
 // any Import. In the project's .csproj.user, a Directory.Build.props, Directory.Build.targets or Directory.Packages.props in its folder or
-// any above it up to the repo root, or a file one of those imports by a plain path: UsesTestEnv, and an Import of anything else (an Import
-// of the next Directory.Build.props or .targets up is read anyway). In the .csproj and every one of those files: any Sdk element, and a
+// any above it up to the repo root, or a file one of those imports by a plain path: UsesTestEnv, and an Import of anything else (the
+// usual Import of the next Directory.Build.props or .targets up, with no Sdk, is skipped only in a Directory.Build.props or .targets in the
+// project's folder or one above it, as that file is read anyway); an Import by a plain path that resolves outside the repo root or into
+// an obj or bin folder, in any case, which isn't read; and an imported file that isn't XML. In the .csproj and every one of those files:
+// any Sdk element, and a
 // Project Sdk attribute naming anything but Microsoft.NET.Sdk or its .Web, .Razor, .Worker, .BlazorWebAssembly or .WindowsDesktop (in
 // that case, with no version). Any Directory.Build.rsp in the project's folder or one above it up to the repo root, whatever it holds
 // (MSBuild reads its switches, which can set UsesTestEnv without naming it). Discovery reads nothing else for this: not the project's
@@ -46,8 +49,9 @@
 // discovery miss would otherwise pass every PR with no tests run.
 //
 // Exit 0 once the matrix is appended or the paths printed; 1 when projects exist but none is a test project, or a project or build file
-// it reads isn't XML or the output can't be appended (the exception on stderr); 2 on a usage error (argparse's: exactly one of
-// --output and --list, an option may be given by a unique prefix of its name). The standard library only.
+// it reads (not one a build file imports, which only turns UsesTestEnv off) isn't XML or the output can't be appended (the exception on
+// stderr); 2 on a usage error (argparse's: exactly one of --output and --list, an option may be given by a unique prefix of its name).
+// The standard library only.
 using Baseline;
 
 return Script.Run((stdout, stderr) => DiscoverTests.Run(args, stdout, stderr));
