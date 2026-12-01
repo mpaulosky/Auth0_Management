@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-01 | [fix(ci): Fail the blog check when cp can't copy the posts for config-pins (#166)](2026-12-01-pr-172-fix-ci-fail-the-blog-check-when-cp-can-t-copy-the-posts-for-config-pins-166.md) | release,automation |
 | 2026-12-01 | [fix(ci): Merge a CLEAN PR whose auto-merge has stalled for five minutes (#163)](2026-12-01-pr-168-fix-ci-merge-a-clean-pr-whose-auto-merge-has-stalled-for-five-minutes-163.md) | release,automation |
 | 2026-12-01 | [fix(ci): Name the test project when its .csproj isn't XML (#164)](2026-12-01-pr-170-fix-ci-name-the-test-project-when-its-csproj-isn-t-xml-164.md) | release,automation |
 | 2026-12-01 | [fix(ci): Name the Directory.Build.props IsTestProject reads when it isn't XML (#154)](2026-12-01-pr-162-fix-ci-name-the-directory-build-props-istestproject-reads-when-it-isn-t-xml-154.md) | release,automation |

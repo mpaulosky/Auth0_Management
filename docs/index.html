@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.60">v0.0.60</a></td>
+                <td>2026-12-01</td>
+                <td>fix(ci): Fail the blog check when cp can&#x27;t copy the posts for config-pins (#166)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-172-fix-ci-fail-the-blog-check-when-cp-can-t-copy-the-posts-for-config-pins-166.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.59">v0.0.59</a></td>
                 <td>2026-12-01</td>
                 <td>fix(ci): Merge a CLEAN PR whose auto-merge has stalled for five minutes (#163)</td>
@@ -282,12 +288,6 @@
                 <td>chore(tests): Port the remaining workflow-structure suites to Workflows.Tests</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-152-chore-tests-port-the-remaining-workflow-structure-suites-to-workflows-tests.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.50">v0.0.50</a></td>
-                <td>2026-12-01</td>
-                <td>chore(tests): Port the claude-review step suites to Workflows.Tests</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-147-chore-tests-port-the-claude-review-step-suites-to-workflows-tests.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.60</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-172-fix-ci-fail-the-blog-check-when-cp-can-t-copy-the-posts-for-config-pins-166.md">fix(ci): Fail the blog check when cp can&#x27;t copy the posts for config-pins (#166)</a></h3>
+              <p class="post-excerpt">check-blog-posts.sh copied the posts into config-pins&#x27; scratch repo with an unchecked cp. A post it failed to copy skipped the terms check, and nothing said so: a full disk or a scratch folder it…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/172">PR #172</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.59</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-152-chore-tests-port-the-remaining-workflow-structure-suites-to-workflows-tests.md">chore(tests): Port the remaining workflow-structure suites to Workflows.Tests</a></h3>
               <p class="post-excerpt">Part of #2. Seven workflow-structure suites, added after #2 was written, still run under pytest, so #6 can&#x27;t remove it. This PR moves them to xUnit v3 in tests/Workflows.Tests, as #117 asks, and…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/152">PR #152</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.50</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-147-chore-tests-port-the-claude-review-step-suites-to-workflows-tests.md">chore(tests): Port the claude-review step suites to Workflows.Tests</a></h3>
-              <p class="post-excerpt">Part of #2. The six test_claude_review_*.py suites test claude-review.yml&#x27;s steps from Python. This PR moves them to xUnit v3 in tests/Workflows.Tests/ClaudeReview, as #4 asks, and deletes them…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/147">PR #147</a></p>
             </article>
           </li>
         </ul>
