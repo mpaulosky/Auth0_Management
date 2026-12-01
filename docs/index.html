@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.55">v0.0.55</a></td>
+                <td>2026-12-01</td>
+                <td>fix(ci): Run code-metrics&#x27; action in a sandboxed container from a digest-pinned image (#96)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-143-fix-ci-run-code-metrics-action-in-a-sandboxed-container-from-a-digest-pinned-image-96.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.54">v0.0.54</a></td>
                 <td>2026-12-01</td>
                 <td>fix(ci): Run pr-automerge&#x27;s PR events in a job that holds no RELEASE_PR_PAT</td>
@@ -282,12 +288,6 @@
                 <td>test(e2e): Move the AppHost&#x27;s GET / test into UI.Tests.E2E (#137)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-139-test-e2e-move-the-apphost-s-get-test-into-ui-tests-e2e-137.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.45">v0.0.45</a></td>
-                <td>2026-12-01</td>
-                <td>fix(ci): Guard the other suites&#x27; scratch directories (#105)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-136-fix-ci-guard-the-other-suites-scratch-directories-105.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.55</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-143-fix-ci-run-code-metrics-action-in-a-sandboxed-container-from-a-digest-pinned-image-96.md">fix(ci): Run code-metrics&#x27; action in a sandboxed container from a digest-pinned image (#96)</a></h3>
+              <p class="post-excerpt">Closes #96. code-metrics&#x27; build job no longer runs the dotnet/samples metrics action as a Docker uses: step. The runner gives every Docker action the job&#x27;s Actions runtime token, its cache and…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/143">PR #143</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.54</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-139-test-e2e-move-the-apphost-s-get-test-into-ui-tests-e2e-137.md">test(e2e): Move the AppHost&#x27;s GET / test into UI.Tests.E2E (#137)</a></h3>
               <p class="post-excerpt">AppHostTests.GetRoot_WebAppResource_ReturnsOk requests / from the website, so its subject is the UI, but it ran in AppHost.Tests.Integration, which gets no TEST_ENV. Owner decision 4bbec7f9: every…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/139">PR #139</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-01">1 Dec 2026</time><span class="post-tag">v0.0.45</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-01-pr-136-fix-ci-guard-the-other-suites-scratch-directories-105.md">fix(ci): Guard the other suites&#x27; scratch directories (#105)</a></h3>
-              <p class="post-excerpt">The follow-on to #106 for #105. #106 guarded expose-dnx.test.sh and added scratch-dirs.test.sh, which listed only that suite and itself. This PR guards the other ten suites that make a top-level…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/136">PR #136</a></p>
             </article>
           </li>
         </ul>
