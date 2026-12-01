@@ -251,4 +251,85 @@ public class StepsTests
 	[Fact]
 	public void Python_ABodyWithItsOwnTerminatorLine_IsRejected() =>
 		Assert.Throws<ArgumentException>(() => Steps.Python("print(1)\nPY\nprint(2)\n"));
+
+	// RunStep requires jq, failing the test and naming it, when the step or a fake on its PATH calls jq, so a missing jq never shows
+	// as a wrong output or a bare "command not found".
+	[Theory]
+	[InlineData("jq -r .a file\n", true)]
+	[InlineData("echo '{}' | jq .\n", true)]
+	[InlineData("echo '{}' | jq\n", true)]
+	[InlineData("echo '{}' | jq", true)]
+	[InlineData("x=\"$(jq)\"\n", true)]
+	[InlineData("if true; then jq; fi\n", true)]
+	[InlineData("gh api repos/o/r --jq .head.sha\n", false)]
+	[InlineData("gh api repos/o/r -q .head.sha\n", false)]
+	[InlineData("  # jq reads the file\n", false)]
+	[InlineData("jqx --version\n", false)]
+	[InlineData("cat jq.json\n", false)]
+	public void CallsJq_ARunText_IsReadAsCallingJqOrNot(string run, bool calls)
+	{
+		Assert.Equal(calls, Steps.CallsJq(run, "", "/nonexistent/fakes"));
+	}
+
+	[Fact]
+	public void CallsJq_AFakeOnPathThatCallsJq_CountsAsACall()
+	{
+		using var tmp = new TempFolder();
+		var fake = tmp.Folder("Fakes/Gh");
+		File.WriteAllText(System.IO.Path.Combine(fake, "gh"), "#!/usr/bin/env bash\njq -r .a\n");
+
+		Assert.True(Steps.CallsJq("true\n", fake, System.IO.Path.Combine(tmp.Path, "Fakes")));
+	}
+
+	[Fact]
+	public void CallsJq_AFolderWhoseNameOnlyStartsLikeTheFakes_IsNotRead()
+	{
+		using var tmp = new TempFolder();
+		var other = tmp.Folder("FakesOld");
+		File.WriteAllText(System.IO.Path.Combine(other, "gh"), "#!/usr/bin/env bash\njq -r .a\n");
+
+		Assert.False(Steps.CallsJq("true\n", other, System.IO.Path.Combine(tmp.Path, "Fakes")));
+	}
+
+	/// <summary>A PATH of one temp folder holding bash and nothing else, so no jq.</summary>
+	static string BashOnly(TempFolder tmp)
+	{
+		var folder = tmp.Folder("bin");
+		File.CreateSymbolicLink(System.IO.Path.Combine(folder, "bash"), RequiredTools.Require("bash"));
+		return folder;
+	}
+
+	[Fact]
+	public void RunStep_AStepThatCallsJqWithNoJqOnPath_FailsNamingJq()
+	{
+		using var tmp = new TempFolder();
+
+		var failure = Record.Exception(() => Steps.RunStep(Step("echo '{}' | jq .\n"), new Dictionary<string, string> { ["PATH"] = BashOnly(tmp) }));
+
+		Assert.NotNull(failure);
+		Assert.Contains("jq is required and isn't on PATH", failure.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void RunStep_AFakeOnPathThatCallsJqWithNoJqOnPath_FailsNamingJq()
+	{
+		using var tmp = new TempFolder();
+		var path = Fakes.Folder("RoutedGh") + System.IO.Path.PathSeparator + BashOnly(tmp);
+
+		var failure = Record.Exception(() => Steps.RunStep(Step("true\n"), new Dictionary<string, string> { ["PATH"] = path }));
+
+		Assert.NotNull(failure);
+		Assert.Contains("jq is required and isn't on PATH", failure.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void RunStep_AStepThatCallsNoJqWithNoJqOnPath_Runs()
+	{
+		using var tmp = new TempFolder();
+
+		var result = Steps.RunStep(Step("echo ok\n"), new Dictionary<string, string> { ["PATH"] = BashOnly(tmp) });
+
+		Assert.Equal(0, result.ExitCode);
+		Assert.Equal("ok\n", result.Stdout);
+	}
 }

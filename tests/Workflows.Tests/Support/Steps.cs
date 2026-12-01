@@ -18,8 +18,8 @@ internal static partial class Steps
 	[GeneratedRegex(@"^python3 -I - <<'", RegexOptions.Multiline)]
 	private static partial Regex PythonHeredocStart();
 
-	// A line, not a comment, that runs jq: the word jq followed by a space, not --jq or a longer name.
-	[GeneratedRegex(@"^(?![ \t]*#).*(?<![\w-])jq[ \t]", RegexOptions.Multiline)]
+	// A line, not a comment, that runs jq: the word jq ending at a space, a line's end, ) ; | or &, not --jq, jq.json or a longer name.
+	[GeneratedRegex(@"^(?![ \t]*#).*(?<![\w.-])jq(?=[ \t);|&]|$)", RegexOptions.Multiline)]
 	private static partial Regex JqCall();
 
 	// A port that nothing listens on: every proxied request is refused at once.
@@ -106,10 +106,19 @@ internal static partial class Steps
 	/// </summary>
 	static void RequireJq(WorkflowStep step, string path)
 	{
-		var fakes = Fakes.Folder("");
-		var callers = path.Split(Path.PathSeparator).Where(folder => folder.StartsWith(fakes, StringComparison.Ordinal) && Directory.Exists(folder))
-			.SelectMany(Directory.EnumerateFiles).Select(File.ReadAllText).Prepend(step.Run);
-		if (callers.Any(text => JqCall().IsMatch(text)))
+		if (CallsJq(step.Run, path, Fakes.Folder("")))
 			RequiredTools.Require("jq", path);
+	}
+
+	/// <summary>
+	/// Whether run, or a script in a folder on path under fakes (the folder holding the fakes), calls jq: a line that isn't a comment
+	/// with jq as a command word, not --jq or a longer name.
+	/// </summary>
+	internal static bool CallsJq(string run, string path, string fakes)
+	{
+		var under = Path.TrimEndingDirectorySeparator(fakes) + Path.DirectorySeparatorChar;
+		var callers = path.Split(Path.PathSeparator).Where(folder => folder.StartsWith(under, StringComparison.Ordinal) && Directory.Exists(folder))
+			.SelectMany(Directory.EnumerateFiles).Select(File.ReadAllText).Prepend(run);
+		return callers.Any(text => JqCall().IsMatch(text));
 	}
 }
