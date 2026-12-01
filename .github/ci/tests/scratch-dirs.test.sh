@@ -218,8 +218,8 @@ done < <(find "$ROOT/.github/ci/tests" "$ROOT/.github/hooks/tests" "$ROOT/script
   -exec grep -lE "$SCRATCH_ASSIGN" {} + | sort)
 ((${#found[@]} > 0)) || problems+=("it found no suite that makes a scratch directory")
 for suite in ${found[@]+"${found[@]}"}; do
-  [[ " ${SUITES[*]} " == *" $suite "* || " ${EXEMPT[*]-} " == *" $suite "* ]] ||
-    problems+=("$suite makes a scratch directory but isn't in SUITES or EXEMPT")
+  [[ " ${SUITES[*]} " == *" $suite "* || " ${EXEMPT[*]-} " == *" $suite "* ]] \
+    || problems+=("$suite makes a scratch directory but isn't in SUITES or EXEMPT")
 done
 for suite in ${EXEMPT[@]+"${EXEMPT[@]}"}; do
   [[ " ${found[*]-} " == *" $suite "* ]] || problems+=("EXEMPT lists $suite, which makes no top-level scratch directory")
