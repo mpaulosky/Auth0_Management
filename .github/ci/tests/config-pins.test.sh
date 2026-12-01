@@ -102,8 +102,8 @@ pin_sandcastle() { unnamed Sandcastle "${SANDCASTLE_EXEMPT[@]}"; }
 # too. It exempts the files above and the records below, which name it only in lower case; pin_sandcastle exempts
 # none of the records, so the capitalised word still fails in them.
 SANDCASTLE_LOWER_EXEMPT=(
-  .github/scripts/tests/test_check_gh_repo.py # a .sandcastle/ path among its fixture files
-  # Its port (#5): the same fixture path, in the C# case, its parity case's source and its row in the map.
+  # check_gh_repo's tests (#5): a .sandcastle/ path among a fixture's files, in the C# case, its parity case's source and
+  # its row in the map.
   tests/Scripts.Tests.Unit/CheckGhRepo/CheckGhRepoTests.CheckRepo.cs
   .github/scripts/parity/check_gh_repo/024-check-repo-only-walks-scripts-github-ci-and-skills/source
   docs/migration/pytest-map-check-gh-repo.tsv
@@ -131,7 +131,6 @@ pin_re_apply() { unnamed re-Apply "${RE_APPLY_EXEMPT[@]}"; }
 # under "other". Only those four files are exempt, not the rest of either case.
 SANDCASTLE_DIR_EXEMPT=(
   .github/ci/tests/config-pins.test.sh
-  .github/scripts/tests/test_check_gh_repo.py
   tests/Scripts.Tests.Unit/CheckGhRepo/CheckGhRepoTests.CheckRepo.cs
   .github/scripts/parity/check_gh_repo/024-check-repo-only-walks-scripts-github-ci-and-skills/source
   docs/migration/pytest-map-check-gh-repo.tsv
@@ -282,7 +281,8 @@ result "no scripts/gate.sh or gate-checks.sh: .github/hooks/pre-push runs the lo
 gone .github/workflows/owned-files.yml .github/scripts/check_owned_files.py .github/scripts/tests/test_check_owned_files.py
 result "no Owned-files check: the repo owns every file it has" $?
 gone .github/scripts/release_queue.py .github/scripts/draft_release.py .github/scripts/release_post.py \
-  .github/scripts/backfill_blog_posts.py .github/scripts/post_claude_review.py .github/scripts/tests/test_post_claude_review.py
+  .github/scripts/backfill_blog_posts.py .github/scripts/post_claude_review.py .github/scripts/tests/test_post_claude_review.py \
+  .github/scripts/check_gh_repo.py .github/scripts/tests/test_check_gh_repo.py .github/scripts/tests/test_ci_gh_repo_job.py
 result "no Python copies of the C# scripts" $?
 gone .security
 result "no .security/: the repo has no review script to keep a record of findings" $?
@@ -294,15 +294,17 @@ result "claude-review.yml, pr-automerge.yml and lint-edited-file.test.sh name no
 term_pins
 ! grep -qF 'code-review` skill' "$ROOT/docs/PROCESS.md"
 result "docs/PROCESS.md points at no code-review skill: the repo has none" $?
-# post_claude_review.cs is the one entry script a test project compiles, where dotnet format reads its #! line wrong;
-# the other entry scripts keep theirs.
-! head -n 1 "$ROOT/.github/scripts/post_claude_review.cs" | grep -q '^#!'
-result "post_claude_review.cs has no #! line" $?
-# shebanged: the number of entry scripts but post_claude_review.cs, or 1 when one doesn't open with the #! line.
+# post_claude_review.cs and check_gh_repo.cs are the entry scripts a test project compiles, where dotnet format reads a #!
+# line wrong, and a workflow builds each from the base branch as one file, so neither has one; the other entry scripts keep theirs.
+for script in post_claude_review.cs check_gh_repo.cs; do
+  ! head -n 1 "$ROOT/.github/scripts/$script" | grep -q '^#!'
+  result "$script has no #! line" $?
+done
+# shebanged: the number of entry scripts but those two, or 1 when one doesn't open with the #! line.
 shebanged() {
   local script count=0
   for script in "$ROOT"/.github/scripts/[a-z]*.cs; do
-    if [[ "$script" != */post_claude_review.cs ]]; then
+    if [[ "$script" != */post_claude_review.cs && "$script" != */check_gh_repo.cs ]]; then
       if [[ "$(head -n 1 "$script")" != '#!/usr/bin/env dotnet' ]]; then
         echo "     no #! line: ${script#"$ROOT"/}"
         return 1

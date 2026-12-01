@@ -10,12 +10,15 @@ namespace Workflows.Tests;
 // ci.yml's gh-repo job, which judges a PR's tree by its base branch's check_gh_repo.cs (#5). No GitHub: the job's run: steps are read out
 // of the YAML and run with Steps.RunStep against throwaway git repos, a bare one as origin, as the workflow runs them. The base checker is
 // built with dotnet from the base commit alone, beside the base's global.json, so they need the .NET SDK, and shfmt v3.14 or a later v3,
-// on PATH; the job's shfmt install step isn't run here, only checked for its pins. A step's if: can't be evaluated here: the job's steps
-// have none.
+// on PATH; the job's shfmt install step isn't run here, only checked for its pins. A step's if: can't be evaluated here: the job's run:
+// steps have none.
 //
 // Ported from .github/scripts/tests/test_ci_gh_repo_job.py (#5); docs/migration/pytest-map-check-gh-repo.tsv maps each case. The base
 // checker the run tests use is this tree's .github/scripts/check_gh_repo.cs. The last test covers what only the port needs: a base from
-// before the port, which has only check_gh_repo.py, is still judged by it.
+// before the port, which has only the retired check_gh_repo.py, passes and says so, and the .py is never run.
+//
+// Only the run: steps run here. The job's setup-dotnet step (a uses: step, with the job's one if:) is left to the runner: the test's
+// PATH has a dotnet that can build the base's global.json pin.
 public sealed partial class GhRepoJobTests
 {
 	const string CheckerPath = ".github/scripts/check_gh_repo.cs";
@@ -161,6 +164,57 @@ public sealed partial class GhRepoJobTests
 		Assert.Matches(@"^[0-9a-f]{64}$", Text(Child(install, "env"), "SHFMT_SHA256"));
 		Assert.Contains("sha256sum -c -", Text(install, "run"), StringComparison.Ordinal);
 		Assert.Contains("github.com/mvdan/sh/releases/download/", Text(install, "run"), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void GhRepoJob_Sdk_IsTheBasesPinSetUpBeforeTheChecker()
+	{
+		// The SDK comes from the base commit's global.json, never the PR's.
+		var steps = StepsOf(TheJob());
+		var checker = steps.FindIndex(step => Regex.IsMatch(Text(step, "run") ?? "", @"check_gh_repo\.dll""? --repo"));
+		var setups = steps.Select((step, index) => (step, index))
+			.Where(pair => (Text(pair.step, "uses") ?? "").StartsWith("actions/setup-dotnet@", StringComparison.Ordinal)).ToList();
+
+		var (setup, at) = Assert.Single(setups);
+		Assert.InRange(at, 0, checker - 1);
+		Assert.Equal("${{ runner.temp }}/base-sdk/global.json", Text(Child(setup, "with"), "global-json-file"));
+		Assert.Contains(steps.Take(at), step =>
+			Regex.IsMatch(Text(step, "run") ?? "", @"git show ""\$\{BASE_SHA\}:global\.json"" > ""\$RUNNER_TEMP/base-sdk/global\.json"""));
+	}
+
+	[Fact]
+	public void GhRepoJob_APrsMsBuildFiles_TakeNoPart()
+	{
+		// Each would fail a build it took part in: an SDK pin no machine has, and props and targets that stop the build.
+		const string Stops = "<Project><Target Name=\"StopIt\" BeforeTargets=\"Build;CoreCompile\"><Error Text=\"the PR's MSBuild file ran\" /></Target></Project>\n";
+		var (code, output) = RunJob(new()
+		{
+			["global.json"] = "{ \"sdk\": { \"version\": \"1.0.0\", \"rollForward\": \"disable\" } }\n",
+			["Directory.Build.props"] = Stops,
+			["Directory.Build.targets"] = Stops,
+			[".github/scripts/Directory.Build.props"] = Stops,
+			[".github/scripts/Directory.Build.targets"] = Stops,
+			["Directory.Packages.props"] = Stops,
+			["scripts/new.sh"] = Untold,
+		});
+
+		// The base's checker still built and judged the tree.
+		Assert.NotEqual(0, code);
+		Assert.Contains("scripts/new.sh:1: gh pr view 1", output, StringComparison.Ordinal);
+		Assert.DoesNotContain("the PR's MSBuild file ran", output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void GhRepoJob_ABaseWithTheCheckerButNoGlobalJson_Fails()
+	{
+		var baseFiles = Base();
+		baseFiles.Remove("global.json");
+
+		var (code, output) = RunJob(new() { ["scripts/new.sh"] = Told }, baseFiles);
+
+		Assert.NotEqual(0, code);
+		Assert.Contains("::error::main has .github/scripts/check_gh_repo.cs but no global.json at ", output, StringComparison.Ordinal);
+		Assert.DoesNotContain("nothing to check against", output, StringComparison.Ordinal);
 	}
 
 	// The base the run tests start from: this tree's checker and global.json, and a told script.
@@ -339,20 +393,25 @@ public sealed partial class GhRepoJobTests
 	}
 
 	[Fact]
-	public void GhRepoJob_ABaseWithOnlyThePythonChecker_IsJudgedByIt()
+	public void GhRepoJob_ABaseWithOnlyThePythonChecker_PassesAndSaysSoWithoutRunningIt()
 	{
-		// A base from before the port: its check_gh_repo.py is still the rule a PR against it is held to, not a base without a checker.
+		// A base from before the port: its check_gh_repo.py is retired, and the job never runs it, so the PR passes unjudged and says so.
+		// The .py would fail the job, and leave a mark in the workspace, if it ran.
 		var baseFiles = new Dictionary<string, string?>
 		{
-			[PythonCheckerPath] = "import sys\nprint('judged by the base python checker')\nsys.exit(1)\n",
+			[PythonCheckerPath] = "import sys\nopen('ran-the-python-checker', 'w').close()\nprint('judged by the base python checker')\nsys.exit(1)\n",
+			["global.json"] = File.ReadAllText(Repo.Path("global.json")),
 			["scripts/ok.sh"] = Told,
 		};
+		using var pr = new PullRequest(baseFiles, new() { ["scripts/new.sh"] = Untold });
 
-		var (code, output) = RunJob(new() { ["scripts/new.sh"] = Told }, baseFiles);
+		var (code, output) = pr.Run();
 
-		Assert.NotEqual(0, code);
-		Assert.Contains("judged by the base python checker", output, StringComparison.Ordinal);
-		Assert.DoesNotContain("nothing to check against", output, StringComparison.Ordinal);
+		Assert.True(code == 0, output);
+		Assert.Contains("main has only the retired .github/scripts/check_gh_repo.py, which this job doesn't run: nothing to check against.", output,
+			StringComparison.Ordinal);
+		Assert.DoesNotContain("judged by the base python checker", output, StringComparison.Ordinal);
+		Assert.False(File.Exists(Path.Join(pr.Work, "ran-the-python-checker")), "the job ran the base's check_gh_repo.py");
 	}
 
 	// A PR to run the job on: a bare origin with the base branch, and a clone on the PR's head branch, in a temp folder of its own.
