@@ -69,6 +69,21 @@ public partial class MergeCheckTests
 		Assert.DoesNotContain("even if an earlier removal took it off", prose, StringComparison.Ordinal);
 	}
 
+	// #175 (Mal's verdicts and the owner's decisions): the auto-merge guard's limits are written down where the guard is. A refused
+	// turn-off fails the run; bot PRs are exempt from Claude review by the owner's decision, and a bot docs PR is told by its branch
+	// and commit authors only, which stops accidents, not someone with write access; fork PRs are outside the guard.
+	[Fact]
+	public void ClaudeOnly_PrAutomergesHeader_SaysWhatTheAutoMergeGuardCovers()
+	{
+		var header = File.ReadAllText(Repo.Path(".github", "workflows", "pr-automerge.yml")).Split("\n\"on\":", 2)[0];
+		var prose = Regex.Replace(header, @"\n#\s*", " ");
+
+		Assert.Contains("A refused turn-off fails the run, so it shows red and the next run tries again", prose, StringComparison.Ordinal);
+		Assert.Contains("Bot PRs (release notes, blog backfill and Dependabot's) are exempt from Claude review by the owner's decision.", prose, StringComparison.Ordinal);
+		Assert.Contains("A bot docs PR is recognised by its branch name and commit authors only: the guard stops accidents, not someone with write access, who can already merge.", prose, StringComparison.Ordinal);
+		Assert.Contains("Fork PRs are outside this guard: they're never judged here, and only someone with write access can arm one.", prose, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void ClaudeOnly_TheHeader_SaysAnExhaustedLoopsClaudeThreadsGoToOneFollowUpIssue_AndAreRepliedOnAndResolved()
 	{

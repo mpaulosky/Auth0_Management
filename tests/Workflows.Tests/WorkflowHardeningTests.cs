@@ -8,8 +8,9 @@ namespace Workflows.Tests;
 // The workflow hardening from River's baseline audit (#10), pinned so it can't regress.
 //
 // - M3, least privilege: every workflow sets a top-level permissions block that grants no write scope, so a job only writes what its
-//   own permissions block asks for. PR Auto-Merge's two jobs and Backfill blog posts' one job hold the write scopes their workflows
-//   used to grant, except contents: write, which PR Auto-Merge's pull_request_target job doesn't need (#83).
+//   own permissions block asks for. PR Auto-Merge's judging jobs and Backfill blog posts' one job hold the write scopes their workflows
+//   used to grant, except contents: write, which PR Auto-Merge's judge-pr-event doesn't need (#83). Its disarm-auto-merge holds
+//   contents: write and pull-requests: write alone, which turning auto-merge off takes (#175; PrAutomergeJobsTests pins them).
 // - L3, SHA-pinned actions: every `uses:` is a local action or owner/repo[/path]@<40 hex>, never a tag, a branch or a docker:// image,
 //   so main's ruleset can require SHA pinning. Lint Actions installs actionlint as its 1.7.12 release binary, checked against the
 //   release's published SHA-256, as ci.yml installs shfmt.
@@ -73,7 +74,7 @@ public partial class WorkflowHardeningTests
 		Assert.True(writes.Count == 0, $"{name} grants {string.Join(", ", writes)} write to every job; grant it on the job that needs it");
 	}
 
-	// PR Auto-Merge's two jobs (#83): merge-when-ready, which merges and updates PRs, and judge-pr-event, which runs on
+	// PR Auto-Merge's judging jobs (#83): merge-when-ready, which merges and updates PRs, and judge-pr-event, which runs on
 	// pull_request_target, merges and updates nothing, and so reads the PR's commits with contents: read. Both open an
 	// exhausted loop's follow-up issue and create review:changes with GITHUB_TOKEN, which takes issues: write (#175).
 	[Theory]
@@ -83,7 +84,7 @@ public partial class WorkflowHardeningTests
 	{
 		var jobs = Workflow("pr-automerge.yml")["jobs"]!.AsObject();
 
-		Assert.Equal(["merge-when-ready", "judge-pr-event"], jobs.Select(pair => pair.Key));
+		Assert.Equal(["merge-when-ready", "judge-pr-event", "disarm-auto-merge"], jobs.Select(pair => pair.Key));
 		var expected = new JsonObject
 		{
 			["contents"] = contents,

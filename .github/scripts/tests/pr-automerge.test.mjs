@@ -293,10 +293,14 @@ function ancestors(commits, sha) {
 // associates with its commit).
 const POSTER = "release-bot";
 const PAT_TOKEN = "pat-token";
-// The id of the job that runs the script for an event (#83): judge-pr-event on a PR event, merge-when-ready on any
-// other. "runs each event as the job its if: picks" checks this against the jobs' if: expressions.
-function jobFor(prEvent) {
-  return prEvent ? "judge-pr-event" : "merge-when-ready";
+// The id of the job that runs the script for an event (#83): judge-pr-event on a PR event, but disarm-auto-merge on
+// auto_merge_enabled (#175), and merge-when-ready on any other. "runs each event as the job its if: picks" checks this
+// against the jobs' if: expressions.
+function jobFor(prEvent, action) {
+  if (!prEvent) {
+    return "merge-when-ready";
+  }
+  return action === "auto_merge_enabled" ? "disarm-auto-merge" : "judge-pr-event";
 }
 async function evaluate(pr, events = [], options = {}) {
   const {
@@ -313,6 +317,8 @@ async function evaluate(pr, events = [], options = {}) {
     workflowRun: givenRun,
     associated: givenAssociated = [],
     prEvent = false,
+    // The PR event's action (payload.action), when prEvent is set.
+    action,
     removeLabelError,
     addLabelError,
     eventsError,
@@ -861,13 +867,13 @@ async function evaluate(pr, events = [], options = {}) {
   // The job that runs the script (#83): judge-pr-event takes pull_request_target, and merge-when-ready every other
   // event. The run carries that job's id, as Actions gives it (GITHUB_JOB, context.job), so a script that branched
   // on which job runs it would be tested as the job that really runs each event.
-  const job = jobFor(prEvent);
+  const job = jobFor(prEvent, action);
   const eventName = prEvent ? "pull_request_target" : workflowRun ? "workflow_run" : "push";
   const context = {
     repo: { owner: OWNER, repo: "demo" },
     eventName,
     job,
-    payload: prEvent ? { pull_request: { number: 7 } } : workflowRun ? { workflow_run: workflowRun } : { ref: "refs/heads/main" }
+    payload: prEvent ? { ...(action === undefined ? {} : { action }), pull_request: { number: 7 } } : workflowRun ? { workflow_run: workflowRun } : { ref: "refs/heads/main" }
   };
   process.env.GITHUB_JOB = job;
   process.env.GITHUB_EVENT_NAME = eventName;
@@ -3340,29 +3346,111 @@ test("#175: posts the notice once per head, however often a person arms the PR a
   }
 });
 
-test("#175: a failed turn-off is a warning, posts no notice and merges nothing, and the PR is still judged: Claude is called in", async () => {
+test("#175: a failed turn-off fails the run (judge-pr-event's warns), posts no notice and merges nothing, and the PR is still judged: Claude is called in", async () => {
   const mutationErrors = { [DISABLE_AUTO_MERGE.name]: new Error("Resource not accessible by integration") };
   const headRef = checksOn(HEAD, requiredCheck("Build Solution", { completedAt: "2026-01-01T00:00:00Z" }));
-  for (const options of [{ prEvent: true, mutationErrors }, { mutationErrors }]) {
-    const result = await evaluate(personArmed({ headRef }), [], options);
-    const why = result.logs.join("\n");
+  const minutes = (n) => new Date(Date.now() - n * 60 * 1000).toISOString();
+  const stalled = { autoMergeRequest: { enabledAt: minutes(10) }, headRef: checksOn(HEAD, requiredCheck("Build Solution", { completedAt: minutes(9) })) };
+  // judge-pr-event (contents: read, so GitHub may refuse it), a workflow_run, a sweep and a stalled PR's run.
+  for (const [options, overrides] of [[{ prEvent: true, mutationErrors }, { headRef }], [{ mutationErrors }, { headRef }], [{ push: true, mutationErrors }, { headRef }], [{ mutationErrors }, stalled]]) {
+    const result = await evaluate(personArmed(overrides), [], options);
+    const why = `${JSON.stringify(options)}\n${result.logs.join("\n")}`;
+    const failure = (line) => line.includes("Couldn't turn off PR #7's auto-merge") && line.includes("Resource not accessible");
 
-    assert.ok(result.logs.some((line) => line.startsWith("warning: ") && line.includes("Couldn't turn off PR #7's auto-merge") && line.includes("Resource not accessible")), why);
+    assert.ok(result.logs.some((line) => line.startsWith(options.prEvent ? "warning: " : "failed: ") && failure(line)), why);
+    assert.ok(!result.logs.some((line) => line.startsWith(options.prEvent ? "failed: " : "warning: ") && failure(line)), why);
     assert.ok(!result.logs.some((line) => line.includes("turned auto-merge off")), why);
     assert.deepEqual(result.disarmPosts, [], why);
     assert.deepEqual(result.merges, [], why);
-    assert.ok(!result.logs.some((line) => line.startsWith("failed: ")), why);
     assert.ok(!result.logs.includes("Skipping PR #7: auto-merge is already enabled."), why);
-    // The PAT's add, left to merge-when-ready on a PR event (#83).
-    assert.deepEqual(result.addedLabels, options.prEvent ? [] : LABEL_FOR_CLAUDE, why);
+    // The PAT's add, left to merge-when-ready on a PR event (#83); a sweep makes no add while it's still listing.
+    if (!options.push) {
+      assert.deepEqual(result.addedLabels, options.prEvent ? [] : LABEL_FOR_CLAUDE, why);
+    }
   }
 });
 
-test("#175: runs judge-pr-event, which holds no PAT, on auto_merge_enabled, and no job on auto_merge_disabled", () => {
+test("#175: runs disarm-auto-merge alone on a same-repo PR's auto_merge_enabled, no job on a fork's, and none on auto_merge_disabled", () => {
   assert.ok(triggerTypes().includes("auto_merge_enabled"), triggerTypes().join(","));
   // Its own turn-off sends auto_merge_disabled, which starts nothing, so the run can't loop on its own event.
   assert.ok(!triggerTypes().includes("auto_merge_disabled"), triggerTypes().join(","));
-  assert.deepEqual(jobsFor({ action: "auto_merge_enabled" }), ["judge-pr-event"]);
+  assert.deepEqual(jobsFor({ action: "auto_merge_enabled" }), ["disarm-auto-merge"]);
+  assert.deepEqual(jobsFor({ action: "auto_merge_enabled", fork: true }), []);
+  // No other event runs it.
+  for (const action of triggerTypes().filter((type) => type !== "auto_merge_enabled")) {
+    assert.ok(!jobRuns({ job: "disarm-auto-merge", action, label: CLAUDE_LABEL }), action);
+  }
+  for (const eventName of ["push", "workflow_run", "schedule", "workflow_dispatch"]) {
+    assert.ok(!jobRuns({ job: "disarm-auto-merge", eventName, action: "auto_merge_enabled" }), eventName);
+  }
+});
+
+// disarm-auto-merge's run (#175): auto_merge_enabled's.
+const onArming = (pr, options = {}, events = []) => evaluate(pr, events, { prEvent: true, action: "auto_merge_enabled", ...options });
+// Nothing but the turn-off and its notice: no label, issue, update, merge, PAT call or judging (a second PR read).
+function onlyDisarmed(result, { failed = false } = {}) {
+  const why = result.logs.join("\n");
+  assert.equal(result.queries.length, 1, why);
+  assert.deepEqual(result.mutations.filter(({ name }) => name !== DISABLE_AUTO_MERGE.name), [], why);
+  for (const writes of ["merges", "updates", "posted", "removedLabels", "addedLabels", "changesLabelAdds", "createdLabels", "createdIssues", "exhaustionPosts", "holdPosts", "issueComments"]) {
+    assert.deepEqual(result[writes], [], `${writes}\n${why}`);
+  }
+  assert.ok(!result.logs.some((line) => line.startsWith("Leaving ") && line.includes("RELEASE_PR_PAT")), why);
+  assert.ok(!result.logs.some((line) => line.startsWith("Skipping PR #7")), why);
+  if (failed) {
+    assert.deepEqual(result.patTokens, [], why);
+    assert.deepEqual(patCallsOf(result), [], why);
+  } else {
+    patless(result);
+  }
+}
+
+test("#175: on auto_merge_enabled, turns a person's auto-merge off while no Claude review covers the head, and does nothing else", async () => {
+  // review:claude, an unresolved thread and a BEHIND head: a judging run would read the PR again and act on them.
+  const pr = personArmed({ mergeStateStatus: "BEHIND", labels: labelled(CLAUDE_LABEL), reviewThreads: threadsBy(OWNER) });
+  const result = await onArming(pr, {}, [labelEventAt("labeled", CLAUDE_LABEL, ADDED_AT)]);
+
+  assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE], result.logs.join("\n"));
+  assert.equal(result.disarmPosts.length, 1, result.logs.join("\n"));
+  assert.ok(result.disarmPosts[0].body.endsWith(disarmedMarker(HEAD)), result.disarmPosts[0].body);
+  onlyDisarmed(result);
+});
+
+test("#175: on auto_merge_enabled, leaves auto-merge alone on a covered head, a bot docs PR, Dependabot's, a fork's, a closed, draft or unarmed PR", async () => {
+  const cases = {
+    "a covered head": [personArmed({ claudeReviews: claudeReviewsOf(HEAD) }), {}],
+    // graph()'s merge1: a clean merge from main onto rev, which Claude reviewed; no fresh review is needed.
+    "a clean merge from main onto a reviewed head": [personArmed({ headRefOid: "merge1", headRef: checksOn("merge1", requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf("rev") }), {}],
+    "a bot docs PR": [botDocsArmed(), { prCommits: BOT_DOCS_COMMITS }],
+    "Dependabot's": [personArmed({ author: { login: "dependabot" } }), { prCommits: DEPENDABOT_COMMITS }],
+    "a fork's": [personArmed({ isCrossRepository: true }), {}],
+    "a closed PR": [personArmed({ state: "CLOSED" }), {}],
+    "a PR into another branch": [personArmed({ baseRefName: "release" }), {}],
+    "a draft": [personArmed({ isDraft: true }), {}],
+    "an unarmed PR": [readyPr({ claudeReviews: claudeReviewsOf() }), {}]
+  };
+  for (const [name, [pr, options]] of Object.entries(cases)) {
+    const result = await onArming(pr, options);
+    const why = `${name}\n${result.logs.join("\n")}`;
+    assert.deepEqual(disarms(result), [], why);
+    assert.deepEqual(result.disarmPosts, [], why);
+    assert.deepEqual(result.mutations, [], why);
+    assert.equal(result.queries.length, 1, why);
+    assert.deepEqual(result.merges, [], why);
+    assert.deepEqual(result.removedLabels, [], why);
+    patless(result);
+  }
+});
+
+test("#175: on auto_merge_enabled, a refused turn-off fails the run, with no notice and nothing else", async () => {
+  const mutationErrors = { [DISABLE_AUTO_MERGE.name]: new Error("Resource not accessible by integration") };
+  const result = await onArming(personArmed(), { mutationErrors });
+  const why = result.logs.join("\n");
+
+  assert.ok(result.logs.some((line) => line.startsWith("failed: ") && line.includes("Couldn't turn off PR #7's auto-merge")), why);
+  assert.ok(!result.logs.some((line) => line.startsWith("warning: ")), why);
+  assert.deepEqual(result.disarmPosts, []);
+  onlyDisarmed(result, { failed: true });
 });
 
 // Dependabot's PR, armed by dependabot-auto-merge.yml.
@@ -4149,6 +4237,23 @@ test("grants the workflow nothing, and each job the permissions GITHUB_TOKEN's r
   assert.deepEqual(jobPermissions("judge-pr-event"), { ...reads, contents: "read" });
 });
 
+test("#175: disarm-auto-merge holds exactly the turn-off's scopes and its PR read's, no environment and no PAT", () => {
+  // disablePullRequestAutoMerge takes contents: write and pull-requests: write; the PR query reads the head's checks
+  // and statuses. No issues: or actions: scope, which only judging uses.
+  assert.deepEqual(jobPermissions("disarm-auto-merge"), {
+    contents: "write",
+    "pull-requests": "write",
+    checks: "read",
+    statuses: "read"
+  });
+  const lines = jobLines("disarm-auto-merge");
+  assert.ok(!lines.some((line) => /^ {4}environment:/.test(line)), "names no environment");
+  assert.deepEqual([...new Set(lines.join("\n").match(/secrets\.\w+/gi))], ["secrets.GITHUB_TOKEN"]);
+  assert.ok(!lines.some((line) => /^\s*(env|PAT_TOKEN):/.test(line)), "sets no env:");
+  assert.ok(!lines.some((line) => /actions\/checkout|^\s*run:/.test(line)), "checks nothing out and runs no shell");
+  assert.ok(lines.some((line) => /^ {10}script: \*judge-and-merge\s*$/.test(line)), "runs main's script");
+});
+
 test("says in the comment above github-token that GITHUB_TOKEN makes the reads and takes review:claude off at MAX_CLAUDE_ROUNDS", () => {
   const comment = commentAbove(/^\s*github-token: /);
 
@@ -4328,8 +4433,9 @@ function triggerTypes() {
 }
 
 // A job's `if:` evaluated for an event; the expression is read out of the workflow. A
-// pull_request_target event runs judge-pr-event, and every other event merge-when-ready (#83).
-function jobRuns({ job = "judge-pr-event", eventName = "pull_request_target", ref = "refs/heads/main", action, label } = {}) {
+// pull_request_target event runs judge-pr-event (auto_merge_enabled disarm-auto-merge, #175), and every other event
+// merge-when-ready (#83). fork: the PR's head is in another repository.
+function jobRuns({ job = "judge-pr-event", eventName = "pull_request_target", ref = "refs/heads/main", action, label, fork = false } = {}) {
   const lines = jobLines(job);
   const at = lines.findIndex((line) => /^ {4}if:/.test(line));
   assert.notEqual(at, -1, `${job} has no if:`);
@@ -4342,11 +4448,13 @@ function jobRuns({ job = "judge-pr-event", eventName = "pull_request_target", re
     }
   }
   expression = expression.replace(/^\s*\$\{\{\s*|\s*\}\}\s*$/g, "").replace(/!=/g, "!==").replace(/(?<![!=])==(?!=)/g, "===");
-  const github = { event_name: eventName, ref, event: { action, label: { name: label } } };
+  const repository = `${OWNER}/demo`;
+  const pullRequest = { head: { repo: { full_name: fork ? "someone/demo" : repository } } };
+  const github = { event_name: eventName, ref, repository, event: { action, label: { name: label }, pull_request: pullRequest } };
   return Boolean(new Function("github", `return (${expression});`)(github));
 }
 
-const JOBS = ["judge-pr-event", "merge-when-ready"];
+const JOBS = ["judge-pr-event", "merge-when-ready", "disarm-auto-merge"];
 // The jobs that run for an event.
 const jobsFor = (event) => JOBS.filter((job) => jobRuns({ ...event, job }));
 
@@ -4358,8 +4466,9 @@ test("starts on a labeled event, and the job runs for it only when the label is 
 });
 
 test("a PR event runs only the job with no PAT, every other event only the PAT's job, and a manual sweep only from main", () => {
-  for (const action of triggerTypes().filter((type) => type !== "labeled")) {
+  for (const action of triggerTypes().filter((type) => type !== "labeled" && type !== "auto_merge_enabled")) {
     assert.deepEqual(jobsFor({ action }), ["judge-pr-event"], action);
+    assert.deepEqual(jobsFor({ action, fork: true }), ["judge-pr-event"], `a fork's ${action}`);
   }
   for (const eventName of ["push", "workflow_run", "schedule"]) {
     assert.deepEqual(jobsFor({ eventName, action: eventName === "workflow_run" ? "completed" : undefined }), ["merge-when-ready"], eventName);
@@ -4372,19 +4481,20 @@ test("a PR event runs only the job with no PAT, every other event only the PAT's
 // every other event as merge-when-ready, with that id in GITHUB_JOB and context.job, as Actions sets them.
 test("runs each event as the job its if: picks, with that job's id in GITHUB_JOB and context.job", async () => {
   for (const action of triggerTypes().filter((type) => type !== "labeled")) {
-    assert.deepEqual(jobsFor({ action }), [jobFor(true)], action);
+    assert.deepEqual(jobsFor({ action }), [jobFor(true, action)], action);
   }
   for (const eventName of ["push", "workflow_run"]) {
     assert.deepEqual(jobsFor({ eventName, action: eventName === "workflow_run" ? "completed" : undefined }), [jobFor(false)], eventName);
   }
 
   const seen = [];
-  for (const options of [{ prEvent: true }, {}, { push: true }]) {
+  for (const options of [{ prEvent: true }, { prEvent: true, action: "auto_merge_enabled" }, {}, { push: true }]) {
     const { context } = await evaluate(readyPr(), [], options);
     seen.push([context.eventName, process.env.GITHUB_EVENT_NAME, context.job, process.env.GITHUB_JOB]);
   }
   assert.deepEqual(seen, [
     ["pull_request_target", "pull_request_target", "judge-pr-event", "judge-pr-event"],
+    ["pull_request_target", "pull_request_target", "disarm-auto-merge", "disarm-auto-merge"],
     ["workflow_run", "workflow_run", "merge-when-ready", "merge-when-ready"],
     ["push", "push", "merge-when-ready", "merge-when-ready"]
   ]);
@@ -6048,8 +6158,8 @@ test("#175: followUpIssue's comment says the issue is found by its marker alone,
   assert.match(doc, /lowest/);
 });
 
-test("#175: both jobs may write issues (the follow-up issue and review:changes) and never convert a PR to draft", () => {
-  for (const job of JOBS) {
+test("#175: both judging jobs may write issues (the follow-up issue and review:changes) and never convert a PR to draft", () => {
+  for (const job of ["judge-pr-event", "merge-when-ready"]) {
     assert.ok(jobLines(job).some((line) => /^ {6}issues: write$/.test(line)), job);
   }
   assert.doesNotMatch(scriptCode(), /convertPullRequestToDraft/);
