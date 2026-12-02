@@ -243,18 +243,21 @@ public sealed class CheckWindowsPathsTests : IDisposable
 					throw new ArgumentOutOfRangeException(nameof(source), source, null);
 			}
 
+			// Every git from here on, the check of the other repository's index included, runs under the isolation; the marker is checked
+			// after the last of them.
 			int code;
-			string stdout;
+			string stdout, otherIndex;
 			using (new IsolatedGit())
 			{
 				using var repo = new Repo(".squad/agents/zoe/history.md");
 				(code, stdout, _) = Run("--root", repo.Path);
+				otherIndex = Git(other, ["ls-files"]);
 			}
 
 			Assert.False(File.Exists(marker), "git ran the developer's core.fsmonitor command");
 			Assert.Equal(0, code);
 			Assert.Equal("All 3 tracked paths can be checked out on Windows.\n", stdout);
-			Assert.Equal(["other.md"], Git(other, ["ls-files"]).Split('\n', StringSplitOptions.RemoveEmptyEntries));
+			Assert.Equal(["other.md"], otherIndex.Split('\n', StringSplitOptions.RemoveEmptyEntries));
 		}
 		finally
 		{
