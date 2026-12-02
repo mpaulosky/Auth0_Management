@@ -1785,6 +1785,79 @@ jobs:
               return [...counts].map(([reason, n]) => `${reason}: ${n}`).join(", ");
             }
 
+            // A line's indentation in columns, a tab reaching the next stop of 4.
+            function indentOf(line) {
+              let columns = 0;
+              for (const char of line) {
+                if (char === " ") {
+                  columns++;
+                } else if (char === "\t") {
+                  columns += 4 - (columns % 4);
+                } else {
+                  break;
+                }
+              }
+              return columns;
+            }
+
+            // A PR body's lines with what GitHub doesn't render as Markdown
+            // blanked (#223), so the record is read only from the rest: fenced
+            // code, indented code (4 columns or more after a blank line, a
+            // heading or another such region, since it can't interrupt a
+            // paragraph), a raw <pre>, <script>, <style> or <textarea> block
+            // (CommonMark's HTML block 1, to the line that closes it) and an
+            // HTML comment (block 2, "<!--" to the line holding "-->"). One
+            // rule for every region, not a case per finding.
+            function shownMarkdown(body) {
+              const lines = String(body ?? "").split("\n").map((line) => line.replace(/\r$/, ""));
+              const RAW_OPEN = /^ {0,3}<(pre|script|style|textarea)([ \t>]|$)/i;
+              const RAW_CLOSE = /<\/(pre|script|style|textarea)>/i;
+              let ends = null;
+              let codeMayStart = true;
+              return lines.map((line) => {
+                if (ends) {
+                  if (ends(line)) {
+                    ends = null;
+                  }
+                  return "";
+                }
+                if (line.trim() === "") {
+                  codeMayStart = true;
+                  return "";
+                }
+                if (codeMayStart && indentOf(line) >= 4) {
+                  return "";
+                }
+                const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+                if (fence && !(fence[1][0] === "`" && fence[2].includes("`"))) {
+                  const char = fence[1][0];
+                  const length = fence[1].length;
+                  ends = (next) => {
+                    const closer = /^ {0,3}(`+|~+)[ \t]*$/.exec(next);
+                    return Boolean(closer) && closer[1][0] === char && closer[1].length >= length;
+                  };
+                  codeMayStart = true;
+                  return "";
+                }
+                if (/^ {0,3}<!--/.test(line)) {
+                  if (!line.slice(line.indexOf("<!--") + 4).includes("-->")) {
+                    ends = (next) => next.includes("-->");
+                  }
+                  codeMayStart = true;
+                  return "";
+                }
+                if (RAW_OPEN.test(line)) {
+                  if (!RAW_CLOSE.test(line)) {
+                    ends = (next) => RAW_CLOSE.test(next);
+                  }
+                  codeMayStart = true;
+                  return "";
+                }
+                codeMayStart = /^ {0,3}#{1,6}([ \t]|$)/.test(line);
+                return line;
+              });
+            }
+
             // The commit the team's final review approved (decision Q54 a,
             // #217), or null: the SHA the last Final row in the description's
             // Review rounds record (docs/PROCESS.md, the shape
@@ -1795,9 +1868,10 @@ jobs:
             // "(decision <id>)" or nothing) with a Fix commit of none and a
             // Re-review of n/a. A SHA is 7 to 40 lowercase hex characters, in
             // backticks or not. The record is the first block under the one
-            // "## Review rounds" heading; a heading or a row in a code fence
-            // or an HTML comment isn't one (a comment hides it, so it's
-            // withdrawn), and a comment or a fence ends the block. Every row
+            // "## Review rounds" heading, read from shownMarkdown: a heading or a
+            // row in code or raw HTML isn't one (a comment hides it, so it's
+            // withdrawn), and such a region ends the block. A row indented
+            // 4 columns or more holds, as code would. Every row
             // has the cells check-pr-description.sh checks: a Round, a
             // Reviewer, a Finding, a Fix commit and a Re-review of its forms.
             // Anything else (no record, None yet., a malformed row, a table
@@ -1805,41 +1879,12 @@ jobs:
             // section, a Final row pending or rejected) is null, so the PR
             // waits: the gate fails closed.
             function finalApproval(pr) {
-              const lines = String(pr.body ?? "").split("\n").map((line) => line.replace(/\r$/, ""));
-              let fence = null;
-              let comment = false;
               let sections = 0;
               let inSection = false;
               const block = [];
               let blockDone = false;
               let strayRow = false;
-              for (const line of lines) {
-                // An HTML comment (CommonMark's HTML block that opens on
-                // "<!--" and ends on the line holding "-->") shows nothing.
-                if (comment) {
-                  comment = !line.includes("-->");
-                  if (inSection && block.length > 0) blockDone = true;
-                  continue;
-                }
-                if (!fence && /^ {0,3}<!--/.test(line)) {
-                  comment = !line.slice(line.indexOf("<!--") + 4).includes("-->");
-                  if (inSection && block.length > 0) blockDone = true;
-                  continue;
-                }
-                const opener = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-                if (fence) {
-                  const closer = /^ {0,3}(`+|~+)[ \t]*$/.exec(line);
-                  if (closer && closer[1][0] === fence.char && closer[1].length >= fence.length) {
-                    fence = null;
-                  }
-                  if (inSection && block.length > 0) blockDone = true;
-                  continue;
-                }
-                if (opener && !(opener[1][0] === "`" && opener[2].includes("`"))) {
-                  fence = { char: opener[1][0], length: opener[1].length };
-                  if (inSection && block.length > 0) blockDone = true;
-                  continue;
-                }
+              for (const line of shownMarkdown(pr.body)) {
                 if (/^ {0,3}#{1,6}([ \t]|$)/.test(line)) {
                   inSection = /^## Review rounds[ \t]*$/.test(line);
                   if (inSection) sections++;
@@ -1863,6 +1908,7 @@ jobs:
                 return null;
               }
               const cells = (line) => {
+                if (indentOf(line) >= 4) return null;
                 const row = line.replace(/\\\|/g, "\u0001").trim();
                 if (!row.startsWith("|") || !row.endsWith("|") || row.length < 2) return null;
                 return row.slice(1, -1).split("|").map((cell) => cell.trim());
@@ -1881,7 +1927,18 @@ jobs:
               const round = (text) => /^[1-9][0-9]*$/.test(text) || text === "Final" || /^Claude Review( \([1-9][0-9]*\))?$/.test(text);
               const fix = (text) => {
                 if (text === "none") return true;
-                const bare = text.replace(/ \([^()]*[^() \t][^()]*\)$/, "");
+                // A trailing " (<note>)", its note with no parenthesis and not
+                // blank, comes off. Read without a regex: two runs of [^()]*
+                // around one character backtracked quadratically on a long
+                // cell with no ")" (#223).
+                let bare = text;
+                const open = text.lastIndexOf(" (");
+                if (open !== -1 && text.endsWith(")")) {
+                  const note = text.slice(open + 2, -1);
+                  if (!note.includes("(") && !note.includes(")") && /[^ \t]/.test(note)) {
+                    bare = text.slice(0, open);
+                  }
+                }
                 return bare === "body edit" || sha(bare);
               };
               const reReview = (text) => {
@@ -3254,6 +3311,17 @@ jobs:
               // A PR whose head Copilot reviewed needs no Claude review (#217,
               // decisions Q61 a and Q62 a): its threads hold the merge below,
               // as Claude's do.
+              // Not while a documented exhaustion is the newest word (decision
+              // Q65 a): a clean Claude round after it ends the dirty streak, but
+              // the loop stays over until review:claude is added again.
+              if (!reviewedHead && loop.markerNewest && copilotReviewed(pr)) {
+                core.notice(
+                  `PR #${pullNumber}: Copilot reviewed ${pr.headRefOid}, but its review loop was exhausted and documented, ` +
+                  `so it waits for a person. To start a new loop, add ${CLAUDE_LABEL} as a login with write access to the repository, ` +
+                  "or review and merge it by hand."
+                );
+                return;
+              }
               const copilot = !reviewedHead && copilotReviewed(pr);
               if (!reviewedHead && !copilot) {
                 // No Claude review covers the head and Copilot didn't review

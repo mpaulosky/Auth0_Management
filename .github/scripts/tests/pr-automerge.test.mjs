@@ -7400,3 +7400,102 @@ test("#223 (Q80 b): a workflow change without River's row turns a person's auto-
   const river = await evaluate({ ...pr, body: finalApproval(HEAD) }, [], { prFiles: [{ filename: ".github/ci/a.sh", status: "modified" }], prEvent: true, action: "edited" });
   assert.deepEqual(disarms(river), [], river.logs.join("\n"));
 });
+
+// ── #223 (thread 4DR2, decision Q65 a): a documented exhaustion holds a Copilot-only head after a late clean round ──
+test("#223: Copilot's review doesn't merge a PR whose exhaustion comment is still the newest word, after a late clean Claude round", async () => {
+  // Three dirty rounds, the exhaustion comment, then a clean round of an earlier commit: the loop no longer counts as
+  // exhausted, but its comment is the newest word until someone adds review:claude again.
+  const pr = copilotOnly({ claudeReviews: claudeRounds("d d d c"), comments: commentsOf(exhaustionComment("2026-01-02T00:03:30Z")) });
+  const result = await evaluate(pr);
+  const why = result.logs.join("\n");
+  assert.deepEqual(result.merges, [], why);
+  assert.deepEqual(result.addedLabels, [], why);
+  assert.ok(result.logs.some((line) => line.includes("waits for a person")), why);
+});
+
+// ── #223 (threads 4DQ7, 4DRa): only a record outside code and raw HTML counts ──
+// One pre-pass blanks what GitHub doesn't render as Markdown: fenced code, indented code, a raw <pre> (and <script>,
+// <style>, <textarea>) block and an HTML comment. A record inside one is no record; one quoted beside the real record
+// doesn't count as a second.
+const RECORD = finalApproval(HEAD).replace("## Why\n\nA fix.\n\n", "");
+const hidden = {
+  "a fence": (text) => `\`\`\`markdown\n${text}\`\`\`\n`,
+  "a tilde fence": (text) => `~~~\n${text}~~~\n`,
+  "an HTML comment": (text) => `<!--\n${text}-->\n`,
+  "a <pre> block": (text) => `<pre>\n${text}</pre>\n`,
+  "a <pre> block with a line before the record": (text) => `<pre>\nAn example:\n${text}</pre>\n`,
+  "a <PRE> block with attributes": (text) => `<PRE class="x">\n${text}</PRE>\n`,
+  "a <script> block": (text) => `<script type="text/plain">\n${text}</script>\n`,
+  "a <textarea> block": (text) => `<textarea>\n${text}</textarea>\n`,
+  "code indented 4 spaces": (text) => text.replace(/^(?=.)/gm, "    "),
+  "code indented by a tab": (text) => text.replace(/^(?=.)/gm, "\t")
+};
+
+test("#223: a record inside code or raw HTML isn't the record, so the PR waits", async () => {
+  for (const [name, wrap] of Object.entries(hidden)) {
+    const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${wrap(RECORD)}` }));
+    assert.deepEqual(result.merges, [], `${name}\n${result.logs.join("\n")}`);
+  }
+});
+
+test("#223: a record quoted in code or raw HTML before the real one doesn't count as a second, so the PR merges", async () => {
+  for (const [name, wrap] of Object.entries(hidden)) {
+    const quoted = wrap(finalApproval("1111111").replace("## Why\n\nA fix.\n\n", ""));
+    const result = await evaluate(readyPr({ body: `## Why\n\nAn example:\n\n${quoted}\n${RECORD}` }));
+    assert.equal(result.merges.length, 1, `${name}\n${result.logs.join("\n")}`);
+  }
+});
+
+test("#223: under the heading, a table indented as code, or a row indented 4 or more, isn't the record", async () => {
+  const [heading, ...rest] = RECORD.split("\n\n");
+  const table = rest[0];
+  const cases = {
+    "the table indented 4 spaces": `${heading}\n\n${table.replace(/^/gm, "    ")}\n`,
+    "the table indented by a tab": `${heading}\n\n${table.replace(/^/gm, "\t")}\n`,
+    "the Final row indented 4 spaces": `${heading}\n\n${table.replace(/\n\| Final/, "\n    | Final")}\n`,
+    "the Final row indented by a tab": `${heading}\n\n${table.replace(/\n\| Final/, "\n\t| Final")}\n`
+  };
+  for (const [name, body] of Object.entries(cases)) {
+    const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${body}` }));
+    assert.deepEqual(result.merges, [], `${name}\n${result.logs.join("\n")}`);
+  }
+  // Up to 3 spaces is still the table.
+  const shallow = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${heading}\n\n${table.replace(/^/gm, "   ")}\n` }));
+  assert.equal(shallow.merges.length, 1, shallow.logs.join("\n"));
+});
+
+test("#223: a one-line <pre> or comment hides only itself, and the record after it counts", async () => {
+  for (const line of ["<pre>an example</pre>", "<!-- a note -->"]) {
+    const result = await evaluate(readyPr({ body: `## Why\n\n${line}\n\n${RECORD}` }));
+    assert.equal(result.merges.length, 1, `${line}\n${result.logs.join("\n")}`);
+  }
+});
+
+// ── #223 (thread 32gR): a long Fix commit cell can't stall the run ──
+test("#223: a 65,000-character Fix commit cell with an open parenthesis is rejected at once", async () => {
+  const cell = `1a2b3c4 (${"x".repeat(65000)}`;
+  const body = finalApproval(HEAD).replace("| 2b3c4d5 |", `| ${cell} |`);
+  const started = performance.now();
+  const result = await evaluate(readyPr({ body }));
+  const elapsed = performance.now() - started;
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
+  assert.ok(elapsed < 250, `took ${Math.round(elapsed)} ms`);
+  // A note in parentheses is still read off the SHA; a blank one, or one with a parenthesis in it, isn't a note.
+  for (const [fix, merges] of [["2b3c4d5 (Zoe)", 1], ["2b3c4d5 (a) (Zoe)", 0], ["2b3c4d5 ( )", 0], ["2b3c4d5 (a(b)", 0], ["2b3c4d5 (a)b)", 0]]) {
+    const result = await evaluate(readyPr({ body: finalApproval(HEAD).replace("| 2b3c4d5 |", `| ${fix} |`) }));
+    assert.equal(result.merges.length, merges, `${fix}\n${result.logs.join("\n")}`);
+  }
+});
+
+test("#223: indented code after the record isn't a stray row, but an indented line continuing a paragraph is", async () => {
+  const example = "| 1 | Simon | F9 | none | n/a |";
+  const cases = {
+    "code after a paragraph and a blank line": [`An example:\n\n    ${example}\n`, 1],
+    "code after a heading": [`## Notes\n    ${example}\n`, 1],
+    "a paragraph's continuation": [`An example:\n    ${example}\n`, 0]
+  };
+  for (const [name, [after, merges]] of Object.entries(cases)) {
+    const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${RECORD}\n${after}` }));
+    assert.equal(result.merges.length, merges, `${name}\n${result.logs.join("\n")}`);
+  }
+});

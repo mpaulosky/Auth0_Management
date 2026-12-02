@@ -236,7 +236,9 @@ in order, the next started from `main` once the one before it merges. Say in eac
   `<sha>` is the head's short or full SHA, or the SHA of a commit under it that only clean merges of `main` follow.
   Until then it waits, and it doesn't bring the PR up to date. It reads the body again just before the merge, so an
   approval withdrawn meanwhile holds it. Any `Final` row that isn't an approval, a malformed table or no table at all
-  holds the merge. A PR that changes a file under `.github/workflows/` or `.github/ci/` (a renamed file's old path
+  holds the merge. Only a record GitHub renders as Markdown counts: a heading or table in fenced or indented code, in a
+  raw `<pre>`, `<script>`, `<style>` or `<textarea>` block or in an HTML comment is no record, and a row indented 4
+  columns or more holds the merge. A PR that changes a file under `.github/workflows/` or `.github/ci/` (a renamed file's old path
   included) also needs River's final review (decision Q80 b): one of its approving `Final` rows has a Reviewer that
   starts with River (`River (security)` counts). Without River's row, a change list that can't be read holds the PR too.
   The release-notes and blog-backfill docs PRs and Dependabot's PRs need no final approval. The PR
