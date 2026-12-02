@@ -1,0 +1,1337 @@
+{
+  "version": 1,
+  "subjects": [
+    {
+      "subject": "pnpm-workspace-f1",
+      "paths": [
+        "tests/Architecture.Tests/PnpmWorkspaceTests.cs",
+        "tests/Architecture.Tests/Rules/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe",
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "Co-author of the rejected lockfile tests (same rejection as zoe).",
+      "overrides": [],
+      "updatedAt": "2026-11-29T01:22:38.198Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "context-docs-p3",
+      "paths": [
+        "CONTEXT.md",
+        "README.md",
+        "docs/adr/**",
+        "tests/Architecture.Tests/AdrLinkTests.cs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "mal"
+      ],
+      "reviewer": "kaylee",
+      "reason": "4 required: (1) update:users scope stated as settled; hedge pending dev-tenant test per Fact Checker. (2) Aspire 17 AddProject/AddCSharpApp deprecation and Aspire CLI requirement need a verified citation or 'to confirm in 6a'. (3) ADR 0010/CONTEXT describe the role-claim fallback as gone; it is still in Auth0Options.cs until phase 7 (D10), so record it as planned. (4) README Playwright pwsh prerequisite and step 4 are wrong; the fixture installs Chromium itself. Clear when all 4 are fixed, with Architecture 145/145 and markdownlint at 0.",
+      "overrides": [],
+      "updatedAt": "2026-11-29T01:57:03.428Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "e2e-networkidle-p4",
+      "paths": [
+        "tests/UI.Tests.E2E/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "Load+window.Blazor wait reads the console too early: a console.error 200ms after load is missed in Release (3/3), weakening the test; Debug full run still fails/flaky on the Hot Reload 404, so #1 stays open. Clear when networkidle is kept, the hot-reload-settings.json request is stubbed in the test fixture (200 {hotReload:false}), Debug and Release full E2E are 16/16 x2, and a late 200ms error fails the test (red-first).",
+      "overrides": [],
+      "updatedAt": "2026-11-29T02:13:32.668Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "phase3-docs-update",
+      "paths": [
+        "CONTEXT.md",
+        "README.md",
+        "tests/Architecture.Tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "mal",
+        "wash"
+      ],
+      "reviewer": "kaylee",
+      "reason": "Release wording omits Dependabot PRs, which get no Release of their own (release_queue.cs:25-27, ReleaseQueue.cs:146); fix CONTEXT.md:116, README.md:76-77, ReleaseDomainTermTests.cs:25 together",
+      "overrides": [],
+      "updatedAt": "2026-11-29T04:39:24.631Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "script-tests-port",
+      "paths": [
+        "tests/Scripts.Tests.Unit/**",
+        "tests/Scripts.Tests.Integration/**",
+        ".github/scripts/parity/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "DetectChangesTests.cs:86 names gate.sh (breaks config-pins.test.sh); workflow-side redaction assertions against claude-review.yml heredoc were dropped though decision only drops .py comparisons",
+      "overrides": [],
+      "updatedAt": "2026-11-29T04:41:14.656Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "script-tests-port-rebase",
+      "paths": [
+        "tests/Scripts.Tests.Unit/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee",
+        "wash"
+      ],
+      "reviewer": "mal",
+      "reason": "CheckCentralPinsTests.cs:11-12 comment now inaccurate (race stand-ins); ReleasePostTests.Command.cs:3 names release_post.py main()",
+      "overrides": [],
+      "updatedAt": "2026-11-29T06:15:44.901Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "port-timing-trx",
+      "paths": [
+        "tests/Scripts.Tests.Unit/Scripts.Tests.Unit.csproj",
+        "tests/Scripts.Tests.Integration/Scripts.Tests.Integration.csproj"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "aa3075e: the comment above the TrxReport PackageReference says the hook and CI use --report-trx; they use --report-xunit-trx. Clears when both csproj comments state --report-trx is for manual runs, and that the hook and CI write xunit's TRX with --report-xunit-trx.",
+      "overrides": [],
+      "updatedAt": "2026-11-29T07:05:50.505Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "phase2-baseline",
+      "paths": [
+        ".github/**",
+        "scripts/**",
+        "docs/**",
+        "src/UI/UI.csproj"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "Outside-repo issue/repo pointers remain (ci.yml:487,571; pr-automerge.yml:658; ReleasePost.cs:2269; discover_tests.cs:23; sync-copilot-review.test.sh:93; UI.csproj:38); hand-back leftovers pr-automerge.yml:120,2157; PROCESS.md:103 names nonexistent code-review skill",
+      "overrides": [],
+      "updatedAt": "2026-11-29T13:28:30.089Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "phase2-pathspec-literal",
+      "paths": [
+        ".github/ci/tests/config-pins.test.sh"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "mal",
+      "reason": "Pathspec exemptions are globs: '?' entries exempt unlisted one-char variants, against 'exempt named files'. Clears when unnamed()/unmatched() use :(exclude,literal), still_named uses :(literal) in ls-files and grep, and a red-first near-miss case fails pin_sandcastle_dir.",
+      "overrides": [],
+      "updatedAt": "2026-11-29T16:16:02.513Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "plan-counts",
+      "paths": [
+        "docs/plans/2026-11-28-auth0-management-integration-plan.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "mal"
+      ],
+      "reviewer": "simon",
+      "reason": "Plan states the port's counts wrongly at section 5 (:221) and section 12 phase 2 row (:480): '1426 xUnit cases ... 402 parity CLI cases'. Clears when both state the stack's real figures (Scripts.Tests.Unit 1427, 384 parity cases, Scripts.Tests.Integration 396) and :221 no longer contradicts itself.",
+      "overrides": [],
+      "updatedAt": "2026-11-29T16:34:42.975Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "plan-status",
+      "paths": [
+        "docs/plans/2026-11-28-auth0-management-integration-plan.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "simon",
+      "reason": "Plan 11596b2 claims 'main and every branch were pushed' (lines 11, 125, 148, 459, 509) but chore/fix-pnpm-workspace was never pushed; line 83 still says origin is empty. Clears when those lines match the remote.",
+      "overrides": [],
+      "updatedAt": "2026-11-29T17:36:47.606Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "plan-status-2",
+      "paths": [
+        "docs/plans/2026-11-28-auth0-management-integration-plan.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "simon",
+      "reason": "Line 504 says Aspire 17 moves in phase 6a; the plan's table (488-489, D12 461) and ADR 0004 put net11+Aspire 17 in phase 6. Clears when it says phase 6 and nothing else changes.",
+      "overrides": [],
+      "updatedAt": "2026-11-29T18:56:52.602Z",
+      "successor": "mal"
+    },
+    {
+      "subject": "pr36-adr0015-plan",
+      "paths": [
+        "docs/adr/0015-aspire-17-moves-before-the-net-11-retarget.md",
+        "docs/plans/2026-11-28-auth0-management-integration-plan.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "mal"
+      ],
+      "reviewer": "kaylee",
+      "reason": "Auto-merge claims are false: pr-automerge.yml merges any ready same-repo PR, including an unarmed Dependabot major once Copilot reviews it, until #35 merges. Clear by applying Kaylee's exact wording (a) in the plan and (b) in ADR 0015 Consequences.",
+      "overrides": [],
+      "updatedAt": "2026-11-29T20:03:43.611Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr40-aspire-dnx-pinned-test",
+      "paths": [
+        "tests/Architecture.Tests/CentralPackageManagementTests.cs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "simon",
+      "reason": "AppHostCsproj_AspireCliInvocationMode_IsDnxPinned misses a conditional override (M5: Condition on the element; M6: Condition on the PropertyGroup). Clear by parsing with XDocument, requiring exactly one element with no Condition on it or any ancestor, and deleting AspireCliInvocationModePattern.",
+      "overrides": [],
+      "updatedAt": "2026-11-29T20:06:54.037Z",
+      "successor": "mal"
+    },
+    {
+      "subject": "pr38-blog-check-false-positives",
+      "paths": [
+        ".github/ci/check-blog-posts.sh",
+        ".github/ci/tests/check-blog-posts.test.sh"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe",
+        "kaylee"
+      ],
+      "reviewer": "mal",
+      "reason": "The code-span strip treats a backslash-escaped backtick as a span opener, so \\`[x](missing.md)` hides a link that renders. Clear by using Mal's escape-aware span regex and adding three red-first cases.",
+      "overrides": [],
+      "updatedAt": "2026-11-29T22:51:04.278Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr39-windows-path-dirlimit",
+      "paths": [
+        "tests/Architecture.Tests/Rules/WindowsPathRule.cs",
+        "tests/Architecture.Tests/Rules/WindowsPathRuleTests.cs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "The guard doesn't check directory length. Git for Windows mingw_mkdir limits a directory's absolute path to 248, so a tracked directory must be 188 or less with the 60-character root budget. Clear it with MaxDirectoryPathLength 248, a per-directory check, and pinned red-first tests at 188 and 189.",
+      "overrides": [],
+      "updatedAt": "2026-11-29T23:02:06.700Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr42-blog-check-before-push",
+      "paths": [
+        ".github/workflows/release.yml",
+        ".github/workflows/backfill-blog-posts.yml"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "The comment over 'Check the blog posts' in release.yml and backfill-blog-posts.yml says the markdownlint job's checks run here, but only check-blog-posts.sh does. Clear it by rewording both comments.",
+      "overrides": [],
+      "updatedAt": "2026-11-29T23:09:50.087Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr34-aspire-ignore-docs",
+      "paths": [
+        "docs/adr/0015-aspire-17-moves-before-the-net-11-retarget.md",
+        "docs/plans/2026-11-28-auth0-management-integration-plan.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "ADR 0015 and the integration plan still say the Aspire ignore is in place and that #35 is pending. Clear it with status-only edits recording #34's removal and #35 (58f68ce) as merged.",
+      "overrides": [],
+      "updatedAt": "2026-11-29T23:40:01.960Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr50-security-hardening",
+      "paths": [
+        ".github/workflows/*",
+        ".github/ci/tests/config-pins.test.sh",
+        ".github/scripts/tests/*",
+        ".gitignore"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "Mal REJECT at be3a826: (1) pr-automerge.test.mjs:4695 fails, since it expects top-level permissions; make it read the job block and assert the workflow level is {}. (2) The 9 Sandcastle exemptions widen the case-sensitive pin; keep the old pin and its list, and put the 9 only on a separate case-insensitive pin. (3) Commit subjects 5a478b1 and be3a826 name Sandcastle, which fails check-blog-posts in the release post; reword them. (4) The PR body must list evil.com in the email allowlist, with its reason. Clears when all 4 are fixed and Mal re-approves.",
+      "overrides": [],
+      "updatedAt": "2026-11-30T00:37:08.493Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr54-release-post-tidy",
+      "paths": [
+        "tests/Scripts.Tests.Unit/ReleasePost/*"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee",
+        "wash",
+        "zoe",
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "Mal ruling on Claude Review thread PRRT_kwDOV_wei869WRYS at 34f9a72 (01a5cb5b): RenderPost_LintBreakingPrText_PassesMarkdownlint, the only real-markdownlint test on a generated post (added by #54), skipped in CI run 46349635173 because FindOnPath searches PATH only while prepare.sh installs markdownlint-cli2 in node_modules/.bin. Fix: look in Repo.Path(node_modules/.bin/markdownlint-cli2) first, then PATH; Assert.Fail when CI is set and it's missing, Skip otherwise; verify skipped: 0 in CI and that breaking TidyLines makes it fail with MD009. Clears when Mal re-approves.",
+      "overrides": [
+        {
+          "author": "wash",
+          "by": "user",
+          "reason": "User chose Q49 A in session on 2026-11-30: readmit Wash to fix the skipped real-markdownlint test (01a5cb5b) on #54",
+          "at": "2026-11-30T04:08:06.862Z"
+        }
+      ],
+      "updatedAt": "2026-11-30T04:26:40.242Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr56-security-audit",
+      "paths": [
+        ".github/scripts/SecurityAudit.cs",
+        "tests/**",
+        ".github/scripts/parity/security_audit/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "Mal ruling on Claude Review thread PRRT_kwDOV_wei869Xrjd at ff76d01 (fe14ba06): 'Open alert #N' and 'Ruleset ... (#id)' autolink to this repo's issue or PR N in the public tracking issue and add cross-reference timeline events. Fix: drop # before numbers (alerts and ruleset ids), a test that no line outside code spans matches #\\d or @\\w, update expectations, re-record parity fixtures with the harness. Clears when Mal and River re-approve.",
+      "overrides": [],
+      "updatedAt": "2026-11-30T06:20:56.069Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr64-summary-redaction",
+      "paths": [
+        ".github/ci/tests/config-pins.test.sh",
+        "tests/Scripts.Tests.Unit/ReleasePost/*"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "mal",
+      "reason": "Mal ruling on Claude Review thread PRRT_kwDOV_wei869X0dW at 6a7cddb: config-pins.test.sh's C.UTF-8 check FAILs the suite (run by pre-push) on macOS, Alpine and Git Bash. Fix: utf8_check FAILs only when CI is set, else a skip line; capture locale -a output first (pipefail/SIGPIPE); stub tests for three paths; .NET GitGrepFinds gets HasCUtf8() and runs the C.UTF-8 leg only when present, Fail in CI else Skip. Clears when Mal and River re-approve.",
+      "overrides": [],
+      "updatedAt": "2026-11-30T06:47:55.580Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr82-audit-baseline",
+      "paths": [
+        "PR body"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "Mal bf73bed2 at bb8fc51: Closes #71 drops #71's secrets.actions requirement; the body's 'a small follow-up' points at nothing. Link #85 (filed) in its place; optional: '4 secrets behind #76's 3 findings'. Clears when Mal re-approves.",
+      "overrides": [],
+      "updatedAt": "2026-11-30T07:02:01.591Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr75-lint-windows",
+      "paths": [
+        "tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Lint.cs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon",
+        "kaylee"
+      ],
+      "reviewer": "mal",
+      "reason": "Mal 31ba7c83 at 52c1da3: R4 PATHEXT order unpinned; reversing Executables or taking the first name-ordered match returns node.cmd and passes all 24 tests. Add a Theory with node.cmd and node.exe in one folder: .COM;.EXE;.BAT;.CMD expects node.exe, .CMD;.EXE expects node.cmd. Suggested: create node.EXE before node.exe in the two-nodes case. Clears when Mal re-approves.",
+      "overrides": [],
+      "updatedAt": "2026-11-30T07:27:29.227Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr88-dismissed-alerts",
+      "paths": [
+        ".github/security-audit.json",
+        "tests/Scripts.Tests.Unit/*SecurityAudit*"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe",
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "Mal 3eb8a0ec at b99cdf0: the PR body says SecurityAuditTests passes 183; the class has 174 (183 with SecurityAuditWorkflowTests). Body-only fix. Clears when Mal re-approves at b99cdf0.",
+      "overrides": [],
+      "updatedAt": "2026-11-30T09:03:16.705Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr55-pr-description-check",
+      "paths": [
+        ".github/ci/check-blog-posts.sh",
+        ".github/ci/tests/check-blog-posts.test.sh"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash",
+        "kaylee"
+      ],
+      "reviewer": "mal",
+      "reason": "9c47201d: two 6b95bbe checks have no killing test: config-pins exit 1 without a FAIL line, and safe_name's local LC_ALL=C (en_US.UTF-8 case); clears with a red/green pair and a round-3 body line",
+      "overrides": [],
+      "updatedAt": "2026-11-30T18:44:48.919Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr81-env-secrets",
+      "paths": [
+        ".github/workflows/code-metrics.yml",
+        "tests/Scripts.Tests.Unit/Ci/EnvironmentSecretsTests.cs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "Mal f7030e60 at 83eee7b (Claude Review round 2 thread PRRT_kwDOV_wei869kHZl): publish builds the PAT-authored PR body from build's third-party summary outputs. Fix: build exports only updated, a fixed body linking the run, comment fixes, and EnvironmentSecretsTests (a)-(c) red first. Clears when Mal and River re-approve.",
+      "overrides": [],
+      "updatedAt": "2026-11-30T19:45:55.337Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr106-scratch-dirs",
+      "paths": [
+        ".github/ci/tests/scratch-dirs.test.sh",
+        ".github/ci/tests/expose-dnx.test.sh",
+        ".github/ci/tests/lint-edited-file.test.sh"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon",
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "SCRATCH_DIRS_DEPTH is pasted into arithmetic, so an inherited 'BASH_VERSINFO[$(cmd)]' runs a command (same class as I1). Clear with a literal case-match on the value plus a payload case that must leave no file (River b2a1a31b).",
+      "overrides": [],
+      "updatedAt": "2026-11-30T21:17:29.427Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "add-secrets-validation",
+      "paths": [
+        "~/github/GitHub_Secrets/add-secrets.sh"
+      ],
+      "state": "author-locked",
+      "lockedAuthors": [
+        "zoe",
+        "kaylee",
+        "simon"
+      ],
+      "reviewer": "river",
+      "reason": "A padded token plus a non-ASCII invisible space (NBSP, ZWSP, ideographic) passes; clear when a value with no ASCII letter or digit is rejected, with regression cases (River 044f1657)",
+      "overrides": [
+        {
+          "author": "simon",
+          "by": "user",
+          "reason": "Owner accepted Simon's revision as is (option a), 2026-11-30",
+          "at": "2026-11-30T21:47:18.269Z"
+        }
+      ],
+      "updatedAt": "2026-11-30T21:47:18.269Z"
+    },
+    {
+      "subject": "pr127-test-name",
+      "paths": [
+        "tests/Scripts.Tests.Unit/DiscoverTests/DiscoverTestsTests.cs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "Test method name states the old criterion (run against the UI) instead of decision 4bbec7f9's (subject is the UI); clears when renamed and PR body updated",
+      "overrides": [],
+      "updatedAt": "2026-12-01T00:41:58.787Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr115-body",
+      "paths": [
+        "PR#115 body"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "PR body describes 44cdb60: false 'HOME that doesn't exist' claim, stale counts (38/22 vs 72/56), omits review isolation; clears when body matches 95e49bf (decision 7fa340a6)",
+      "overrides": [],
+      "updatedAt": "2026-12-01T01:05:19.067Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr127-condition-operands",
+      "paths": [
+        ".github/scripts/DiscoverTests.cs",
+        ".github/scripts/discover_tests.cs",
+        "tests/Scripts.Tests.Unit/DiscoverTests/**",
+        "tests/Scripts.Tests.Integration/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe",
+        "simon"
+      ],
+      "reviewer": "river",
+      "reason": "Culture-aware StartsWith/EndsWith skip invisible chars (U+00AD); clears when any UsesTestEnv operand with a char outside printable ASCII is unevaluable, both forms, unit+parity (decision 26ee091f)",
+      "overrides": [],
+      "updatedAt": "2026-12-01T01:29:24.394Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr132-title",
+      "paths": [
+        "PR#132 title"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "mal",
+      "reason": "Title names only the $/@/% rule; clears when retitled to match 5d0b603 and check-pr-description.sh passes (decision 8023f97f)",
+      "overrides": [],
+      "updatedAt": "2026-12-01T01:30:03.038Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr115-body-limit",
+      "paths": [
+        "PR#115 body"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "Body doesn't state the Processes.Run limit (a session child of an already-exited leader is unfindable); clears when one sentence on the Processes.Run bullet states it",
+      "overrides": [],
+      "updatedAt": "2026-12-01T01:33:55.200Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr132-wording",
+      "paths": [
+        "PR#132 body",
+        "tests/Scripts.Tests.Unit/DiscoverTests/DiscoverTestsTests.cs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "mal",
+      "reason": "Body's first What-changed bullet and test comments (DiscoverTestsTests.cs 305,328,355,384) say an unevaluable Condition 'counts as not holding'; clears when both say it makes UsesTestEnv false with a warning (decision 289030f0)",
+      "overrides": [],
+      "updatedAt": "2026-12-01T01:59:52.267Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr122-readd-clean-test",
+      "paths": [
+        ".github/scripts/tests/pr-automerge.test.mjs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "No test pins reAdd's clean check (Boolean(before?.clean)); mutant to Boolean(before) passes 435/435; clears when a test fails without it (decision 30ef0330)",
+      "overrides": [],
+      "updatedAt": "2026-12-01T02:17:06.780Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr142-port-note",
+      "paths": [
+        "Application_Factory#226"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "AF#226 port note says the #125 block replaces the old test and holds 7 tests; the old test is rewritten in place at pr-automerge.test.mjs:950, 8 tests in all. Clears on a corrected note (decision c8ead78d)",
+      "overrides": [],
+      "updatedAt": "2026-12-01T03:08:11.932Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr142-stale-hold-record",
+      "paths": [
+        ".github/workflows/pr-automerge.yml",
+        ".github/scripts/tests/pr-automerge.test.mjs",
+        "docs/PROCESS.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "Hold's early exhaustion comment for an unreviewed merge-commit head stays as the record after Copilot reviews that head and the PR merges; record is wrong and misses new threads (decision 49f31d87). Clears when the reviewed-head path reposts/edits, with a test",
+      "overrides": [],
+      "updatedAt": "2026-12-01T03:19:06.408Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr145-readonly-wording",
+      "paths": [
+        ".github/ci/tests/config-pins.test.sh"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "river",
+      "reason": "Comment says a later redefinition fails loudly; bash prints readonly function and refuses it but the run exits 0 (no set -e). Clears when the wording is accurate or a check makes the run fail (decision 19888c25, Low)",
+      "overrides": [],
+      "updatedAt": "2026-12-01T03:56:58.091Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr132-optout-values",
+      "paths": [
+        ".github/scripts/DiscoverTests.cs",
+        ".github/scripts/discover_tests.cs",
+        "tests/Scripts.Tests.Unit/DiscoverTests/**",
+        "tests/Scripts.Tests.Integration/**",
+        ".github/scripts/parity/discover_tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee",
+        "wash",
+        "simon",
+        "zoe"
+      ],
+      "reviewer": "river",
+      "reason": "Project Sdk attribute checked only in the csproj; a Directory.Build.props/.targets/Directory.Packages.props/.csproj.user/obj props-targets with Project Sdk=OptOut.Sdk gives true with no warning (decision 449d1ef6). Clears when the Sdk check covers every file read",
+      "overrides": [
+        {
+          "author": "zoe",
+          "by": "user",
+          "reason": "Owner chose (a), 2026-12-01: Zoe implements the closed rules (tracked obj/ files and SDK allow-list in every file read)",
+          "at": "2026-12-01T04:41:24.069Z"
+        }
+      ],
+      "updatedAt": "2026-12-01T05:04:44.935Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr147-body",
+      "paths": [
+        "PR#147-body"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "PR #147 body stale at 6b41e8a: says 632/632, omits the bash requirement; python3-off/jq-off counts unverified. Clears when body matches 6b41e8a",
+      "overrides": [],
+      "updatedAt": "2026-12-01T05:29:14.309Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr132-xml-tests",
+      "paths": [
+        ".github/scripts/DiscoverTests.cs",
+        "tests/**/DiscoverTests*"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "b752342: no reply on Claude's thread; tests skip ancestor Directory.Build.props; body omits new row and the production catch change. Clears when all four are fixed and re-reviewed",
+      "overrides": [],
+      "updatedAt": "2026-12-01T08:13:59.814Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr159-pat-split",
+      "paths": [
+        "tests/Scripts.Tests.Unit/Ci/EnvironmentSecretsTests.cs",
+        ".github/workflows/pr-automerge.yml",
+        ".github/scripts/tests/pr-automerge.test.mjs",
+        "tests/Workflows.Tests/PrAutomergeJobsTests.cs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "river",
+      "reason": "b7da46a: ExcludesPullRequestTarget counts parens inside quoted strings, so a job running on pull_request_target can pass EnvironmentSecretsTests. Clears when quoted strings are blanked before counting, with an InlineData row, and re-reviewed",
+      "overrides": [],
+      "updatedAt": "2026-12-01T09:26:41.554Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr159-job-identity",
+      "paths": [
+        ".github/scripts/tests/pr-automerge.test.mjs",
+        "tests/Workflows.Tests/PrAutomergeJobsTests.cs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "685bece: a mutant gating leftForPat on GITHUB_JOB survives every suite; AF#226 note omits 36c53ec's tests. Clears when the harness sets per-job identity (or allowlists env/context reads), the mutant dies, and an addendum is posted",
+      "overrides": [],
+      "updatedAt": "2026-12-01T09:42:19.445Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr143-sandbox-mount",
+      "paths": [
+        ".github/workflows/ci.yml",
+        "tests/**/CodeMetrics*"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "river",
+      "reason": "ed23993: container mounts the workspace read-write with .git as the runner uid; a planted core.fsmonitor fires in checkout's post step with ACTIONS_RUNTIME_TOKEN. Clears when .git is not writable from the container, pinned by a test, and re-reviewed",
+      "overrides": [],
+      "updatedAt": "2026-12-01T14:32:58.758Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr168-stalled-automerge",
+      "paths": [
+        ".github/workflows/pr-automerge.yml",
+        ".github/scripts/tests/pr-automerge.test.mjs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "Surviving mutant: StatusContext branch of autoMergeStalledFor unpinned; add a test where an old status lets a stalled PR merge (fix list /tmp/lr168/fix-r1.md)",
+      "overrides": [],
+      "updatedAt": "2026-12-01T15:32:20.359Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr172-config-pins-copy",
+      "paths": [
+        ".github/ci/check-blog-posts.sh",
+        ".github/ci/tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "cp runs before #93's -r guard, so an unreadable post gets two ::error:: lines; #93's test must catch it (fix list /tmp/lr172/fix-r1.md)",
+      "overrides": [],
+      "updatedAt": "2026-12-01T16:01:33.142Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr165-check-gh-repo",
+      "paths": [
+        ".github/scripts/check_gh_repo.cs",
+        "tests/Scripts.Tests.Unit/CheckGhRepo/**",
+        ".github/workflows/ci.yml"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "river",
+      "reason": "High H1: bare 'shfmt' resolves from cwd before PATH, so a PR's ./shfmt runs in gh-repo; resolve shfmt to an absolute path from PATH, add a planted-shfmt regression test, run the dll outside the checkout (/tmp/river-165/review.md)",
+      "overrides": [],
+      "updatedAt": "2026-12-01T16:07:35.762Z",
+      "successor": "mal"
+    },
+    {
+      "subject": "pr176-claude-only",
+      "paths": [
+        ".github/workflows/pr-automerge.yml",
+        ".github/workflows/claude-review.yml",
+        ".github/scripts/tests/pr-automerge.test.mjs",
+        "tests/Workflows.Tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "mal",
+      "reason": "Round 1 (d8efd5b): no concurrency group, so duplicate follow-up issues and replies; review:changes missed when an unreviewed head returns first, and person thread checked after BEHIND update at exhaustion; followUpIssue docstring and claude-review.yml header disagree with code. Clears when all three are fixed test-first and re-reviewed.",
+      "overrides": [],
+      "updatedAt": "2026-12-01T17:34:13.822Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr176-final-header",
+      "paths": [
+        ".github/workflows/pr-automerge.yml",
+        "tests/Workflows.Tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "Final (d544e2e): pr-automerge.yml header lines 98-103 contradict themselves ('no person took the label off' vs 'even if an earlier removal took it off'). Clears when reworded to 'even if this run took it off earlier' and pinned in ClaudeOnlyTests, then re-reviewed.",
+      "overrides": [],
+      "updatedAt": "2026-12-01T20:39:04.359Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr176-final-automerge",
+      "paths": [
+        ".github/workflows/pr-automerge.yml",
+        ".github/scripts/tests/pr-automerge.test.mjs",
+        "tests/Workflows.Tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "Final amended (d544e2e): a person-armed non-bot PR merges via native auto-merge with no Claude review of its head. Clears when pr-automerge triggers on auto_merge_enabled and disarms (disablePullRequestAutoMerge, GITHUB_TOKEN) while no Claude review covers the head, in the event, stalled and sweep paths, test-first, then re-reviewed.",
+      "overrides": [],
+      "updatedAt": "2026-12-01T20:39:04.533Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr176-disarm-perms",
+      "paths": [
+        ".github/workflows/pr-automerge.yml",
+        ".github/scripts/tests/pr-automerge.test.mjs",
+        "tests/Workflows.Tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "Re-review (304e2b2): disablePullRequestAutoMerge runs in judge-pr-event with contents: read; it needs contents: write + pull-requests: write. Clears when a third no-PAT job on auto_merge_enabled with exactly those permissions runs only the disarm, with a test pinning its permissions, then re-reviewed by Mal and River.",
+      "overrides": [],
+      "updatedAt": "2026-12-01T20:39:04.704Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr176-sync-race",
+      "paths": [
+        ".github/workflows/pr-automerge.yml",
+        ".github/scripts/tests/pr-automerge.test.mjs",
+        "tests/Workflows.Tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "mal",
+      "reason": "Final (8291ed7): a push to an armed PR can merge via native auto-merge before merge-when-ready disarms. Clears when disarm-auto-merge also runs on synchronize, judge-pr-event's refused turn-off and warn path are removed, with tests, then re-reviewed.",
+      "overrides": [],
+      "updatedAt": "2026-12-01T21:02:46.913Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr176-ai-r1",
+      "paths": [
+        ".github/workflows/pr-automerge.yml",
+        ".github/scripts/tests/pr-automerge.test.mjs",
+        "tests/Workflows.Tests/**",
+        "docs/migration/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "f738611: Claude's off-diff findings 3 and 4 unaddressed (PAT's own review:claude add restarts an exhausted loop; setFailed on a harmless refused turn-off leaves a red check). Clears when both are fixed test-first, advisories answered (ClaudeOnlyTests Skip(1), pytest-map tsv), then re-reviewed.",
+      "overrides": [],
+      "updatedAt": "2026-12-01T21:51:02.653Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr184-quote",
+      "paths": [
+        "docs/adr/**",
+        "tests/Architecture.Tests/AdrLinkTests.cs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "mal"
+      ],
+      "reviewer": "simon",
+      "reason": "ADR 0017:23-24 misquotes ADR 0016 ('once' vs 'until the port lands'). Clears when the quote matches its source (or is paraphrased without quotation marks) and is re-reviewed.",
+      "overrides": [],
+      "updatedAt": "2026-12-01T22:58:19.946Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr184-pr142-claim",
+      "paths": [
+        "docs/adr/0017-*.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "mal"
+      ],
+      "reviewer": "kaylee",
+      "reason": "ADR 0017:13-14 misstates why #142's final review rejected (also River's stale-comment gap; the note named a wrong test, not only a miscount). Clears when the sentence is true or the example dropped, and re-reviewed.",
+      "overrides": [],
+      "updatedAt": "2026-12-01T23:08:13.323Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr188-blank-lines",
+      "paths": [
+        ".github/scripts/ReleasePost.cs",
+        "tests/Scripts.Tests.Unit/ReleasePost/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "Leading NBSP or form-feed line counts as blank, so a following 4-space-indented line wrongly becomes code. Clears when only spaces and tabs count as blank, with a failing-first test.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T00:05:14.268Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr186-labels",
+      "paths": [
+        "docs/agents/**",
+        "CLAUDE.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "mal"
+      ],
+      "reviewer": "kaylee",
+      "reason": "Skills apply 4 triage + 5 wayfinder: labels the repo lacks; nothing creates them, so /triage, /to-spec, /to-tickets, /wayfinder fail on first use. Clears when the labels exist or the docs create them first.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T00:11:04.324Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr188-body",
+      "paths": [
+        "PR-188-body"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "simon",
+      "reason": "PR body's Testing section says 620 parity tests; it is 646 at fa99770 after the main merge. Clears when the body states the current counts.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T00:26:28.777Z",
+      "successor": "mal"
+    },
+    {
+      "subject": "pr188-indent",
+      "paths": [
+        ".github/scripts/ReleasePost.cs",
+        "tests/Scripts.Tests.Unit/ReleasePost/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "simon",
+      "reason": "A first line indented 1-3 spaces keeps its indent (\"   # H\" renders \"   ### H\", MD023); main stripped it. Clears when 1-3 leading spaces on the first line are stripped as on main, 4+/tab kept as code, with failing-first tests.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T00:26:28.946Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr191-body",
+      "paths": [
+        "PR-191-body"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "kaylee",
+      "reason": "PR body says the grep matches only MergeCheckTests.ClaudeOnly.cs:189,191 outside blogs and .claude; it also matches the plan, ADR 0016 and config-pins (all allowed by #2). Clears when the body states the matches accurately.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T00:37:12.580Z",
+      "successor": "mal"
+    },
+    {
+      "subject": "pr188-firstline",
+      "paths": [
+        ".github/scripts/ReleasePost.cs",
+        "tests/Scripts.Tests.Unit/ReleasePost/**"
+      ],
+      "state": "author-locked",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "river",
+      "reason": "Trimming the first line's 1-3 spaces mis-renders an indented fence opener's content and a list item's continuation (main does the same). River's fix: trim only an ATX heading; tests for both cases. Clears on that fix or an owner override.",
+      "overrides": [
+        {
+          "author": "wash",
+          "by": "user",
+          "reason": "Owner answered Q26-188 a on 2026-12-02: merge #188 as is; River's two first-line cases match main's output and go to the release-post wayfinder map.",
+          "at": "2026-12-02T00:43:03.030Z"
+        }
+      ],
+      "updatedAt": "2026-12-02T00:43:03.030Z"
+    },
+    {
+      "subject": "pr192-failclosed",
+      "paths": [
+        ".github/ci/check-pr-size.sh",
+        ".github/workflows/pr-size.yml",
+        "tests/Workflows.Tests/PrSizeTests.cs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "When the base's diff step fails, writes no INDEX, or writes one the script can't parse, the check can pass as 0 pieces; no test pins the exit 2. Clears when each fails closed, pinned by tests that kill the 0-pieces mutant.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T01:18:17.356Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr192-shellflags",
+      "paths": [
+        ".github/ci/check-pr-size.sh",
+        "tests/Workflows.Tests/PrSizeTests.cs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "simon",
+      "reason": "No test pins -e or pipefail on the diff-step run (mutants survive); comment misstates the runner shell; reads-N line unpinned; Review rounds rows still pending. Clears when each is pinned/fixed per /tmp/lr192/r2.md.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T01:36:13.473Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr192-body-final",
+      "paths": [
+        "PR #192 body"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "mal",
+      "reason": "Body: Simon r2 row still pending; required-check text stale vs decision 48364176. Clears when both fixed and final rows added.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T01:38:17.519Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr192-ghrepo",
+      "paths": [
+        ".github/ci/check-pr-size.sh",
+        ".github/workflows/pr-size.yml"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "check-pr-size.sh:181 gh api lacks GH_REPO; the 'GitHub commands told their repository' check fails. Clears when fixed and CI green.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T02:17:58.248Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr192-claude",
+      "paths": [
+        ".github/workflows/pr-size.yml",
+        ".github/ci/check-pr-size.sh",
+        "tests/Workflows.Tests/PrSizeTests.cs",
+        "docs/PROCESS.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "mal",
+      "reason": "Claude: size:exception trusted from the label alone; INDEX held section untested. Clears when both are fixed and pinned, threads replied and resolved.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T02:18:03.671Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr195-nodemin",
+      "paths": [
+        "scripts/lint-edited-file.sh",
+        "scripts/tests/lint-edited-file.test.sh",
+        ".github/hooks/tests/pre-push.test.sh"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "Stated node minimum 12 is wrong (require('node:fs') needs 14.18/16); BSD script branch untested and undocumented. Clears per /tmp/lr195/r1.md.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T02:22:38.507Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr195-body",
+      "paths": [
+        "PR #195 body"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "simon",
+      "reason": "Review rounds table: Mal re-review still pending; River approval not recorded.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T02:28:43.958Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr195-body-final",
+      "paths": [
+        "PR #195 body"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "mal",
+      "reason": "Review rounds: Simon r2 row still pending; no final-review rows.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T02:30:37.326Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr195-tmpdir-quote",
+      "paths": [
+        ".github/hooks/tests/pre-push.test.sh"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "simon",
+      "reason": "pre-push.test.sh:431 BSD stub paths not single-quote escaped; a TMPDIR with an apostrophe breaks both BSD cases.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T02:51:43.035Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr198-hashed-fixtures",
+      "paths": [
+        "tests/Workflows.Tests/Support/StepRecordings.cs",
+        "tests/Workflows.Tests/Support/StepRecordingsTests.cs",
+        "tests/Workflows.Tests/ClaudeReview/Recorded/notes.jsonl"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "mal",
+      "reason": "Hashed fixture parts fail with only two hashes; a mismatch is unreadable and the expected output can't be reviewed. Clears per /tmp/lr198/r1.md option 1 or 2.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T03:45:37.954Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr196-body-setting-sources",
+      "paths": [
+        "PR-body"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "river",
+      "reason": "Body says --setting-sources \"\"; code uses user in a fresh HOME. Clears when the body names the real control per /tmp/lr196/river.md.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T03:50:11.283Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr196-graceful-tests",
+      "paths": [
+        ".github/workflows/release.yml",
+        ".github/workflows/backfill-blog-posts.yml",
+        "tests/Workflows.Tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "mal",
+      "reason": "Mutants W6 (backfill if: without !cancelled()) and W1 (claude step without || status=$?) survive; clears when tests per /tmp/lr196/r1.md kill both.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T03:50:24.089Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr198-surrogate-gap",
+      "paths": [
+        "tests/Workflows.Tests/ClaudeReview/**",
+        "PR-body"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "mal",
+      "reason": "Notes lone-surrogate failure (exit 1, empty stdout, no file) is unpinned; body says warn 51 runs, it is 52. Clears per /tmp/lr198/surrogate-rerev.md.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T04:43:53.542Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr202-review-rounds",
+      "paths": [
+        ".github/ci/check-pr-description.sh",
+        ".github/ci/tests/check-pr-description.test.sh",
+        "docs/PROCESS.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "river",
+      "reason": "Fence toggle at check-pr-description.sh:111 ignores fence character and length, so a nested fence lets a malformed record pass and a ~~~ line wrongly closes a backtick fence; track opener char and run length, pin both cases, per /tmp/lr202/final.md",
+      "overrides": [],
+      "updatedAt": "2026-12-02T06:38:28.124Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr203-part-b",
+      "paths": [
+        ".github/scripts/claude_review_steps.cs",
+        "tests/Workflows.Tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon",
+        "mal"
+      ],
+      "reviewer": "wash",
+      "reason": "U+2028/U+2029 unpinned in IsPrintable (LineSeparator/ParagraphSeparator mutants survive): add both to the recorded non-printable path run, per /tmp/lr203/r2-rerev.md",
+      "overrides": [],
+      "updatedAt": "2026-12-02T06:51:29.574Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr206-forbidden-term",
+      "paths": [
+        ".github/scripts/ReleasePost.cs",
+        "tests/Scripts.Tests.Unit/ReleasePost/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "river",
+      "reason": "Two surviving mutants: ReleasePost.cs:632 FAIL-line guard and :732 symlink-delete guard; per /tmp/lr206/final.md",
+      "overrides": [],
+      "updatedAt": "2026-12-02T07:52:26.081Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr210-7c1",
+      "paths": [
+        "tests/**",
+        ".github/workflows/claude-review.yml"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "wash",
+      "reason": "Surviving mutants at claude-review.yml:1210 (subfolder-symlink realpath check) and :1046 (p != path); body line refs wrong; per /tmp/lr210/r1.md",
+      "overrides": [],
+      "updatedAt": "2026-12-02T10:35:19.345Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr208-team-state",
+      "paths": [
+        ".gitignore",
+        ".github/ci/tests/config-pins.test.sh",
+        ".squad/**",
+        ".github/agents/squad.agent.md"
+      ],
+      "state": "revision-assigned",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "wash",
+      "reason": "Pin for .squad/backend/ missing (mutant survives); PR size 48 pieces over cap 32; body's /home path privacy claim wrong; per /tmp/lr208/r1.md",
+      "overrides": [],
+      "updatedAt": "2026-12-02T14:47:52.643Z",
+      "successor": "river"
+    }
+  ]
+}

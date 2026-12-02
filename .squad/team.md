@@ -17,6 +17,7 @@
 | Wash | Blazor Frontend Engineer | `.squad/agents/wash/charter.md` | ✅ Active |
 | Zoe | DevOps Engineer | `.squad/agents/zoe/charter.md` | ✅ Active |
 | Simon | Test Engineer | `.squad/agents/simon/charter.md` | ✅ Active |
+| River | Security Engineer | `.squad/agents/river/charter.md` | ✅ Active |
 
 ## Built-in Support Agents
 

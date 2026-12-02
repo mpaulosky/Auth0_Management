@@ -13,7 +13,8 @@ How to decide who handles what.
 | Blazor UI, components, pages, styling | Wash | User list/detail pages, role assignment UI, forms & validation |
 | CI/CD, GitHub Actions, build config, containers, releases | Zoe | Workflows, Directory.Build.props, CPM, Dockerfile, deployment |
 | Tests (unit, integration, bUnit, E2E), coverage, test review | Simon | xUnit v3 tests, Auth0 API fakes, bUnit component tests |
-| Security-sensitive changes (auth, scopes, secrets) | Kaylee (implement) + Mal (review) | Management API scopes, client credentials, RBAC |
+| Security-sensitive changes (auth, scopes, secrets, workflow permissions, PR-content handling) | Kaylee or Zoe (implement) + River (security review) + Mal (code review) | Management API scopes, client credentials, RBAC, `pull_request_target`, token use |
+| Security audits (local and origin), security CI scope, security alert triage | River | "River, audit", Dependabot / code-scanning alerts, zizmor findings, secret-scanning and branch-protection status |
 | Responsible-AI / ship review | Rai | Pre-ship review of user-facing artifacts |
 | Claim/package/API verification | Fact Checker | Verify Auth0 SDK APIs, endpoint behavior |
 
@@ -41,12 +42,40 @@ How to decide who handles what.
 6. **Anticipate downstream work.** If a feature is being built, spawn the tester to write test cases from requirements simultaneously.
 7. **Issue-labeled work** — when a `squad:{member}` label is applied to an issue, route to that member. The Lead handles all `squad` (base label) triage.
 
+## Review Economy (owner decision 6d525bfe, 2026-11-30)
+
+1. **Models.**
+   - Scribe and Fact Checker run on Sonnet, set in `config.json`.
+   - The coordinator passes Sonnet for round-2 local reviews and any triage, and Haiku for status lookups.
+   - Authors, round-1 local reviews and final reviews stay on Opus.
+2. **No separate triage.** The local reviewer probes each finding and writes the fix list itself, which goes straight to the author. Mal rules
+   only on disputed findings and on scope or owner calls.
+3. **River's final review only when security is in scope:** secrets, workflows or their permissions, auth or scopes, PR-content handling, the
+   config-pins checks and their callers. Otherwise Mal's final review is the only one.
+4. **Sampled evidence.** Reviewers re-run two or three of the author's mutants or tests, not the whole table.
+5. **Short reports.** About 150 words, with the detail in a file under `/tmp`.
+6. **At most 3 open PRs.** No new issue starts while 3 or more PRs are open. Keep PRs small.
+
 ## Work Type → Agent
 
-| Work Type | Primary | Secondary |
-|-----------|---------|----------|
-| Lead / Architect | Mal | — |
-| .NET Backend Engineer | Kaylee | — |
-| Blazor Frontend Engineer | Wash | — |
-| DevOps Engineer | Zoe | — |
-| Test Engineer | Simon | — |
+| Work Type | Primary | 1st backup | 2nd backup |
+|-----------|---------|------------|------------|
+| Lead / Architect | Mal | — (River gives Mal's final reviews when he's an author) | — |
+| .NET Backend Engineer | Kaylee | Simon | Zoe |
+| Blazor Frontend Engineer | Wash | Kaylee | Simon |
+| DevOps Engineer | Zoe | Kaylee | River |
+| Test Engineer | Simon | Kaylee | Wash |
+| Security Engineer | River | Zoe | Mal |
+
+## Backup successors (owner decision Q35 a, 2026-12-02)
+
+When a reviewer rejects work, the coordinator gives the revision to the locked-out author's 1st backup from the table above, then
+the 2nd backup.
+
+1. **Skip down the list.** A backup is skipped when they are locked out of that subject, are the rejecting reviewer, or are already
+   authoring in another lane. When both backups are skipped, the coordinator picks another member and says why in the spawn
+   acknowledgment.
+2. **Keep reviewers free.** A member who becomes an author on a PR doesn't review its later rounds. Pick backups so that a reviewer
+   for the next round, and a final reviewer, remain. When Mal is an author, River gives the final review.
+3. The authors locked out before a lockout record was cleared stay locked out of that subject, even if `squad lockout` lists them as
+   eligible again.

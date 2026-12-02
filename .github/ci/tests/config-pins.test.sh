@@ -249,8 +249,28 @@ fi
 
 [[ "$(tr -d '[:space:]' < "$ROOT/.github/ci/coverage-threshold")" == 95 ]]
 result "D6: .github/ci/coverage-threshold is 95" $?
-has .gitignore .squad/orchestration-log/ .squad/log/ .squad/decisions/inbox/ .squad/sessions/ .squad-workstream "*.local-backup"
+has .gitignore .squad/orchestration-log/ .squad/log/ .squad/decisions/inbox/ .squad/sessions/ .squad/.scratch/ .squad/.cache/ \
+  .squad/backend/ .squad-workstream "*.local-backup"
 result "D11: .gitignore keeps the Squad runtime block" $?
+# The lines alone don't prove the paths are ignored: a later !rule would undo one. --no-index asks .gitignore, not the index.
+for path in .squad/orchestration-log/a.md .squad/log/a.md .squad/decisions/inbox/a.md .squad/sessions/a.json \
+  .squad/.scratch/a .squad/.cache/a .squad/backend/state.json .squad/backend/locks/a.lock .squad-workstream x.local-backup; do
+  git -C "$ROOT" check-ignore -q --no-index -- "$path"
+  result "D11: .gitignore ignores $path" $?
+done
+# Q37 a commits the team state Squad writes on this machine, and Q38 a writes its home paths as ~/: a /home/<name>/ path
+# names the machine's user. So no tracked file, .squad/ and .claude/ included, names one but CI's runner or a placeholder.
+home_path_files() {
+  local hits
+  hits="$(git -C "$ROOT" grep -lIP -- '/home/(?!(?:runner|user|username|u)(?![\w.-]))[\w.-]' -- .)" \
+    || grep_failed $? -lIP "a /home/<name> path" || return
+  [[ -z "$hits" ]] || {
+    echo "     matched in: ${hits//$'\n'/ }"
+    return 1
+  }
+}
+home_path_files
+result "Q38: no tracked file names a /home/ path but /home/runner or a placeholder" $?
 has .markdownlint-cli2.jsonc '    ".squad/**",' '    ".github/skills/**",' '    ".github/agents/**",' '    ".claude/agents/**",'
 result "D11: markdownlint ignores the files Squad writes" $?
 has .markdownlint-cli2.jsonc '    "CLAUDE.md",'
