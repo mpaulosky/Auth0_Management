@@ -153,6 +153,88 @@ public sealed partial class ReleasePostTests
 	public void NestHeadings_HeadingSpacing_IsOneSpaceAndNoClosingHashes(string text, string expected) =>
 			Assert.Equal(expected, ReleasePost.NestHeadings(text));
 
+	// The post's ## PR description section: the text between its heading and ## Commits.
+	static string DescriptionSection(string post) =>
+			post[(post.IndexOf("## PR description\n\n", StringComparison.Ordinal) + "## PR description\n\n".Length)..post.IndexOf("## Commits", StringComparison.Ordinal)];
+
+	[Theory]
+	// Issue #69: a description that opens with indented code keeps its first line's indentation, so the line stays code, as GitHub renders
+	// it. Only whole blank lines go from the start.
+	[InlineData("\tvar x = 1;\n\tvar y = 2;")]
+	[InlineData("    var x = 1;\n    var y = 2;")]
+	[InlineData("\n \n\tvar x = 1;\n\tvar y = 2;\n\n")]
+	[InlineData("\r\n\t\r\n    var x = 1;\r\n    var y = 2;\r\n")]
+	public void RenderPost_DescriptionOpeningWithIndentedCode_KeepsTheFirstLineAsCode(string body)
+	{
+		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = body }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
+		Assert.Equal("```text\nvar x = 1;\nvar y = 2;\n```\n\n", DescriptionSection(post));
+	}
+
+	[Theory]
+	// CommonMark counts a line blank only when it holds nothing but spaces and tabs. A first line of NBSP, \f, \v, U+0085, U+2028 or \x1c
+	// isn't blank, so it opens a paragraph and the indented line after it continues that paragraph: indented code can't interrupt one.
+	[InlineData("\u00a0\n    code", "\u00a0\n    code\n\n")]
+	[InlineData("\f\n    code", "\f\n    code\n\n")]
+	[InlineData("\v\n    code", "\v\n    code\n\n")]
+	[InlineData("\u0085\n    code", "\u0085\n    code\n\n")]
+	[InlineData("\u2028\n    code", "\u2028\n    code\n\n")]
+	[InlineData("\x1c\n    code", "\x1c\n    code\n\n")]
+	// The line's trailing spaces are cut to two, a hard break, as TidyLines cuts them anywhere (MD009): the line is still a paragraph.
+	[InlineData("\u00a0   \n    code", "\u00a0  \n    code\n\n")]
+	public void RenderPost_DescriptionOpeningWithAWhitespaceLineThatIsNotBlank_KeepsTheIndentedLineInAParagraph(string body, string expected)
+	{
+		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = body }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
+		Assert.Equal(expected, DescriptionSection(post));
+	}
+
+	[Theory]
+	// The first kept line loses up to 3 leading spaces when it isn't indented code, as main's strip did: 1-3 spaces don't make code, and
+	// a heading they're left on fails MD023.
+	[InlineData(" a", "a\n\n")]
+	[InlineData("   # H", "### H\n\n")]
+	[InlineData("\n \n   # H", "### H\n\n")]
+	[InlineData("  - item", "- item\n\n")]
+	// Code is 4 or more columns of indentation, a tab reaching the next multiple-of-4 tab stop, and keeps its line whole.
+	[InlineData("    code", "```text\ncode\n```\n\n")]
+	[InlineData("\tcode", "```text\ncode\n```\n\n")]
+	[InlineData(" \tcode", "```text\ncode\n```\n\n")]
+	[InlineData("  \tcode", "```text\ncode\n```\n\n")]
+	[InlineData("   \tcode", "```text\ncode\n```\n\n")]
+	public void RenderPost_DescriptionFirstLineIndentation_IsDroppedUnlessItIsCode(string body, string expected)
+	{
+		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = body }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
+		Assert.Equal(expected, DescriptionSection(post));
+	}
+
+	[Theory]
+	// The end is stripped as before: the last line's trailing whitespace goes, along with the blank lines after it.
+	[InlineData("Some text.  ", "Some text.\n\n")]
+	[InlineData("Some text. \n\t\n ", "Some text.\n\n")]
+	[InlineData("\tcode  \n\n", "```text\ncode\n```\n\n")]
+	public void RenderPost_DescriptionEndingInWhitespace_DropsIt(string body, string expected)
+	{
+		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = body }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
+		Assert.Equal(expected, DescriptionSection(post));
+	}
+
+	[Fact]
+	public void RenderPost_IndentedCodeWithATabAndALineStartHash_IsLeftAsWritten()
+	{
+		// TidyLines runs after SanitizeMarkdown has fenced the code, so it leaves the tab and the "#" as written: run before, it would
+		// write "&#9;" and "\#" into the code.
+		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = "Run this:\n\n\t#x\ty\n\tz" }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
+		Assert.Equal("Run this:\n\n```text\n#x\ty\nz\n```\n\n", DescriptionSection(post));
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData(" \n\t\r\n")]
+	public void RenderPost_BlankDescription_SaysNoneWasProvided(string body)
+	{
+		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = body }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
+		Assert.Equal("No PR description was provided.\n\n", DescriptionSection(post));
+	}
+
 	[Fact]
 	public void RenderPost_CodeSpanWithATab_WritesItAsCodeHtml()
 	{
