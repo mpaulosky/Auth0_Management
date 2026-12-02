@@ -1,8 +1,8 @@
 {
   "schema": "squad-agent-provenance/v1",
   "schema_version": 1,
-  "revision": 6,
-  "generated_at": "2026-11-28T23:23:56.472Z",
+  "revision": 7,
+  "generated_at": "2026-11-29T14:46:08.196Z",
   "agents": {
     "mal": {
       "display_name": "Mal",
@@ -48,7 +48,16 @@
       "status": "active",
       "created_at": "2026-11-28T23:23:56.472Z",
       "updated_at": "2026-11-28T23:23:56.472Z"
+    },
+    "river": {
+      "display_name": "River",
+      "persistent_name": "River",
+      "role": "Security Engineer",
+      "universe": "cli-cast",
+      "status": "active",
+      "created_at": "2026-11-29T14:46:08.196Z",
+      "updated_at": "2026-11-29T14:46:08.196Z"
     }
   },
-  "transaction_id": "6a26106b-0f67-46a6-bd92-8e9b8973433c"
+  "transaction_id": "4b0c6905-a457-4bc9-b3a2-745d9a0cdf33"
 }
