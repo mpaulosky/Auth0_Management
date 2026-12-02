@@ -112,19 +112,22 @@ public sealed partial class ReleasePostTests
 		Assert.DoesNotContain("email address", output);
 	}
 
+	// The PR description check fails an address while the PR is open. One that got past it (a PR merged before the check, or before the
+	// pin) is a term the pins forbid like any other: its line goes from the post (#204), and the summary's address is redacted as before.
 	[Fact]
-	public void Run_DescriptionHoldsAnAddress_LeavesItForThePrDescriptionCheck()
+	public void Run_DescriptionHoldsAnAddress_RemovesItsLine()
 	{
 		MakeRepo(tmp);
 		CopyEmailPin(tmp);
 		FakeGitHub gh = new();
-		gh.Pulls[42]["body"] = $"Ask {Outside} for access.";
+		gh.Pulls[42]["body"] = $"Ask {Outside} for access.\n\nKeep this.";
 
 		Run(tmp, gh: gh, summary: ($"Ask {Outside}."));
 		var post = PostText(tmp);
 
-		Assert.Contains($"Ask {Outside} for access.", post);
-		Assert.DoesNotContain(Outside, SummarySection(post));
+		Assert.DoesNotContain(Outside, post);
+		Assert.Contains($"## PR description\n\n{ReleasePost.RemovedLine}\n\nKeep this.\n", post);
+		Assert.Contains("[email address removed]", SummarySection(post));
 	}
 
 	[Fact]

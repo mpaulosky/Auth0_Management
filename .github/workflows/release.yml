@@ -596,32 +596,42 @@ jobs:
             echo "PR #${n}: claude exited ${status}."
           done
 
-      # No secret. Each stream is untrusted: the job fails, keeping no
-      # summary, on a stream jq can't read, on any tool, MCP server or hook
-      # event, a permission denial or more than one turn.
-      # An empty stream, an error result, an empty one or a failed call drops
-      # only that PR's summary. A good result's text goes from jq straight to
-      # <n>.md, and the log names only the PR and the summary's size.
+      # No secret. Each stream is untrusted, and jq reads it line by line: the
+      # job fails, keeping no summary, on any sign of a tool on a line it can
+      # read (a tool, MCP server or hook event, a tool use, a permission
+      # denial, more than one init event or turn), or a good result with no
+      # init event. Every other way a call ends drops only that PR's summary
+      # (#200): no events, a line jq can't read (a call cut off mid-line by
+      # its timeout or kill), no result, an error result (zero turns too), a
+      # result that isn't one turn, an empty one or a non-zero exit. A good
+      # result's text goes from jq straight to <n>.md, and the log names only
+      # the PR and the summary's size.
       - name: Check the events and keep the summaries
         id: check
         if: steps.prompts.outcome == 'success'
         env:
           CHECK: |
-            if length == 0 then "skip:no events"
-            elif any(.[]; type != "object") then "fail:an event that isn't an object"
-            elif ([.[] | select(.type == "system" and .subtype == "init")] | length) != 1 then "fail:not one init event"
-            elif any(.[]; .type == "system" and .subtype == "init" and (.tools != [] or .mcp_servers != [])) then "fail:a tool or MCP server loaded"
-            elif any(.[]; ((.type // "") | tostring | test("hook")) or ((.subtype // "") | tostring | test("hook"))) then "fail:a hook event"
-            elif any(.[]; .type == "assistant" and ((.message.content | type) != "array"
-              or any(.message.content[]; type != "object" or ((.type // "") | tostring | test("tool"))))) then "fail:a tool use"
-            else ([.[] | select(.type == "result")] | last) as $r
-              | if $r == null then "skip:no result"
-                elif ($r.permission_denials // []) != [] then "fail:a permission denial"
-                elif $r.num_turns != 1 then "fail:not one turn"
-                elif $r.is_error != false or $r.subtype != "success" then "skip:an error result"
-                elif ($r.result | type) != "string" or ($r.result | test("\\S") | not) then "skip:an empty result"
-                else "ok" end
-            end
+            [split("\n")[] | select(test("\\S")) | try {event: fromjson} catch {bad: true}] as $lines
+            | [$lines[] | select(has("event")) | .event] as $events
+            | if $lines == [] then "skip:no events"
+              elif any($events[]; type != "object") then "fail:an event that isn't an object"
+              else ([$events[] | select(.type == "system" and .subtype == "init")] | length) as $inits
+                | ([$events[] | select(.type == "result")] | last) as $r
+                | if $inits > 1 then "fail:more than one init event"
+                  elif any($events[]; .type == "system" and .subtype == "init" and (.tools != [] or .mcp_servers != [])) then "fail:a tool or MCP server loaded"
+                  elif any($events[]; ((.type // "") | tostring | test("hook")) or ((.subtype // "") | tostring | test("hook"))) then "fail:a hook event"
+                  elif any($events[]; .type == "assistant" and ((.message.content | type) != "array"
+                    or any(.message.content[]; type != "object" or ((.type // "") | tostring | test("tool"))))) then "fail:a tool use"
+                  elif ($r.permission_denials // []) != [] then "fail:a permission denial"
+                  elif $r.num_turns > 1 then "fail:more than one turn"
+                  elif any($lines[]; has("bad")) then "skip:a line jq can't read"
+                  elif $r == null then "skip:no result"
+                  elif $r.is_error != false or $r.subtype != "success" then "skip:an error result"
+                  elif $inits == 0 then "fail:a good result with no init event"
+                  elif $r.num_turns != 1 then "skip:a result that isn't one turn"
+                  elif ($r.result | type) != "string" or ($r.result | test("\\S") | not) then "skip:an empty result"
+                  else "ok" end
+              end
         run: |
           events="$RUNNER_TEMP/events"
           summaries="$RUNNER_TEMP/summaries"
@@ -638,7 +648,7 @@ jobs:
             fi
             status="$(cat "$status_file")"
             [[ "$status" =~ ^[0-9]+$ ]] || status=1
-            verdict="$(jq -s -r "$CHECK" "$events/$n.jsonl" 2> /dev/null)" || verdict="fail:a stream jq can't read"
+            verdict="$(jq -R -s -r "$CHECK" "$events/$n.jsonl" 2> /dev/null)" || verdict="fail:jq couldn't check the stream"
             case "$verdict" in
               ok)
                 if [ "$status" -ne 0 ]; then
