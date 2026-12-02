@@ -58,12 +58,16 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
-  # Whether the PR changes anything the build or tests depend on. A PR that
-  # changes only Markdown and files under docs/ (such as a release blog PR),
-  # or a Dependabot GitHub Actions bump, skips the build, the test matrix and
-  # coverage. Everything else counts as
-  # code, including workflows and scripts, so an unexpected path runs the full
-  # suite. Pushes and manual runs always run it.
+  # Whether the PR changes anything the build or tests depend on. A docs-only
+  # PR, one that changes only Markdown, files under docs/ (such as a release
+  # blog PR) and Squad's team state under .squad/ (#219), skips the build, the
+  # test matrix and coverage, and so does a Dependabot GitHub Actions bump.
+  # Everything else counts as code, including workflows and scripts, so an
+  # unexpected path runs the full suite. A rename counts under both its paths,
+  # so moving code into docs/ or .squad/ still builds. Pushes and manual runs
+  # always run it. Every job that doesn't need this one runs on every PR,
+  # docs-only or not: Hook tests runs the config pins, which check .squad/
+  # files too.
   changes:
     name: Detect Changes
     runs-on: ubuntu-latest
@@ -111,8 +115,9 @@ jobs:
           dotnet run --no-build --file .github/scripts/detect_changes.cs -- --base "$BASE_SHA" --output "$GITHUB_OUTPUT" \
             --author "$AUTHOR" --head-ref "$HEAD_REF"
 
-  # Mirrors Detect Changes' result as the docs-only label, so docs PRs are
-  # easy to filter. Nothing reads the label: the diff decides what runs, and
+  # Mirrors Detect Changes' result as the docs-only label, so docs PRs, and
+  # PRs that change only .squad/ with or without docs, are easy to filter.
+  # Nothing reads the label: the diff decides what runs, and
   # the label is reset on every push, so it can't be wrong for long. Dependabot
   # and fork PRs can get a read-only token, so they're skipped, Dependabot's by
   # actor and by author (they're never docs-only). Not a required check.

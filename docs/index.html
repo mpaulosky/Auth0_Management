@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.83">v0.0.83</a></td>
+                <td>2026-12-02</td>
+                <td>chore(ci): Skip the build and tests on a PR that changes only docs or .squad/</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-228-chore-ci-skip-the-build-and-tests-on-a-pr-that-changes-only-docs-or-squad.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.82">v0.0.82</a></td>
                 <td>2026-12-02</td>
                 <td>fix(ci): Encode Q38 home paths in a release post&#x27;s code spans</td>
@@ -282,12 +288,6 @@
                 <td>chore(ci): Port claude-review.yml&#x27;s resolved-threads and merge-from-main steps to the base-built C# script (#7 part B)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-203-chore-ci-port-claude-review-yml-s-resolved-threads-and-merge-from-main-steps-to-the-base-built-c-script-7-part-b.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.73">v0.0.73</a></td>
-                <td>2026-12-02</td>
-                <td>chore(ci): Remove the Copilot review instruction-sync tooling (#197)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-205-chore-ci-remove-the-copilot-review-instruction-sync-tooling-197.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.83</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-228-chore-ci-skip-the-build-and-tests-on-a-pr-that-changes-only-docs-or-squad.md">chore(ci): Skip the build and tests on a PR that changes only docs or .squad/</a></h3>
+              <p class="post-excerpt">CI no longer spends time building and testing pull requests that only touch Squad&#x27;s team state. Previously, a PR changing nothing but .squad/*.json ran the full build, test matrix and coverage, even…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/228">PR #228</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.82</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-203-chore-ci-port-claude-review-yml-s-resolved-threads-and-merge-from-main-steps-to-the-base-built-c-script-7-part-b.md">chore(ci): Port claude-review.yml&#x27;s resolved-threads and merge-from-main steps to the base-built C# script (#7 part B)</a></h3>
               <p class="post-excerpt">This change moves two more steps of the Claude Review workflow, reading a PR&#x27;s resolved review threads and skipping a stale head or a clean merge of main, out of inline Python and into the project&#x27;s…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/203">PR #203</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.73</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-205-chore-ci-remove-the-copilot-review-instruction-sync-tooling-197.md">chore(ci): Remove the Copilot review instruction-sync tooling (#197)</a></h3>
-              <p class="post-excerpt">This release removes the tooling that kept .github/copilot-instructions.md in step with the code-review skill, since the project owner decided Copilot review isn&#x27;t used here and only Claude&#x27;s…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/205">PR #205</a></p>
             </article>
           </li>
         </ul>
