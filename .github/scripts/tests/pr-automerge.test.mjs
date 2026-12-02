@@ -43,12 +43,13 @@ const run = new AsyncFunction("github", "context", "core", "getOctokit", inlineS
 // (Q54 a, #217): a Final row whose Finding, Fix commit and Re-review are
 // finding, fix and reReview: a finding fixed and re-reviewed "Approved at
 // <sha>" unless a test says otherwise.
-function finalApproval(sha, { finding = "F2: a name misleads", fix = "2b3c4d5", reReview = `Approved at ${sha}` } = {}) {
+// reviewer: the Final row's (River, whose final review a workflow or CI change needs, decision Q80 b).
+function finalApproval(sha, { finding = "F2: a name misleads", fix = "2b3c4d5", reReview = `Approved at ${sha}`, reviewer = "River" } = {}) {
   return "## Why\n\nA fix.\n\n## Review rounds\n\n" +
     "| Round | Reviewer | Finding | Fix commit | Re-review |\n" +
     "| --- | --- | --- | --- | --- |\n" +
     `| 1 | Simon | F1: a test misses a case | 1a2b3c4 | Approved at ${sha} |\n` +
-    `| Final | River | ${finding} | ${fix} | ${reReview} |\n\n` +
+    `| Final | ${reviewer} | ${finding} | ${fix} | ${reReview} |\n\n` +
     "Closes #1\n";
 }
 
@@ -333,6 +334,10 @@ async function evaluate(pr, events = [], options = {}) {
     commits = graph(),
     onMain = ON_MAIN,
     prCommits = [],
+    // The PR's changed files as pulls.listFiles lists them (filename, status, patch, changes, previous_filename), and
+    // an error that read throws. Unset: graph()'s HEAD changes app, a text file.
+    prFiles = [{ filename: "app", status: "modified", changes: 2, patch: "@@ -1 +1 @@\n-app1\n+app2" }],
+    prFilesError,
     comments = [],
     updateError,
     pat = true,
@@ -430,6 +435,8 @@ async function evaluate(pr, events = [], options = {}) {
   // tokens getOctokit was given.
   const calls = [];
   const patTokens = [];
+  // The changed-files reads (pulls.listFiles).
+  const fileRequests = [];
   const clientCall = (client, call) => calls.push({ client, call });
   // A GITHUB_TOKEN method, and the name a paginate call reports it under.
   const methodNames = new Map();
@@ -518,6 +525,9 @@ async function evaluate(pr, events = [], options = {}) {
       }),
       listCommits: viaToken("pulls.listCommits", async () => {
         throw new Error("pulls.listCommits is only called through paginate");
+      }),
+      listFiles: viaToken("pulls.listFiles", async () => {
+        throw new Error("pulls.listFiles is only called through paginate");
       })
     },
     issues: {
@@ -639,10 +649,11 @@ async function evaluate(pr, events = [], options = {}) {
       getTree: viaToken("git.getTree", async ({ tree_sha: treeSha, recursive }) => {
         assert.equal(recursive, "true");
         const commit = commits[treeSha.slice("tree:".length)];
-        // A file is a blob sha, or { sha, mode } for another mode (an executable, a symlink).
+        // A file is a blob sha, or { sha, mode, size } for another mode (an executable, a symlink, a submodule's
+        // 160000) or size (12 unless given).
         const files = Object.entries(commit.files).map(([path, file]) => {
-          const { sha, mode = "100644" } = typeof file === "string" ? { sha: file } : file;
-          return { path, mode, type: "blob", sha };
+          const { sha, mode = "100644", size = 12 } = typeof file === "string" ? { sha: file } : file;
+          return { path, mode, type: mode === "160000" ? "commit" : "blob", sha, ...(mode === "160000" ? {} : { size }) };
         });
         // A directory entry, which the comparison has to leave out.
         return { data: { truncated: commit.truncated ?? false, tree: [{ path: "src", mode: "040000", type: "tree", sha: "t" }, ...files] } };
@@ -752,6 +763,14 @@ async function evaluate(pr, events = [], options = {}) {
           throw prCommits;
         }
         return prCommits;
+      }
+      if (method === rest.pulls.listFiles) {
+        assert.equal(params.pull_number, 7);
+        fileRequests.push(params);
+        if (prFilesError) {
+          throw prFilesError;
+        }
+        return prFiles;
       }
       if (method === rest.pulls.list) {
         listRequests.push(params);
@@ -947,7 +966,7 @@ async function evaluate(pr, events = [], options = {}) {
     globalThis.setTimeout = realSetTimeout;
   }
   return {
-    merges, updates, posted, logs, eventRequests, queries, patTokens, calls, graphqlRequests, rulesRequests, removedLabels,
+    merges, updates, posted, logs, eventRequests, queries, patTokens, calls, graphqlRequests, rulesRequests, removedLabels, fileRequests,
     addedLabels, listRequests, runRequests, headRunRequests, asked, requests, order, exhaustionPosts, deletedComments,
     permissionRequests, commentRequests, addedLabelAt, holdPosts, context, createdIssues, issueComments, mutations,
     changesLabelAdds, createdLabels, issueListRequests, closedIssues, duplicateComments, threadReads, disarmPosts
@@ -4189,6 +4208,7 @@ const TOKEN_CALLS = [
   "issues.listForRepo",
   "pulls.list",
   "pulls.listCommits",
+  "pulls.listFiles",
   "repos.getBranchRules",
   "repos.listPullRequestsAssociatedWithCommit",
   "repos.compareCommitsWithBasehead",
@@ -7178,4 +7198,205 @@ test("#217: the auto-merge notice names Copilot's review and the final approval,
   const quota = await evaluate(personArmed({ copilotReviews: { nodes: [copilotReview(HEAD, { body: COPILOT_QUOTA_NOTE })] } }), [], { prEvent: true, action: "synchronize" });
   assert.deepEqual(disarms(quota), [DISABLE_AUTO_MERGE], quota.logs.join("\n"));
   assert.ok((quota.disarmPosts[0]?.body ?? "").includes("Copilot hasn't reviewed it"), quota.logs.join("\n"));
+});
+
+// ── #223 (decision Q79 a): a Copilot-only PR with a file Claude's review would hold never auto-merges ──
+// Claude Review holds a PR for a person when it changes a file nobody's review reads: one Copilot code review
+// excludes, a binary, a submodule, a symlink or an LFS pointer (claude-review.yml, "Write the PR's diff"). Copilot's
+// review stands in for Claude's, so pr-automerge classifies the changed files itself, with the same classes, and a
+// PR only Copilot reviewed that has one waits for a person.
+
+const CLAUDE_REVIEW = new URL("../../workflows/claude-review.yml", import.meta.url);
+const LFS_POINTER = `version https://git-lfs.github.com/spec/v1\noid sha256:${"a".repeat(64)}\nsize 12`;
+// A patch that adds the given lines as a new file.
+const added = (...lines) => `@@ -0,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}`).join("\n")}`;
+// HEAD's tree with these files beside graph()'s app and lib; a file is a blob sha or { sha, mode, size }.
+const headWith = (files) => graph({ [HEAD]: { parents: [REV], files: { app: "app2", lib: "lib0", ...files } } });
+const HELD_WAIT = "so a person merges it";
+
+test("#223 (Q79 a): the held-file lists match Claude Review's, entry for entry", () => {
+  const python = readFileSync(CLAUDE_REVIEW, "utf8");
+  const script = inlineScript();
+  const pyList = (name) => {
+    const match = new RegExp(`^\\s*${name} = (?:frozenset\\()?\\(([^)]*)\\)`, "m").exec(python);
+    assert.ok(match, `${name} in claude-review.yml`);
+    return [...match[1].matchAll(/"([^"]*)"/g)].map((found) => found[1]);
+  };
+  const jsList = (name) => {
+    const match = new RegExp(`const ${name} = (?:new Set\\()?\\[([^\\]]*)\\]`).exec(script);
+    assert.ok(match, `${name} in pr-automerge.yml`);
+    return [...match[1].matchAll(/"([^"]*)"/g)].map((found) => found[1]);
+  };
+  for (const name of ["COPILOT_EXCLUDED_NAMES", "COPILOT_EXCLUDED_GLOBS", "COPILOT_INCLUDED_GLOBS", "DATA_GLOBS", "MEDIA"]) {
+    const expected = pyList(name);
+    assert.ok(expected.length > 0, name);
+    assert.deepEqual(jsList(name), expected, name);
+  }
+  // The pointer patterns: Python's raw strings (joined, without the closing \Z) as the script's String.raw sources.
+  for (const name of ["LFS_OID", "LFS_LINE", "LFS_VERSION"]) {
+    const match = new RegExp(`^\\s*${name} = re\\.compile\\(((?:\\s*r"[^"]*")+)`, "m").exec(python);
+    assert.ok(match, `${name} in claude-review.yml`);
+    const source = [...match[1].matchAll(/r"([^"]*)"/g)].map((found) => found[1]).join("").replace(/\\Z$/, "");
+    const js = new RegExp(`const ${name}_SOURCE = String\\.raw\`([^\`]*)\``).exec(script);
+    assert.ok(js, `${name}_SOURCE in pr-automerge.yml`);
+    assert.equal(js[1], source, name);
+  }
+});
+
+test("#223 (Q79 a): a Copilot-only PR waits for a person on each class Claude's review holds", async () => {
+  const lfs = "@@ -0,0 +1,3 @@\n" + LFS_POINTER.split("\n").map((line) => `+${line}`).join("\n");
+  const cases = {
+    "an excluded lockfile": { files: [{ filename: "package-lock.json", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }], tree: { "package-lock.json": "pl" }, reason: "excluded" },
+    "an excluded glob under dist": { files: [{ filename: "web/dist/app.js", status: "added", patch: added("x") }], tree: { "web/dist/app.js": "d" }, reason: "excluded" },
+    "a binary": { files: [{ filename: "tools/x.dll", status: "added" }], tree: { "tools/x.dll": { sha: "b", size: 4096 } }, reason: "binary" },
+    "a submodule": { files: [{ filename: "deps/lib", status: "added", patch: added("Subproject commit abc") }], tree: { "deps/lib": { sha: "s", mode: "160000" } }, reason: "submodule" },
+    "a symlink": { files: [{ filename: "run.sh", status: "added", patch: added("app") }], tree: { "run.sh": { sha: "l", mode: "120000" } }, reason: "symlink" },
+    "a symlink at an excluded path": { files: [{ filename: "deps/x.map", status: "added", patch: added("app") }], tree: { "deps/x.map": { sha: "l", mode: "120000" } }, reason: "symlink" },
+    "an LFS pointer": { files: [{ filename: "assets/big.zip", status: "added", patch: lfs }], tree: { "assets/big.zip": "p" }, reason: "lfs" },
+    "a deleted lockfile": { files: [{ filename: "yarn.lock", status: "removed", patch: "@@ -1 +0,0 @@\n-a" }], tree: {}, reason: "excluded" },
+    "a deleted log under .github": { files: [{ filename: ".github/run.log", status: "removed", patch: "@@ -1 +0,0 @@\n-a" }], tree: {}, reason: "excluded" },
+    "a lockfile renamed away": { files: [{ filename: "notes.txt", previous_filename: "Cargo.lock", status: "renamed", patch: "@@ -1 +1 @@\n-a\n+b" }], tree: { "notes.txt": "n" }, reason: "excluded" },
+    "a file renamed to a lockfile": { files: [{ filename: "go.sum", previous_filename: "notes.txt", status: "renamed", patch: "@@ -1 +1 @@\n-a\n+b" }], tree: { "go.sum": "g" }, reason: "excluded" },
+    "a file under bin": { files: [{ filename: "src/bin/tool", status: "added", patch: added("x") }], tree: { "src/bin/tool": "t" }, reason: "excluded" },
+    "a minified file at the root": { files: [{ filename: "app.min.js", status: "added", patch: added("x") }], tree: { "app.min.js": "m" }, reason: "excluded" }
+  };
+  for (const [name, { files, tree, reason }] of Object.entries(cases)) {
+    const result = await evaluate(copilotOnly(), [], { prFiles: [...files], commits: headWith(tree) });
+    const why = `${name}\n${result.logs.join("\n")}`;
+    assert.deepEqual(result.merges, [], why);
+    assert.ok(result.logs.some((line) => line.includes(HELD_WAIT) && line.includes(`${reason}: 1`)), why);
+    assert.deepEqual(result.addedLabels, [], why);
+  }
+});
+
+test("#223 (Q79 a): a Copilot-only PR merges with files Claude's review doesn't hold", async () => {
+  const cases = {
+    "a text change": { files: [{ filename: "src/a.cs", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }], tree: { "src/a.cs": "a" } },
+    "media": { files: [{ filename: "docs/logo.PNG", status: "added" }], tree: { "docs/logo.PNG": { sha: "m", size: 900 } } },
+    "an LFS-tracked image": { files: [{ filename: "docs/big.png", status: "added", patch: added(...LFS_POINTER.split("\n")) }], tree: { "docs/big.png": "m" } },
+    "an empty new file": { files: [{ filename: "src/.keep", status: "added" }], tree: { "src/.keep": { sha: "e", size: 0 } } },
+    "a deleted log": { files: [{ filename: "logs/run.log", status: "removed", patch: "@@ -1 +0,0 @@\n-a" }], tree: {} },
+    "a deleted coverage report": { files: [{ filename: "coverage/lcov.info", status: "removed" }], tree: {} },
+    "a deleted binary": { files: [{ filename: "tools/x.dll", status: "removed" }], tree: {} },
+    "a Rust file under bin": { files: [{ filename: "src/bin/main.rs", status: "added", patch: added("fn main() {}") }], tree: { "src/bin/main.rs": "r" } },
+    "a doc quoting a pointer": { files: [{ filename: "docs/lfs.md", status: "added", patch: added("A pointer:", ...LFS_POINTER.split("\n")) }], tree: { "docs/lfs.md": "d" } },
+    "a pointer's version after a line": { files: [{ filename: "notes", status: "modified", patch: `@@ -2,0 +3,1 @@\n+version https://git-lfs.github.com/spec/v1` }], tree: { notes: "n" } },
+    "a log renamed to text": { files: [{ filename: "notes.txt", previous_filename: "old.log", status: "renamed", patch: "@@ -1 +1 @@\n-a\n+b" }], tree: { "notes.txt": "n" } }
+  };
+  for (const [name, { files, tree }] of Object.entries(cases)) {
+    const result = await evaluate(copilotOnly(), [], { prFiles: files, commits: headWith(tree) });
+    assert.equal(result.merges.length, 1, `${name}\n${result.logs.join("\n")}`);
+  }
+});
+
+test("#223 (Q79 a): a Copilot-only PR waits when its files can't all be classified", async () => {
+  const cases = {
+    "the file list fails": { prFilesError: new Error("HTTP 502") },
+    // Every file is in the head's tree, so only the cap holds it.
+    "the list hits GitHub's 3000-file cap": {
+      prFiles: Array.from({ length: 3000 }, (_, index) => ({ filename: `f${index}`, status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" })),
+      commits: headWith(Object.fromEntries(Array.from({ length: 3000 }, (_, index) => [`f${index}`, "f"])))
+    },
+    "the tree is truncated": { commits: graph({ [HEAD]: { parents: [REV], files: { app: "app2", lib: "lib0" }, truncated: true } }) },
+    "a changed file isn't in the head's tree": { prFiles: [{ filename: "gone", status: "added", patch: added("x") }] }
+  };
+  for (const [name, options] of Object.entries(cases)) {
+    const result = await evaluate(copilotOnly(), [], options);
+    const why = `${name}\n${result.logs.join("\n")}`;
+    assert.deepEqual(result.merges, [], why);
+    assert.ok(result.logs.some((line) => line.includes("Couldn't classify")), why);
+  }
+});
+
+test("#223 (Q79 a): a PR Claude's review covers isn't classified here, since Claude's review holds its own files", async () => {
+  const result = await evaluate(readyPr(), [], { prFiles: [{ filename: "package-lock.json", status: "modified" }] });
+  assert.equal(result.merges.length, 1, result.logs.join("\n"));
+  assert.deepEqual(result.fileRequests, [], result.logs.join("\n"));
+});
+
+test("#223 (Q79 a): a held file turns a person's auto-merge off when only Copilot reviewed the head", async () => {
+  const options = { prFiles: [{ filename: "yarn.lock", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }], commits: headWith({ "yarn.lock": "y" }) };
+  const pr = personArmed({ claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } });
+  for (const action of DISARM_ACTIONS) {
+    const result = await evaluate(pr, [], { ...options, prEvent: true, action });
+    assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE], `${action}\n${result.logs.join("\n")}`);
+    assert.ok((result.disarmPosts[0]?.body ?? "").includes("Claude's review would hold for a person (excluded: 1)"), result.logs.join("\n"));
+  }
+  const unreadable = await evaluate(pr, [], { prFilesError: new Error("HTTP 502"), prEvent: true, action: "synchronize" });
+  assert.deepEqual(disarms(unreadable), [DISABLE_AUTO_MERGE], unreadable.logs.join("\n"));
+  const plain = await evaluate(pr, [], { prEvent: true, action: "synchronize" });
+  assert.deepEqual(disarms(plain), [], plain.logs.join("\n"));
+});
+
+// ── #223 (decision Q80 b): a change to .github/workflows/ or .github/ci/ needs River's approved final review ──
+
+// A record whose Final rows are the given [reviewer, re-review] pairs, after a first round.
+const finalRows = (...rows) => "## Review rounds\n\n" +
+  "| Round | Reviewer | Finding | Fix commit | Re-review |\n" +
+  "| --- | --- | --- | --- | --- |\n" +
+  `| 1 | Simon | F1: a test misses a case | 1a2b3c4 | Approved at ${HEAD} |\n` +
+  rows.map(([reviewer, reReview]) => `| Final | ${reviewer} | F2: a name misleads | 2b3c4d5 | ${reReview} |\n`).join("") +
+  "\nCloses #1\n";
+const NO_RIVER = "River's final review";
+
+test("#223 (Q80 b): a workflow or CI change waits without an approved Final row by River", async () => {
+  const workflow = [{ filename: ".github/workflows/ci.yml", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }];
+  const cases = {
+    "a workflow, Simon's final review": { body: finalApproval(HEAD, { reviewer: "Simon" }), prFiles: workflow },
+    "a CI script, no River row": { body: finalApproval(HEAD, { reviewer: "Mal (lead)" }), prFiles: [{ filename: ".github/ci/check.sh", status: "added", patch: added("x") }] },
+    "a CI script renamed away": { body: finalApproval(HEAD, { reviewer: "Simon" }), prFiles: [{ filename: "scripts/check.sh", previous_filename: ".github/ci/check.sh", status: "renamed" }] },
+    "a reviewer named like River": { body: finalApproval(HEAD, { reviewer: "Riverside" }), prFiles: workflow },
+    "River named second": { body: finalApproval(HEAD, { reviewer: "Simon, River" }), prFiles: workflow },
+    "River's first round only": { body: finalApproval(HEAD, { reviewer: "Simon" }).replace("| 1 | Simon |", "| 1 | River |"), prFiles: workflow }
+  };
+  for (const [name, { body, prFiles }] of Object.entries(cases)) {
+    for (const pr of [readyPr({ body }), copilotOnly({ body })]) {
+      const result = await evaluate(pr, [], { prFiles });
+      const why = `${name}\n${result.logs.join("\n")}`;
+      assert.deepEqual(result.merges, [], why);
+      assert.ok(result.logs.some((line) => line.includes(NO_RIVER)), why);
+    }
+  }
+});
+
+test("#223 (Q80 b): River's pending Final row holds even when a later Final row approves", async () => {
+  const body = finalRows(["River", "pending"], ["Simon", `Approved at ${HEAD}`]);
+  const result = await evaluate(readyPr({ body }), [], { prFiles: [{ filename: ".github/workflows/ci.yml", status: "modified" }] });
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes(NO_RIVER_OR_APPROVAL)), result.logs.join("\n"));
+});
+const NO_RIVER_OR_APPROVAL = "isn't recorded";
+
+test("#223 (Q80 b): River's approved Final row lets a workflow change merge, however the cell spells River", async () => {
+  const workflow = [{ filename: ".github/workflows/ci.yml", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }];
+  for (const reviewer of ["River", "River (security)", "**River**", "river", "River, Simon"]) {
+    const result = await evaluate(readyPr({ body: finalApproval(HEAD, { reviewer }) }), [], { prFiles: workflow });
+    assert.equal(result.merges.length, 1, `${reviewer}\n${result.logs.join("\n")}`);
+  }
+  // River's row before another approving one.
+  const both = await evaluate(readyPr({ body: finalRows(["River", `Approved at ${HEAD}`], ["Simon", `Approved at ${HEAD}`]) }), [], { prFiles: workflow });
+  assert.equal(both.merges.length, 1, both.logs.join("\n"));
+});
+
+test("#223 (Q80 b): a change outside .github/workflows/ and .github/ci/ needs no River row", async () => {
+  for (const filename of ["src/a.cs", ".github/scripts/x.mjs", "docs/.github/workflows/x.yml", ".github/workflowsx/a.yml"]) {
+    const result = await evaluate(readyPr({ body: finalApproval(HEAD, { reviewer: "Simon" }) }), [], { prFiles: [{ filename, status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }] });
+    assert.equal(result.merges.length, 1, `${filename}\n${result.logs.join("\n")}`);
+  }
+});
+
+test("#223 (Q80 b): a file list that can't be read holds a PR with no River row", async () => {
+  const result = await evaluate(readyPr({ body: finalApproval(HEAD, { reviewer: "Simon" }) }), [], { prFilesError: new Error("HTTP 502") });
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
+});
+
+test("#223 (Q80 b): a workflow change without River's row turns a person's auto-merge off", async () => {
+  const pr = personArmed({ claudeReviews: claudeReviewsOf(HEAD), body: finalApproval(HEAD, { reviewer: "Simon" }) });
+  const result = await evaluate(pr, [], { prFiles: [{ filename: ".github/ci/a.sh", status: "modified" }], prEvent: true, action: "edited" });
+  assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE], result.logs.join("\n"));
+  assert.ok((result.disarmPosts[0]?.body ?? "").includes(NO_RIVER), result.logs.join("\n"));
+  const unreadable = await evaluate(pr, [], { prFilesError: new Error("HTTP 502"), prEvent: true, action: "edited" });
+  assert.deepEqual(disarms(unreadable), [DISABLE_AUTO_MERGE], unreadable.logs.join("\n"));
+  const river = await evaluate({ ...pr, body: finalApproval(HEAD) }, [], { prFiles: [{ filename: ".github/ci/a.sh", status: "modified" }], prEvent: true, action: "edited" });
+  assert.deepEqual(disarms(river), [], river.logs.join("\n"));
 });

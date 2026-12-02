@@ -167,7 +167,12 @@ in order, the next started from `main` once the one before it merges. Say in eac
   doesn't count, a clean merge from `main` onto the commit Copilot reviewed included, and a Copilot quota or failure
   note isn't a review. Once Copilot has reviewed the head, PR Auto-Merge takes `review:claude` off; a later head Copilot
   doesn't review gets it back. Below an exhausted review loop, or one whose state can't be read, Copilot's review
-  doesn't stand in: the PR waits for a person, and a person's auto-merge is turned off.
+  doesn't stand in: the PR waits for a person, and a person's auto-merge is turned off. Nor does it on a PR that changes
+  a file Claude's review would hold for a person (decision Q79 a): PR Auto-Merge classifies the changed files with
+  Claude Review's classes (a file Copilot code review excludes, a binary, a submodule, a symlink or an LFS pointer, with
+  a test keeping the lists equal to Claude Review's), and such a PR, or one whose files can't all be classified, never
+  merges by itself: a person merges it. GitHub shows no diff for a binary, nor for a diff too big to show, a rename
+  with no change or a mode change, so those wait for a person too.
   A draft gets no Claude review until it's marked ready. Copilot reviews a draft as it opens only if the repository's
   Copilot settings review drafts; otherwise it reviews the PR when it's marked ready, and Claude reviews it then only if
   Copilot hasn't reviewed the head. If Copilot's review of the head lands while Claude's is under way, Claude's isn't
@@ -231,7 +236,10 @@ in order, the next started from `main` once the one before it merges. Say in eac
   `<sha>` is the head's short or full SHA, or the SHA of a commit under it that only clean merges of `main` follow.
   Until then it waits, and it doesn't bring the PR up to date. It reads the body again just before the merge, so an
   approval withdrawn meanwhile holds it. Any `Final` row that isn't an approval, a malformed table or no table at all
-  holds the merge. The release-notes and blog-backfill docs PRs and Dependabot's PRs need no final approval. The PR
+  holds the merge. A PR that changes a file under `.github/workflows/` or `.github/ci/` (a renamed file's old path
+  included) also needs River's final review (decision Q80 b): one of its approving `Final` rows has a Reviewer that
+  starts with River (`River (security)` counts). Without River's row, a change list that can't be read holds the PR too.
+  The release-notes and blog-backfill docs PRs and Dependabot's PRs need no final approval. The PR
   body is editable by anyone with write access, so this is a process gate, not a security one.
 - **A ready PR is kept up to date.** When `main` moves on, PR Auto-Merge merges `main` into a PR that is otherwise ready
   (Dependabot rebases its own on request). The merge from `main` needs no new review when it is exactly what merging

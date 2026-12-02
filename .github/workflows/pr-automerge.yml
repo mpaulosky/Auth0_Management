@@ -1626,6 +1626,165 @@ jobs:
               });
             }
 
+            // The PR's changed files, as pulls.listFiles lists them. GitHub
+            // lists 3000 at most, so a list that long may miss some, and
+            // throws: the caller fails closed.
+            const MAX_LISTED_FILES = 3000;
+            async function changedFiles(pullNumber) {
+              const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pullNumber, per_page: 100 });
+              if (files.length >= MAX_LISTED_FILES) {
+                throw new Error(`it lists ${files.length} changed files, GitHub's cap, so some may be missing`);
+              }
+              return files;
+            }
+
+            // The files Claude Review holds a PR for a person over (#223,
+            // decision Q79 a), ported from claude-review.yml's "Write the
+            // PR's diff": a file Copilot code review excludes, a binary, a
+            // submodule, a symlink or an LFS pointer. Copilot's review stands
+            // in for Claude's, and no Claude review classifies the files of a
+            // PR only Copilot reviewed, so this does, and such a PR waits for
+            // a person. A test keeps these lists, and the pointer patterns,
+            // equal to claude-review.yml's.
+            const COPILOT_EXCLUDED_NAMES = new Set([
+              ".gitignore", "package-lock.json", "yarn.lock", "jest.config.js", "next.config.js", "tailwind.config.js",
+              "tsconfig.json", "requirements.txt", "Pipfile.lock", "Gemfile.lock", "composer.lock", "Cargo.lock",
+              "go.sum", "paket.lock", "pubspec.lock", "stack.yaml", "elm.json", "Project.toml", "Manifest.toml",
+              "renv.lock", "build.sbt", "Package.resolved", "deps.edn", "build.gradle", "mix.lock", "build.gradle.kts",
+              "cpanfile", "Podfile.lock", "conanfile.txt", "info.rkt", "rockspec", "opam", "rebar.config", "nimble",
+              "shard.yml", "dub.json", "dub.sdl", "GPR", "Mason.toml", "fpm.toml", "pack.pl", "baseline.st",
+              "PacletInfo.m", "info.ss", "Jpkg", "box.json", "GNAVI.xml"
+            ]);
+            const COPILOT_EXCLUDED_GLOBS = [
+              "**/*.svg", "**/*.log", "**/*.lock", "**/go.sum", "**/*.ipynb.raw.html", "**/dist/**/*",
+              "**/node_modules/**/*", "**/*.min.js", "**/*.d.ts", "**/coverage/**/*", "**/*.bundle.js", "**/*.map",
+              "**/out/**/*", "**/vendor/**/*", "**/generated/**/*", "**/generated-sources/**/*", "**/bin/**/*"
+            ];
+            // Files under bin/ that Copilot reviews all the same.
+            const COPILOT_INCLUDED_GLOBS = ["**/bin/**/*.rs", "**/hybris/bin/custom/**"];
+            // The excluded files whose deletion holds nothing: data nothing runs.
+            const DATA_GLOBS = [
+              "**/*.log", "**/*.map", "**/*.svg", "**/coverage/**/lcov.info",
+              "**/coverage/**/*.lcov", "**/coverage/**/coverage-final.json",
+              "**/coverage/**/coverage-summary.json", "**/coverage/**/clover.xml",
+              "**/coverage/**/cobertura*.xml", "**/coverage/**/coverage.xml"
+            ];
+            // Binary files nothing runs: images, fonts, audio, video and PDFs.
+            const MEDIA = new Set([
+              "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tif", "tiff", "avif", "heic", "psd",
+              "woff", "woff2", "ttf", "otf", "eot", "mp3", "wav", "ogg", "flac", "m4a", "mp4", "webm", "mov", "pdf"
+            ]);
+            // A pointer line as git-lfs reads one (trimmed); Python's \Z is
+            // the $ below.
+            const LFS_OID_SOURCE = String.raw`oid sha256:[A-Za-z0-9]{64}`;
+            const LFS_LINE_SOURCE = String.raw`(version \S+|ext-\d+-\w+ sha256:[A-Za-z0-9]{64}\S*|oid sha256:[A-Za-z0-9]{64}\S*|size \d+)`;
+            const LFS_VERSION_SOURCE = String.raw`version (https://git-lfs\.github\.com/spec/|https://hawser\.github\.com/spec/v1|http://git-media\.io/v/2)`;
+            const LFS_OID = new RegExp(`^${LFS_OID_SOURCE}`);
+            const LFS_LINE = new RegExp(`^${LFS_LINE_SOURCE}$`);
+            const LFS_VERSION = new RegExp(`^${LFS_VERSION_SOURCE}`);
+            // A glob as Copilot's list writes it, over the whole path: **
+            // spans directories, * doesn't.
+            const globRegex = (glob) => new RegExp("^" + glob.replace(/\*\*\/|\*\*|\*|[^*]+/g, (part) =>
+              ({ "**/": "(?:.*/)?", "**": ".*", "*": "[^/]*" })[part] ?? part.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")) + "$");
+            const EXCLUDED_PATHS = COPILOT_EXCLUDED_GLOBS.map(globRegex);
+            const INCLUDED_PATHS = COPILOT_INCLUDED_GLOBS.map(globRegex);
+            const DATA_PATHS = DATA_GLOBS.map(globRegex);
+            function copilotExcludes(path) {
+              if (INCLUDED_PATHS.some((pattern) => pattern.test(path))) {
+                return false;
+              }
+              return COPILOT_EXCLUDED_NAMES.has(path.split("/").pop()) || EXCLUDED_PATHS.some((pattern) => pattern.test(path));
+            }
+
+            // The lines a patch shows at the new side ("+" and " "), trimmed,
+            // each with its new line number.
+            function shownLines(patch) {
+              const shown = [];
+              let next = 0;
+              for (const line of patch.split("\n")) {
+                const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+                if (hunk) {
+                  next = Number(hunk[1]);
+                } else if (line.startsWith("+") || line.startsWith(" ")) {
+                  shown.push({ text: line.slice(1).trim(), at: next });
+                  next++;
+                }
+              }
+              return shown;
+            }
+
+            // Why a changed file holds the PR for a person ("excluded",
+            // "binary", "submodule", "symlink" or "lfs"), or null, in the
+            // order claude-review.yml's held() decides it. entry is the head
+            // tree's entry for a file that isn't deleted. GitHub lists no
+            // patch for a binary, and none for a diff too big to show, a
+            // rename with no change or a mode change either, so those count
+            // as binary and wait: the hold fails closed. An empty file isn't
+            // binary.
+            function heldReason({ path, deleted, patch, entry }) {
+              if (!deleted && entry.mode === "160000") {
+                return "submodule";
+              }
+              if (!deleted && entry.mode === "120000") {
+                return "symlink";
+              }
+              if (copilotExcludes(path)) {
+                const data = DATA_PATHS.some((pattern) => pattern.test(path)) && !path.startsWith(".github/");
+                return deleted && data ? null : "excluded";
+              }
+              if (deleted) {
+                return null;
+              }
+              const name = path.split("/").pop();
+              if (name.includes(".") && MEDIA.has(name.split(".").pop().toLowerCase())) {
+                return null;
+              }
+              if (typeof patch !== "string") {
+                return entry.size === 0 ? null : "binary";
+              }
+              const shown = shownLines(patch);
+              const blank = new Set(shown.filter(({ text }) => !text).map(({ at }) => at));
+              const blankBefore = (at) => Array.from({ length: Math.max(at - 1, 0) }, (_, index) => index + 1).every((line) => blank.has(line));
+              const pointer = shown.some(({ text }) => text) &&
+                shown.every(({ text }) => !text || LFS_LINE.test(text)) &&
+                shown.some(({ text, at }) => LFS_OID.test(text) || (LFS_VERSION.test(text) && blankBefore(at)));
+              return pointer ? "lfs" : null;
+            }
+
+            // The held files among the PR's changes, as "reason: count" by
+            // reason ("" for none). A renamed file is its old path deleted and
+            // its new one added, as Claude's diff (--no-renames) shows it. The
+            // modes and sizes are the head's; a list or tree that can't be
+            // read whole, or a changed file the head's tree lacks, throws, so
+            // the caller fails closed.
+            async function heldFiles(pullNumber, head) {
+              const files = await changedFiles(pullNumber);
+              const commit = await getCommit(head);
+              const { data } = await github.rest.git.getTree({ owner, repo, tree_sha: commit.tree.sha, recursive: "true" });
+              if (data.truncated) {
+                throw new Error(`GitHub truncated the tree of ${head}`);
+              }
+              const tree = new Map(data.tree.map((entry) => [entry.path, entry]));
+              const counts = new Map();
+              const count = (reason) => {
+                if (reason) {
+                  counts.set(reason, (counts.get(reason) ?? 0) + 1);
+                }
+              };
+              for (const file of files) {
+                if (typeof file.previous_filename === "string" && file.previous_filename !== file.filename) {
+                  count(heldReason({ path: file.previous_filename, deleted: true }));
+                }
+                const deleted = file.status === "removed";
+                const entry = tree.get(file.filename);
+                if (!deleted && !entry) {
+                  throw new Error(`${file.filename} isn't in the tree of ${head}`);
+                }
+                count(heldReason({ path: file.filename, deleted, patch: file.patch, entry }));
+              }
+              return [...counts].map(([reason, n]) => `${reason}: ${n}`).join(", ");
+            }
+
             // The commit the team's final review approved (decision Q54 a,
             // #217), or null: the SHA the last Final row in the description's
             // Review rounds record (docs/PROCESS.md, the shape
@@ -1734,6 +1893,7 @@ jobs:
                 return Boolean(at) && sha(at[0]) && /^[:;,.]?([ \t].*)?$/.test(rest.slice(at[0].length));
               };
               let approved = null;
+              let river = false;
               for (const line of block.slice(2)) {
                 const row = cells(line);
                 if (row?.length !== 5 || !round(row[0]) || row[1] === "" || row[2] === "" || !fix(row[3]) || !reReview(row[4])) {
@@ -1747,9 +1907,10 @@ jobs:
                   if (!approved) {
                     return null;
                   }
+                  river ||= RIVER_REVIEWER.test(row[1]);
                 }
               }
-              return approved;
+              return approved ? { sha: approved, river } : null;
             }
 
             // Whether the team's final approval covers the head: it approved
@@ -1757,13 +1918,34 @@ jobs:
             // (reviewCovering), a short SHA matching as a prefix. A merge check
             // that fails throws, so the caller fails closed.
             async function approvalCovers(pr) {
-              const approved = finalApproval(pr);
+              const approved = finalApproval(pr)?.sha;
               if (!approved) {
                 return false;
               }
               const approvedCommits = { has: (sha) => typeof sha === "string" && sha.startsWith(approved) };
               return Boolean(await reviewCovering(pr.headRefOid, approvedCommits, pr.baseRefName));
             }
+
+            // Whether the PR still needs River's final review (#223, decision
+            // Q80 b): it changes a file under .github/workflows/ or
+            // .github/ci/ (a renamed file's old path too), and no Final row of
+            // its record, all of which approve, is River's: a Reviewer cell
+            // that starts with River, bold or not ("River (security)" too).
+            // False with no record (approvalCovers holds that). A record with
+            // River's row reads no files; a list that can't be read throws, so
+            // the caller fails closed.
+            const RIVER_REVIEWER = /^[*_\s]*River\b/i;
+            const RIVER_PATHS = /^\.github\/(workflows|ci)\//;
+            async function riverHolds(pullNumber, pr) {
+              const approval = finalApproval(pr);
+              if (!approval || approval.river) {
+                return false;
+              }
+              return (await changedFiles(pullNumber)).some((file) =>
+                [file.filename, file.previous_filename].some((path) => typeof path === "string" && RIVER_PATHS.test(path)));
+            }
+            const RIVER_WAIT = "it changes .github/workflows/ or .github/ci/, so it needs River's final review " +
+              "(an approved Final row whose Reviewer starts with River, decision Q80 b), and none is recorded";
 
             // The review loop's rounds, oldest first: one per non-merge
             // commit that a counted review reviewed, however many reviews it
@@ -2655,6 +2837,15 @@ jobs:
                   loopHold = "its review loop's state can't be read";
                 } else if (loop.exhausted || loop.markerNewest) {
                   loopHold = `its review loop is exhausted (${EXHAUSTED_BY})`;
+                } else {
+                  // Nor below a file Claude's review would hold (decision
+                  // Q79 a): a person merges that PR.
+                  const held = await heldFiles(pullNumber, head).catch(() => null);
+                  if (held === null) {
+                    loopHold = "its changed files can't all be classified";
+                  } else if (held) {
+                    loopHold = `it changes files Claude's review would hold for a person (${held})`;
+                  }
                 }
               }
               if (loopHold) {
@@ -2669,7 +2860,9 @@ jobs:
               const unresolved = threads.totalCount > threads.nodes.length || threads.nodes.some((thread) => !thread.isResolved);
               const offDiff = (review?.body ?? "").split("\n")[1] === OFF_DIFF_MARKER;
               const approved = await approvalCovers(pr).catch(() => false);
-              if (covering && !unresolved && !offDiff && approved) {
+              // A list that can't be read counts as River's review missing.
+              const riverMissing = approved && await riverHolds(pullNumber, pr).catch(() => true);
+              if (covering && !unresolved && !offDiff && approved && !riverMissing) {
                 return null;
               }
               if (await isBotDocsPr(pullNumber, pr).catch(() => false)) {
@@ -2687,6 +2880,14 @@ jobs:
                   log: `the team's final approval of ${head} isn't recorded`,
                   sentence: `The team's final approval of the head ${short} isn't recorded ` +
                     "(every Final row of the Review rounds record approves, the last one the head), and the PR merges only once it is."
+                };
+              }
+              if (riverMissing) {
+                return {
+                  log: `${head}: ${RIVER_WAIT}, or its changed files can't be read`,
+                  sentence: `The head ${short} changes \`.github/workflows/\` or \`.github/ci/\` (or its changed files can't be read), ` +
+                    "so it needs River's final review: an approved Final row whose Reviewer starts with River. " +
+                    "None is recorded, and the PR merges only once one is."
                 };
               }
               if (unresolved) {
@@ -3138,13 +3339,22 @@ jobs:
               // above. A failed check waits. The merge reads it again (below).
               const approvalHolds = async (snapshot) => {
                 let approvedHead;
+                let riverMissing = false;
                 try {
-                  approvedHead = await approvalCovers(snapshot) || await isBotDocsPr(pullNumber, snapshot);
+                  // River's final review, for a workflow or CI change (decision Q80 b).
+                  if (await approvalCovers(snapshot)) {
+                    riverMissing = await riverHolds(pullNumber, snapshot);
+                    approvedHead = !riverMissing;
+                  } else {
+                    approvedHead = await isBotDocsPr(pullNumber, snapshot);
+                  }
                 } catch (error) {
                   core.warning(`Couldn't tell whether the team's final approval covers ${snapshot.headRefOid}: ${error.message}`);
                   approvedHead = false;
                 }
-                if (!approvedHead) {
+                if (riverMissing) {
+                  core.info(`Waiting on PR #${pullNumber}: ${RIVER_WAIT}.`);
+                } else if (!approvedHead) {
                   core.info(
                     `Waiting on PR #${pullNumber}: the team's final approval of ${snapshot.headRefOid} isn't recorded ` +
                     "(every Final row of the description's Review rounds record approves, the last one the head)."
@@ -3154,6 +3364,26 @@ jobs:
               };
               if (!await approvalHolds(pr)) {
                 return;
+              }
+
+              // A PR only Copilot reviewed that changes a file Claude's review
+              // would hold (heldFiles, decision Q79 a) never merges here: a
+              // person merges it. A file list or tree that can't be read waits.
+              if (copilot) {
+                let held;
+                try {
+                  held = await heldFiles(pullNumber, pr.headRefOid);
+                } catch (error) {
+                  core.warning(`Couldn't classify PR #${pullNumber}'s changed files at ${pr.headRefOid}, so it waits: ${error.message}`);
+                  return;
+                }
+                if (held) {
+                  core.notice(
+                    `PR #${pullNumber}: Copilot reviewed ${pr.headRefOid}, but it changes files Claude's review would hold ` +
+                    `for a person (${held}), so a person merges it.`
+                  );
+                  return;
+                }
               }
 
               // Ready but for main having moved on: bring it up to date, and
