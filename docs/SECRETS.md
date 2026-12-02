@@ -87,8 +87,8 @@ update-branch, `@dependabot rebase` and adding `review:claude`) to `merge-when-r
 of PR event it runs on also starts a workflow that `merge-when-ready`'s `workflow_run` trigger lists.
 `disarm-auto-merge` takes the `pull_request_target` runs of `auto_merge_enabled` and `synchronize`, for same-repo PRs only
 (its `if:` keeps a fork's out). It holds `contents: write` and `pull-requests: write`, which turning off auto-merge takes, names
-no environment and reads no secret but `GITHUB_TOKEN`. It only turns off a person's auto-merge while no clean Claude review
-covers the head (#175), and does nothing else.
+no environment and reads no secret but `GITHUB_TOKEN`. It only turns off a person's auto-merge while the PR isn't ready to
+merge (no clean AI review, Claude's of the head or Copilot's, or no final approval of the head; #175, #217), and does nothing else.
 
 The split keeps the PAT out of `pull_request_target` runs, not away from the PR's data. `merge-when-ready` still reads what the PR's
 author controls (title, body, labels, branch name, checks and reviews) through the API while it holds `RELEASE_PR_PAT`, on its

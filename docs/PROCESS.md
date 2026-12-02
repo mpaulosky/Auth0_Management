@@ -164,10 +164,12 @@ in order, the next started from `main` once the one before it merges. Say in eac
 - **Copilot's review stands in for Claude's** (#217, decision Q50 a): a PR Copilot code review has reviewed (a review by
   `copilot-pull-request-reviewer[bot]` that carries Copilot's overview, of any of the PR's commits) gets no Claude review,
   and Claude Review is the fallback for a PR Copilot hasn't reviewed. A Copilot quota or failure note isn't a review.
-  Copilot reviews a PR when it opens or is marked ready, so a draft gets Copilot's review then, and Claude's only once it
-  is ready and only if Copilot's never came. If Copilot's review lands while Claude's is under way, Claude's isn't
-  posted. Copilot's threads are handled as Claude's are: fixed, re-reviewed (Copilot reviews each push), replied to and
-  resolved, and PR Auto-Merge waits until every one is resolved. Fix a thread you agree with in the branch's worktree, push the fix, then reply
+  A draft gets no Claude review until it's marked ready. Copilot reviews a draft as it opens only if the repository's
+  Copilot settings review drafts; otherwise it reviews the PR when it's marked ready, and Claude reviews it then only if
+  Copilot's review never came. If Copilot's review lands while Claude's is under way, Claude's isn't posted. Copilot's
+  threads are handled as Claude's are: fixed, re-reviewed, replied to and resolved, and PR Auto-Merge waits until every
+  one is resolved. Whether Copilot reviews each new push depends on its "review new pushes" setting; a Copilot review
+  of an earlier commit still stands in for Claude's. Fix a thread you agree with in the branch's worktree, push the fix, then reply
   naming the fixing commit by its short SHA (7 characters) and saying what changed (`Fixed in 1a2b3c4: <what changed>.`), so the PR
   documents its fixes. Resolve it if Claude Review or Copilot opened it; leave a person's thread for them. A Claude Review
   thread resolved without a reply is flagged in PR Auto-Merge's log, but it doesn't hold the merge. Don't resolve a thread
@@ -184,19 +186,11 @@ in order, the next started from `main` once the one before it merges. Say in eac
   head no Claude review covers and that Copilot hasn't reviewed it adds `review:claude` itself, which starts that
   review; `review:claude` starts a review of the head whoever adds it, unless Copilot has reviewed the PR. PR
   Auto-Merge never asks Copilot for a review.
-- **The team's final approval gates the merge** (#217, decision Q54 a): the AI review runs alongside the team's first
-  review round, so a PR can be marked ready early without merging early. PR Auto-Merge merges only once the PR body's
-  `## Review rounds` table has a `Final` row that approves the head: its Re-review reads `Approved at <sha>`, or, for a
-  clean final review, its Finding reads `Approved at <sha>` (with `(decision <id>)` after it or not), its Fix commit
-  `none` and its Re-review `n/a`, as the example above shows. `<sha>` is the head's short or full SHA, or the SHA of a
-  commit under it that only clean merges of `main` follow. Until then it waits, and it doesn't bring the PR up to
-  date. Any `Final` row that isn't an approval, a malformed table or no table at all holds the merge. The
-  release-notes and blog-backfill docs PRs and Dependabot's PRs need no final approval. The PR body is editable by
-  anyone with write access, so this is a process gate, not a security one.
-  GitHub's native auto-merge would merge without a Claude review, since none of the required checks is Claude's, so PR
-  Auto-Merge turns off a person's auto-merge
-  and posts one notice per head, until a Claude review covers the head with no unresolved thread and no finding outside
-  the diff. It then merges the PR itself, so there's no need to arm auto-merge again. The run that turns auto-merge off
+  GitHub's native auto-merge would merge without an AI review or the team's final approval, since no required check is
+  either, so PR Auto-Merge turns off a person's auto-merge
+  and posts one notice per head, until Claude's review covers the head or Copilot has reviewed the PR, the team's final
+  approval is recorded, no thread is unresolved and no finding is outside the diff: a missing final approval turns it
+  off too. It then merges the PR itself, so there's no need to arm auto-merge again. The run that turns auto-merge off
   does nothing else: `review:claude` goes on only at the PR's next event or the next sweep. On a PR left armed, a
   person's inline thread added after arming holds the merge in GitHub itself: `main-rules` has "Require conversation
   resolution before merging" on (decision 811bc486). The release-notes and blog-backfill
@@ -225,6 +219,16 @@ in order, the next started from `main` once the one before it merges. Say in eac
   PR Auto-Merge also takes `review:claude` off as soon as Claude's review of the head comes back clean (no thread, no
   finding outside the diff; an advisory doesn't count), so a later push or ready-for-review starts no paid round by
   itself. A new commit nobody reviewed gets the label back while the loop isn't exhausted and the cap isn't reached.
+- **The team's final approval gates the merge** (#217, decision Q54 a): the AI review runs alongside the team's first
+  review round, so a PR can be marked ready early without merging early. PR Auto-Merge merges only once every `Final`
+  row of the PR body's `## Review rounds` table approves, and the last one approves the head. A row approves when its
+  Re-review reads `Approved at <sha>`, or, for a clean final review, when its Finding reads `Approved at <sha>` (with
+  `(decision <id>)` after it or not), its Fix commit `none` and its Re-review `n/a`, as the example above shows.
+  `<sha>` is the head's short or full SHA, or the SHA of a commit under it that only clean merges of `main` follow.
+  Until then it waits, and it doesn't bring the PR up to date. It reads the body again just before the merge, so an
+  approval withdrawn meanwhile holds it. Any `Final` row that isn't an approval, a malformed table or no table at all
+  holds the merge. The release-notes and blog-backfill docs PRs and Dependabot's PRs need no final approval. The PR
+  body is editable by anyone with write access, so this is a process gate, not a security one.
 - **A ready PR is kept up to date.** When `main` moves on, PR Auto-Merge merges `main` into a PR that is otherwise ready
   (Dependabot rebases its own on request). The merge from `main` needs no new review when it is exactly what merging
   `main` gives and no file was changed on both sides; otherwise (a conflict resolved, a file both sides changed, or a
