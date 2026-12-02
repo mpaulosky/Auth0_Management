@@ -85,20 +85,22 @@ out. After that it's a table with one row per finding:
 | --- | --- | --- | --- | --- |
 | 1 | Claude | The loop dropped the description's last line | 1a2b3c4 | approved |
 | 1 | River | The log echoed the token | 89abcde | pending |
-| 2 | Copilot | Rename the helper | none | rejected |
+| 2 | Simon | Rename the helper | none | approved |
 ```
 
 - **Round** counts from 1, and every finding of one review shares its round.
-- **Reviewer** is who found it: a squad agent (River, Simon and so on), Claude or Copilot.
+- **Reviewer** is who found it: a squad agent (River, Simon and so on), Claude, or Copilot where a ruleset still asks
+  for its review.
 - **Finding** is the finding in one line. Write a `|` in it as `\|`.
 - **Fix** is the commit that fixes it, by its short SHA (7 characters) or the full one, or `none` for a finding the
   author declined.
-- **Verdict** is the re-review's: `pending` until it's re-reviewed, then `approved` or `rejected`.
+- **Verdict** is the re-review's: `pending` until it's re-reviewed, then `approved` or `rejected`. For a declined
+  finding, it says whether the reviewer accepted the decline.
 
 The author updates the section with every fix push: a row for each new finding, and the verdict once the fix is
 re-reviewed. The required **PR description** check checks the section's shape on every PR that has one: a single
-`## Review rounds` heading, then `None yet.` alone or the table, with nothing else under it. Its failures name the row
-and the cell.
+`## Review rounds` heading, whose first block (up to a blank line) is `None yet.` alone or the table. Prose may follow
+after a blank line, as `Fixes #n` and a footer do, but a table row may not. Its failures name the row and the cell.
 
 The record stays in the merged PR's description, and the release blog post in `docs/blogs/` keeps a copy from when the
 PR merged. The squash commit doesn't hold it (its message is the commit messages, as above). `.squad/decisions.md`

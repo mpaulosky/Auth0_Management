@@ -24,8 +24,9 @@ if [[ ! "$NUMBER" =~ ^[0-9]+$ ]]; then
   exit 2
 fi
 
-# The Review rounds record (#190, docs/PROCESS.md): an optional "## Review rounds" section of the description, holding
-# "None yet." alone or the table | Round | Reviewer | Finding | Fix | Verdict |, its delimiter row and a row per finding.
+# The Review rounds record (#190, docs/PROCESS.md): an optional "## Review rounds" section of the description, whose
+# first block (up to a blank line) is "None yet." alone or the table | Round | Reviewer | Finding | Fix | Verdict |, its
+# delimiter row and a row per finding. Prose may follow the block (Fixes #n, a footer), but no table row may.
 # Every PR's record is checked, one that gets no post too. A failure names the row and the cell, never the text, which
 # is untrusted where the log runs workflow commands. A heading in a fence isn't one; the description may be CRLF.
 # shellcheck disable=SC2016 # awk's own fields and regexes, not shell expansions
@@ -73,9 +74,16 @@ rounds_script='
       if (C[5] !~ /^(pending|approved|rejected)$/) bad(row "the Verdict is not pending, approved or rejected")
     }
   }
+  # line(): a non-blank line of the section, numbered in it. The record is the first block: a line after it is free
+  # prose (Fixes #n, a footer), unless it is a table row.
+  function line() {
+    lines++
+    if (!done) L[++count] = $0
+    else if ($0 ~ /^[ \t]*\|/) bad(" line " lines ": a table row outside the record; keep the record in one block under the heading")
+  }
   { sub(/\r$/, "") }
-  /^ ? ? ?(```|~~~)/ { fence = !fence; if (in_section) L[++count] = $0; next }
-  fence { next }
+  /^ ? ? ?(```|~~~)/ { fence = !fence; if (in_section) line(); next }
+  fence { if (in_section && $0 ~ /[^ \t]/) lines++; next }
   /^ ? ? ?#+([ \t]|$)/ && match($0, /#+/) && RLENGTH <= 6 {
     if (in_section) { check(); in_section = 0 }
     text = tolower(trim(substr($0, RSTART + RLENGTH)))
@@ -87,10 +95,10 @@ rounds_script='
     }
     if (++sections > 1) { bad(": the description has more than one Review rounds section"); next }
     in_section = 1
-    count = 0
     next
   }
-  in_section && /[^ \t]/ { L[++count] = $0 }
+  in_section && /[^ \t]/ { line(); next }
+  in_section && count > 0 { done = 1 }
   END { if (in_section) check(); exit errors > 0 }
 '
 rounds_failed=0

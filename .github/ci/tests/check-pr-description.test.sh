@@ -24,8 +24,9 @@
 #   - Any other relative link into an adr/ folder (its AdrLinkTests pattern) must resolve from docs/blogs/ as written,
 #     anywhere: ../adr/NNNN-*.md passes, adr/NNNN-*.md and ../docs/adr/NNNN-*.md fail.
 #   - Review rounds (#190): the description's "## Review rounds" section is optional, and checked on every PR, an
-#     exempt one too. If present, it's the only one, it holds "None yet." alone or the table
-#     | Round | Reviewer | Finding | Fix | Verdict | with its delimiter row and at least one row, and nothing else. A
+#     exempt one too. If present, it's the only one, and its first block (up to a blank line) is "None yet." alone or
+#     the table | Round | Reviewer | Finding | Fix | Verdict | with its delimiter row and at least one row. Prose may
+#     follow the block (Fixes #n, a footer), but a table row may not. A
 #     row's Round is a number from 1, its Reviewer and Finding aren't empty, its Fix is a lowercase commit SHA (7 to 40
 #     hex characters, in backticks or not) or none, and its Verdict is pending, approved or rejected. A heading in a
 #     fence isn't the section; any other heading that reads "review rounds" must be "## Review rounds". A failure
@@ -335,6 +336,10 @@ expect_pass "a Review rounds table with aligned delimiter cells and no padding p
 expect_pass "a Review rounds heading in a fence is an example, not the section" \
   "$TITLE" "$(printf 'Example:\n\n%s\n%s\nanything\n%s\n\n~~~\n%s\nanything\n~~~\n' "$FENCE" "$RR" "$FENCE" "$RR")" ""
 expect_pass "the words review rounds outside a heading pass" "$TITLE" "Two review rounds found nothing." ""
+expect_pass "prose after a blank line under None yet., as Fixes and a footer are, passes" \
+  "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n\nNone yet.\n\nFixes #12\n\nA footer.\n' "$RR")" ""
+expect_pass "prose after a blank line under the table passes" \
+  "$TITLE" "$(printf '%s\n\n%s\n%s\n%s\n\nFixes #12\n' "$RR" "$HEAD_ROW" "$DELIM" "$ROW1")" ""
 
 expect_fail "an empty Review rounds section fails" "$TITLE" "$(rounds)" "" "$SHAPE" "is empty" "None yet."
 expect_fail "a Review rounds section with a prose line fails" "$TITLE" "$(rounds "Claude found nothing.")" "" "$SHAPE" "line 1"
@@ -373,6 +378,12 @@ for heading in "### Review rounds" "## review rounds" "# Review Rounds" "## Revi
   expect_fail "a \"$heading\" heading fails, naming the one to use" "$TITLE" "$(printf '%s\n\nNone yet.\n' "$heading")" "" \
     "$SHAPE" "## Review rounds"
 done
+expect_fail "a table after a blank line under None yet. fails" \
+  "$TITLE" "$(printf '%s\n\nNone yet.\n\n%s\n%s\n%s\n' "$RR" "$HEAD_ROW" "$DELIM" "$ROW1")" "" "$SHAPE" "line 2" "outside"
+expect_fail "a row after a blank line under the table fails" \
+  "$TITLE" "$(printf '%s\n\n%s\n%s\n%s\n\nFixes #12\n%s\n' "$RR" "$HEAD_ROW" "$DELIM" "$ROW1" "$ROW2")" "" "$SHAPE" "line 5" "outside"
+expect_fail "a row after a fenced block past the record is numbered counting the fence's lines" \
+  "$TITLE" "$(printf '%s\n\nNone yet.\n\n%s\ncode\n%s\n\n%s\n' "$RR" "$FENCE" "$FENCE" "$ROW1")" "" "$SHAPE" "line 5" "outside"
 expect_fail "None yet. with a fenced block after it fails" \
   "$TITLE" "$(rounds "None yet." "$FENCE" "$ROW1" "$FENCE")" "" "$SHAPE" "line 2"
 expect_fail "a section left open in a fence fails" \
