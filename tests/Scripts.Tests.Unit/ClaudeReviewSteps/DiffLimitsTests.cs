@@ -69,7 +69,30 @@ public class DiffLimitsTests
 	[InlineData("MAX_PIECE_BYTES=1,")]
 	[InlineData("MAX_RELATED_FILE_BYTES=1")]
 	[InlineData("max_piece_bytes=1")]
+	[InlineData("MAX_PIECE_BYTES=2147483648")]
+	[InlineData("MAX_PIECE_BYTES=+5")]
+	[InlineData("MAX_PIECE_BYTES= 5")]
+	[InlineData("MAX_PIECE_BYTES=5 ")]
+	[InlineData(" MAX_PIECE_BYTES=5")]
+	[InlineData("MAX_PIECE_BYTES=1,NOPE=1")]
+	[InlineData("NOPE=1,MAX_PIECE_BYTES=1")]
+	[InlineData("MAX_PIECE_BYTES=1,MAX_PIECE_BYTES=2")]
 	public void Parse_RefusesWhatIsntNameEqualsANumber(string spec) => Assert.Null(DiffLimits.Parse(spec));
+
+	[Fact]
+	public void Parse_EveryName_IsSetToItsOwnValue()
+	{
+		var spec = string.Join(',', DiffLimits.Names.Select((name, i) => $"{name}={(i + 1).ToString(CultureInfo.InvariantCulture)}"));
+
+		var limits = DiffLimits.Parse(spec);
+
+		Assert.NotNull(limits);
+		Assert.Equal(Enumerable.Range(1, DiffLimits.Names.Length), DiffLimits.Names.Select(name => limits[name]));
+	}
+
+	[Fact]
+	public void Parse_TheLargestInt_IsALimit() =>
+		Assert.Equal(int.MaxValue, DiffLimits.Parse("MAX_TOTAL_BYTES=2147483647")?["MAX_TOTAL_BYTES"]);
 
 	[Fact]
 	public void TheDiffStep_WithLimitsItCantRead_IsAUsageError()

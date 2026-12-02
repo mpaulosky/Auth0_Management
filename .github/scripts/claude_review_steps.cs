@@ -15,7 +15,10 @@
 //     dotnet "$RUNNER_TEMP/claude-review-steps/out/claude_review_steps.dll" <step>
 //
 // So it is one file that includes nothing and uses the base class library only, in a namespace of its own so a test project can compile
-// it beside the other scripts. A test project that defines BASELINE_TESTS leaves out the top-level statement below.
+// it beside the other scripts. A test project that defines BASELINE_TESTS leaves out the top-level statement below. The diff step's Fs
+// also calls libc (statx, readlink, opendir), to read file names as bytes as Python's os module does, so that step runs on Linux only,
+// as the runner does. Its escapes of the characters Python won't print follow .NET's Unicode tables, which equal the python3's only
+// while both are the same Unicode version (16.0 for .NET 11 and Python 3.14, every code point's category the same).
 //
 // The steps:
 //
@@ -37,6 +40,7 @@
 // _), counted in code points. JSON is read as Python's json module reads it, an unpaired surrogate escape as that surrogate, but for
 // NaN and Infinity, which it takes and this refuses (JSONDecodeError): neither GitHub's API nor Claude Code writes them.
 using System.Collections.Frozen;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
@@ -1546,14 +1550,17 @@ namespace Baseline.ReviewSteps
 		/// <summary>LONG_LINE: a diff line longer than this is cut into chunks, and a context line is cut short.</summary>
 		public int LongLine => PieceBytes / 4;
 
-		/// <summary>The defaults with each NAME=VALUE of spec (a comma between them) set, or null for a spec that isn't that.</summary>
+		/// <summary>
+		/// The defaults with each NAME=VALUE of spec (a comma between them) set, or null for a spec that isn't that, or names a limit twice.
+		/// </summary>
 		public static DiffLimits? Parse(string spec)
 		{
 			var values = new Dictionary<string, int>(Default.values, StringComparer.Ordinal);
+			var set = new HashSet<string>(StringComparer.Ordinal);
 			foreach (var item in spec.Split(','))
 			{
 				var at = item.IndexOf('=', StringComparison.Ordinal);
-				if (at < 0 || !Names.Contains(item[..at], StringComparer.Ordinal)
+				if (at < 0 || !Names.Contains(item[..at], StringComparer.Ordinal) || !set.Add(item[..at])
 					|| !int.TryParse(item[(at + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var value))
 					return null;
 				values[item[..at]] = value;
@@ -2179,15 +2186,17 @@ namespace Baseline.ReviewSteps
 		/// <summary>The python's error name for an exception a step's except names in a warning.</summary>
 		static string ErrorName(Exception error) => error switch
 		{
-			PyError python => python.Name,
-			FileNotFoundException => "FileNotFoundError",
+			AggregateException { InnerExceptions.Count: 1 } aggregate => ErrorName(aggregate.InnerExceptions[0]),
+			_ when Py.ErrorName(error) is { } name => name,
+			Win32Exception start => Fs.OsErrorName(start.NativeErrorCode),
+			FileNotFoundException or DirectoryNotFoundException => "FileNotFoundError",
 			UnauthorizedAccessException => "PermissionError",
 			IOException => "OSError",
 			_ => error.GetType().Name,
 		};
 
 		// The files around the change, as the Python's context_files and the functions it calls found them.
-		sealed class Context(Func<string, string?> env, TextWriter stdout, DiffLimits limits)
+		internal sealed class Context(Func<string, string?> env, TextWriter stdout, DiffLimits limits)
 		{
 			/// <summary>git's stdout (Latin-1 text) in the checkout, or null when it fails.</summary>
 			static string? GitOut(params string[] args)
@@ -2218,10 +2227,14 @@ namespace Baseline.ReviewSteps
 				{
 					if (!done.Wait(limit))
 					{
-						if (!run.HasExited)
+						try
 						{
 							run.Kill(entireProcessTree: true);
 							run.WaitForExit(TimeSpan.FromSeconds(5));
+						}
+						catch (Exception error) when (error is InvalidOperationException or Win32Exception)
+						{
+							// It ended between the timeout and the kill: still a timeout, as subprocess.run's is.
 						}
 						throw new PyError("TimeoutExpired", $"git {string.Join(' ', args)} timed out after {limit.TotalSeconds} seconds");
 					}
@@ -2356,18 +2369,20 @@ namespace Baseline.ReviewSteps
 				var users = new OrderedDictionary<string, OrderedDictionary<string, bool>>(StringComparer.Ordinal);
 				if (stems.Count == 0)
 					return new(StringComparer.Ordinal);
-				var patterns = TempFile(".stems");
 				(int Code, string Stdout) done;
+				// Written through the handle that created it, and open while git reads it, as NamedTemporaryFile's is: never reopened by name.
+				var patterns = TempFile(".stems");
 				try
 				{
-					using (var file = new FileStream(patterns, FileMode.Open, FileAccess.Write))
-						file.Write(Py.Utf8.GetBytes(string.Concat(stems.Select(stem => stem + "\n"))));
-					done = GitBytes(["grep", "-a", "-o", "-z", "-w", "-F", "-f", patterns, "--no-line-number", "--no-column", "--no-color", head, "--"],
+					patterns.Write(Py.Utf8.GetBytes(string.Concat(stems.Select(stem => stem + "\n"))));
+					patterns.Flush();
+					done = GitBytes(["grep", "-a", "-o", "-z", "-w", "-F", "-f", patterns.Name, "--no-line-number", "--no-column", "--no-color", head, "--"],
 						TimeSpan.FromSeconds(limits.UsersTimeout));
 				}
 				finally
 				{
-					File.Delete(patterns);
+					patterns.Dispose();
+					File.Delete(patterns.Name);
 				}
 				if (done.Code == 1) // nothing matched
 					return new(StringComparer.Ordinal);
@@ -2396,31 +2411,80 @@ namespace Baseline.ReviewSteps
 			}
 
 			/// <summary>
-			/// A new empty file, mode 0600, in the folder Python's tempfile picks (TMPDIR, TEMP or TMP, else /tmp, /var/tmp, /usr/tmp, else the
-			/// current folder), named tmp, eight of tempfile's characters and suffix.
+			/// A new empty file, mode 0600, open for writing, as NamedTemporaryFile makes it: named tmp, eight of tempfile's characters and
+			/// suffix, in the folder tempfile.gettempdir() picks. That is the first of TMPDIR, TEMP and TMP (each when set), /tmp, /var/tmp,
+			/// /usr/tmp and the current folder where a probe file can be made: one that is taken is tried again under another name, and any
+			/// other failure moves on to the next folder. None found is FileNotFoundError.
 			/// </summary>
-			string TempFile(string suffix)
+			internal FileStream TempFile(string suffix)
 			{
-				const string letters = "abcdefghijklmnopqrstuvwxyz0123456789_";
+				string current;
+				try
+				{
+					current = Environment.CurrentDirectory;
+				}
+				catch (Exception error) when (Fs.IsOsError(error))
+				{
+					current = ".";
+				}
 				string[] candidates = [.. ((string?[])[env("TMPDIR"), env("TEMP"), env("TMP")]).Where(dir => !string.IsNullOrEmpty(dir)).Select(dir => dir!),
-					"/tmp", "/var/tmp", "/usr/tmp", Environment.CurrentDirectory];
-				var folder = Path.GetFullPath(candidates.First(Directory.Exists));
+					"/tmp", "/var/tmp", "/usr/tmp", current];
+				foreach (var candidate in candidates.Select(Path.GetFullPath))
+				{
+					for (var attempt = 0; attempt < 100; attempt++)
+					{
+						var probe = Fs.Join(candidate, RandomName());
+						try
+						{
+							using (var file = Create(probe))
+								file.Write("blat"u8);
+							File.Delete(probe);
+							return CreateIn(candidate, suffix);
+						}
+						catch (Exception error) when (Fs.IsOsError(error))
+						{
+							if (!Taken(probe, error))
+								break;
+						}
+					}
+				}
+				throw new FileNotFoundException($"No usable temporary directory found in [{string.Join(", ", candidates)}]");
+			}
+
+			/// <summary>The temp file itself, in folder: a name that is taken is tried again under another, up to tempfile's TMP_MAX.</summary>
+			static FileStream CreateIn(string folder, string suffix)
+			{
 				for (var attempt = 0; ; attempt++)
 				{
-					var name = Fs.Join(folder, "tmp" + string.Concat(Enumerable.Range(0, 8).Select(_ => letters[RandomNumberGenerator.GetInt32(letters.Length)])) + suffix);
+					var name = Fs.Join(folder, "tmp" + RandomName() + suffix);
 					try
 					{
-						var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-						if (!OperatingSystem.IsWindows())
-							options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-						using var created = new FileStream(name, options);
-						return name;
+						return Create(name);
 					}
-					catch (IOException) when (File.Exists(name) && attempt < 100)
+					catch (Exception error) when (Fs.IsOsError(error) && Taken(name, error) && attempt < 10_000)
 					{
 						// Taken: try another name, as tempfile does.
 					}
 				}
+			}
+
+			/// <summary>Whether the open that failed with error failed because name is already there (FileExistsError).</summary>
+			static bool Taken(string name, Exception error) => error is IOException && Fs.Stat(name, follow: false) is not null;
+
+			/// <summary>name, created new with mode 0600 and open for writing: O_CREAT|O_EXCL, so a file or a link already there fails.</summary>
+			static FileStream Create(string name)
+			{
+				var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+				if (!OperatingSystem.IsWindows())
+					options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+				return new FileStream(name, options);
+			}
+
+			/// <summary>Eight of tempfile's characters, at random.</summary>
+			static string RandomName()
+			{
+				const string letters = "abcdefghijklmnopqrstuvwxyz0123456789_";
+				return string.Concat(Enumerable.Range(0, 8).Select(_ => letters[RandomNumberGenerator.GetInt32(letters.Length)]));
 			}
 
 			/// <summary>Each (owner, repo, path, ref) a uses: line of text pins, in order, matched on its Py.View.</summary>
@@ -2764,7 +2828,20 @@ namespace Baseline.ReviewSteps
 		}
 
 		/// <summary>Whether error is one Python's except OSError catches.</summary>
-		public static bool IsOsError(Exception error) => error is IOException or UnauthorizedAccessException;
+		public static bool IsOsError(Exception error) => error is IOException or UnauthorizedAccessException or Win32Exception;
+
+		/// <summary>
+		/// The OSError subclass Python raises for errno, as a failed start of a program (Process.Start's Win32Exception) carries it: the
+		/// ones a start can fail with, and OSError for the rest.
+		/// </summary>
+		public static string OsErrorName(int errno) => errno switch
+		{
+			2 => "FileNotFoundError",
+			1 or 13 => "PermissionError",
+			20 => "NotADirectoryError",
+			21 => "IsADirectoryError",
+			_ => "OSError",
+		};
 
 		/// <summary>os.stat(path) (os.lstat with follow false): its mode and size, or null when it fails.</summary>
 		public static (int Mode, long Size)? Stat(string path, bool follow)
