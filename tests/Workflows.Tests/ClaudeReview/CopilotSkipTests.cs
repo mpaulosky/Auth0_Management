@@ -1,0 +1,228 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+using Workflows.Tests.Support;
+
+namespace Workflows.Tests.ClaudeReview;
+
+// #217 (decision Q50 a): Claude Review skips a PR Copilot has reviewed. claude-review.yml's "Look for Copilot's review" step (id:
+// copilot) reads the PR's reviews and outputs reviewed=true when Copilot's bot submitted one whose body starts with Copilot's overview
+// marker, of any of the PR's commits; a quota or failure note has no marker, so Claude still reviews. The merge-from-main job runs
+// it first and skips the review on it; the post job runs it again, so a review Claude started before Copilot's arrived (the race) isn't
+// posted, though an answer the review job withheld still fails. PR Auto-Merge reads Copilot's reviews by the same rule
+// (copilotReviewed, pr-automerge.test.mjs).
+public class CopilotSkipTests
+{
+	const string Workflow = "claude-review.yml";
+	const string Repository = "octo/demo";
+	const string CopilotBot = "copilot-pull-request-reviewer[bot]";
+	const string Marker = "<!-- ccr-overview-v2 -->";
+	const string QuotaNote = "Copilot was unable to review this pull request because the user who requested the review has reached their quota limit.";
+	const string Reviewed = "steps.copilot.outputs.reviewed";
+
+	static JsonObject Review(string login, string type, string? body, string commit = "abc1234") => new()
+	{
+		["user"] = new JsonObject { ["login"] = login, ["type"] = type },
+		["body"] = body,
+		["commit_id"] = commit,
+	};
+
+	static JsonObject CopilotReview(string commit = "abc1234") =>
+		Review(CopilotBot, "Bot", $"{Marker}\n\n## Pull request overview\n\nCopilot reviewed 3 out of 3 changed files.", commit);
+
+	sealed record Looked(int ExitCode, string Output, string? Reviewed, List<List<string>> Calls);
+
+	// Runs a job's copilot step against the fake gh, whose reviews route serves reviews, or fails when reviews is null.
+	static Looked Look(string job, JsonArray? reviews)
+	{
+		using var runner = new TempFolder();
+		var routes = new JsonObject
+		{
+			["pulls/7/reviews"] = reviews is null
+				? new JsonObject { ["__error__"] = "HTTP 502: Bad Gateway" }
+				: new JsonObject { ["payload"] = reviews },
+		};
+		var routesFile = runner.File("routes.json");
+		File.WriteAllText(routesFile, routes.ToJsonString());
+		var log = runner.File("gh.log");
+		File.WriteAllText(log, "");
+		var output = runner.File("output");
+		File.WriteAllText(output, "");
+		var env = new Dictionary<string, string>
+		{
+			["PATH"] = Fakes.OnPath("RoutedGh"),
+			["GH_TOKEN"] = "token",
+			["REPOSITORY"] = Repository,
+			["PR_NUMBER"] = "7",
+			["GITHUB_OUTPUT"] = output,
+			["RUNNER_TEMP"] = runner.Path,
+			["FAKE_GH_ROUTES"] = routesFile,
+			["FAKE_GH_LOG"] = log,
+		};
+
+		var result = Steps.RunStep(WorkflowFiles.Step(Workflow, job, "copilot"), env, workingDirectory: runner.Path);
+
+		var calls = File.ReadAllLines(log).Select(line => JsonSerializer.Deserialize<List<string>>(line)!).ToList();
+		return new Looked(result.ExitCode, result.Stdout + result.Stderr, StepOutputs.Read(output).GetValueOrDefault("reviewed"), calls);
+	}
+
+	public static TheoryData<string> Jobs => new() { "merge-from-main", "post" };
+
+	[Theory]
+	[MemberData(nameof(Jobs))]
+	public void CopilotStep_CopilotsMarkedReview_OfTheHeadOrAnEarlierCommit_IsReviewed(string job)
+	{
+		foreach (var commit in new[] { "abc1234", "0ld0000" })
+		{
+			var looked = Look(job, [Review("octo", "User", "Looks good."), CopilotReview(commit)]);
+
+			Assert.True(looked.ExitCode == 0, looked.Output);
+			Assert.Equal("true", looked.Reviewed);
+			Assert.Contains("::notice::", looked.Output, StringComparison.Ordinal);
+			Assert.Equal(["api", "--paginate", "--slurp", $"repos/{Repository}/pulls/7/reviews"], Assert.Single(looked.Calls));
+		}
+	}
+
+	public static TheoryData<string, JsonObject[]> NotCopilots => new()
+	{
+		{ "no review", [] },
+		{ "Copilot's quota note", [Review(CopilotBot, "Bot", QuotaNote)] },
+		{ "a body with the marker later on", [Review(CopilotBot, "Bot", $"Note.\n{Marker}")] },
+		{ "an empty body", [Review(CopilotBot, "Bot", "")] },
+		{ "a null body", [Review(CopilotBot, "Bot", null)] },
+		{ "a user's login like Copilot's", [Review(CopilotBot, "User", Marker)] },
+		{ "Copilot's login without [bot]", [Review("copilot-pull-request-reviewer", "Bot", Marker)] },
+		{ "another bot", [Review("github-actions[bot]", "Bot", Marker)] },
+		{ "Claude's review", [Review("github-actions[bot]", "Bot", "<!-- claude-review -->\nNo findings.")] },
+	};
+
+	[Theory]
+	[MemberData(nameof(NotCopilots))]
+	public void CopilotStep_NoMarkedCopilotReview_LeavesTheReviewToClaude(string name, JsonObject[] reviews)
+	{
+		foreach (var job in new[] { "merge-from-main", "post" })
+		{
+			var looked = Look(job, [.. reviews.Select(review => review.DeepClone())]);
+
+			Assert.True(looked.ExitCode == 0, $"{name} ({job}): {looked.Output}");
+			Assert.Null(looked.Reviewed);
+		}
+	}
+
+	[Theory]
+	[MemberData(nameof(Jobs))]
+	public void CopilotStep_AFailedRead_WarnsAndLeavesTheReviewToClaude(string job)
+	{
+		var looked = Look(job, null);
+
+		Assert.True(looked.ExitCode == 0, looked.Output);
+		Assert.Null(looked.Reviewed);
+		Assert.Contains("::warning::", looked.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void CopilotStep_IsTheSameInBothJobs()
+	{
+		var check = WorkflowFiles.Step(Workflow, "merge-from-main", "copilot");
+		var post = WorkflowFiles.Step(Workflow, "post", "copilot");
+
+		Assert.Equal(check.Run, post.Run);
+		Assert.Equal(check.Env, post.Env);
+		Assert.Equal("Look for Copilot's review", check.Name);
+		Assert.Equal("Look for Copilot's review", post.Name);
+	}
+
+	static JsonObject Job(string name) => WorkflowFiles.Json(Workflow)["jobs"]![name]!.AsObject();
+
+	static JsonObject[] StepsOf(string job) => [.. Job(job)["steps"]!.AsArray().Select(step => step!.AsObject())];
+
+	[Fact]
+	public void MergeFromMain_LooksFirst_SkipsOnIt_AndRunsNoMergeCheckForACopilotReviewedPr()
+	{
+		var job = Job("merge-from-main");
+		var steps = StepsOf("merge-from-main");
+
+		Assert.Equal("copilot", WorkflowFiles.Text(steps[0]["id"]));
+		Assert.True(WorkflowFiles.Truthy(steps[0]["continue-on-error"]));
+		Assert.Equal($"${{{{ {Reviewed} == 'true' || steps.check.outputs.skip == 'true' }}}}", WorkflowFiles.Text(job["outputs"]!["skip"]));
+		Assert.Equal($"{Reviewed} != 'true'", WorkflowFiles.Text(steps.Single(step => WorkflowFiles.Text(step["id"]) == "check")["if"]));
+		// The review job runs only on the skip output.
+		Assert.Equal("needs.merge-from-main.outputs.skip != 'true'", WorkflowFiles.Text(Job("review")["if"]));
+	}
+
+	[Fact]
+	public void Post_LooksBeforeItPosts_AndPassesTheAnswerToThePostStep()
+	{
+		var steps = StepsOf("post");
+		var look = Array.FindIndex(steps, step => WorkflowFiles.Text(step["id"]) == "copilot");
+		var post = Array.FindIndex(steps, step => WorkflowFiles.Text(step["name"]) == "Post the review on the head commit");
+
+		Assert.InRange(look, 0, post - 1);
+		Assert.Equal($"${{{{ {Reviewed} }}}}", WorkflowFiles.Text(steps[post]["env"]!["COPILOT_REVIEWED"]));
+		Assert.True(WorkflowFiles.Truthy(steps[look]["continue-on-error"]));
+	}
+
+	[Fact]
+	public void TheJobsPermissions_AreUnchanged()
+	{
+		Assert.Equal("""{"actions":"read","contents":"read","pull-requests":"read"}""", Job("merge-from-main")["permissions"]!.ToJsonString());
+		Assert.Equal("""{"contents":"read","pull-requests":"write"}""", Job("post")["permissions"]!.ToJsonString());
+	}
+
+	// ── The race: Claude's review started before Copilot's arrived ──
+
+	static ProcessResult RunPostStep(string findings, string? copilotReviewed)
+	{
+		using var folder = new TempFolder();
+		var env = new Dictionary<string, string>
+		{
+			["PATH"] = Fakes.OnPath("BuildingDotnet"),
+			["RUNNER_TEMP"] = folder.Folder("runner-temp"),
+			["FINDINGS"] = findings,
+			["REDACTED"] = "0",
+			["REPOSITORY"] = Repository,
+			["PR_NUMBER"] = "7",
+			["HEAD_SHA"] = "abc1234",
+			["REVIEW_EFFORT"] = "high (claude-sonnet-5-5)",
+		};
+		if (copilotReviewed is not null)
+			env["COPILOT_REVIEWED"] = copilotReviewed;
+		// No git repo: a step that went on past the Copilot check would fail on its merge-commit check.
+		return Steps.RunStep(WorkflowFiles.Step(Workflow, "Post the review on the head commit"), env, workingDirectory: folder.Folder("work"));
+	}
+
+	[Fact]
+	public void PostStep_CopilotReviewedMeanwhile_PostsNothing()
+	{
+		var done = RunPostStep("{}", "true");
+
+		Assert.True(done.ExitCode == 0, done.Stdout + done.Stderr);
+		Assert.Contains("::notice::", done.Stdout, StringComparison.Ordinal);
+		Assert.Contains("Copilot", done.Stdout, StringComparison.Ordinal);
+		Assert.DoesNotContain("ran from", done.Stdout, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("{\"malformed\": \"not the schema\"}")]
+	public void PostStep_CopilotReviewedMeanwhile_StillFailsOnAWithheldAnswer(string findings)
+	{
+		var done = RunPostStep(findings, "true");
+
+		Assert.Equal(1, done.ExitCode);
+		Assert.Contains("::error::", done.Stdout + done.Stderr, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData(null)]
+	[InlineData("")]
+	[InlineData("false")]
+	public void PostStep_NoCopilotReview_GoesOnToPost(string? copilotReviewed)
+	{
+		var done = RunPostStep("{}", copilotReviewed);
+
+		// It went on: the merge-commit check, the next thing the step does, fails outside a git repo.
+		Assert.Equal(1, done.ExitCode);
+		Assert.Contains("isn't the PR's merge commit", done.Stdout + done.Stderr, StringComparison.Ordinal);
+	}
+}

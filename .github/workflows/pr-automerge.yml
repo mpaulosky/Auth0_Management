@@ -2,13 +2,20 @@
 name: PR Auto-Merge
 
 # Squash-merges a same-repo PR into main once it is ready: required checks
-# pass, Claude has reviewed the PR's head commit, and every review thread is
-# resolved. Claude is the only AI reviewer (#175, decision 9533ce7c): the
-# review the merge needs is Claude Review's (claude-review.yml), posted under
-# github-actions[bot] with a body that starts with CLAUDE_MARKER. This run
-# never asks Copilot for a review and never counts one: a Copilot review, its
-# threads' authorship and its quota note mean nothing here. Merging on green
-# alone would land a PR before its review arrives. Each trigger below is a
+# pass, an AI review covers the PR, every review thread is resolved, and the
+# team's final approval covers the head commit. Copilot's review stands in for
+# Claude's (#217, decision Q50 a): a PR Copilot reviewed (copilot-pull-request-
+# reviewer[bot], a body with Copilot's overview marker, of any of its commits)
+# needs no Claude review, and its Copilot threads hold the merge until they're
+# resolved, as Claude's do. Otherwise the review the merge needs is Claude
+# Review's of the head (claude-review.yml, #175), posted under
+# github-actions[bot] with a body that starts with CLAUDE_MARKER, and the run
+# calls Claude in for it. A Copilot quota note counts for nothing, and this
+# run never asks Copilot for a review. The team's final approval (decision Q54
+# a) is the last Final row of the description's Review rounds record reading
+# Approved at the head, or at a commit a chain of clean merges from main sits
+# on, so a PR marked ready early doesn't merge before the team's reviews are
+# done. Merging on green alone would land a PR before its reviews arrive. Each trigger below is a
 # moment one of those conditions can become true; each run re-checks all of
 # them. A PR event's run makes none of RELEASE_PR_PAT's calls (see jobs:).
 #
@@ -504,6 +511,9 @@ jobs:
                    repository(owner: $owner, name: $repo) {
                      pullRequest(number: $number) {
                        id
+                       # The description, for the team's final approval in its
+                       # Review rounds record (finalApproval, #217).
+                       body
                        state
                        isDraft
                        createdAt
@@ -582,6 +592,16 @@ jobs:
                            }
                          }
                        }
+                       # Copilot's reviews (#217): one stands in for Claude's (see
+                       # copilotReviewed). The filter takes the "[bot]" login, as
+                       # above; the author is read again to rule out a user.
+                       copilotReviews: reviews(last: 100, author: "copilot-pull-request-reviewer[bot]") {
+                         nodes {
+                           author { __typename login }
+                           body
+                           commit { oid }
+                         }
+                       }
                        # Every unresolved thread holds the merge below an exhausted
                        # loop, whoever opened it; at one, Claude's go to a follow-up
                        # issue and are resolved (id), and any other still holds.
@@ -658,8 +678,9 @@ jobs:
             // Whether Claude Review opened a thread, by the rule
             // claude-review.yml reads threads by: the opening comment is the Bot
             // github-actions, in a review whose body starts with CLAUDE_MARKER.
-            // Claude is the only AI reviewer (#175), so a thread Copilot or any
-            // other app opened is no Claude thread: it holds like a person's. A
+            // A thread Copilot (#217) or any other app opened is no Claude
+            // thread: it holds the merge until it's resolved, as a person's
+            // does, and never goes to the follow-up issue. A
             // node without an opening comment or author isn't one either.
             function isClaudeThread(opening) {
               if (opening?.author?.__typename !== "Bot") return false;
@@ -1550,8 +1571,9 @@ jobs:
             // The PR's Claude reviews, every commit Claude reviewed, and the
             // reviews that count toward the review loop: every Claude review
             // (CLAUDE_MARKER, from github-actions) with a commit, and nothing
-            // else. Claude is the only AI reviewer (#175), so no Copilot review
-            // is read, and none covers a commit or is a round. Claude's review
+            // else. A Copilot review is no round and covers no commit here: it
+            // stands in for Claude's on its own terms (copilotReviewed, #217).
+            // Claude's review
             // of an earlier commit keeps counting as a round and as cover for
             // the merge chain above it. counted is { oid, merge, at, dirty } per
             // review: merge for a commit that isn't a plain one-parent commit,
@@ -1574,6 +1596,124 @@ jobs:
                 });
               const reviewedCommits = new Set(counted.map((review) => review.oid));
               return { claudeReviews, reviewedCommits, counted };
+            }
+
+            // Whether Copilot reviewed the PR (#217, decision Q50 a): a review
+            // of any of its commits from Copilot's bot (type Bot, its login)
+            // whose body starts with Copilot's overview marker. A quota or
+            // failure note has no marker, so it counts for nothing and Claude
+            // is called in as before. Any commit, not only the head: Copilot
+            // reviews each push and opens threads that hold the merge, and
+            // the team's final approval (finalApproval) pins the head.
+            // Copilot's reviews are no rounds of Claude's review loop.
+            const COPILOT_LOGIN = "copilot-pull-request-reviewer";
+            const COPILOT_MARKER = "<!-- ccr-overview-";
+            function copilotReviewed(pr) {
+              return (pr.copilotReviews?.nodes ?? []).some((review) => {
+                return review.author?.__typename === "Bot" &&
+                  review.author.login === COPILOT_LOGIN &&
+                  typeof review.body === "string" &&
+                  review.body.startsWith(COPILOT_MARKER) &&
+                  Boolean(review.commit?.oid);
+              });
+            }
+
+            // The commit the team's final review approved (decision Q54 a,
+            // #217), or null: the SHA the last Final row in the description's
+            // Review rounds record (docs/PROCESS.md, the shape
+            // check-pr-description.sh checks) approves, when every Final row
+            // approves one. A row approves "Approved at <SHA>" in its
+            // Re-review (a finding fixed and re-reviewed), or, for a clean
+            // review, in its Finding ("Approved at <SHA>", then
+            // "(decision <id>)" or nothing) with a Fix commit of none and a
+            // Re-review of n/a. A SHA is 7 to 40 lowercase hex characters, in
+            // backticks or not. The record is the first block under the one
+            // "## Review rounds" heading; a heading or a row in a code fence
+            // isn't one. Anything else (no record, None yet., a malformed
+            // row, more than one section, a Final row pending or rejected) is
+            // null, so the PR waits: the gate fails closed.
+            function finalApproval(pr) {
+              const lines = String(pr.body ?? "").split("\n").map((line) => line.replace(/\r$/, ""));
+              let fence = null;
+              let sections = 0;
+              let inSection = false;
+              const block = [];
+              let blockDone = false;
+              for (const line of lines) {
+                const opener = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+                if (fence) {
+                  const closer = /^ {0,3}(`+|~+)[ \t]*$/.exec(line);
+                  if (closer && closer[1][0] === fence.char && closer[1].length >= fence.length) {
+                    fence = null;
+                  }
+                  if (inSection && block.length > 0) blockDone = true;
+                  continue;
+                }
+                if (opener && !(opener[1][0] === "`" && opener[2].includes("`"))) {
+                  fence = { char: opener[1][0], length: opener[1].length };
+                  if (inSection && block.length > 0) blockDone = true;
+                  continue;
+                }
+                if (/^ {0,3}#{1,6}([ \t]|$)/.test(line)) {
+                  inSection = /^## Review rounds[ \t]*$/.test(line);
+                  if (inSection) sections++;
+                  continue;
+                }
+                if (!inSection || sections !== 1 || blockDone) {
+                  continue;
+                }
+                if (line.trim() === "") {
+                  if (block.length > 0) blockDone = true;
+                  continue;
+                }
+                block.push(line);
+              }
+              if (sections !== 1 || block.length < 3) {
+                return null;
+              }
+              const cells = (line) => {
+                const row = line.replace(/\\\|/g, "\u0001").trim();
+                if (!row.startsWith("|") || !row.endsWith("|") || row.length < 2) return null;
+                return row.slice(1, -1).split("|").map((cell) => cell.trim());
+              };
+              const header = cells(block[0]);
+              if (header?.join("|") !== "Round|Reviewer|Finding|Fix commit|Re-review") {
+                return null;
+              }
+              const delimiter = cells(block[1]);
+              if (delimiter?.length !== 5 || !delimiter.every((cell) => /^:?-+:?$/.test(cell))) {
+                return null;
+              }
+              let approved = null;
+              for (const line of block.slice(2)) {
+                const row = cells(line);
+                if (row?.length !== 5) {
+                  return null;
+                }
+                if (row[0] === "Final") {
+                  const reReviewed = /^Approved at (`?)([0-9a-f]{7,40})\1$/.exec(row[4]);
+                  const clean = row[3] === "none" && row[4] === "n/a" &&
+                    /^Approved at (`?)([0-9a-f]{7,40})\1( \(decision [0-9A-Za-z-]+\))?$/.exec(row[2]);
+                  approved = (reReviewed || clean)?.[2] ?? null;
+                  if (!approved) {
+                    return null;
+                  }
+                }
+              }
+              return approved;
+            }
+
+            // Whether the team's final approval covers the head: it approved
+            // the head, or the commit under a chain of clean merges from main
+            // (reviewCovering), a short SHA matching as a prefix. A merge check
+            // that fails throws, so the caller fails closed.
+            async function approvalCovers(pr) {
+              const approved = finalApproval(pr);
+              if (!approved) {
+                return false;
+              }
+              const approvedCommits = { has: (sha) => typeof sha === "string" && sha.startsWith(approved) };
+              return Boolean(await reviewCovering(pr.headRefOid, approvedCommits, pr.baseRefName));
             }
 
             // The review loop's rounds, oldest first: one per non-merge
@@ -2251,14 +2391,17 @@ jobs:
 
             // What a fresh read of the PR shows that makes callInClaude's add
             // stale, or null when it still calls for Claude: the head moved,
-            // the label is on, a review of the head is in, or the loop is
-            // exhausted, capped, documented or unreadable. A failed read
-            // throws, so no add is made.
+            // the label is on, a review of the head is in, Copilot's review
+            // arrived (#217: Copilot reviews a PR as it opens or is marked
+            // ready, so its review can land while this run waits on the
+            // checks), or the loop is exhausted, capped, documented or
+            // unreadable. A failed read throws, so no add is made.
             async function staleCallIn(pullNumber, pr) {
               const fresh = await getPullRequestStatus(pullNumber);
               if (!fresh || fresh.headRefOid !== pr.headRefOid) return "its head moved";
               if (fresh.labels.nodes.some((label) => label.name === CLAUDE_LABEL)) return `${CLAUDE_LABEL} is on`;
               if (reviewState(fresh).reviewedCommits.has(fresh.headRefOid)) return `a review of ${fresh.headRefOid}`;
+              if (copilotReviewed(fresh)) return "Copilot's review";
               const loop = await reviewLoopState(pullNumber, fresh);
               if (loop.unreadable) return "a review loop whose state can't be read";
               if (loop.exhausted || loop.markerNewest) return "its review loop exhausted";
@@ -2266,10 +2409,11 @@ jobs:
               return null;
             }
 
-            // No Claude review covers the head, and Claude is the only AI
-            // reviewer (#175): add review:claude, on the header's terms, so a
-            // review starts without anyone acting. Called only for a head no
-            // review covers, while the review loop isn't exhausted (loop, from
+            // No Claude review covers the head and Copilot reviewed none of the
+            // PR's commits (#217; Claude Review is the fallback for a PR
+            // Copilot didn't review): add review:claude, on the header's
+            // terms, so a review starts without anyone acting. Called only for
+            // such a head, while the review loop isn't exhausted (loop, from
             // reviewLoopState).
             // Never throws on a PR event, where a failure would be a failed
             // check on the PR; a sweep stops on an error that holds for the
@@ -2435,23 +2579,29 @@ jobs:
             // thread holds the merge, decision 52a34c26; Claude's findings
             // outside the diff hold it) gets a say once it's armed. It stays on
             // only while a Claude review covers the head (reviewCovering, a
-            // clean merge from main onto a reviewed head included), Claude's
-            // latest review of that commit has no findings outside the diff,
-            // and no review thread is unresolved (more threads than one page
-            // counts as one), or for a bot docs PR (isBotDocsPr; Dependabot's
+            // clean merge from main onto a reviewed head included) or Copilot
+            // reviewed the PR (copilotReviewed, #217), Claude's latest review
+            // of that commit has no findings outside the diff, no review
+            // thread is unresolved (more threads than one page counts as one),
+            // and the team's final approval covers the head (approvalCovers,
+            // decision Q54 a), or for a bot docs PR (isBotDocsPr; Dependabot's
             // are the caller's). A merge check or a commit read that fails
-            // counts as no cover and no bot PR: the turn-off fails closed.
+            // counts as no cover, no approval and no bot PR: the turn-off
+            // fails closed.
             // Returns { log, sentence }: the reason for the run's log, and for
             // the notice on the PR.
             async function autoMergeHold(pullNumber, pr) {
               const head = pr.headRefOid;
               const { claudeReviews, reviewedCommits } = reviewState(pr);
-              const covering = await reviewCovering(head, reviewedCommits, pr.baseRefName).catch(() => null);
-              const review = covering ? claudeReviews.findLast((found) => found.commit?.oid === covering) : undefined;
+              const claudeCovering = await reviewCovering(head, reviewedCommits, pr.baseRefName).catch(() => null);
+              const review = claudeCovering ? claudeReviews.findLast((found) => found.commit?.oid === claudeCovering) : undefined;
+              // Copilot's review stands in for Claude's (#217).
+              const covering = Boolean(claudeCovering) || copilotReviewed(pr);
               const threads = pr.reviewThreads;
               const unresolved = threads.totalCount > threads.nodes.length || threads.nodes.some((thread) => !thread.isResolved);
               const offDiff = (review?.body ?? "").split("\n")[1] === OFF_DIFF_MARKER;
-              if (covering && !unresolved && !offDiff) {
+              const approved = await approvalCovers(pr).catch(() => false);
+              if (covering && !unresolved && !offDiff && approved) {
                 return null;
               }
               if (await isBotDocsPr(pullNumber, pr).catch(() => false)) {
@@ -2461,7 +2611,13 @@ jobs:
               if (!covering) {
                 return {
                   log: `no Claude review covers ${head}`,
-                  sentence: `No Claude review covers the head ${short}, and only Claude's review of the head lets a PR merge.`
+                  sentence: `No Claude review covers the head ${short}, and Copilot reviewed none of the PR's commits, so nothing lets it merge yet.`
+                };
+              }
+              if (!approved) {
+                return {
+                  log: `the team's final approval of ${head} isn't recorded`,
+                  sentence: `The team's final approval of the head ${short} isn't recorded (the last Final row of the Review rounds record), and the PR merges only once it is.`
                 };
               }
               if (unresolved) {
@@ -2604,8 +2760,9 @@ jobs:
               // Before any check that can end this run: a draft or a red PR
               // is still reviewed on every push while the label is on.
               if (labelTried === null && isOpenSameRepoPrIntoMain(pr) && pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL)) {
-                // The label stands whoever added it (#175): Claude is the only
-                // AI reviewer. An exhausted loop, Claude's review cap (#100),
+                // The label stands whoever added it (#175), and a Copilot
+                // review takes it off for nothing (claude-review.yml skips a
+                // PR Copilot reviewed, #217). An exhausted loop, Claude's review cap (#100),
                 // and a clean review of the head each take it off; only
                 // exhaustion changes what merges. A loop whose state can't be
                 // read keeps the label: the next run decides.
@@ -2816,13 +2973,21 @@ jobs:
                 );
                 return;
               }
-              if (!reviewedHead) {
-                // No Claude review covers the head: call Claude in (#175). A
+              // A PR Copilot reviewed needs no Claude review (#217, decision
+              // Q50 a): its threads hold the merge below, as Claude's do, and
+              // the team's final approval pins the head.
+              const copilot = !reviewedHead && copilotReviewed(pr);
+              if (!reviewedHead && !copilot) {
+                // No Claude review covers the head and Copilot reviewed none
+                // of the PR's commits: call Claude in, the fallback (#175). A
                 // PR event leaves the add to the PAT's job (callInClaude's
                 // leftForPat).
                 await callInClaude(pullNumber, pr, loop);
                 core.info(`Waiting on PR #${pullNumber}: no Claude review of ${pr.headRefOid} yet.`);
                 return;
+              }
+              if (copilot) {
+                core.info(`PR #${pullNumber}: Copilot reviewed it, so no Claude review of ${pr.headRefOid} is needed.`);
               }
               if (reviewedHead && reviewedHead !== pr.headRefOid) {
                 core.info(
@@ -2884,6 +3049,28 @@ jobs:
                   );
                   return;
                 }
+              }
+
+              // The team's final approval (decision Q54 a, #217): the AI review
+              // runs alongside the team's first review round, so a PR can be
+              // ready and AI-reviewed before the team is done. It merges only
+              // once the last Final row of its Review rounds record approves
+              // the head (finalApproval, approvalCovers), and isn't brought up
+              // to date before then. The bot docs PRs need none (isBotDocsPr);
+              // Dependabot's returned above. A failed check waits.
+              let approvedHead;
+              try {
+                approvedHead = await approvalCovers(pr) || await isBotDocsPr(pullNumber, pr);
+              } catch (error) {
+                core.warning(`Couldn't tell whether the team's final approval covers ${pr.headRefOid}: ${error.message}`);
+                approvedHead = false;
+              }
+              if (!approvedHead) {
+                core.info(
+                  `Waiting on PR #${pullNumber}: the team's final approval of ${pr.headRefOid} isn't recorded ` +
+                  "(the last Final row of the description's Review rounds record: Approved at the head)."
+                );
+                return;
               }
 
               // Ready but for main having moved on: bring it up to date, and

@@ -220,7 +220,8 @@ public class BuildStepsTests
 	{
 		var names = ReviewStepsTests.JobSteps("merge-from-main").Select(step => ReviewStepsTests.Get(step, "id") ?? ReviewStepsTests.Get(step, "name")).ToList();
 
-		Assert.Equal(["Checkout the PR head", "sdk", .. BuildSteps[1..], "check"], names);
+		// #217: the copilot step comes first, so a PR Copilot reviewed skips the check.
+		Assert.Equal(["copilot", "Checkout the PR head", "sdk", .. BuildSteps[1..], "check"], names);
 	}
 
 	[Fact]
