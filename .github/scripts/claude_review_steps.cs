@@ -17,8 +17,10 @@
 // So it is one file that includes nothing and uses the base class library only, in a namespace of its own so a test project can compile
 // it beside the other scripts. A test project that defines BASELINE_TESTS leaves out the top-level statement below. The diff step's Fs
 // also calls libc (statx, readlink, opendir), to read file names as bytes as Python's os module does, so that step runs on Linux only,
-// as the runner does. Its escapes of the characters Python won't print follow .NET's Unicode tables, which equal the python3's only
-// while both are the same Unicode version (16.0 for .NET 11 and Python 3.14, every code point's category the same).
+// as the runner does. Its escapes of the characters Python won't print, and its \d, \w and digit values, follow .NET's Unicode tables.
+// Those equal the runner's python3 only while both are the same Unicode version: today 16.0 (.NET 11; ubuntu-26.04's Python 3.14.4),
+// with 0 code points differing. A runner whose python3 is older would differ, Python 3.12's 15.0 on 5812 code points. Nothing tests
+// this (Q83 c); part E removes the Python.
 //
 // The steps:
 //
