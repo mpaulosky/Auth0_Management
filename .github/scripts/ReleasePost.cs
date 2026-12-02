@@ -738,9 +738,17 @@ static class ReleasePost
 
 	// Whether the AI summary, written as the post holds it (SummaryAsWritten), passes check-blog-posts.sh: its terms, links and ADR paths. It
 	// is checked as a post of its own in a scratch root that links every other entry of root, docs/ and docs/blogs/, so its links resolve as
-	// the post's do; check-blog-posts.sh lists only regular files, so it checks the summary alone. True when root has no check-blog-posts.sh
-	// (a test's folder, a parity case's tree). A failure of any kind, the script's own included, drops the summary: the post goes out without
-	// it, after a warning that names neither the summary's text nor the check's output, which quotes it. Never throws.
+	// the post's do; check-blog-posts.sh lists only regular files, so it checks the summary's posts alone. True when root has no
+	// check-blog-posts.sh (a test's folder, a parity case's tree). A failure of any kind, the script's own included, drops the summary: the
+	// post goes out without it, after a warning that names neither the summary's text nor the check's output, which quotes it. Never throws.
+	// The card in docs/index.html reads the summary as plain text, which drops emphasis, code spans, escapes and links and decodes entities,
+	// so a term the written summary holds only in pieces, with markup between them, can be put together there, and the term pins scan
+	// docs/index.html as they scan every tracked file. So the card, as docs/index.html writes it (PostExcerpt, which SummaryAsWritten gives
+	// the same card as the post, and Html.Escape), is checked too, as a post of its own beside the summary's, under a heading so a card that
+	// is only "---" opens no front matter, and the summary is dropped when either fails (Claude's review of #206). The post and the card are
+	// the only files that publish the summary: its front matter, the blog index row and the README tables hold none of it. RedactSummary
+	// reads more (SummaryReadings, every paragraph as plain text among them); this reads only what is published, so markup that joins a term
+	// in no published file, such as in a paragraph after the card's, costs the summary nothing.
 	public static bool SummaryPassesPostChecks(string summary, string root, long prNumber, TextWriter log, string? repoUrl = null)
 	{
 		var check = Path.GetFullPath(Path.Combine(root, BlogCheckFile));
@@ -767,10 +775,16 @@ static class ReleasePost
 			LinkEntries(full, scratch, "docs");
 			LinkEntries(Path.Combine(full, "docs"), Path.Combine(scratch, "docs"), "blogs");
 			LinkEntries(Path.Combine(full, "docs", "blogs"), Path.Combine(scratch, "docs", "blogs"), "");
-			var post = Path.Combine(scratch, "docs", "blogs", "ai-summary-check.md");
-			if (File.Exists(post) || Directory.Exists(post))
-				File.Delete(post);
-			WriteText(post, SummaryAsWritten(summary, root, repoUrl));
+			void WriteScratchPost(string name, string text)
+			{
+				var post = Path.Combine(scratch, "docs", "blogs", name);
+				if (File.Exists(post) || Directory.Exists(post))
+					File.Delete(post);
+				WriteText(post, text);
+			}
+			var written = SummaryAsWritten(summary, root, repoUrl);
+			WriteScratchPost("ai-summary-check.md", written);
+			WriteScratchPost("ai-summary-check-card.md", $"# Card\n\n{Html.Escape(PostExcerpt(written))}\n");
 			passes = Script.Capture(["bash", check, scratch]).Code == 0;
 		}
 		catch (Exception error) when (ScratchFailure(error))
