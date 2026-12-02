@@ -679,7 +679,7 @@ static class ReleasePost
 		var frontEnd = lines[0] == "---" ? Array.IndexOf(lines, "---", 1) : -1;
 		foreach (var index in hits)
 			lines[index] = RemoveLine(lines[index], index > 0 && index < frontEnd);
-		Log(log, $"::notice::Removed {hits.Count} line{(hits.Count == 1 ? "" : "s")} from PR #{prNumber}'s post: each names a term the config pins forbid.");
+		Log(log, $"::warning::Removed {hits.Count} line{(hits.Count == 1 ? "" : "s")} from PR #{prNumber}'s post: each names a term the config pins forbid.");
 		return string.Join("\n", lines);
 	}
 

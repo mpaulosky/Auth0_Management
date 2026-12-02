@@ -87,7 +87,7 @@ public sealed partial class ReleasePostTests
 		Assert.Equal(2, Count(post, ReleasePost.RemovedLine));
 		Assert.Contains("`src/Web/Theme.cs`", post);
 		Assert.Contains("feat(ui): Add theme tokens", post);
-		Assert.Contains("::notice::Removed 2 lines from PR #42's post: each names a term the config pins forbid.", log.ToString());
+		Assert.Contains("::warning::Removed 2 lines from PR #42's post: each names a term the config pins forbid.", log.ToString());
 		Assert.DoesNotContain(Term, log.ToString(), StringComparison.OrdinalIgnoreCase);
 	}
 
@@ -131,7 +131,7 @@ public sealed partial class ReleasePostTests
 		var post = WriteTermPost(tmp, "It adds a theme.", log);
 
 		Assert.Contains("## Summary\n\nIt adds a theme.\n", post);
-		Assert.DoesNotContain("::warning::", log.ToString());
+		Assert.DoesNotContain("AI summary", log.ToString());
 		Assert.Equal(0, CheckBlogPosts(tmp));
 	}
 
@@ -163,7 +163,8 @@ public sealed partial class ReleasePostTests
 
 		Assert.Contains("## Summary", post);
 		Assert.DoesNotContain(Term, post, StringComparison.OrdinalIgnoreCase);
-		Assert.DoesNotContain("::warning::", log.ToString());
+		Assert.DoesNotContain("AI summary", log.ToString());
+		Assert.Contains("::warning::Removed 2 lines from PR #42's post", log.ToString());
 	}
 
 	// Pins that can't run (exit 2, as for a git grep that fails) remove nothing and say so; check-blog-posts.sh then fails the post.
