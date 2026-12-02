@@ -243,6 +243,26 @@ public partial class ReleaseSummaryJobTests
 	public void PostsJob_HoldsNeitherClaudeSecret(string workflow, string job) =>
 		Assert.DoesNotContain(Scalars(Job(workflow, job)), value => Regex.IsMatch(value, "CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY", RegexOptions.IgnoreCase));
 
+	// ── Graceful degradation ──
+	//
+	// A job's if: with no status function gets success() added, so it's skipped when any job it needs failed or was skipped. The jobs
+	// that write the posts, and release.yml's prompts job, have to run anyway: a failed summarize (or release) job costs the summaries,
+	// never the posts.
+
+	// The if: without its ${{ }} wrapper, if it has one.
+	static string Condition(string workflow, string job) =>
+		Regex.Replace(Text(Job(workflow, job)["if"]).Trim(), @"\A\$\{\{\s*(.*?)\s*\}\}\z", "$1", RegexOptions.Singleline);
+
+	[Fact]
+	public void BackfillJob_RunsAfterAFailedOrSkippedSummarize_UnlessTheRunIsCancelled() =>
+		Assert.Equal("!cancelled() && github.ref == 'refs/heads/main'", Condition("backfill-blog-posts.yml", "backfill"));
+
+	[Theory]
+	[InlineData("docs")]
+	[InlineData("prompts")]
+	public void ReleaseJobs_RunAfterAFailedOrSkippedNeed_WhenThePlanSucceeded(string job) =>
+		Assert.Equal("always() && needs.plan.result == 'success'", Condition("release.yml", job));
+
 	// ── No ANTHROPIC_API_KEY anywhere ──
 
 	[Fact]
@@ -253,6 +273,49 @@ public partial class ReleaseSummaryJobTests
 			.Concat(Directory.EnumerateFiles(Repo.Path(".github", "ci"), "*.sh"));
 
 		Assert.Empty(files.Where(file => File.ReadAllText(file).Contains("ANTHROPIC_API_KEY", StringComparison.OrdinalIgnoreCase)).Select(Path.GetFileName));
+	}
+
+	// ── The claude step, run ──
+
+	// A stand-in for the CLI at the path the install step leaves it: it fails for a prompt that says so, and otherwise streams one event.
+	const string FakeClaude = """
+		#!/bin/bash
+		prompt="$(cat)"
+		case "$prompt" in
+		  *fail*) echo "the call failed" >&2; exit 3 ;;
+		esac
+		printf '%s\n' '{"type":"system","subtype":"init","tools":[],"mcp_servers":[]}'
+		""";
+
+	// One failed call costs only that PR's summary: the step goes on to the next PR, leaves a status for each, and exits 0.
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void ClaudeStep_AFailedCall_LeavesAStatusForEachPr_AndExitsZero(string workflow)
+	{
+		using var temp = new TempFolder();
+		var prompts = temp.Folder("prompts");
+		File.WriteAllText(Path.Combine(prompts, "7.txt"), "summarize\n");
+		File.WriteAllText(Path.Combine(prompts, "42.txt"), "fail\n");
+		File.WriteAllText(Path.Combine(prompts, "99.txt"), "summarize\n");
+		var claude = Path.Combine(temp.Folder(Path.Combine("claude-cli", "package")), "claude");
+		File.WriteAllText(claude, FakeClaude.ReplaceLineEndings("\n") + "\n");
+		File.SetUnixFileMode(claude, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+		var step = WorkflowFiles.Step(workflow, "claude");
+		var result = Steps.RunStep(step, new Dictionary<string, string>(step.Env)
+		{
+			["RUNNER_TEMP"] = temp.Path,
+			["ANTHROPIC_MODEL"] = "m",
+		});
+		var events = Path.Combine(temp.Path, "events");
+		var log = result.Stdout + result.Stderr;
+
+		Assert.True(result.ExitCode == 0, log);
+		Assert.Equal("0\n", File.ReadAllText(Path.Combine(events, "7.status")));
+		Assert.Equal("3\n", File.ReadAllText(Path.Combine(events, "42.status")));
+		Assert.Equal("0\n", File.ReadAllText(Path.Combine(events, "99.status")));
+		Assert.Contains("\"init\"", File.ReadAllText(Path.Combine(events, "99.jsonl")), StringComparison.Ordinal);
+		Assert.Contains("PR #42: claude exited 3.", log, StringComparison.Ordinal);
 	}
 
 	// ── The check step, run ──
