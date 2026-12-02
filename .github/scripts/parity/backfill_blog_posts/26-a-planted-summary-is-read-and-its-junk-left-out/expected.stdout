@@ -1,0 +1,4 @@
+::warning::Left out a summaries entry whose name isn't <PR number>.md.
+::warning::Left out PR #7's summary: the prompts job didn't list that PR.
+Wrote docs/blogs/2026-02-01-pr-1-feat-one.md
+::notice::docs/index.html not found; skipping the Pages tables.

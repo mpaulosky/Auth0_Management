@@ -1,6 +1,4 @@
-using System.Net;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -191,10 +189,10 @@ public sealed partial class ReleasePostTests
 	static string PostText(string root) => Read(Path.Join(root, "docs", "blogs", "2026-09-24-pr-42-feat-ui-add-the-dark-theme.md"));
 
 	[Fact]
-	public void Run_NoApiKey_WritesThePostWithoutASummary()
+	public void Run_NoSummaries_WritesThePostWithoutASummary()
 	{
 		MakeRepo(tmp);
-		var output = Run(tmp, apiKey: null);
+		var output = Run(tmp);
 		var post = PostText(tmp);
 
 		Assert.DoesNotContain("## Summary", post);
@@ -219,110 +217,68 @@ public sealed partial class ReleasePostTests
 		Assert.Contains("Adds a theme.", post);
 	}
 
-	// FakeResponse(data): the response body urlopen hands back.
-	static byte[] FakeResponse(string data) => Encoding.UTF8.GetBytes(data);
-
 	[Fact]
-	public void Run_ApiAnswers_IncludesTheSummary()
+	public void Run_SummaryFile_IncludesTheSummary()
 	{
 		MakeRepo(tmp);
 		CopyEmailPin(tmp);
-		SummaryRequest? capturedRequest = null;
-		int? capturedTimeout = null;
 
-		byte[] Urlopen(SummaryRequest request, int timeout)
-		{
-			capturedRequest = request;
-			capturedTimeout = timeout;
-			JsonObject payload = new() { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = "This release adds a dark theme." }) };
-			return FakeResponse(payload.ToJsonString());
-		}
-
-		Run(tmp, apiKey: "sk-test", model: "claude-test", urlopen: Urlopen);
+		Run(tmp, summary: "  This release adds a dark theme.\n", model: "claude-test");
 		var post = PostText(tmp);
 
 		Assert.True(Index(post, "## Summary\n\nThis release adds a dark theme.\n") < Index(post, "## PR description"));
 		Assert.Contains("Includes an AI summary written by claude-test.", post);
 		Assert.Contains("summary: \"Release notes seed for v0.0.3 from PR #42.\"", post);
-
-		var request = capturedRequest!;
-		Assert.Equal(60, capturedTimeout);
-		Assert.Equal("https://api.anthropic.com/v1/messages", request.Url);
-		Assert.Equal("sk-test", request.Headers["x-api-key"]);
-		var sent = JsonNode.Parse(Encoding.UTF8.GetString(request.Data))!;
-		Assert.Equal("claude-test", (string?)sent["model"]);
-		var prompt = (string)sent["messages"]![0]!["content"]!;
-		Assert.Contains("feat(ui): Add theme tokens", prompt);
-		Assert.Contains("diff --git a/src/Web/Theme.cs", prompt);
-		Assert.DoesNotContain("+lock", prompt);
 	}
 
-	// The errors urlopen can raise, as the .NET exceptions that stand for them.
-	static Exception ApiError(string error) => error switch
-	{
-		// urllib.error.HTTPError("https://api.anthropic.com/v1/messages", 529, "Overloaded", {}, None)
-		"HTTPError" => new HttpRequestException("Overloaded", null, (HttpStatusCode)529),
-		// urllib.error.URLError("no route")
-		"URLError" => new HttpRequestException("no route"),
-		// TimeoutError("timed out")
-		"TimeoutError" => new TimeoutException("timed out"),
-		// ValueError("bad json")
-		"ValueError" => new JsonException("bad json"),
-		_ => throw new ArgumentOutOfRangeException(nameof(error)),
-	};
-
-	[Theory]
-	[InlineData("HTTPError")]
-	[InlineData("URLError")]
-	[InlineData("TimeoutError")]
-	[InlineData("ValueError")]
-	public void Run_ApiFails_WritesThePostWithoutASummary(string error)
+	[Fact]
+	public void Run_NoSummaryForThePr_WritesThePostWithoutOne()
 	{
 		MakeRepo(tmp);
+		StringWriter log = new();
 
-		byte[] Urlopen(SummaryRequest request, int timeout) => throw ApiError(error);
-
-		var output = Run(tmp, apiKey: "sk-test", urlopen: Urlopen);
+		ReleasePost.Run(Repo, 42, "v0.0.3", new FakeGitHub(), tmp, new Dictionary<long, string> { [7] = "Another PR's summary." }, log: log);
 		var post = PostText(tmp);
 
 		Assert.DoesNotContain("## Summary", post);
 		Assert.Contains("No AI summary.", post);
-		Assert.Contains("::warning::", output);
+		Assert.Contains("::notice::PR #42 has no AI summary; writing the post without one.", log.ToString());
 	}
 
 	[Fact]
-	public void Run_EmptyApiAnswer_WritesThePostWithoutASummary()
-	{
-		MakeRepo(tmp);
-
-		static byte[] Urlopen(SummaryRequest request, int timeout) => FakeResponse("{\"content\": []}");
-
-		var output = Run(tmp, apiKey: "sk-test", urlopen: Urlopen);
-		Assert.DoesNotContain("## Summary", PostText(tmp));
-		Assert.Contains("::warning::", output);
-	}
-
-	[Fact]
-	public void Run_DependabotPrWithAKey_WritesNoSummary()
+	public void Run_DependabotPrWithASummary_WritesNoSummary()
 	{
 		MakeRepo(tmp);
 		FakeGitHub gh = new();
 		gh.Pulls[42]["user"] = new JsonObject { ["login"] = "dependabot[bot]" };
 
-		List<SummaryRequest> calls = [];
-
-		byte[] Urlopen(SummaryRequest request, int timeout)
-		{
-			calls.Add(request);
-			return FakeResponse("{\"content\": [{\"type\": \"text\", \"text\": \"Summary.\"}]}");
-		}
-
-		var output = Run(tmp, gh: gh, apiKey: "sk-test", urlopen: Urlopen);
+		var output = Run(tmp, gh: gh, summary: "Summary.");
 		var post = PostText(tmp);
-		Assert.Empty(calls);
 		Assert.DoesNotContain("## Summary", post);
 		Assert.Contains("No AI summary.", post);
 		Assert.Contains("::notice::", output);
+	}
+
+	// The prompt the prompts job hands Claude: the PR's title, description, commits and diff, lock files left out.
+	[Fact]
+	public void PromptFor_APr_HoldsItsTitleCommitsAndDiff()
+	{
+		var prompt = ReleasePost.PromptFor(new FakeGitHub(), 42);
+
+		Assert.NotNull(prompt);
+		Assert.StartsWith("Write a 3-5 sentence narrative summary", prompt);
+		Assert.Contains("feat(ui): Add theme tokens", prompt);
+		Assert.Contains("diff --git a/src/Web/Theme.cs", prompt);
+		Assert.DoesNotContain("+lock", prompt);
+	}
+
+	[Fact]
+	public void PromptFor_ADependabotPr_IsNull()
+	{
+		FakeGitHub gh = new();
+		gh.Pulls[42]["user"] = new JsonObject { ["login"] = "dependabot[bot]" };
+
+		Assert.Null(ReleasePost.PromptFor(gh, 42));
 	}
 
 	[Fact]

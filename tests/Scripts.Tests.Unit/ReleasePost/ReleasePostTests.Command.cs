@@ -58,18 +58,17 @@ public sealed partial class ReleasePostTests
 		Assert.Contains("- **Release tag:** `v0.0.3`", Read(Path.Join(tmp, "docs", "blogs", "2026-09-24-pr-42-feat-ui-add-the-dark-theme.md")));
 	}
 
-	[Theory]
-	[InlineData(null)]
-	[InlineData(" \t ")]
-	public void Command_ApiKeyUnsetOrBlank_WritesNoSummary(string? key)
+	// The command line takes no summaries: release_post.cs writes a post by hand, and only the workflows' docs and backfill jobs, through
+	// backfill_blog_posts.cs, have the summarize job's. An ANTHROPIC_API_KEY left in the environment is never read.
+	[Fact]
+	public void Command_AnyEnvironment_WritesNoSummary()
 	{
-		Dictionary<string, string> environment = new() { ["ANTHROPIC_MODEL"] = "  " };
-		if (key is not null)
-			environment["ANTHROPIC_API_KEY"] = key;
+		Dictionary<string, string> environment = new() { ["ANTHROPIC_MODEL"] = "  ", ["ANTHROPIC_API_KEY"] = "sk-test" };
 
 		var (code, output, _, _) = Command(["--pr", "42", "--tag", "v0.0.3", "--repo", Repo], environment);
 
 		Assert.Equal(0, code);
-		Assert.StartsWith("::notice::ANTHROPIC_API_KEY is not set; writing the post without an AI summary.\n", output);
+		Assert.StartsWith("::notice::No AI summaries were given; writing the post without an AI summary.\n", output);
+		Assert.DoesNotContain("## Summary", Read(Path.Join(tmp, "docs", "blogs", "2026-09-24-pr-42-feat-ui-add-the-dark-theme.md")));
 	}
 }

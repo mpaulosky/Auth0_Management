@@ -8,8 +8,9 @@ namespace Workflows.Tests;
 // The workflow hardening from River's baseline audit (#10), pinned so it can't regress.
 //
 // - M3, least privilege: every workflow sets a top-level permissions block that grants no write scope, so a job only writes what its
-//   own permissions block asks for. PR Auto-Merge's judging jobs and Backfill blog posts' one job hold the write scopes their workflows
-//   used to grant, except contents: write, which PR Auto-Merge's judge-pr-event doesn't need (#83). Its disarm-auto-merge holds
+//   own permissions block asks for. PR Auto-Merge's judging jobs and Backfill blog posts' backfill job hold the write scopes their
+//   workflows used to grant, except contents: write, which PR Auto-Merge's judge-pr-event doesn't need (#83). Backfill's prompts and
+//   summarize jobs (#52's PR B) hold read scopes and none, which ReleaseSummaryJobTests pins. PR Auto-Merge's disarm-auto-merge holds
 //   contents: write and pull-requests: write alone, which turning auto-merge off takes (#175; PrAutomergeJobsTests pins them).
 // - L3, SHA-pinned actions: every `uses:` is a local action or owner/repo[/path]@<40 hex>, never a tag, a branch or a docker:// image,
 //   so main's ruleset can require SHA pinning. Lint Actions installs actionlint as its 1.7.12 release binary, checked against the
@@ -98,11 +99,11 @@ public partial class WorkflowHardeningTests
 	}
 
 	[Fact]
-	public void Backfill_Permissions_AreGrantedOnItsOneJob()
+	public void Backfill_Permissions_AreGrantedOnItsBackfillJob()
 	{
 		var jobs = Workflow("backfill-blog-posts.yml")["jobs"]!.AsObject();
 
-		Assert.Equal(["backfill"], jobs.Select(pair => pair.Key));
+		Assert.Equal(["prompts", "summarize", "backfill"], jobs.Select(pair => pair.Key));
 		Assert.True(JsonNode.DeepEquals(jobs["backfill"]!["permissions"], new JsonObject { ["contents"] = "write", ["pull-requests"] = "write" }),
 			jobs["backfill"]!["permissions"]?.ToJsonString());
 	}

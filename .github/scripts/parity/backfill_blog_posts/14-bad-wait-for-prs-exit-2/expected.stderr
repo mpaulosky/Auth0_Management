@@ -1,4 +1,7 @@
 ^usage: 
 ^ +\[--pr-numbers PR_NUMBERS\]$
 ^ +\[--wait-for-prs WAIT_FOR_PRS\] \[--repo REPO\]$
+^ +\[--summaries-dir SUMMARIES_DIR\]$
+^ +\[--summary-prs SUMMARY_PRS\]$
+^ +\[--prompts-dir PROMPTS_DIR\]$
 error: .*'1;2'
