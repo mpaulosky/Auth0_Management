@@ -122,7 +122,8 @@ jobs:
     runs-on: ubuntu-latest
     # A backstop: each step's own, shorter timeout ends in a review instead
     # of a failed job, which would be a failed check and skip the review.
-    timeout-minutes: 15
+    # Their limits add up to 21 minutes.
+    timeout-minutes: 25
     permissions:
       # actions: read lists the runs for a newer head; on a private repo
       # those reads fail without it.
@@ -139,8 +140,8 @@ jobs:
     steps:
       # Only a push can be a merge from main; a label or a reopen asks for a
       # review, unless the PR has moved on to a newer head (see the check).
-      # Both steps carry on past an error or a timeout, which then reviews: a
-      # failed job would be a failed check.
+      # Every step carries on past an error or a timeout, which then reviews:
+      # a failed job would be a failed check.
       - name: Checkout the PR head
         continue-on-error: true
         timeout-minutes: 5
@@ -150,6 +151,60 @@ jobs:
           # The whole history and every branch, for merge bases and main.
           fetch-depth: 0
           persist-credentials: false
+
+      # The check below runs claude_review_steps.cs (#7), built from the base
+      # as the review job builds it (see there), so never the PR's copy: this
+      # job's token reads the repository's pull requests and runs. The three
+      # steps are the review job's, word for word, but that each carries on
+      # past an error: a base whose build fails here runs the check's Python,
+      # and the review job's own build then fails, which holds the merge.
+      - name: Take the base's SDK pin
+        id: sdk
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git cat-file -e "${BASE_SHA}:.github/scripts/claude_review_steps.cs" 2>/dev/null &&
+            git cat-file -e "${BASE_SHA}:global.json" 2>/dev/null; then
+            mkdir -p "$RUNNER_TEMP/base-sdk"
+            git show "${BASE_SHA}:global.json" > "$RUNNER_TEMP/base-sdk/global.json"
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup .NET
+        if: steps.sdk.outputs.needed == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: ${{ runner.temp }}/base-sdk/global.json
+
+      - name: Build the base's review steps
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ! git cat-file -e "${BASE_SHA}:.github/scripts/claude_review_steps.cs" 2>/dev/null; then
+            echo "The base has no .github/scripts/claude_review_steps.cs yet, so the steps that would run it run their Python."
+            exit 0
+          fi
+          if ! git cat-file -e "${BASE_SHA}:global.json" 2>/dev/null; then
+            echo "::error::The base has .github/scripts/claude_review_steps.cs but no global.json to pin its SDK, so it can't be built."
+            exit 1
+          fi
+          build="${RUNNER_TEMP}/claude-review-steps"
+          mkdir "$build"
+          git show "${BASE_SHA}:.github/scripts/claude_review_steps.cs" > "$build/claude_review_steps.cs"
+          git show "${BASE_SHA}:global.json" > "$build/global.json"
+          if ! (cd "$build" && DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_NOLOGO=1 \
+            MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 \
+            dotnet build claude_review_steps.cs -o "$build/out" -p:UseSharedCompilation=false < /dev/null > "$build/build.log" 2>&1); then
+            cat "$build/build.log"
+            echo "::error::The base's .github/scripts/claude_review_steps.cs didn't build, so Claude Review can't run."
+            exit 1
+          fi
 
       # PR Auto-Merge's rule (reviewCovering and isCleanMerge in
       # pr-automerge.yml), which this must match: skip when the head was
@@ -189,7 +244,7 @@ jobs:
           # the PR's head ("skipped" when its condition skipped it). Nothing
           # when it can't be read, which reviews. stale=true goes out first,
           # so a review after any later failure here still takes the stale
-          # head's own concurrency group; the Python below has the last word.
+          # head's own concurrency group; the script below has the last word.
           : > "${RUNNER_TEMP}/current-runs.txt"
           if [ "$CURRENT_HEAD" != "$HEAD_SHA" ]; then
             echo "stale=true" >> "$GITHUB_OUTPUT"
@@ -214,6 +269,14 @@ jobs:
             add[]
             | select(.user.login == "github-actions[bot]" and ((.body // "") | startswith("<!-- claude-review -->")))
             | .commit_id' "${RUNNER_TEMP}/reviews.json" > "${RUNNER_TEMP}/reviewed.txt"
+          # The base's build of claude_review_steps.cs, from "Build the base's
+          # review steps", when it has check; otherwise the Python below, which
+          # it ports byte for byte (#7). Tests run both and hold each to the
+          # Python's recorded runs.
+          steps="${RUNNER_TEMP}/claude-review-steps/out/claude_review_steps.dll"
+          if [ -f "$steps" ] && dotnet "$steps" has check; then
+            exec dotnet "$steps" check
+          fi
           python3 -I - <<'PY'
           import os, subprocess
 
@@ -394,8 +457,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The steps below that read what the PR or Claude wrote (the author's
-      # accepted findings, the warning when Claude didn't review) run
+      # The steps below that read what the PR or Claude wrote (the resolved
+      # review threads, the author's accepted findings, the warning when
+      # Claude didn't review) run
       # claude_review_steps.cs (#7). This job hands Claude the OAuth token, so
       # it is the base's copy, never the PR's: a push without the workflow
       # permission can still change .github/scripts. It's taken from the
@@ -1342,6 +1406,14 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          # The base's build of claude_review_steps.cs, from "Build the base's
+          # review steps", when it has resolved; otherwise the Python below,
+          # which it ports byte for byte (#7). Tests run both and hold each to
+          # the Python's recorded runs.
+          steps="${RUNNER_TEMP}/claude-review-steps/out/claude_review_steps.dll"
+          if [ -f "$steps" ] && dotnet "$steps" has resolved; then
+            exec dotnet "$steps" resolved
+          fi
           python3 -I - <<'PY'
           import json, os, subprocess
 
