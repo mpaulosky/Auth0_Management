@@ -19,7 +19,7 @@ internal static class Processes
 	[DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
 	static extern int kill(int pid, int signal);
 
-	/// <summary>How long a process may run when a test names no deadline: the pytest suites' 120-second alarm.</summary>
+	/// <summary>How long a process may run when a test names no deadline: the Python suites' 120-second alarm.</summary>
 	public static readonly TimeSpan DefaultDeadline = TimeSpan.FromSeconds(120);
 
 	/// <summary>
