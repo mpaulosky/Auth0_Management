@@ -121,18 +121,22 @@ public sealed class CheckWindowsPathsTests : IDisposable
 	}
 
 	// Git allows a line break in a name. Raw, the rest of the name would start a workflow command of its own on the next line, so a
-	// message is written in the runner's escapes: % as %25, CR as %0D and LF as %0A.
-	[Fact]
-	public void Run_ANameWithALineBreak_StaysOneEscapedErrorLine()
+	// message is written in the runner's escapes: % as %25, CR as %0D and LF as %0A. The runner ends a line at a CR too, so each break
+	// has its own row, and stdout holds neither raw.
+	[Theory]
+	[InlineData("docs/a\n::warning::b%.md", "docs/a%0A::warning::b%25.md: 'a%0A::warning::b%25.md' holds the control character U+000A, which Windows forbids in a name")]
+	[InlineData("docs/a\r::warning::b%.md", "docs/a%0D::warning::b%25.md: 'a%0D::warning::b%25.md' holds the control character U+000D, which Windows forbids in a name")]
+	public void Run_ANameWithALineBreak_StaysOneEscapedErrorLine(string path, string error)
 	{
-		using var repo = new Repo("docs/a\n::warning::b%.md");
+		using var repo = new Repo(path);
 
 		var (code, stdout, _) = Run("--root", repo.Path);
 
 		Assert.Equal(1, code);
+		Assert.DoesNotContain('\r', stdout);
 		var lines = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 		Assert.All(lines, line => Assert.StartsWith("::error::", line, StringComparison.Ordinal));
-		Assert.Contains("::error::docs/a%0A::warning::b%25.md: 'a%0A::warning::b%25.md' holds the control character U+000A", stdout, StringComparison.Ordinal);
+		Assert.Contains($"::error::{error}\n", stdout, StringComparison.Ordinal);
 	}
 
 	// It reads the index (git ls-files), not the folder: an untracked bad name isn't the PR's, and a tracked one is checked even when
