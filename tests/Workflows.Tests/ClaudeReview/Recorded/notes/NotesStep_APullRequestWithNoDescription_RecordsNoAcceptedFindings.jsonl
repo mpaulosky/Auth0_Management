@@ -1,0 +1,1 @@
+{"test":"ClaudeReview.ReviewNotesTests.NotesStep_APullRequestWithNoDescription_RecordsNoAcceptedFindings","run":1,"code":0,"stdout":"The PR's description has no Review notes section.\n","stderr":"","files":{"FAKE_CALLS":"[\"api\",\"repos/o/r/pulls/7\"]\n","GITHUB_OUTPUT":"notes<<EOF_<R1>\nNone: the PR's description records no accepted findings.\nEOF_<R1>\n"}}

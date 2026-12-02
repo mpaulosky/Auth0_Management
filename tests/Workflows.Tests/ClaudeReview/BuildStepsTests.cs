@@ -1,0 +1,258 @@
+using Workflows.Tests.Support;
+
+namespace Workflows.Tests.ClaudeReview;
+
+// The review job's build of the base's claude_review_steps.cs (#7): "Take the base's SDK pin" and "Build the base's review steps", which
+// take the script and global.json from the event's base commit, never the PR's head the job checked out, and the steps that run the dll
+// when it has them and their Python otherwise.
+// Each runs as the workflow runs it, with bash -e -o pipefail -c, in a real git repo whose HEAD is a PR commit on top of a base commit.
+// dotnet is the checked-in Fakes/BuildingDotnet: its build copies the .cs to the dll, and running the dll prints it.
+public class BuildStepsTests
+{
+	const string Script = ".github/scripts/claude_review_steps.cs";
+
+	static Dictionary<string, string?> Files(string copy, bool globalJson = true) => new()
+	{
+		[Script] = $"{copy} copy\n",
+		["global.json"] = globalJson ? $"{{\"sdk\": \"{copy}\"}}\n" : null,
+	};
+
+	/// <summary>A git repo whose HEAD, checked out, is a PR commit on a base commit, as the review job's checkout of the PR's head.</summary>
+	sealed class PrRepo : IDisposable
+	{
+		readonly TempFolder scratch = new();
+		readonly Dictionary<string, string> env;
+
+		public PrRepo(Dictionary<string, string?>? @base, Dictionary<string, string?>? pr)
+		{
+			Path = scratch.Folder("repo");
+			RunnerTemp = scratch.Folder("runner-temp");
+			env = GitEnvironment.Isolated(scratch.Folder("home"));
+			Git("init", "-q", "-b", "main");
+			Base = Commit(@base, "base");
+			Git("checkout", "-q", "-b", "pr");
+			Commit(pr, "pr");
+		}
+
+		public string Path { get; }
+
+		public string RunnerTemp { get; }
+
+		public string Base { get; }
+
+		string Git(params string[] args)
+		{
+			var done = Processes.Run("git", args, env, workingDirectory: Path);
+			Assert.True(done.ExitCode == 0, $"git {string.Join(' ', args)}: {done.Stderr}");
+			return done.Stdout.Trim();
+		}
+
+		/// <summary>Commits files (repo-relative path: text, null leaving it out); with none, a README, so there is a commit all the same.</summary>
+		string Commit(Dictionary<string, string?>? files, string message)
+		{
+			foreach (var (name, content) in files ?? new() { ["README"] = message })
+			{
+				if (content is null)
+					continue;
+				var path = System.IO.Path.Combine(Path, name);
+				Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+				File.WriteAllText(path, content);
+			}
+			Git("add", "-A");
+			Git("commit", "-q", "--allow-empty", "-m", message);
+			return Git("rev-parse", "HEAD");
+		}
+
+		public ProcessResult Run(string step, bool failBuild = false)
+		{
+			var stepEnv = new Dictionary<string, string>
+			{
+				["PATH"] = Fakes.OnPath("BuildingDotnet"),
+				["RUNNER_TEMP"] = RunnerTemp,
+				["GITHUB_OUTPUT"] = System.IO.Path.Combine(RunnerTemp, "output"),
+				["BASE_SHA"] = Base,
+			};
+			if (failBuild)
+				stepEnv["FAIL_BUILD"] = "1";
+			return Steps.RunStep(WorkflowFiles.Step("claude-review.yml", "review", step), stepEnv, workingDirectory: Path);
+		}
+
+		public string Dll => System.IO.Path.Combine(RunnerTemp, "claude-review-steps", "out", "claude_review_steps.dll");
+
+		public string Output => File.Exists(System.IO.Path.Combine(RunnerTemp, "output")) ? File.ReadAllText(System.IO.Path.Combine(RunnerTemp, "output")) : "";
+
+		public void Dispose() => scratch.Dispose();
+	}
+
+	[Fact]
+	public void BuildStep_BuildsTheBasesScriptNotThePrs()
+	{
+		using var repo = new PrRepo(Files("base"), Files("pr"));
+
+		var done = repo.Run("Build the base's review steps");
+
+		Assert.True(done.ExitCode == 0, done.Stderr + done.Stdout);
+		Assert.Equal("ran from the base copy\n", File.ReadAllText(repo.Dll));
+		Assert.Equal("{\"sdk\": \"base\"}\n", File.ReadAllText(Path.Combine(repo.RunnerTemp, "claude-review-steps", "global.json")));
+	}
+
+	[Fact]
+	public void BuildStep_ABaseWithNoScriptYet_SaysSoAndLeavesNoDll()
+	{
+		using var repo = new PrRepo(null, Files("pr"));
+
+		var done = repo.Run("Build the base's review steps");
+
+		Assert.Equal(0, done.ExitCode);
+		Assert.Equal("The base has no .github/scripts/claude_review_steps.cs yet, so the steps that would run it run their Python.\n", done.Stdout);
+		Assert.False(File.Exists(repo.Dll));
+	}
+
+	[Fact]
+	public void BuildStep_ABaseScriptWithNoGlobalJson_FailsTheJob()
+	{
+		using var repo = new PrRepo(Files("base", globalJson: false), Files("pr"));
+
+		var done = repo.Run("Build the base's review steps");
+
+		Assert.Equal(1, done.ExitCode);
+		Assert.StartsWith("::error::The base has .github/scripts/claude_review_steps.cs but no global.json", done.Stdout, StringComparison.Ordinal);
+		Assert.False(File.Exists(repo.Dll));
+	}
+
+	[Fact]
+	public void BuildStep_ABaseScriptThatDoesntBuild_PrintsTheLogAndFailsTheJob()
+	{
+		using var repo = new PrRepo(Files("base"), Files("pr"));
+
+		var done = repo.Run("Build the base's review steps", failBuild: true);
+
+		Assert.Equal(1, done.ExitCode);
+		Assert.EndsWith("::error::The base's .github/scripts/claude_review_steps.cs didn't build, so Claude Review can't run.\n", done.Stdout,
+			StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData(true, true, true)]
+	[InlineData(true, false, false)]
+	[InlineData(false, true, false)]
+	public void SdkStep_TheBasesPin_IsTakenOnlyWhenTheBaseHasTheScriptAndAGlobalJson(bool script, bool globalJson, bool taken)
+	{
+		var output = taken ? "needed=true\n" : "";
+		var files = Files("base", globalJson);
+		if (!script)
+			files[Script] = null;
+		using var repo = new PrRepo(files, Files("pr"));
+
+		var done = repo.Run("sdk");
+
+		Assert.True(done.ExitCode == 0, done.Stderr);
+		Assert.Equal(output, repo.Output);
+		var pin = Path.Combine(repo.RunnerTemp, "base-sdk", "global.json");
+		Assert.Equal(output.Length > 0, File.Exists(pin));
+		if (output.Length > 0)
+			Assert.Equal("{\"sdk\": \"base\"}\n", File.ReadAllText(pin));
+	}
+
+	// ── The wiring: where the build sits in the job, what it holds, and the steps that run it ──
+
+	static List<YamlDotNet.RepresentationModel.YamlMappingNode> Job => ReviewStepsTests.JobSteps("review");
+
+	static int IndexOf(string name) => Job.FindIndex(step => ReviewStepsTests.Get(step, "name") == name);
+
+	[Fact]
+	public void BuildStep_ComesAfterTheCheckoutAndSetupDotnet_AndBeforeAnyStepThatReadsThePr()
+	{
+		var build = IndexOf("Build the base's review steps");
+
+		Assert.True(build > IndexOf("Setup .NET") && IndexOf("Setup .NET") > IndexOf("Take the base's SDK pin")
+			&& IndexOf("Take the base's SDK pin") > IndexOf("Checkout the PR head"));
+		Assert.True(build < IndexOf("Write the PR's diff"));
+	}
+
+	[Theory]
+	[InlineData("Take the base's SDK pin")]
+	[InlineData("Build the base's review steps")]
+	public void BuildSteps_GetTheBaseCommitAndNoToken(string name)
+	{
+		var step = WorkflowFiles.Step("claude-review.yml", "review", name);
+
+		Assert.Equal(["BASE_SHA"], step.Env.Keys);
+		Assert.Equal("${{ github.event.pull_request.base.sha }}", step.Env["BASE_SHA"]);
+		Assert.DoesNotContain("${{", step.Run, StringComparison.Ordinal);
+		Assert.DoesNotContain("secrets.", step.Run, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SetupDotnet_InstallsTheBasesPin_AsThePostJobDoes()
+	{
+		var setup = Job[IndexOf("Setup .NET")];
+
+		Assert.Equal("steps.sdk.outputs.needed == 'true'", ReviewStepsTests.Get(setup, "if"));
+		Assert.Equal(PostJobSetupDotnet(), ReviewStepsTests.Get(setup, "uses"));
+	}
+
+	static string? PostJobSetupDotnet() =>
+		ReviewStepsTests.JobSteps("post").Select(step => ReviewStepsTests.Get(step, "uses")).Single(uses => uses?.StartsWith("actions/setup-dotnet@", StringComparison.Ordinal) == true);
+
+	// Each ported step runs the base's build when it has the step, and its Python otherwise: a base with no build (this part's PR), or
+	// one built before the step was ported (a later part's PR), until #7's last part removes the Python.
+	[Theory]
+	[InlineData("notes", "notes")]
+	[InlineData("Warn when Claude didn't review", "warn")]
+	public void StepsThatRunIt_RunTheBuildWhenItHasTheStep_AndThePythonOtherwise(string name, string command)
+	{
+		var run = WorkflowFiles.Step("claude-review.yml", "review", name).Run;
+
+		Assert.Contains($$"""
+			steps="${RUNNER_TEMP}/claude-review-steps/out/claude_review_steps.dll"
+			if [ -f "$steps" ] && dotnet "$steps" has {{command}}; then
+			  exec dotnet "$steps" {{command}}
+			fi
+			python3 -I - <<'PY'
+
+			""", run, StringComparison.Ordinal);
+		Assert.EndsWith("\nPY\n", run, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("notes", 0)]
+	[InlineData("warn", 0)]
+	[InlineData("resolved", 1)]
+	[InlineData("Notes", 1)]
+	public void Has_SaysWhetherTheBuildHasAStep(string step, int code)
+	{
+		var has = Processes.Run("dotnet", [Path.Combine(ReviewStepsBuild.Folder, "out", "claude_review_steps.dll"), "has", step],
+			new Dictionary<string, string> { ["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "" });
+
+		Assert.Equal((code, "", ""), (has.ExitCode, has.Stdout, has.Stderr));
+	}
+
+	[Fact]
+	public void TheWarnStep_WithABuildThatLacksIt_RunsItsPython()
+	{
+		// A base built before warn was ported: its dll is there, and has warn says no. A fake dotnet stands in for it.
+		using var tmp = new TempFolder();
+		var bin = tmp.Folder("bin");
+		var calls = tmp.File("calls");
+		File.WriteAllText(Path.Combine(bin, "dotnet"), $"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> '{calls}'\nexit 1\n");
+		File.SetUnixFileMode(Path.Combine(bin, "dotnet"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		var dll = Path.Combine(tmp.Folder("runner"), "claude-review-steps", "out", "claude_review_steps.dll");
+		Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
+		File.WriteAllText(dll, "");
+		var step = WorkflowFiles.Step("claude-review.yml", "review", "Warn when Claude didn't review");
+
+		// Run as a step with no name, so it isn't one of the step's recorded runs, which RunStep makes in pairs.
+		var done = Steps.RunStep(step with { Id = null, Name = null }, new Dictionary<string, string>
+		{
+			["PATH"] = $"{bin}:{Environment.GetEnvironmentVariable("PATH")}",
+			["RUNNER_TEMP"] = Path.Combine(tmp.Path, "runner"),
+			["BATCHES"] = "1",
+			["OUTCOME_1"] = "failure",
+		});
+
+		Assert.Equal(0, done.ExitCode);
+		Assert.Equal($"{dll} has warn\n", File.ReadAllText(calls));
+		Assert.StartsWith("::warning::Claude Review ended without a review (Review step: failure)", done.Stdout, StringComparison.Ordinal);
+	}
+}

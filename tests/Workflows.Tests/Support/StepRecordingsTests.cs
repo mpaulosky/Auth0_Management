@@ -1,0 +1,300 @@
+using System.Text;
+using System.Text.Json;
+
+namespace Workflows.Tests.Support;
+
+// StepRecordings: which runs it records, which files count as the run's, what it replaces so a recording holds across runs, how it
+// writes a part, and how it puts the files back between a ported step's two runs.
+public class StepRecordingsTests
+{
+	static byte[] Utf8(string text) => Encoding.UTF8.GetBytes(text);
+
+	static string Apply(StepRecordings.Normalizer normalizer, string text) => Encoding.UTF8.GetString(normalizer.Apply(Utf8(text)));
+
+	static WorkflowStep Step(string workflow, string? id, string? name) => new(workflow, id, name, "true\n", new Dictionary<string, string>());
+
+	[Fact]
+	public void StepName_TheNotesStep_IsRecordedUnderItsId() =>
+		Assert.Equal("notes", StepRecordings.StepName(Step("claude-review.yml", "notes", "Read the author's accepted findings")));
+
+	[Fact]
+	public void StepName_TheWarnStep_IsRecordedByItsName() =>
+		Assert.Equal("warn", StepRecordings.StepName(Step("claude-review.yml", null, "Warn when Claude didn't review")));
+
+	[Fact]
+	public void TestName_LeavesOutOnlyTheLeadingWorkflowsTestsNamespace() =>
+		Assert.Equal("ClaudeReview.WarnStepTests.Warn_X(a: \"Workflows.Tests.\")",
+			StepRecordings.TestName("Workflows.Tests.ClaudeReview.WarnStepTests.Warn_X(a: \"Workflows.Tests.\")"));
+
+	[Fact]
+	public void TestName_ANameInAnotherNamespace_IsKeptWhole() =>
+		Assert.Equal("Other.Tests.Warn_X", StepRecordings.TestName("Other.Tests.Warn_X"));
+
+	// A test's runs are in its method's file: a theory's data, which may hold a dot or a bracket, and its class are left out.
+	[Theory]
+	[InlineData("ClaudeReview.WarnStepTests.Warn_X", "Warn_X.jsonl")]
+	[InlineData("ClaudeReview.WarnStepTests.Warn_X(a: \"x.y(z)\")", "Warn_X.jsonl")]
+	[InlineData("Warn_X", "Warn_X.jsonl")]
+	public void FileName_IsTheTestsMethod(string test, string file) =>
+		Assert.Equal(file, StepRecordings.FileName(test));
+
+	// The steps a later part of #7 ports are recorded in that part.
+	[Theory]
+	[InlineData("claude-review.yml", "check", null)]
+	[InlineData("claude-review.yml", "diff", null)]
+	[InlineData("claude-review.yml", "resolved", null)]
+	[InlineData("claude-review.yml", "answer", null)]
+	[InlineData("claude-review.yml", "post", null)]
+	[InlineData("pr-automerge.yml", "notes", null)]
+	[InlineData("claude-review.yml", null, null)]
+	public void StepName_AnyOtherStep_IsNotRecorded(string workflow, string? id, string? name) =>
+		Assert.Null(StepRecordings.StepName(Step(workflow, id, name)));
+
+	[Fact]
+	public void Normalizer_ARandomDelimiterOrNonce_IsNumberedByFirstAppearance()
+	{
+		var normalizer = new StepRecordings.Normalizer("");
+
+		var text = Apply(normalizer, "notes<<EOF_00112233445566aa\nREVIEW-NOTES-0123456789abcdef\nx\nREVIEW-NOTES-0123456789abcdef\nEOF_00112233445566aa\n");
+
+		Assert.Equal("notes<<EOF_<R1>\nREVIEW-NOTES-<R2>\nx\nREVIEW-NOTES-<R2>\nEOF_<R1>\n", text);
+	}
+
+	[Fact]
+	public void Normalizer_ATokenThatIsInTheInputs_IsKept()
+	{
+		var normalizer = new StepRecordings.Normalizer("a body with EOF_0123456789abcdef in it");
+
+		Assert.Equal("EOF_0123456789abcdef EOF_<R1>", Apply(normalizer, "EOF_0123456789abcdef EOF_fedcba9876543210"));
+	}
+
+	[Fact]
+	public void Normalizer_AShaOrALongerRun_IsKept()
+	{
+		var sha = new string('b', 40);
+
+		Assert.Equal($"{sha} EOF_{sha}\n", Apply(new StepRecordings.Normalizer(""), $"{sha} EOF_{sha}\n"));
+	}
+
+	[Fact]
+	public void Normalizer_TheNumbering_RunsAcrossEveryPartOfTheRun()
+	{
+		var normalizer = new StepRecordings.Normalizer("");
+
+		Assert.Equal("EOF_<R1>", Apply(normalizer, "EOF_1111111111111111"));
+		Assert.Equal("EOF_<R2> EOF_<R1>", Apply(normalizer, "EOF_2222222222222222 EOF_1111111111111111"));
+	}
+
+	[Fact]
+	public void Normalizer_AFolderUnderTheTempFolder_IsNumbered()
+	{
+		using var one = new TempFolder();
+		using var two = new TempFolder();
+		var normalizer = new StepRecordings.Normalizer("");
+
+		var text = Apply(normalizer, $"{two.Path}/a {one.Path}/b {two.Path}\n");
+
+		Assert.Equal("<TMP1>/a <TMP2>/b <TMP1>\n", text);
+	}
+
+	[Fact]
+	public void Normalizer_OtherBytes_PassThroughUnchanged()
+	{
+		byte[] bytes = [0xff, 0x00, 0xc3, 0xa9, (byte)'\r', (byte)'\n'];
+
+		Assert.Equal(bytes, new StepRecordings.Normalizer("").Apply(bytes));
+	}
+
+	[Fact]
+	public void Roots_TheWorkingFolderAndEachAbsolutePathOutsideTheCheckout_CountButNotOneInsideAnother()
+	{
+		using var tmp = new TempFolder();
+		var work = tmp.Folder("work");
+		var runner = tmp.Folder("runner");
+		var output = Path.Combine(runner, "output");
+		var calls = tmp.File("calls");
+		File.WriteAllText(calls, "");
+
+		var roots = StepRecordings.Roots(new Dictionary<string, string>
+		{
+			["PATH"] = Fakes.OnPath("PullDescription"),
+			["RUNNER_TEMP"] = runner,
+			["GITHUB_OUTPUT"] = output,
+			["FAKE_CALLS"] = calls,
+			["FAKE_DIR"] = Fakes.Folder("PullDescription"),
+			["REPOSITORY"] = "o/r",
+			["MISSING"] = "/no/such/folder/file",
+		}, work);
+
+		Assert.Equal([("work", Processes.Resolved(work)), ("FAKE_CALLS", Processes.Resolved(calls)), ("RUNNER_TEMP", Processes.Resolved(runner))],
+			roots.OrderBy(root => root.Label == "work" ? "" : root.Label, StringComparer.Ordinal));
+	}
+
+	[Fact]
+	public void Snapshot_ListsFilesUnderEachRoot_LeavingOutGit()
+	{
+		using var tmp = new TempFolder();
+		var work = tmp.Folder("work");
+		Directory.CreateDirectory(Path.Combine(work, ".git"));
+		File.WriteAllText(Path.Combine(work, ".git", "HEAD"), "x");
+		Directory.CreateDirectory(Path.Combine(work, "diff"));
+		File.WriteAllText(Path.Combine(work, "diff", "001.diff"), "piece");
+		var output = tmp.File("output");
+		File.WriteAllText(output, "out");
+
+		var files = StepRecordings.Snapshot([("work", work), ("GITHUB_OUTPUT", output)]);
+
+		Assert.Equal(["GITHUB_OUTPUT", "work/diff/001.diff"], files.Keys.Order(StringComparer.Ordinal));
+		Assert.Equal("piece", Encoding.UTF8.GetString(files["work/diff/001.diff"]));
+	}
+
+	[Fact]
+	public void Restore_PutsBackWhatARunChanged_AndRemovesWhatItMade()
+	{
+		using var tmp = new TempFolder();
+		var work = tmp.Folder("work");
+		File.WriteAllText(Path.Combine(work, "changed"), "before");
+		File.WriteAllText(Path.Combine(work, "removed"), "kept");
+		var output = tmp.File("output");
+		var before = StepRecordings.Take(new Dictionary<string, string> { ["GITHUB_OUTPUT"] = output }, null, work);
+
+		File.WriteAllText(Path.Combine(work, "changed"), "after");
+		File.Delete(Path.Combine(work, "removed"));
+		Directory.CreateDirectory(Path.Combine(work, "made", "deeper"));
+		File.WriteAllText(Path.Combine(work, "made", "deeper", "file"), "x");
+		File.WriteAllText(output, "notes<<EOF\n");
+		before.Restore();
+
+		Assert.Equal(["changed", "removed"], Directory.EnumerateFileSystemEntries(work).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+		Assert.Equal("before", File.ReadAllText(Path.Combine(work, "changed")));
+		Assert.Equal("kept", File.ReadAllText(Path.Combine(work, "removed")));
+		Assert.False(File.Exists(output));
+	}
+
+	static string PartOf(byte[] content)
+	{
+		using var buffer = new MemoryStream();
+		using (var json = new Utf8JsonWriter(buffer))
+			StepRecordings.Part(json, content);
+		return Encoding.UTF8.GetString(buffer.ToArray());
+	}
+
+	[Fact]
+	public void Part_UTF8_IsItsText_AndAnythingElseItsBase64()
+	{
+		Assert.Equal("\"a\\nb\"", PartOf(Utf8("a\nb")));
+		Assert.Equal("{\"base64\":\"/2E=\"}", PartOf([0xff, (byte)'a']));
+	}
+
+	[Fact]
+	public void Part_OverTheLimit_KeepsItsHashLengthAndRuns_AndOneAtTheLimitStaysWhole()
+	{
+		var big = Utf8("a\n" + new string('x', StepRecordings.MaxKept) + "\nb");
+		var atLimit = Utf8(new string('a', StepRecordings.MaxKept));
+
+		Assert.Equal($"{{\"sha256\":\"{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(big))}\",\"length\":{big.Length},"
+			+ $"\"runs\":\"a\\n{{x*{StepRecordings.MaxKept}}}\\nb\"}}", PartOf(big));
+		Assert.Equal($"\"{new string('a', StepRecordings.MaxKept)}\"", PartOf(atLimit));
+	}
+
+	[Fact]
+	public void Part_OverTheLimitAndNotUtf8_KeepsOnlyItsHashAndLength()
+	{
+		var big = new byte[StepRecordings.MaxKept + 1];
+		big[0] = 0xff;
+
+		Assert.Equal($"{{\"sha256\":\"{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(big))}\",\"length\":{big.Length}}}", PartOf(big));
+	}
+
+	[Fact]
+	public void Runs_ARunOfACharacter_IsShownOnceWithItsCount_AndAShortOneAsItIs()
+	{
+		var text = "R1: " + string.Concat(Enumerable.Repeat("😀", 3_000)) + "é" + new string('x', StepRecordings.MinRun - 1) + "\n";
+
+		Assert.Equal("R1: {😀*3000}é" + new string('x', StepRecordings.MinRun - 1) + "\n", StepRecordings.Runs(text));
+	}
+
+	[Fact]
+	public void Runs_OverTheShownLimit_KeepsItsEnd_AndSaysWhatItLeftOut()
+	{
+		var text = string.Concat(Enumerable.Range(0, 1_000).Select(i => $"line {i}\n"));
+
+		var runs = StepRecordings.Runs(text);
+
+		Assert.StartsWith("(", runs, StringComparison.Ordinal);
+		Assert.EndsWith("line 999\n", runs, StringComparison.Ordinal);
+		Assert.InRange(Encoding.UTF8.GetByteCount(runs), StepRecordings.MaxShown, StepRecordings.MaxShown + 80);
+	}
+
+	// A hashed part pins its bytes, and its runs say where a run differs from the recording.
+	[Fact]
+	public void Differences_AHashedPartThatDiffersInItsRuns_NamesTheLineThatDoes()
+	{
+		static string Line(string notes)
+		{
+			using var buffer = new MemoryStream();
+			using (var json = new Utf8JsonWriter(buffer))
+			{
+				json.WriteStartObject();
+				json.WritePropertyName("stdout");
+				StepRecordings.Part(json, Utf8(notes));
+				json.WriteEndObject();
+			}
+			return Encoding.UTF8.GetString(buffer.ToArray());
+		}
+		var recorded = Line("REVIEW-NOTES-<R1>\n  " + string.Concat(Enumerable.Repeat("é", 3_999)) + "\n  (cut for length)\n");
+		var run = Line("REVIEW-NOTES-<R1>\n  " + string.Concat(Enumerable.Repeat("è", 3_999)) + "\n  (cut for length)\n");
+
+		Assert.Equal("stdout differs (shown as its runs):\n  line 2, recorded: \"  {é*3999}\"\n  line 2, this run: \"  {è*3999}\"",
+			StepRecordings.Differences(recorded, run));
+	}
+
+	[Fact]
+	public void Differences_AHashedPartWithTheSameRuns_GivesBothLengthsAndHashes()
+	{
+		var recorded = "{\"stdout\":{\"sha256\":\"aa\",\"length\":5000,\"runs\":\"{x*5000}\"}}";
+		var run = "{\"stdout\":{\"sha256\":\"bb\",\"length\":5000,\"runs\":\"{x*5000}\"}}";
+
+		Assert.Equal("stdout differs: recorded {\"sha256\":\"aa\",\"length\":5000}, this run {\"sha256\":\"bb\",\"length\":5000}, the same runs shown",
+			StepRecordings.Differences(recorded, run));
+	}
+
+	[Fact]
+	public void Differences_APartThatCrossesTheLimit_ComparesTheTextWithTheHashedPartsRuns()
+	{
+		var recorded = "{\"stdout\":{\"sha256\":\"aa\",\"length\":5000,\"runs\":\"a\\n{x*4998}\"}}";
+		var run = "{\"stdout\":\"a\\nb\"}";
+
+		Assert.Equal("stdout differs (shown as its runs):\n  line 2, recorded: \"{x*4998}\"\n  line 2, this run: \"b\"",
+			StepRecordings.Differences(recorded, run));
+	}
+
+	// A recording is one of Claude Review's diff pieces at most, so the PR that records a step stays within the size check's target (#192)
+	// rather than spend pieces on bytes a hash pins as well. The piece is what the diff step itself cuts from the recording added as a new
+	// file: its bytes with a "+" on each line, the file's diff header and its hunk header, within MAX_PIECE_BYTES and MAX_PIECE_LINES. A
+	// file that doesn't fit is split, and INDEX lists each of its parts as "path (part n of m)".
+	[Fact]
+	public void Recordings_EachFitsInOneOfClaudeReviewsDiffPieces()
+	{
+		var recordings = Directory.GetFiles(StepRecordings.Folder, "*.jsonl", SearchOption.AllDirectories)
+			.Select(file => Path.GetRelativePath(Repo.Root, file).Replace('\\', '/')).Order(StringComparer.Ordinal).ToList();
+		Assert.NotEmpty(recordings);
+		using var repo = new ClaudeReview.DiffRepo();
+		var head = repo.Commit(recordings.ToDictionary(path => path, path => (object?)File.ReadAllBytes(Repo.Path(path))));
+
+		var split = repo.Split(repo.Base, head);
+
+		var listed = ClaudeReview.DiffStep.Index(split.Folder).Values.SelectMany(piece => piece.Files).Select(file => file.Path);
+		Assert.Equal(recordings, listed.Order(StringComparer.Ordinal));
+	}
+
+	[Fact]
+	public void Differences_NamesEachFieldThatDiffers_WithItsFirstDifferentLine() =>
+		Assert.Equal("code differs: recorded \"0\", this run \"1\"\nstdout differs:\n  line 2, recorded: \"b\"\n  line 2, this run: \"c\"",
+			StepRecordings.Differences("{\"code\":0,\"stdout\":\"a\\nb\\n\",\"files\":{}}", "{\"code\":1,\"stdout\":\"a\\nc\\n\",\"files\":{}}"));
+
+	[Fact]
+	public void Differences_NamesAFileOnlyOneSideHas() =>
+		Assert.Equal("files.GITHUB_OUTPUT: recorded, but this run has none",
+			StepRecordings.Differences("{\"files\":{\"GITHUB_OUTPUT\":\"x\"}}", "{\"files\":{}}"));
+}

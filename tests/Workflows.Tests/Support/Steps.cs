@@ -73,9 +73,30 @@ internal static partial class Steps
 	/// GIT_CEILING_DIRECTORIES set to the working directory's parent (where it leads, every link followed, as git sees it), with the test's env on top. The test host's environment isn't
 	/// inherited. The working directory is work/ unless the test names one; Processes.Run refuses one in the checkout.
 	/// </para>
+	/// <para>
+	/// A step #7 ports to claude_review_steps.cs runs twice, its Python and then the C# (the checkout's build, linked into RUNNER_TEMP as
+	/// the base's build would be, and a temp folder of the run's own when the test sets no RUNNER_TEMP), from the same files, and each is
+	/// held to the step's recording (<see cref="StepRecordings"/>). The C#'s run is the one returned, and the one whose files are left.
+	/// </para>
 	/// </summary>
 	public static ProcessResult RunStep(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin = null,
-		string? workingDirectory = null, TimeSpan? deadline = null)
+		string? workingDirectory = null, TimeSpan? deadline = null) =>
+		Execute(step, env, stdin, workingDirectory, deadline, check: null);
+
+	/// <summary>
+	/// Runs a step #7 ports, its Python and then the C#, as <see cref="RunStep"/> does, but holds neither to the recording: check sees
+	/// each run ("Python", then "C#") before the next, with its files as the run left them. For a run the recordings can't hold, such as one
+	/// whose stderr is a Python traceback, so a test holds both to the rest (exit code, stdout and files) itself.
+	/// </summary>
+	public static void RunEach(WorkflowStep step, IReadOnlyDictionary<string, string> env, Action<string, ProcessResult> check,
+		string? stdin = null, string? workingDirectory = null, TimeSpan? deadline = null)
+	{
+		ArgumentNullException.ThrowIfNull(check);
+		Execute(step, env, stdin, workingDirectory, deadline, check);
+	}
+
+	static ProcessResult Execute(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin, string? workingDirectory,
+		TimeSpan? deadline, Action<string, ProcessResult>? check)
 	{
 		ArgumentNullException.ThrowIfNull(step);
 		ArgumentNullException.ThrowIfNull(env);
@@ -95,9 +116,47 @@ internal static partial class Steps
 			environment[name] = value;
 		RequireJq(step, environment.GetValueOrDefault("PATH", ""));
 
-		return heredoc.Success
+		ProcessResult Run() => heredoc.Success
 			? Processes.Run("python3", ["-I", "-"], environment, heredoc.Groups["body"].Value, folder, deadline)
 			: Processes.Run("bash", ["-e", "-o", "pipefail", "-c", step.Run], environment, stdin ?? "", folder, deadline);
+
+		if (check is not null && StepRecordings.StepName(step) is null)
+			throw new ArgumentException($"{step.Workflow}'s \"{step.Id ?? step.Name}\" isn't a step #7 ports, so it has no C# to run", nameof(step));
+		var recording = check is null ? StepRecordings.For(step) : null;
+		if (check is null && recording is null)
+			return Run();
+
+		// A ported step: its Python, with no build in RUNNER_TEMP, then the C#, with the checkout's build where the base's would be,
+		// each from the same files and each held to the step's recording, or handed to check.
+		var recorded = new Dictionary<string, string>(env);
+		if (!recorded.TryGetValue("RUNNER_TEMP", out var runnerTemp))
+			recorded["RUNNER_TEMP"] = environment["RUNNER_TEMP"] = runnerTemp = scratch.Folder("runner-temp");
+		var build = Path.Combine(runnerTemp, "claude-review-steps");
+		if (Path.Exists(build))
+			throw new ArgumentException($"RUNNER_TEMP already has claude-review-steps: a ported step's test leaves the build to RunStep", nameof(env));
+
+		var before = StepRecordings.Take(recorded, stdin, folder);
+		var python = Run();
+		if (recording is not null)
+			recording.Python(before, python);
+		else
+			check!("Python", python);
+		before.Restore();
+		ReviewStepsBuild.Into(runnerTemp);
+		try
+		{
+			before = StepRecordings.Take(recorded, stdin, folder);
+			var result = Run();
+			if (recording is not null)
+				recording.CSharp(before, result);
+			else
+				check!("C#", result);
+			return result;
+		}
+		finally
+		{
+			File.Delete(build);
+		}
 	}
 
 	/// <summary>
