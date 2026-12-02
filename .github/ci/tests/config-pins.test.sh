@@ -273,6 +273,25 @@ gone scripts/gate.sh .github/ci/gate-checks.sh .github/ci/tests/gate-checks.test
 result "no scripts/gate.sh or gate-checks.sh: .github/hooks/pre-push runs the local checks" $?
 gone .github/workflows/owned-files.yml .github/scripts/check_owned_files.py .github/scripts/tests/test_check_owned_files.py
 result "no Owned-files check: the repo owns every file it has" $?
+# Copilot review is never used here (Q29 a, #197), so the tooling that only kept its instructions in step with a review skill
+# stays gone: no workflow, pre-push step, script, test or instructions file, and nothing that runs, lists or ignores one. The
+# exempt files are Squad's (it writes them), the release posts and the parity record, and the ADR and plan that record them.
+# This isn't a term pin: the release post for a PR that touches one of these names it.
+COPILOT_SYNC_EXEMPT=(
+  .github/ci/tests/config-pins.test.sh
+  .github/agents/squad.agent.md
+  .github/skills/squad-version-check/SKILL.md
+  docs/blogs
+  docs/migration
+  docs/adr/0016-fixes-to-template-owned-files-are-tracked-for-the-port.md
+  docs/plans/2026-11-28-auth0-management-integration-plan.md
+)
+gone .github/workflows/copilot-review-sync.yml .github/hooks/pre-push.d/14-copilot-sync.sh scripts/sync-copilot-review.sh \
+  scripts/tests/sync-copilot-review.test.sh .github/copilot-instructions.md
+result "#197: no Copilot review sync workflow, pre-push step, script, test or copilot-instructions.md" $?
+unmatched '(?i)sync-copilot-review|copilot[- _]?review[- _]?sync|copilot[- _]?sync|copilot[- _](review[- _])?instructions' \
+  "${COPILOT_SYNC_EXEMPT[@]}"
+result "#197: nothing tracked but the files COPILOT_SYNC_EXEMPT lists names the Copilot review sync tooling" $?
 # no_py_files: true when git tracks no *.py file, anywhere in the tree. The scripts and their tests are C# and xUnit (#2), so a
 # tracked .py is a Python script or test coming back. A git ls-files that fails fails the pin too.
 no_py_files() {
