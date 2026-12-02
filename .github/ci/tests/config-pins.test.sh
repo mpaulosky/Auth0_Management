@@ -3,19 +3,26 @@
 # pre-push hook: D6 (coverage threshold 95), D11 (the lint configs, .gitignore
 # and .editorconfig leave the files Squad writes alone) and D4 (no Sandcastle
 # workflow). It also pins what phase 2 removed, so it doesn't come back.
-# Usage: bash .github/ci/tests/config-pins.test.sh [--terms-only <work tree>]
+# Usage: bash .github/ci/tests/config-pins.test.sh [--terms-only <work tree> | --releases-only <work tree>]
 # Exit 0 when every pin passes and 1 when one fails; a git grep that fails (exit 2 or more; 1 is no match) fails its pin.
 # With --terms-only, exit 2 when a git grep fails or the work tree can't be entered, so a caller such as
-# check-blog-posts.sh can tell a run that couldn't read the files from a term hit.
+# check-blog-posts.sh can tell a run that couldn't read the files from a term hit. With --releases-only, the exit is release_pins'.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 # --terms-only <work tree> runs only the forbidden-term pins below, against the files tracked in another git work
 # tree: .github/ci/check-blog-posts.sh checks the release blog posts that way, with this list rather than a copy of it.
+# --releases-only <work tree> runs only release_pins, the pins that read the files a release writes without its blocks, there:
+# ReleasePostTests.PinLayouts.cs runs a release and then this pin over each layout of those files it tests (#213).
 TERMS_ONLY=false
-if [[ "${1:-}" == --terms-only ]]; then
-  ROOT="$(cd "${2:?usage: config-pins.test.sh [--terms-only <work tree>]}" && pwd)" || exit 2
-  TERMS_ONLY=true
+RELEASES_ONLY=false
+if [[ "${1:-}" == --terms-only || "${1:-}" == --releases-only ]]; then
+  ROOT="$(cd "${2:?usage: config-pins.test.sh [--terms-only <work tree> | --releases-only <work tree>]}" && pwd)" || exit 2
+  if [[ $1 == --terms-only ]]; then
+    TERMS_ONLY=true
+  else
+    RELEASES_ONLY=true
+  fi
 fi
 PASSED=0
 FAILED=0
@@ -89,20 +96,32 @@ readonly -f unmatched
 # RELEASES_HTML_START/END block in docs/index.html, those titles again, and the first BLOGS_HTML one, each post's card: its title and the
 # start of its text. There a START marker starts a line, after its indent, and the block runs to the next END marker.
 RELEASE_FILES=(README.md docs/README.md docs/index.html)
-# released <file>: the file's text without those blocks, each replaced by a line break, so the text either side of one can't join into a
-# hit. Only the blocks ReleasePost writes go: a second BLOGS_HTML block in docs/index.html, a START marker after other text on its line
-# there, a START with no END, a block of another file's name or one in any other file is read as written. Exit 3 when perl can't read it.
+# released <file>: the file as ReleasePost leaves it with those blocks empty, so it finds exactly the blocks ReleasePost would, in the same
+# order, and the markers stay where it writes them, between the text either side. It reads the text as ReadText does: UTF-8, with \r\n
+# and a lone \r each a line break. In docs/index.html, the first RELEASES_HTML block whose START begins a line (after spaces and tabs),
+# then the first BLOGS_HTML one in what that leaves (ReplaceBetween). In README.md and docs/README.md, each legacy BLOG block goes first,
+# as UpdateReadme's LegacyBlog drops it, joining the text either side, and then every RELEASES block in what's left, wherever its START
+# is. A dropped BLOG block isn't text the release writes, so it's printed after the rest, to be read. Exit 3 when perl can't read it.
 released() {
   perl -e '
     my ($name, $path) = @ARGV;
     open(my $in, "<", $path) or do { warn "config-pins: perl could not read $name: $!\n"; exit 3 };
     my $text = do { local $/; <$in> };
     defined $text or do { warn "config-pins: perl could not read $name\n"; exit 3 };
+    # Text that is not UTF-8 stays bytes: ReleasePost stops on it, so no release wrote it. Decoded, \s matches the spaces .NET does.
+    utf8::decode($text);
+    $text =~ s/\r\n?/\n/g;
     if ($name eq "docs/index.html") {
-      $text =~ s/^[ \t]*<!-- \Q$_\E_START -->.*?<!-- \Q$_\E_END -->/\n/ms for "RELEASES_HTML", "BLOGS_HTML";
+      for my $block ("RELEASES_HTML", "BLOGS_HTML") {
+        $text =~ s/^([ \t]*)<!-- \Q$block\E_START -->.*?<!-- \Q$block\E_END -->/$1<!-- ${block}_START -->\n$1<!-- ${block}_END -->/ms;
+      }
     } else {
-      $text =~ s/<!-- RELEASES_START -->.*?<!-- RELEASES_END -->/\n/gs;
+      my @dropped;
+      $text =~ s/((?:^## Dev Blog[^\n]*\n[\s\x1c-\x1f]*)?<!-- BLOG_START -->.*?<!-- BLOG_END -->\n?)/push @dropped, $1; ""/gmse;
+      $text =~ s/<!-- RELEASES_START -->.*?<!-- RELEASES_END -->/<!-- RELEASES_START -->\n<!-- RELEASES_END -->/gs;
+      $text = join "\n", $text, @dropped;
     }
+    utf8::encode($text) if utf8::is_utf8($text);
     print $text or exit 3;
   ' -- "$1" "$ROOT/$1"
 }
@@ -288,6 +307,36 @@ term_pins() {
   result "nothing tracked holds an email address outside GitHub, a bot or a reserved example domain" $?
 }
 
+# Copilot review is never used here (Q29 a, #197), so the tooling that only kept its instructions in step with a review skill
+# stays gone: no workflow, pre-push step, script, test or instructions file, and nothing that runs, lists or ignores one. The
+# exempt files are Squad's (it writes them), the release posts and the parity record, and the ADR and plan that record them.
+# This isn't a term pin: the release post for a PR that touches one of these names it. So do the card and release tables the release writes
+# from that post, so the pin reads README.md, docs/README.md and docs/index.html without them (unmatched_but_releases, #213).
+COPILOT_SYNC_EXEMPT=(
+  .github/ci/tests/config-pins.test.sh
+  .github/agents/squad.agent.md
+  .github/skills/squad-version-check/SKILL.md
+  docs/blogs
+  docs/migration
+  docs/adr/0016-fixes-to-template-owned-files-are-tracked-for-the-port.md
+  docs/plans/2026-11-28-auth0-management-integration-plan.md
+)
+COPILOT_SYNC_PATTERN='(?i)sync-copilot-review|copilot[- _]?review[- _]?sync|copilot[- _]?sync|copilot[- _](review[- _])?instructions'
+pin_copilot_sync() { unmatched_but_releases "$COPILOT_SYNC_PATTERN" "${COPILOT_SYNC_EXEMPT[@]}"; }
+# The pins that exempt docs/blogs, and so read the files a release writes without its blocks: the exit of the one that ran (#213).
+release_pins() {
+  local code
+  pin_copilot_sync
+  code=$?
+  result "#197: nothing tracked but the files COPILOT_SYNC_EXEMPT lists names the Copilot review sync tooling" "$code"
+  return "$code"
+}
+
+if [[ $RELEASES_ONLY == true ]]; then
+  release_pins
+  exit
+fi
+
 if [[ $TERMS_ONLY == true ]]; then
   term_pins
   echo
@@ -323,27 +372,10 @@ gone scripts/gate.sh .github/ci/gate-checks.sh .github/ci/tests/gate-checks.test
 result "no scripts/gate.sh or gate-checks.sh: .github/hooks/pre-push runs the local checks" $?
 gone .github/workflows/owned-files.yml .github/scripts/check_owned_files.py .github/scripts/tests/test_check_owned_files.py
 result "no Owned-files check: the repo owns every file it has" $?
-# Copilot review is never used here (Q29 a, #197), so the tooling that only kept its instructions in step with a review skill
-# stays gone: no workflow, pre-push step, script, test or instructions file, and nothing that runs, lists or ignores one. The
-# exempt files are Squad's (it writes them), the release posts and the parity record, and the ADR and plan that record them.
-# This isn't a term pin: the release post for a PR that touches one of these names it. So do the card and release tables the release writes
-# from that post, so the pin reads README.md, docs/README.md and docs/index.html without them (unmatched_but_releases, #213).
-COPILOT_SYNC_EXEMPT=(
-  .github/ci/tests/config-pins.test.sh
-  .github/agents/squad.agent.md
-  .github/skills/squad-version-check/SKILL.md
-  docs/blogs
-  docs/migration
-  docs/adr/0016-fixes-to-template-owned-files-are-tracked-for-the-port.md
-  docs/plans/2026-11-28-auth0-management-integration-plan.md
-)
-COPILOT_SYNC_PATTERN='(?i)sync-copilot-review|copilot[- _]?review[- _]?sync|copilot[- _]?sync|copilot[- _](review[- _])?instructions'
-pin_copilot_sync() { unmatched_but_releases "$COPILOT_SYNC_PATTERN" "${COPILOT_SYNC_EXEMPT[@]}"; }
 gone .github/workflows/copilot-review-sync.yml .github/hooks/pre-push.d/14-copilot-sync.sh scripts/sync-copilot-review.sh \
   scripts/tests/sync-copilot-review.test.sh .github/copilot-instructions.md
 result "#197: no Copilot review sync workflow, pre-push step, script, test or copilot-instructions.md" $?
-pin_copilot_sync
-result "#197: nothing tracked but the files COPILOT_SYNC_EXEMPT lists names the Copilot review sync tooling" $?
+release_pins
 # no_py_files: true when git tracks no *.py file, anywhere in the tree. The scripts and their tests are C# and xUnit (#2), so a
 # tracked .py is a Python script or test coming back. A git ls-files that fails fails the pin too.
 no_py_files() {
@@ -618,7 +650,7 @@ released_case() {
   mkdir -p "$repo/$(dirname "$3")"
   git -C "$repo" init -q
   printf '%b' "$4" > "$repo/$3"
-  git -C "$repo" add -A
+  git -C "$repo" -c core.autocrlf=false add -A
   (ROOT="$repo" && pin_copilot_sync > /dev/null)
   code=$?
   # 1 is a hit and 2 a failed grep, so a case that expects a hit scores $code != 1 (#94).
@@ -633,6 +665,7 @@ released_blocks() {
   local scratch p=.github/copilot-instructions.md r='<!-- RELEASES_START -->' re='<!-- RELEASES_END -->'
   local h='        <!-- RELEASES_HTML_START -->' he='        <!-- RELEASES_HTML_END -->'
   local b='        <!-- BLOGS_HTML_START -->' be='        <!-- BLOGS_HTML_END -->'
+  local l='<!-- BLOG_START -->' le='<!-- BLOG_END -->'
   scratch="$(mktemp -d)" || {
     result "released_blocks could not make its scratch directory" 1
     return 1
@@ -642,8 +675,20 @@ released_blocks() {
   released_case "$scratch" pass README.md "# A\n$r\nx\n$re\nmid\n$r\n| v1 | Remove $p |\n$re\n"
   released_case "$scratch" pass docs/README.md "# A\n$r\n| v1 | Remove $p |\n$re\n"
   released_case "$scratch" pass docs/index.html "<main>\n$h\n<td>Remove $p</td>\n$he\n$b\n<p>Removes $p.</p>\n$be\n</main>\n"
-  # A block takes a line break's place, so the text either side of one doesn't join into a name.
+  # The block's markers stay where the release writes them, so the text either side of one doesn't join into a name.
   released_case "$scratch" pass README.md "copilot$r\nx\n${re}-sync\n"
+  released_case "$scratch" pass README.md "copilot$r\nx\n${re}sync\n"
+  # UpdateReadme's ReleasesBlock has no anchor, so a README START after other text on its line starts a block, and two blocks can share
+  # a line. ReadText reads \r\n and a lone \r as line breaks, so either can start a docs/index.html line, and a tab is indent there too.
+  released_case "$scratch" pass README.md "Intro $r\n| v1 | Remove $p |\n$re\n"
+  released_case "$scratch" pass README.md "$r x $re$r | v1 | Remove $p | $re\n"
+  released_case "$scratch" pass docs/index.html "<main>\r\n$b\r\n<p>Removes $p.</p>\r\n$be\r\n</main>\r\n"
+  released_case "$scratch" pass docs/index.html "<p>x</p>\r$b\n<p>Removes $p.</p>\n$be\n"
+  released_case "$scratch" pass docs/index.html "\t<!-- BLOGS_HTML_START -->\n<p>Removes $p.</p>\n$be\n"
+  # UpdateIndexHtml replaces RELEASES_HTML first, then BLOGS_HTML in what that leaves, so a BLOGS_HTML block holding a whole
+  # RELEASES_HTML block goes, and so does a legacy BLOG block before a README's RELEASES block.
+  released_case "$scratch" pass docs/index.html "$b\n$h\nx\n$he\n<p>Removes $p.</p>\n$be\n"
+  released_case "$scratch" pass README.md "$l\nold\n$le\n$r\n| v1 | Remove $p |\n$re\n"
   # Anything else: the text outside the blocks, between two of them, in docs/index.html's second BLOGS_HTML block, after a START
   # marker that isn't the first thing on its line, after a START with no END, in a block of the other file's name, or another file.
   released_case "$scratch" fail README.md "# A\nRemove $p\n$r\nx\n$re\n"
@@ -654,9 +699,65 @@ released_blocks() {
   released_case "$scratch" fail docs/index.html "$r\n| v1 | Remove $p |\n$re\n"
   released_case "$scratch" fail README.md "$h\n<td>Remove $p</td>\n$he\n"
   released_case "$scratch" fail docs/notes.md "$r\n| v1 | Remove $p |\n$re\n"
+  # A block the release replaces leaves its END marker where it was, so a START later on that line doesn't start a line (Zoe's F1), in
+  # either order. A START nested in another block ends at the first END, and so does a BLOGS_HTML block whose START was inside the
+  # RELEASES_HTML block the release replaced first.
+  released_case "$scratch" fail docs/index.html "$h\nx\n$he $b\n<p>Removes $p.</p>\n$be\n"
+  released_case "$scratch" fail docs/index.html "$b\nx\n$be $h\n<td>Remove $p</td>\n$he\n"
+  released_case "$scratch" fail README.md "$r\nx\n$r\ny\n$re\nRemove $p\n$re\n"
+  released_case "$scratch" fail docs/index.html "$h\n$b\nx\n$he\n<p>Removes $p.</p>\n$be\n"
+  # A lone \r is a line break to ReleasePost, so its first BLOGS_HTML block is the one after it, not the second; an indent of
+  # no-break spaces isn't [ \t].
+  released_case "$scratch" fail docs/index.html "<p>x</p>\r$b\nx\n$be\n$b\n<p>Removes $p.</p>\n$be\n"
+  released_case "$scratch" fail docs/index.html "\xc2\xa0<!-- BLOGS_HTML_START -->\n<p>Removes $p.</p>\n$be\n"
+  # UpdateReadme drops each legacy BLOG block before it looks for RELEASES blocks: a START inside one starts none, the block's own
+  # text is still read, as the release deletes it rather than writes it, and the text either side of it joins.
+  released_case "$scratch" fail README.md "$l\n$r\n$le\nRemove $p\n$re\n"
+  released_case "$scratch" fail README.md "$l\nRemove $p\n$le\n"
+  released_case "$scratch" fail README.md "copilot$l\nx\n$le\n-sync\n"
+  # A Dev Blog heading goes with the BLOG block under it across any whitespace .NET's \s matches, a no-break space or \x1f too, so a
+  # heading inside a RELEASES block is read; text outside the blocks keeps its own bytes.
+  released_case "$scratch" fail README.md "$r\n## Dev Blog $p\n\xc2\xa0$l\nx\n$le\n$re\n"
+  released_case "$scratch" fail README.md "$r\n## Dev Blog $p\n\x1f$l\nx\n$le\n$re\n"
+  released_case "$scratch" fail README.md "$r\nx\n$re\n\xc2\xa0Remove $p\n"
   rm -rf "$scratch"
 }
 released_blocks
+# releases_only_case <name> <glob> [<NAME=value>...]: runs --releases-only over $scratch with those variables set, and passes when
+# "<exit>:<output>" matches the glob.
+releases_only_case() {
+  local out
+  out="$(env "${@:3}" bash "${BASH_SOURCE[0]}" --releases-only "$scratch" 2>&1)"
+  out="$?:$out"
+  # shellcheck disable=SC2053 # $2 is a glob
+  [[ $out == $2 ]]
+  result "$1" $?
+}
+# --releases-only runs release_pins alone over another work tree and exits with its code: 0, 1 for a hit, and 2 when a grep fails or
+# the work tree can't be entered (#213).
+releases_only() {
+  local scratch
+  scratch="$(mktemp -d)" || {
+    result "releases_only could not make its scratch directory" 1
+    return 1
+  }
+  git -C "$scratch" init -q
+  releases_only_case "--releases-only passes a work tree naming nothing, with release_pins' one line" \
+    "0:ok   - #197: nothing tracked but the files COPILOT_SYNC_EXEMPT lists names the Copilot review sync tooling"
+  printf 'See .github/copilot-instructions.md\n' > "$scratch/notes.md"
+  git -C "$scratch" add -A
+  releases_only_case "--releases-only exits 1 on a hit and names the file" \
+    "1:     matched in: notes.md"$'\n'"FAIL - #197: nothing tracked but*"
+  mkdir "$scratch/shim"
+  # shellcheck disable=SC2016 # the shim's own $3 and $@, written as they are
+  printf '#!%s\n[[ "${3:-}" == grep ]] && exit 128\nexec %q "$@"\n' "$(type -P bash)" "$(type -P git)" > "$scratch/shim/git"
+  chmod +x "$scratch/shim/git"
+  releases_only_case "--releases-only exits 2 when its git grep fails" "2:*git grep -lIP failed (exit 128)*" "PATH=$scratch/shim:$PATH"
+  bash "${BASH_SOURCE[0]}" --releases-only "$scratch/no-such-dir" > /dev/null 2>&1
+  result "--releases-only exits 2 when the work tree can't be entered" "$(($? != 2))"
+  rm -rf "$scratch"
+}
+releases_only
 
 # listed compares paths as strings: a glob character in one is not a pattern (River's A3, #10).
 listed "docs/adr/README.md" "docs/adr/*.md"
@@ -882,7 +983,7 @@ zero_counts() {
 }
 scratch_failures() {
   local group out status line check
-  for group in grep_failures grep_failed_groups exemptions widened emails released_blocks pin_email_definition; do
+  for group in grep_failures grep_failed_groups exemptions widened emails released_blocks releases_only pin_email_definition; do
     out="$(
       zero_counts
       TMPDIR="${BASH_SOURCE[0]}/no-such-dir" "$group" 2>&1
