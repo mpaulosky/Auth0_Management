@@ -7378,6 +7378,45 @@ test("#223 (Q80 b): River's approved Final row lets a workflow change merge, how
   assert.equal(both.merges.length, 1, both.logs.join("\n"));
 });
 
+test("#223 (Q80 b): River's approval of another commit doesn't count once a later Final row approves the head", async () => {
+  // River's repro (decision cb7c6694): River approved 1234567, Mal the head; the workflow change River never saw merged.
+  const workflow = [{ filename: ".github/workflows/ci.yml", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }];
+  const cases = {
+    "River's stale row first": finalRows(["River", "Approved at 1234567"], ["Mal", `Approved at ${HEAD}`]),
+    "River's stale row in backticks": finalRows(["River (security)", "Approved at `1234567`"], ["Mal", `Approved at ${HEAD}`]),
+    "River's stale clean final review": finalRows(["Mal", `Approved at ${HEAD}`]).replace(/(\| Final \| Mal .*\n)/, "| Final | River | Approved at 1234567 | none | n/a |\n$1"),
+    "a commit under the head that isn't the head": finalRows(["River", `Approved at ${REV}`], ["Mal", `Approved at ${HEAD}`])
+  };
+  for (const [name, body] of Object.entries(cases)) {
+    for (const pr of [readyPr({ body }), copilotOnly({ body })]) {
+      const result = await evaluate(pr, [], { prFiles: workflow });
+      const why = `${name}\n${result.logs.join("\n")}`;
+      assert.deepEqual(result.merges, [], why);
+      assert.ok(result.logs.some((line) => line.includes(NO_RIVER)), why);
+    }
+  }
+});
+
+test("#223 (Q80 b): River's row that covers the head lets a workflow change merge from anywhere in the record", async () => {
+  const workflow = [{ filename: ".github/workflows/ci.yml", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }];
+  // River's row first at the head's short SHA, Mal's last at the head's full SHA.
+  const full = HEAD + "0".repeat(33);
+  const at = (head, body) => readyPr({ headRefOid: head, headRef: checksOn(head, requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf(head), body });
+  const first = await evaluate(at(full, finalRows(["River (security)", `Approved at ${HEAD}`], ["Mal", `Approved at ${full}`])), [], {
+    prFiles: workflow, commits: graph({ [full]: { parents: [REV], files: { app: "app2", lib: "lib0" } } })
+  });
+  assert.equal(first.merges.length, 1, first.logs.join("\n"));
+  // River approved a commit that only a clean merge from main follows, and Mal the merge itself.
+  const approved = "fedcba9";
+  const commits = graph({
+    [approved]: { parents: ["base0"], files: { app: "app1", lib: "lib0" } },
+    "0123abc": { parents: [approved, "main1"], files: { app: "app1", lib: "lib1" } }
+  });
+  const pr = { ...at("0123abc", finalRows(["River", `Approved at ${approved}`], ["Mal", "Approved at 0123abc"])), claudeReviews: claudeReviewsOf(approved) };
+  const merged = await evaluate(pr, [], { prFiles: workflow, commits });
+  assert.equal(merged.merges.length, 1, merged.logs.join("\n"));
+});
+
 test("#223 (Q80 b): a change outside .github/workflows/ and .github/ci/ needs no River row", async () => {
   for (const filename of ["src/a.cs", ".github/scripts/x.mjs", "docs/.github/workflows/x.yml", ".github/workflowsx/a.yml"]) {
     const result = await evaluate(readyPr({ body: finalApproval(HEAD, { reviewer: "Simon" }) }), [], { prFiles: [{ filename, status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }] });
