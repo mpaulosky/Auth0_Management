@@ -1360,7 +1360,7 @@ public partial class SplitDiffTests
 	[Fact]
 	public void DiffStep_GitConfigForGrepOutput_DoesntChangeWhichUsersAreFound()
 	{
-		// The pytest case set this through GIT_CONFIG_GLOBAL, which RunStep keeps at /dev/null for every step's isolation; the
+		// The Python case set this through GIT_CONFIG_GLOBAL, which RunStep keeps at /dev/null for every step's isolation; the
 		// repository's own config reaches the step's git grep the same way, so the settings go there.
 		using var repo = new DiffRepo();
 		repo.Git("config", "grep.lineNumber", "true");

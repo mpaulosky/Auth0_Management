@@ -13,7 +13,7 @@ namespace Workflows.Tests.ClaudeReview;
 // Fakes/RoutedGh, its own jq lists the commits Claude reviewed, and its Python heredoc walks a real git history. It must agree
 // with PR Auto-Merge's rule (pr-automerge.yml's reviewCovering), which pr-automerge.test.mjs covers on the same shapes of history.
 //
-// The pytest suite wrote reviewed.txt itself and ran the heredoc alone. Here a test gives the reviews, and the step's jq makes
+// The Python suite wrote reviewed.txt itself and ran the heredoc alone. Here a test gives the reviews, and the step's jq makes
 // that file: a commit "reviewed" carries Claude Review's review. Claude is the only AI reviewer (#175): a Copilot review covers nothing.
 //
 // Ported from .github/scripts/tests/test_claude_review_merge_check.py (#4); docs/migration/pytest-map-claude-review.tsv maps each case.

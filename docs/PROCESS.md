@@ -111,12 +111,10 @@ keeps one line per merged PR that points to its Review rounds.
   Then it runs the steps in `.github/hooks/pre-push.d/` in order, and the first that fails stops the push: the repo's own script tests,
   the central package pins check, the Copilot review instructions sync check, `.github/ci/prepare.sh`, `dotnet format`, the Release
   build with warnings as errors, the test projects CI runs, the coverage check against `.github/ci/coverage-threshold`, markdownlint,
-  shellcheck, `shfmt -d`, ruff, the Python tests (only when the branch changes `.github/scripts/`, `.github/workflows/` or
-  `.github/ci/`) and yamllint. [Its README](../.github/hooks/pre-push.d/README.md) lists each
+  shellcheck, `shfmt -d`, the Node tests and yamllint. [Its README](../.github/hooks/pre-push.d/README.md) lists each
   step and the tools it needs; a missing tool fails the step with an install hint.
 - **The hook's switches** are git config keys or environment variables (the variable wins). `prepush.e2e` (`PREPUSH_E2E`, on by
-  default) runs the E2E test projects; off skips them, and the coverage check then only warns. `prepush.pytest`
-  (`PREPUSH_PYTEST`, on by default) runs the Python tests. `prepush.actionlint` and
+  default) runs the E2E test projects; off skips them, and the coverage check then only warns. `prepush.actionlint` and
   `prepush.zizmor` (`PREPUSH_ACTIONLINT`, `PREPUSH_ZIZMOR`, off by default) add actionlint and zizmor, which CI runs anyway.
   `PREPUSH_ONLY=10,30` (some steps only) and `PREPUSH_FAST=1` (no tests or coverage) are for a run by hand,
   `.github/hooks/pre-push < /dev/null`; a real push with either set is refused.

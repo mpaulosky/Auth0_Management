@@ -83,7 +83,7 @@ public class WorkflowFilesTests
 		Assert.NotEmpty(workflow["jobs"]!["actionlint"]!["steps"]!.AsArray());
 	}
 
-	// What `not step.get(key)` reads as unset in the pytest suites: missing, null, false, 0, an empty string, map or list.
+	// What `not step.get(key)` reads as unset in the Python suites: missing, null, false, 0, an empty string, map or list.
 	[Theory]
 	[InlineData("false", false)]
 	[InlineData("0", false)]
@@ -102,7 +102,7 @@ public class WorkflowFilesTests
 	[Fact]
 	public void Truthy_AMissingValue_IsUnset() => Assert.False(WorkflowFiles.Truthy(null));
 
-	// What the pytest suites' str(step.get(key, "")) searched: a string as it is, a missing or null value as nothing, anything else
+	// What the Python suites' str(step.get(key, "")) searched: a string as it is, a missing or null value as nothing, anything else
 	// as its JSON, so a run: or uses: that isn't text can't match by accident.
 	[Theory]
 	[InlineData("'bash x.sh'", "bash x.sh")]
