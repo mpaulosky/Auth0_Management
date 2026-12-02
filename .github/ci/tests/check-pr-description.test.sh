@@ -407,6 +407,12 @@ expect_fail "a header row with its columns out of order fails" \
   "$TITLE" "$(rounds "| Reviewer | Round | Finding | Fix commit | Re-review |" "$DELIM" "$ROW1")" "" "$SHAPE" "header row"
 expect_fail "the header row #190's first draft used, Fix and Verdict, fails" \
   "$TITLE" "$(rounds "| Round | Reviewer | Finding | Fix | Verdict |" "$DELIM" "$ROW1")" "" "$SHAPE" "header row"
+# Each column's name is checked: a header with any one of them off fails.
+for header in "| Rounds | Reviewer | Finding | Fix commit | Re-review |" "| Round | Reviewers | Finding | Fix commit | Re-review |" \
+  "| Round | Reviewer | Findings | Fix commit | Re-review |" "| Round | Reviewer | Finding | Fix | Re-review |" \
+  "| Round | Reviewer | Finding | Fix commit | Verdict |" "| Round | Reviewer | Finding | Fix commit | Re-review | Notes |"; do
+  expect_fail "the header row \"$header\" fails" "$TITLE" "$(rounds "$header" "$DELIM" "$ROW1")" "" "$SHAPE" "header row"
+done
 expect_fail "PR #198's table, with its Fix and Status header, fails on the header row" \
   "$TITLE" "$(rounds "$T198")" "" "$SHAPE" "header row" "| Fix commit | Re-review |"
 expect_fail "a table with no delimiter row fails" "$TITLE" "$(rounds "$HEAD_ROW" "$ROW1")" "" "$SHAPE" "delimiter row"
