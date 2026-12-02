@@ -249,8 +249,15 @@ fi
 
 [[ "$(tr -d '[:space:]' < "$ROOT/.github/ci/coverage-threshold")" == 95 ]]
 result "D6: .github/ci/coverage-threshold is 95" $?
-has .gitignore .squad/orchestration-log/ .squad/log/ .squad/decisions/inbox/ .squad/sessions/ .squad-workstream "*.local-backup"
+has .gitignore .squad/orchestration-log/ .squad/log/ .squad/decisions/inbox/ .squad/sessions/ .squad/.scratch/ .squad/.cache/ \
+  .squad/backend/ .squad-workstream "*.local-backup"
 result "D11: .gitignore keeps the Squad runtime block" $?
+# The lines alone don't prove the paths are ignored: a later !rule would undo one. --no-index asks .gitignore, not the index.
+for path in .squad/orchestration-log/a.md .squad/log/a.md .squad/decisions/inbox/a.md .squad/sessions/a.json \
+  .squad/.scratch/a .squad/.cache/a .squad/backend/state.json .squad/backend/locks/a.lock .squad-workstream x.local-backup; do
+  git -C "$ROOT" check-ignore -q --no-index -- "$path"
+  result "D11: .gitignore ignores $path" $?
+done
 has .markdownlint-cli2.jsonc '    ".squad/**",' '    ".github/skills/**",' '    ".github/agents/**",' '    ".claude/agents/**",'
 result "D11: markdownlint ignores the files Squad writes" $?
 has .markdownlint-cli2.jsonc '    "CLAUDE.md",'
