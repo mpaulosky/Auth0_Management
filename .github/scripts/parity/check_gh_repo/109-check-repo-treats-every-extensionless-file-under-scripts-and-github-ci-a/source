@@ -1,0 +1,3 @@
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_treats_every_extensionless_file_under_scripts_and_github_ci_as_shell[#!/usr/bin/env python3\ngh pr view 1\n-scripts/noext]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_treats_every_extensionless_file_under_scripts_and_github_ci_as_shell[#!/usr/bin/env python3\ngh pr view 1\n-scripts/tests/noext]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_treats_every_extensionless_file_under_scripts_and_github_ci_as_shell[#!/usr/bin/env python3\ngh pr view 1\n-.github/ci/noext]

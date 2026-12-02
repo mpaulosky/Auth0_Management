@@ -1,0 +1,1 @@
+echo "$(gh.exe pr view 1)"

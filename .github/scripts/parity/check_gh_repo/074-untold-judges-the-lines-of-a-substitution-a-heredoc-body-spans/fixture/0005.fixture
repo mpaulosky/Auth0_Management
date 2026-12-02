@@ -1,0 +1,6 @@
+cat <<EOF
+$(
+  date
+)
+  gh pr list
+EOF

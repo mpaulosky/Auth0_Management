@@ -1,0 +1,2 @@
+x=1 # GH_REPO=o/r \
+GH_TOKEN=t gh pr view 1

@@ -1,0 +1,8 @@
+cat <<EOF
+line one
+
+gh pr view 1
+gh repo view
+EOF
+export GH_REPO=o/r
+gh pr list

@@ -1,0 +1,4 @@
+command -v gh ||
+  exit 1
+export GH_REPO=o/r
+gh pr view 1

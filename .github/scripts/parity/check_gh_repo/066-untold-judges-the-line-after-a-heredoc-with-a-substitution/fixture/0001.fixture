@@ -1,0 +1,4 @@
+cat <<EOF
+$(date)
+EOF
+gh pr view 1

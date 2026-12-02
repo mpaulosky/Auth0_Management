@@ -1,0 +1,2 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_puts_back_one_broken_continuation_per_parse[8-refused0]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_puts_back_one_broken_continuation_per_parse[9-refused1]

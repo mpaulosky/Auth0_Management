@@ -79,9 +79,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # detect_changes.cs is a C# file-based app, so every PR, a docs-only one too, sets up the SDK
-      # global.json names and pays a first build of it (about 12 s on a fresh runner). It is built in a step of its own and then run with
-      # --no-build, so the run's log holds only what the script prints.
+      # detect_changes.cs is a C# file-based app, so every PR, a docs-only one too, installs the SDK that global.json
+      # pins and builds the script (about 12 s on a fresh runner). The next step builds it, and the step after runs it
+      # with --no-build, so that step's log holds only what the script prints.
       - name: Setup .NET
         if: github.event_name == 'pull_request'
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -174,16 +174,22 @@ jobs:
         run: bash scripts/check-branch-name.sh --pr --author "$PR_AUTHOR" "$HEAD_REF"
 
   # The "gh commands are told their repository" check, judged by the base
-  # branch's copy of the checker (.github/scripts/check_gh_repo.py), so a PR
-  # can't weaken its own check: an edited checker would pass itself. The base's checker is written
-  # outside the checkout and run isolated (python3 -I) over the PR's tree, with
-  # no secrets and a read-only token. A PR that changes the checker is judged by
-  # the old one. It reads the base at github.event.pull_request.base.sha, the
-  # commit the merge ref was built from, not the base branch's moving tip: a
-  # re-run, or a job queued while another PR lands, would otherwise fail on
-  # files the PR never touched. A base from before the checker has none: the
-  # check passes and says so; only a readable base counts as that, and a base
-  # commit, tree or checker git can't read fails it. Not a required status check.
+  # branch's copy of the checker (.github/scripts/check_gh_repo.cs, a C#
+  # file-based app), so a PR can't weaken its own check: an edited checker would
+  # pass itself. As Claude Review's post job does with post_claude_review.cs,
+  # the base's checker is written with the base's global.json into a folder of
+  # its own outside the checkout, built there alone (one file, no #:include, no
+  # #! line), so none of the PR's MSBuild files (Directory.Build.*,
+  # Directory.Packages.props, global.json) take part, and run as a dll over the
+  # PR's tree, with no secrets and a read-only token. A PR that changes the
+  # checker is judged by the old one. It reads the base at
+  # github.event.pull_request.base.sha, the commit the merge ref was built from,
+  # not the base branch's moving tip: a re-run, or a job queued while another PR
+  # lands, would otherwise fail on files the PR never touched. A base from
+  # before the checker has none, and a base from before the port (#5) has only
+  # the retired check_gh_repo.py, which this job never runs: either passes and
+  # says so. Only a readable base counts as that, and a base commit, tree or
+  # checker git can't read fails it. Not a required status check.
   gh-repo:
     name: GitHub commands told their repository
     if: github.event_name == 'pull_request'
@@ -198,8 +204,28 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # The SDK the base's global.json pins, for the base's check_gh_repo.cs, never the PR's pin. A base with no .cs (or no
+      # global.json, which the check step fails on) builds nothing, so needs no SDK; a base git can't read fails in the check step.
+      - name: Take the base's SDK pin
+        id: sdk
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git cat-file -e "${BASE_SHA}:.github/scripts/check_gh_repo.cs" 2> /dev/null &&
+            git cat-file -e "${BASE_SHA}:global.json" 2> /dev/null; then
+            mkdir -p "$RUNNER_TEMP/base-sdk"
+            git show "${BASE_SHA}:global.json" > "$RUNNER_TEMP/base-sdk/global.json"
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup .NET
+        if: steps.sdk.outputs.needed == 'true'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: ${{ runner.temp }}/base-sdk/global.json
+
       # The gh check reads each script's syntax tree from shfmt, so it needs shfmt v3.14 or a later v3: the release binary, checked against the SHA-256 GitHub publishes for it,
-      # into a folder already on PATH. The python-tests and hook-tests jobs install the same one.
+      # into a folder already on PATH. The hook-tests job, and .github/ci/prepare.sh for the test jobs that run the checker, install the same one.
       - name: Install shfmt
         env:
           SHFMT_VERSION: "3.14.1"
@@ -223,19 +249,39 @@ jobs:
             echo "::error::can't read the base commit ${BASE_SHA} of ${BASE_REF}, so its rules can't be checked."
             exit 1
           fi
-          if ! listed=$(git ls-tree --name-only "$BASE_SHA" -- .github/scripts/check_gh_repo.py); then
+          if ! listed=$(git ls-tree --name-only "$BASE_SHA" -- .github/scripts/check_gh_repo.cs .github/scripts/check_gh_repo.py); then
             echo "::error::can't read the tree of ${BASE_REF}'s commit ${BASE_SHA}, so its rules can't be checked."
             exit 1
           fi
-          if [[ -z "$listed" ]]; then
-            echo "${BASE_REF} has no .github/scripts/check_gh_repo.py: nothing to check against."
+          if ! grep -qxF .github/scripts/check_gh_repo.cs <<< "$listed"; then
+            if grep -qxF .github/scripts/check_gh_repo.py <<< "$listed"; then
+              # A base from before the port (#5): its retired Python checker is never run, so nothing judges this PR.
+              echo "${BASE_REF} has only the retired .github/scripts/check_gh_repo.py, which this job doesn't run: nothing to check against."
+              exit 0
+            fi
+            echo "${BASE_REF} has no .github/scripts/check_gh_repo.cs: nothing to check against."
             exit 0
           fi
-          if ! git show "${BASE_SHA}:.github/scripts/check_gh_repo.py" > "$tmp/check_gh_repo.py"; then
-            echo "::error::can't read ${BASE_REF}'s .github/scripts/check_gh_repo.py at ${BASE_SHA}."
+          if ! git show "${BASE_SHA}:.github/scripts/check_gh_repo.cs" > "$tmp/check_gh_repo.cs"; then
+            echo "::error::can't read ${BASE_REF}'s .github/scripts/check_gh_repo.cs at ${BASE_SHA}."
             exit 1
           fi
-          python3 -I "$tmp/check_gh_repo.py" --repo "$GITHUB_WORKSPACE"
+          if ! git show "${BASE_SHA}:global.json" > "$tmp/global.json"; then
+            echo "::error::${BASE_REF} has .github/scripts/check_gh_repo.cs but no global.json at ${BASE_SHA} to pin its SDK, so it can't be built."
+            exit 1
+          fi
+          # Built in $tmp, where the base's global.json is the only MSBuild input beside the script: no file of the PR's tree takes part.
+          # NUGET_PACKAGES too: the workflow's points into the PR's checkout, so the build restores into a package folder of its own.
+          if ! (cd "$tmp" && DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_NOLOGO=1 \
+            MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 NUGET_PACKAGES="$tmp/nuget" \
+            dotnet build check_gh_repo.cs -o "$tmp/out" -p:UseSharedCompilation=false < /dev/null > "$tmp/build.log" 2>&1); then
+            cat "$tmp/build.log"
+            echo "::error::${BASE_REF}'s .github/scripts/check_gh_repo.cs at ${BASE_SHA} didn't build, so its rules can't be checked."
+            exit 1
+          fi
+          # Run from $tmp, not the PR's checkout. .NET's Process.Start looks for a bare program name in the cwd before PATH, so
+          # run from the checkout, a PR could plant an executable ./shfmt that the checker would run in place of the pinned one.
+          (cd "$tmp" && dotnet "$tmp/out/check_gh_repo.dll" --repo "$GITHUB_WORKSPACE")
 
   build:
     name: Build Solution
@@ -308,11 +354,11 @@ jobs:
           dotnet build "$SOLUTION_FILE" --configuration Release
           --no-restore -warnaserror
 
-  # Unit tests for the Python in .github/scripts and for the workflows they
-  # read, among them the gh check (check_gh_repo.py) and the gh-repo job that
-  # runs it, and ruff over the repo's Python. The C# scripts' tests are
-  # separate .NET test projects. Deliberately not a required status check on
-  # main's ruleset.
+  # Interim, until #6 removes it: ruff over the repo's Python, and pytest over
+  # .github/scripts/tests while any Python test is left there (#5 ported the
+  # last suite, so it now collects none). The C# scripts' tests, among them
+  # the gh check's (check_gh_repo.cs) and the gh-repo job's, are separate .NET
+  # test projects. Deliberately not a required status check on main's ruleset.
   python-tests:
     name: Python tests
     runs-on: ubuntu-latest
@@ -329,20 +375,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      # The gh check's tests run the checker, which reads each script's syntax tree from shfmt and so needs shfmt v3.14
-      # or a later v3: the gh-repo job's pinned and checked release.
-      - name: Install shfmt
-        env:
-          SHFMT_VERSION: "3.14.1"
-          SHFMT_SHA256: "76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf"
-        run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 --retry-all-errors -o shfmt "https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}/shfmt_v${SHFMT_VERSION}_linux_amd64"
-          echo "${SHFMT_SHA256}  shfmt" | sha256sum -c -
-          sudo install -m 0755 shfmt /usr/local/bin/shfmt
-          shfmt --version
-
-      # pytest and PyYAML (which lets the gh-repo job's tests read this workflow), with their dependencies, pinned with their
+      # pytest and PyYAML (which lets the workflow tests read the workflows), with their dependencies, pinned with their
       # hashes in requirements-tests.txt, as wheels only: a source archive's build would fetch its build backend unhashed. Dependabot's
       # pip entry bumps them.
       - name: Install the Python tests' packages
@@ -354,8 +387,30 @@ jobs:
       - name: Run ruff
         run: python -m ruff check --isolated --no-cache --select F,B --target-version py312 -- .github/scripts
 
+      # Interim, until #6 removes this job: once every suite is ported to xUnit (#5 ported the last), pytest collects
+      # nothing and exits 5. That passes only while .github/scripts/tests holds no test file, by the glob the pre-push
+      # hook's 78-pytest.sh skips on: with one there, pytest stopped finding it, and the step fails. With no
+      # .github/scripts/tests at all (git drops an emptied folder), pytest would exit 4, so the step passes without it.
+      # Any other failure still fails the step.
       - name: Run pytest
-        run: python -m pytest .github/scripts/tests
+        run: |
+          if [[ ! -d .github/scripts/tests ]]; then
+            echo "There's no .github/scripts/tests: no Python tests are left, they're all ported to xUnit."
+            exit 0
+          fi
+          status=0
+          python -m pytest .github/scripts/tests || status=$?
+          if [[ $status -eq 5 ]]; then
+            shopt -s nullglob
+            suites=(.github/scripts/tests/test_*.py .github/scripts/tests/*_test.py)
+            shopt -u nullglob
+            if [[ ${#suites[@]} -eq 0 ]]; then
+              echo "No Python tests are left in .github/scripts/tests: they're all ported to xUnit."
+              exit 0
+            fi
+            echo "::error::pytest collected nothing, but .github/scripts/tests holds ${suites[*]}."
+          fi
+          exit "$status"
 
   # Tests for .github/hooks/pre-commit and .github/hooks/pre-push (its guards
   # and step runner) with fake steps, for the steps in .github/hooks/pre-push.d/

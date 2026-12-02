@@ -1,0 +1,5 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_accepts_a_lookup_line_ending_in_or_or_and_before_the_export[command -v gh >/dev/null 2>&1 ||\n  exit 1\nexport GH_REPO=o/r\ngh pr view 1\n]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_accepts_a_lookup_line_ending_in_or_or_and_before_the_export[command -v gh >/dev/null 2>&1 &&\n  echo found\nexport GH_REPO=o/r\ngh pr view 1\n]
+0003	.github/scripts/tests/test_check_gh_repo.py::test_untold_accepts_a_lookup_line_ending_in_or_or_and_before_the_export[command -v gh ||\n  exit 1\nexport GH_REPO=o/r\ngh pr view 1\n]
+0004	.github/scripts/tests/test_check_gh_repo.py::test_untold_accepts_a_lookup_line_ending_in_or_or_and_before_the_export[command -v gh &>/dev/null &&\n  echo found\nexport GH_REPO=o/r\ngh pr view 1\n]
+0005	.github/scripts/tests/test_check_gh_repo.py::test_untold_accepts_a_lookup_line_ending_in_or_or_and_before_the_export[command -v gh >/dev/null 2>&1 ||   \n  exit 1\nexport GH_REPO=o/r\ngh pr view 1\n]

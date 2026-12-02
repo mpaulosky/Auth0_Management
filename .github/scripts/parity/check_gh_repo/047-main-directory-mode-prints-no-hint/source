@@ -1,0 +1,1 @@
+main	.github/scripts/tests/test_check_gh_repo.py::test_main_directory_mode_prints_no_hint

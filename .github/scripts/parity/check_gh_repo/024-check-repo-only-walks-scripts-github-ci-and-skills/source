@@ -1,0 +1,6 @@
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_only_walks_scripts_github_ci_and_skills[src/x.sh]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_only_walks_scripts_github_ci_and_skills[docs/x.md]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_only_walks_scripts_github_ci_and_skills[.github/other/x.sh]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_only_walks_scripts_github_ci_and_skills[.github/workflows/x.sh]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_only_walks_scripts_github_ci_and_skills[x.sh]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_only_walks_scripts_github_ci_and_skills[.sandcastle/x.sh]

@@ -1,0 +1,5 @@
+cat <<EOF
+$(
+  GH_REPO=o/r gh pr list
+)
+EOF

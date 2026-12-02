@@ -1,0 +1,4 @@
+cat \
+  <<'EOF'
+needs gh
+EOF

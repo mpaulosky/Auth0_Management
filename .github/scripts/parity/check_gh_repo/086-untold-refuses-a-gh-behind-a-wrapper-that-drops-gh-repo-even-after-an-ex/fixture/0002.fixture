@@ -1,0 +1,2 @@
+export GH_REPO=o/r
+su -c 'gh pr view 1' bob

@@ -1,0 +1,4 @@
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_skips_files_that_arent_shell_or_markdown[scripts/x.py]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_skips_files_that_arent_shell_or_markdown[scripts/x.mts]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_skips_files_that_arent_shell_or_markdown[.github/ci/list.txt]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_skips_files_that_arent_shell_or_markdown[scripts/x.json]

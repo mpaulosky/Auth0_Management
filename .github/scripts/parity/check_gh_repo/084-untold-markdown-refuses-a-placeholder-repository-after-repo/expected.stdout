@@ -1,0 +1,7 @@
+.claude/skills/0001/SKILL.md:2: gh pr view 1 --repo <owner>/<repo>
+.claude/skills/0002/SKILL.md:2: gh pr view 1 --repo=<owner>/<repo>
+.claude/skills/0003/SKILL.md:2: gh pr view 1 -R <owner>/<repo>
+.claude/skills/0004/SKILL.md:2: GH_REPO=<owner>/<repo> gh pr view 1
+.claude/skills/0005/SKILL.md:2: gh repo view <owner>/<repo>
+.claude/skills/0006/SKILL.md:1: Run `gh pr list --repo <owner>/<repo>`.
+.claude/skills/0007/SKILL.md:1: Run `gh pr list -R OWNER/REPO` or `gh pr list --repo <owner>/<repo>`.

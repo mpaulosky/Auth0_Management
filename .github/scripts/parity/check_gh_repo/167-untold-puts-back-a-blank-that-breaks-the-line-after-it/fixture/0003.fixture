@@ -1,0 +1,4 @@
+# note \
+grep -v '^#' f \
+  | sort
+gh pr view 1

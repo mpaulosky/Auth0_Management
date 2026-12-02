@@ -1,0 +1,7 @@
+../scratch/0001:1: command -v gh |
+../scratch/0002:1: command -v gh >/dev/null 2>&1 |
+../scratch/0003:1: command -v gh \
+../scratch/0004:1: command -v gh >/dev/null 2>&1 \
+../scratch/0005:1: gh pr view 1 ||
+../scratch/0006:1: gh pr view 1 &&
+../scratch/0007:3: gh pr view 1

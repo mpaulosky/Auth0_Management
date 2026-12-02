@@ -1,0 +1,5 @@
+.claude/skills/0001/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_accepts_a_gh_exe_command_told_its_repository_or_named_in_prose[```bash\ngh.exe pr view 1 --repo o/r\n```\n]
+.claude/skills/0002/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_accepts_a_gh_exe_command_told_its_repository_or_named_in_prose[```bash\nGH_REPO=o/r gh.exe pr view 1\n```\n]
+.claude/skills/0003/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_accepts_a_gh_exe_command_told_its_repository_or_named_in_prose[Run `gh.exe pr view 1 -R o/r`.\n]
+.claude/skills/0004/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_accepts_a_gh_exe_command_told_its_repository_or_named_in_prose[Needs the gh.exe CLI.\n]
+.claude/skills/0005/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_accepts_a_gh_exe_command_told_its_repository_or_named_in_prose[Install `gh.exe` first.\n]

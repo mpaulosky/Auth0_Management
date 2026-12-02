@@ -1,0 +1,2 @@
+export GH_REPO=o/r
+cat > "$work/bin/gh" <<EOF

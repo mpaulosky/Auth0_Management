@@ -1,0 +1,3 @@
+cat <<EOF
+Open PRs: $(GH_REPO=o/r gh pr list)
+EOF

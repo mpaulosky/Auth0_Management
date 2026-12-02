@@ -1,0 +1,3 @@
+../scratch/0001:2: gh pr view 1
+../scratch/0002:2: gh pr view 1
+../scratch/0003:2: GH_TOKEN=t gh pr view 1

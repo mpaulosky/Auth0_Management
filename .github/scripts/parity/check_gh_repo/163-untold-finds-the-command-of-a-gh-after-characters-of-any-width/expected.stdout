@@ -1,0 +1,2 @@
+../scratch/0002:1: echo �; gh pr view 1
+../scratch/0004:1: echo é€; sudo gh pr view 1
