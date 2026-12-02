@@ -406,7 +406,11 @@ async function evaluate(pr, events = [], options = {}) {
     // What two runs that judge one PR at once share (sharedWorld): the follow-up issues GITHUB_TOKEN opened, each
     // thread's replies (GraphQL reads a thread's comments from here), and a rendezvous that holds each run at an issue
     // create and at each reply until the other gets there too. Unset, the run has a world of its own.
-    world = sharedWorld(1)
+    world = sharedWorld(1),
+    // The head's blob contents by sha, which git.getBlob serves (a blob not named here holds its sha as one line), and
+    // an error that read throws.
+    blobs = {},
+    blobError
   } = options;
   // The follow-up issues and the comments on them GITHUB_TOKEN made, the GraphQL mutations (thread replies and
   // resolves) in order, the review:changes adds and the labels created.
@@ -657,6 +661,14 @@ async function evaluate(pr, events = [], options = {}) {
         });
         // A directory entry, which the comparison has to leave out.
         return { data: { truncated: commit.truncated ?? false, tree: [{ path: "src", mode: "040000", type: "tree", sha: "t" }, ...files] } };
+      }),
+      getBlob: viaToken("git.getBlob", async ({ owner: ownerName, repo: repoName, file_sha: sha }) => {
+        assert.equal(ownerName, OWNER);
+        assert.equal(repoName, "demo");
+        if (blobError) {
+          throw blobError;
+        }
+        return { data: { sha, encoding: "base64", content: Buffer.from(blobs[sha] ?? `${sha}\n`, "utf8").toString("base64") } };
       })
     },
     repos: {
@@ -4214,6 +4226,7 @@ const TOKEN_CALLS = [
   "repos.compareCommitsWithBasehead",
   "git.getCommit",
   "git.getTree",
+  "git.getBlob",
   "issues.listEvents",
   "issues.listComments",
   "issues.removeLabel",
@@ -5948,7 +5961,8 @@ const OLD_ASK_RECORD = "PR Auto-Merge asked Copilot to review this PR.\n\n<!-- p
 // A ready PR whose only review is Claude's of the head, and none of Copilot's.
 const claudeReviewed = (overrides = {}) =>
   readyPr({ claudeReviews: claudeReviewsOf(HEAD), ...overrides });
-// Copilot's review of a commit, as the GraphQL alias the script no longer asks for would have reported it.
+// A review of a commit with Copilot's kind of body but neither Copilot's bot as its author nor its overview marker, so
+// the script doesn't take it for Copilot's (copilotReview below is one it does).
 const copilotReviewOf = (oid, extra = {}) => ({ body: "Copilot reviewed 3 files.", commit: { oid, parents: { totalCount: 1 } }, ...extra });
 // Nothing asked Copilot: no record comment, no request, no mutation through either client.
 function askedNoCopilot(result) {
@@ -5966,7 +5980,7 @@ test("#175: merges on Claude's review of the head with no Copilot review, ask, r
   assert.deepEqual(result.merges, [{ owner: OWNER, repo: "demo", pull_number: 7, sha: HEAD, merge_method: "squash" }], result.logs.join("\n"));
 });
 
-test("#175: a Copilot review of the head alone doesn't merge: the run adds review:claude instead, and asks Copilot nothing", async () => {
+test("#175: a review of the head the script doesn't take for Copilot's doesn't merge: the run adds review:claude instead, and asks Copilot nothing", async () => {
   const result = await evaluate(claudeReviewed({ claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReviewOf(HEAD)] } }));
   const why = result.logs.join("\n");
 
@@ -6002,10 +6016,10 @@ test("#175: waits on the head's checks before adding review:claude, as before, a
   assert.deepEqual(draft.addedLabels, [], draft.logs.join("\n"));
 });
 
-test("#175: never takes review:claude off because Copilot can review: reviewed, requested, never asked or asked", async () => {
+test("#175: never takes review:claude off for a review it doesn't take for Copilot's, or a request, or none, or an old ask", async () => {
   const labelled175 = labelled(CLAUDE_LABEL);
   const cases = {
-    "Copilot reviewed the head": claudeReviewed({ claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReviewOf(HEAD)] }, labels: labelled175 }),
+    "a review of the head with no bot author or overview marker": claudeReviewed({ claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReviewOf(HEAD)] }, labels: labelled175 }),
     "Copilot's request is pending": claudeReviewed({ claudeReviews: { nodes: [] }, reviewRequests: COPILOT_REQUESTED, labels: labelled175 }),
     "Copilot was never asked": claudeReviewed({ claudeReviews: { nodes: [] }, labels: labelled175 }),
     "Copilot was asked a second ago": claudeReviewed({ claudeReviews: { nodes: [] }, comments: commentsOf(commentBy(ACTIONS, 1, OLD_ASK_RECORD)), labels: labelled175 })
@@ -7306,6 +7320,152 @@ test("#223 (Q79 a): a Copilot-only PR waits when its files can't all be classifi
     assert.deepEqual(result.merges, [], why);
     assert.ok(result.logs.some((line) => line.includes("Couldn't classify")), why);
   }
+});
+
+// A changed file as pulls.listFiles and the head's tree show a new file of this content: a string is text, which GitHub
+// patches line by line (a last newline ends a line, not one of its own); { binary } is a binary of that size, which it
+// doesn't patch.
+function newFile(filename, content) {
+  if (typeof content !== "string") {
+    return { file: { filename, status: "added" }, entry: { sha: `blob-${filename}`, size: content.binary } };
+  }
+  const lines = content.split("\n");
+  if (content.endsWith("\n")) {
+    lines.pop();
+  }
+  const patch = content === "" ? undefined : added(...lines);
+  return { file: { filename, status: "added", ...(patch === undefined ? {} : { patch }) }, entry: { sha: `blob-${filename}`, size: Buffer.byteLength(content) } };
+}
+
+// What a Copilot-only PR adding just this file does: the reason it waits for a person, or null when it merges.
+async function heldAs(filename, content) {
+  const { file, entry } = newFile(filename, content);
+  const result = await evaluate(copilotOnly(), [], { prFiles: [file], commits: headWith({ [filename]: entry }) });
+  const held = result.logs.find((line) => line.includes(HELD_WAIT));
+  if (result.merges.length === 1 && !held) {
+    return null;
+  }
+  const reason = /\b(excluded|binary|submodule|symlink|lfs): 1\b/.exec(held ?? "");
+  assert.ok(reason, `${filename}: neither merged nor held for a person\n${result.logs.join("\n")}`);
+  return reason[1];
+}
+
+// Python's str.strip() (and re's \s) whitespace: str.isspace() over every code point, 29 of them. git-lfs trims
+// Unicode whitespace and claude-review.yml's classifier strips with Python, so pr-automerge must strip exactly these.
+const PYTHON_SPACES = [
+  0x9, 0xa, 0xb, 0xc, 0xd, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004,
+  0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000
+];
+
+test("#223 (Copilot's 4i8A): PYTHON_SPACES is what Python's str.isspace() holds", (t) => {
+  const python = spawnSync("python3", ["-I", "-c", "import sys; print(','.join(str(c) for c in range(sys.maxunicode + 1) if chr(c).isspace()))"], { encoding: "utf8" });
+  if (python.error || python.status !== 0) {
+    t.skip("no python3 to ask");
+    return;
+  }
+  assert.deepEqual(python.stdout.trim().split(",").map(Number), PYTHON_SPACES);
+});
+
+test("#223 (Copilot's 4i8A): a Copilot-only PR holds each pointer Claude's classifier holds, DiffParityTests' fixtures", async () => {
+  // DiffParityTests.Parity_BinariesMediaAndLfsPointers, file for file: what claude-review.yml's Python held each as.
+  const oid = "d".repeat(64);
+  const pointer = (char) => `version https://git-lfs.github.com/spec/v1\noid sha256:${char.repeat(64)}\nsize 42\n`;
+  const files = {
+    "a.png": [{ binary: 5 }, null],
+    "c.PNG": [{ binary: 5 }, null],
+    "b.dat": [{ binary: 5 }, "binary"],
+    "noext": [{ binary: 2 }, "binary"],
+    "d.png.bin": [{ binary: 5 }, "binary"],
+    "e.bin": [pointer("a"), "lfs"],
+    "f.txt": ["version https://hawser.github.com/spec/v1\nsize 3\n", "lfs"],
+    "g": ["version http://git-media.io/v/2\nsize 3\n", "lfs"],
+    "i.dat": ["\n\n" + pointer("c"), "lfs"],
+    "l": [pointer("e").replaceAll("\n", "\r\n"), "lfs"],
+    "m": [` oid sha256:${oid}\n size 3\n`, "lfs"],
+    "o": [`version https://git-lfs.github.com/spec/v1\next-0-foo sha256:${oid}\noid sha256:${"f".repeat(64)}\nsize 1\n`, "lfs"],
+    "q": [`version https://example.com/spec/v1\noid sha256:${oid}\nsize 1\n`, "lfs"],
+    "s": ["version https://git-lfs.github.com/spec/v1.extra\nsize 1\n", "lfs"],
+    "sb": ["version https://git-lfs.github.com/spec/v2\nsize 1\n", "lfs"],
+    "u": [`\u001coid sha256:${oid}\n size 4　\n`, "lfs"],
+    "w": [`oid sha256:${oid}xyz\n`, "lfs"],
+    "aA9": [`oid sha256:${"aA9".repeat(22).slice(0, 64)}\n`, "lfs"],
+    "oe": [`version https://git-lfs.github.com/spec/v1\next-0-café sha256:${oid}\noid sha256:${oid}\nsize 1\n`, "lfs"],
+    "h.md": ["A pointer looks like this:\n" + pointer("b"), null],
+    "j": ["size 1\nversion https://git-lfs.github.com/spec/v1\n", null],
+    "k": [`version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize x\n`, null],
+    "n.png": [pointer("g"), null],
+    "p": [`oid sha256:${oid.slice(0, 63)}\nsize 1\n`, null],
+    "r": ["version https://example.com/spec/v1\nsize 1\n", null],
+    "pa": [`version https://git-lfs.github.com/spec/v1 extra\noid sha256:${oid}\nsize 1\n`, null],
+    "t": ["", null],
+    "v": ["\n\n", null],
+    "x": [`oid sha256:${oid.slice(0, 30)}-${oid.slice(0, 33)}\n`, null],
+    // A byte that isn't UTF-8, which Python decodes, and GitHub shows, as U+FFFD.
+    "y": [`�oid sha256:${oid}\n`, null],
+    "z": [`OID sha256:${oid}\n`, null],
+    // U+001F, which \S doesn't match in Python, and a combining accent, which \w doesn't.
+    "ua": [`version https://git-lfs.github.com/spec/v1\u001fx\noid sha256:${oid}\nsize 1\n`, null],
+    "oc": [`version https://git-lfs.github.com/spec/v1\next-0-café sha256:${oid}\noid sha256:${oid}\nsize 1\n`, null]
+  };
+  for (const [filename, [content, reason]] of Object.entries(files)) {
+    assert.equal(await heldAs(filename, content), reason, filename);
+  }
+});
+
+test("#223 (Copilot's 4i8A): pr-automerge strips, and matches \\S, \\w and \\d, as Python's re and str.strip() do", async () => {
+  const oid = "d".repeat(64);
+  const hex = (code) => `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
+  // Python's whitespace around a pointer's lines is stripped; inside a version it isn't \S, so the line isn't a pointer's.
+  for (const code of PYTHON_SPACES.filter((space) => space !== 0xa)) {
+    const space = String.fromCodePoint(code);
+    assert.equal(await heldAs("around", `${space}oid sha256:${oid}${space}\n${space}size 1\n`), "lfs", `${hex(code)} around`);
+    assert.equal(await heldAs("inside", `version https://git-lfs.github.com/spec/v1${space}x\noid sha256:${oid}\n`), null, `${hex(code)} inside`);
+  }
+  // JavaScript's whitespace that Python's isn't, and format characters neither strips: kept, so not around a pointer's
+  // line, and \S inside one.
+  for (const code of [0xfeff, 0x200b, 0x180e]) {
+    const other = String.fromCodePoint(code);
+    assert.equal(await heldAs("around", `${other}oid sha256:${oid}\nsize 1\n`), null, `${hex(code)} around`);
+    assert.equal(await heldAs("inside", `version https://git-lfs.github.com/spec/v1${other}x\noid sha256:${oid}\n`), "lfs", `${hex(code)} inside`);
+  }
+  // \w is Python's: letters and numbers of any script (Nd, Nl, No) and _, not a combining mark; \d is any decimal digit.
+  const ext = (name) => `version https://git-lfs.github.com/spec/v1\next-0-${name} sha256:${oid}\noid sha256:${oid}\nsize 1\n`;
+  for (const name of ["café", "жук", "漢字", "x²", "Ⅻ", "a_b", "١٢"]) {
+    assert.equal(await heldAs("ext", ext(name)), "lfs", name);
+  }
+  for (const name of ["é", "a-b", "a.b"]) {
+    assert.equal(await heldAs("ext", ext(name)), null, name);
+  }
+  assert.equal(await heldAs("ext", `ext-٣-foo sha256:${oid}\noid sha256:${oid}\n`), "lfs", "an Arabic-Indic digit in ext-");
+  assert.equal(await heldAs("size", `oid sha256:${oid}\nsize ٤٢\n`), "lfs", "Arabic-Indic digits in size");
+  assert.equal(await heldAs("size", `oid sha256:${oid}\nsize ²\n`), null, "a superscript isn't a decimal digit");
+});
+
+test("#223 (Copilot's 4i82): a renamed or copied pointer is classified from its whole content at the head", async () => {
+  // GitHub's patch for the rename shows only the changed size line, which alone isn't a pointer.
+  for (const status of ["renamed", "copied"]) {
+    const file = { filename: "assets/b.bin", previous_filename: "assets/a.bin", status, patch: "@@ -3 +3 @@\n-size 11\n+size 12" };
+    const options = { prFiles: [file], commits: headWith({ "assets/b.bin": { sha: "pb", size: 129 } }), blobs: { pb: `${LFS_POINTER}\n` } };
+    const result = await evaluate(copilotOnly(), [], options);
+    const why = `${status}\n${result.logs.join("\n")}`;
+    assert.deepEqual(result.merges, [], why);
+    assert.ok(result.logs.some((line) => line.includes(HELD_WAIT) && line.includes("lfs: 1")), why);
+  }
+  // A renamed text file's whole content isn't a pointer, though the patch's one line looks like a pointer's.
+  const text = {
+    prFiles: [{ filename: "notes/b.txt", previous_filename: "notes/a.txt", status: "renamed", patch: `@@ -3 +3 @@\n-oid sha256:${"b".repeat(64)}\n+oid sha256:${"a".repeat(64)}` }],
+    commits: headWith({ "notes/b.txt": { sha: "nb", size: 200 } }),
+    blobs: { nb: `A pointer looks like this:\n\n${LFS_POINTER}\n` }
+  };
+  const merged = await evaluate(copilotOnly(), [], text);
+  assert.equal(merged.merges.length, 1, merged.logs.join("\n"));
+});
+
+test("#223 (Copilot's 4i82): a renamed file whose content can't be read waits for a person", async () => {
+  const file = { filename: "assets/b.bin", previous_filename: "assets/a.bin", status: "renamed", patch: "@@ -3 +3 @@\n-size 11\n+size 12" };
+  const result = await evaluate(copilotOnly(), [], { prFiles: [file], commits: headWith({ "assets/b.bin": "pb" }), blobError: new Error("HTTP 502") });
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes("Couldn't classify")), result.logs.join("\n"));
 });
 
 test("#223 (Q79 a): a PR Claude's review covers isn't classified here, since Claude's review holds its own files", async () => {

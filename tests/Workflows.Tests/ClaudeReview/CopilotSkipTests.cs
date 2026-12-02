@@ -96,7 +96,11 @@ public class CopilotSkipTests
 			Assert.Equal("true", looked.Reviewed);
 			Assert.Contains("::notice::", looked.Output, StringComparison.Ordinal);
 			Assert.Equal(
-				[["api", $"repos/{Repository}/pulls/7", "--jq", ".head.sha"], ["api", "--paginate", "--slurp", $"repos/{Repository}/pulls/7/reviews"]],
+				[
+					["api", $"repos/{Repository}/pulls/7", "--jq", ".head.sha"],
+					["api", "--paginate", "--slurp", $"repos/{Repository}/pulls/7/reviews"],
+					["api", $"repos/{Repository}/pulls/7", "--jq", ".head.sha"],
+				],
 				looked.Calls);
 		}
 	}
@@ -151,6 +155,35 @@ public class CopilotSkipTests
 
 		Assert.True(looked.ExitCode == 0, looked.Output);
 		Assert.Equal("true", looked.Reviewed);
+	}
+
+	// Copilot's thread 4jAV on #223: an app clean-merged main between the head read and the reviews read, so the head Copilot
+	// reviewed isn't the PR's any more, and the app's own run skips. The step reads the head again after the reviews and
+	// leaves the review to Claude when it moved on, or can't be read, or gh printed nothing for it.
+	public static TheoryData<string, string> SecondHeadReads => new()
+	{
+		{ "merge-from-main", "moved" }, { "post", "moved" }, { "merge-from-main", "error" }, { "post", "error" },
+		{ "merge-from-main", "empty" }, { "post", "empty" },
+	};
+
+	[Theory]
+	[MemberData(nameof(SecondHeadReads))]
+	public void CopilotStep_TheHeadMovingOnOrUnreadAfterTheReviewsRead_LeavesTheReviewToClaude(string job, string how)
+	{
+		JsonNode again = how switch
+		{
+			"moved" => LiveHead("def5678"),
+			"error" => new JsonObject { ["__error__"] = "HTTP 502: Bad Gateway" },
+			_ => new JsonObject { ["__raw__"] = "" },
+		};
+		var pull = new JsonObject { ["__sequence__"] = new JsonArray(LiveHead(), again) };
+
+		var looked = LookAt(job, new JsonObject { ["payload"] = new JsonArray(CopilotReview()) }, pull);
+
+		Assert.True(looked.ExitCode == 0, looked.Output);
+		Assert.Null(looked.Reviewed);
+		Assert.Contains("::warning::", looked.Output, StringComparison.Ordinal);
+		Assert.Equal(3, looked.Calls.Count);
 	}
 
 	// The live head can't be read, or gh printed nothing for it: the step can't tell which head Copilot must have reviewed, so
