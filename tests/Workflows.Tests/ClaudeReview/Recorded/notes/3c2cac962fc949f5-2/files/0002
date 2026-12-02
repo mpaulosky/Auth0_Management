@@ -1,7 +1,0 @@
-notes<<EOF_<R1>
-REVIEW-NOTES-<R2>
-  ## Review notes
-  
-  - R3 (Advisory): a comment left as it is, because it is right.
-REVIEW-NOTES-<R2>
-EOF_<R1>

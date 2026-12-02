@@ -52,11 +52,11 @@ public partial class ReviewStepsTests
 	{
 		var steps = ReviewSteps();
 		var script = WorkflowText;
-		// The diff step's and the answer check's, and claude_review_steps.cs's warn, which the warning step runs (#7).
+		// The diff step's, the answer check's and the warning step's, and claude_review_steps.cs's warn, which ports the last (#7).
 		var stepsScript = File.ReadAllText(Repo.Path(".github", "scripts", "claude_review_steps.cs"));
 		var limits = MaxBatches().Matches(script).Concat(WarnMaxBatches().Matches(stepsScript))
 			.Select(match => int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).ToList();
-		Assert.Equal(3, limits.Count);
+		Assert.Equal(4, limits.Count);
 		Assert.Equal([steps.Count], limits.Distinct());
 		for (var number = 1; number <= steps.Count; number++)
 		{

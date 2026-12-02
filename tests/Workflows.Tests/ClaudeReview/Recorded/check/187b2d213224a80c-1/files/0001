@@ -1,1 +1,0 @@
-["api","repos/octo/demo/pulls/7","--jq",".head.sha"]

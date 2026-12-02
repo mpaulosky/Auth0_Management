@@ -73,7 +73,11 @@ internal static partial class Steps
 	/// GIT_CEILING_DIRECTORIES set to the working directory's parent (where it leads, every link followed, as git sees it), with the test's env on top. The test host's environment isn't
 	/// inherited. The working directory is work/ unless the test names one; Processes.Run refuses one in the checkout.
 	/// </para>
-	/// <para>A run of one of claude-review.yml's recorded steps is recorded, or checked against its recording (<see cref="StepRecordings"/>).</para>
+	/// <para>
+	/// A step #7 ports to claude_review_steps.cs runs twice, its Python and then the C# (the checkout's build, linked into RUNNER_TEMP as
+	/// the base's build would be, and a temp folder of the run's own when the test sets no RUNNER_TEMP), from the same files, and each is
+	/// held to the step's recording (<see cref="StepRecordings"/>). The C#'s run is the one returned, and the one whose files are left.
+	/// </para>
 	/// </summary>
 	public static ProcessResult RunStep(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin = null,
 		string? workingDirectory = null, TimeSpan? deadline = null)
@@ -96,12 +100,37 @@ internal static partial class Steps
 			environment[name] = value;
 		RequireJq(step, environment.GetValueOrDefault("PATH", ""));
 
-		var recording = StepRecordings.Start(step, env, stdin, folder);
-		var result = heredoc.Success
+		ProcessResult Run() => heredoc.Success
 			? Processes.Run("python3", ["-I", "-"], environment, heredoc.Groups["body"].Value, folder, deadline)
 			: Processes.Run("bash", ["-e", "-o", "pipefail", "-c", step.Run], environment, stdin ?? "", folder, deadline);
-		recording?.Finish(result);
-		return result;
+
+		if (StepRecordings.For(step) is not { } recording)
+			return Run();
+
+		// A ported step: its Python, with no build in RUNNER_TEMP, then the C#, with the checkout's build where the base's would be,
+		// each from the same files and each held to the step's recording.
+		var recorded = new Dictionary<string, string>(env);
+		if (!recorded.TryGetValue("RUNNER_TEMP", out var runnerTemp))
+			recorded["RUNNER_TEMP"] = environment["RUNNER_TEMP"] = runnerTemp = scratch.Folder("runner-temp");
+		var build = Path.Combine(runnerTemp, "claude-review-steps");
+		if (Path.Exists(build))
+			throw new ArgumentException($"RUNNER_TEMP already has claude-review-steps: a ported step's test leaves the build to RunStep", nameof(env));
+
+		var before = StepRecordings.Take(recorded, stdin, folder);
+		recording.Python(before, Run());
+		before.Restore();
+		ReviewStepsBuild.Into(runnerTemp);
+		try
+		{
+			before = StepRecordings.Take(recorded, stdin, folder);
+			var result = Run();
+			recording.CSharp(before, result);
+			return result;
+		}
+		finally
+		{
+			File.Delete(build);
+		}
 	}
 
 	/// <summary>

@@ -1,7 +1,0 @@
-diff --git a/public/logo.svg b/public/logo.svg
-new file mode 100644
-index 0000000..b284849
---- /dev/null
-+++ b/public/logo.svg
-@@ -0,0 +1 @@
-+<svg/>

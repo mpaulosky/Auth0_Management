@@ -1,6 +1,0 @@
-findings<<EOF_<R1>
-{"summary": "Rotate CLAUDE_CODE_OAUTH_TOKEN; it starts sk-ant-oat01-.", "findings": []}
-EOF_<R1>
-redacted<<EOF_<R2>
-0
-EOF_<R2>

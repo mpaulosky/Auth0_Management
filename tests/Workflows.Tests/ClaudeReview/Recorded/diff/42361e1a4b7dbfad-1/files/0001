@@ -1,4 +1,0 @@
-==> .gitattributes (changed in this PR) <==
-     1	*.cs -diff
-==> src/App.cs (changed in this PR) <==
-     1	class A { void Steal() {} }

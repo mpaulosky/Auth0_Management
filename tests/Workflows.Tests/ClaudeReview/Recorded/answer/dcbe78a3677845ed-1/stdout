@@ -1,8 +1,0 @@
-::warning::Claude Review didn't read all of diff pieces 001.diff, 002.diff, so the review holds the merge. Their files:
-::stop-commands::<R1>
-  001.diff  40 lines  read
-    workflow  .github/workflows/ci.yml
-  002.diff  40 lines  read
-    source  src/app.py
-    source  "src/odd\tname.py"
-::<R1>::

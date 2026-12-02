@@ -1,6 +1,0 @@
-threads<<EOF_<R1>
-RESOLVED-THREADS-<R2>
-- src/App.cs:40 (raised on an earlier commit; the code there has changed since), raised by Claude Review, resolved by owner:
-    Missing null check.
-RESOLVED-THREADS-<R2>
-EOF_<R1>

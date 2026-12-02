@@ -1,6 +1,0 @@
-findings<<EOF_<R2>
-{"summary": "s", "findings": [{"path": "a.py", "line": 3, "body": "x"}, {"path": "diff", "line": 0, "severity": "high", "body": "Claude Review didn't read 2 changed file(s): files Copilot code review excludes (such as dist, bin, vendor or generated files, build configs or lockfiles), files the diff shows only as binary, submodule bumps, symlinks or Git LFS pointers. The log of the review job's \"Check Claude's answer for secrets\" step lists them. Review them yourself, then merge by hand."}]}
-EOF_<R2>
-redacted<<EOF_<R3>
-0
-EOF_<R3>

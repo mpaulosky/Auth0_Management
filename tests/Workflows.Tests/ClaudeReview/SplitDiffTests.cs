@@ -1065,8 +1065,7 @@ public partial class SplitDiffTests
 		using var repo = new DiffRepo();
 		var secret = Path.Combine(repo.Folder("secrets"), "secret.txt");
 		File.WriteAllText(secret, "TOKEN=hunter2\n");
-		// Relative, so the link's blob, and the diff's index line, is the same on every run (its recording, #7).
-		repo.Link("link.py", "../secrets/secret.txt");
+		repo.Link("link.py", secret);
 		var head = repo.Commit(new() { ["src/app.py"] = "print(1)\n", ["assets/blob.dat"] = Raw("\0\u0001\u0002"), ["package-lock.json"] = "{}\n" });
 		// A checkout edited after the commit: the context is the head's, not what's on disk.
 		File.WriteAllText(Path.Combine(repo.Path, "src", "app.py"), "print('edited')\n");

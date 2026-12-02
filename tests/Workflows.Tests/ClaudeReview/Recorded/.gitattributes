@@ -1,3 +1,0 @@
-# A recording's files are bytes, compared byte for byte (Support/StepRecordings.cs): git must leave a CR, or a missing final
-# newline, as it is, whatever core.autocrlf says.
-* -text

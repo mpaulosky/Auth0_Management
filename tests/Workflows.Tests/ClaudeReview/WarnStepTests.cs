@@ -7,7 +7,8 @@ using static Workflows.Tests.ClaudeReview.AnswerCheck;
 namespace Workflows.Tests.ClaudeReview;
 
 // claude-review.yml's "Warn when Claude didn't review" step, run as the workflow runs it, with bash -e -o pipefail -c, over execution
-// files a test writes. It runs the build of claude_review_steps.cs, whose warn ports the step's Python heredoc (#7).
+// files a test writes: its Python heredoc, then the build of claude_review_steps.cs whose warn ports it (#7), each held to the Python's
+// recorded runs (Steps.RunStep).
 //
 // Ported from .github/scripts/tests/test_claude_review_workflow.py (#4); docs/migration/pytest-map-claude-review.tsv maps each case.
 public class WarnStepTests
@@ -17,8 +18,7 @@ public class WarnStepTests
 	/// <summary>What the step printed; it never fails.</summary>
 	static string Warn(Dictionary<string, string> env)
 	{
-		using var runner = new TempFolder();
-		var done = Steps.RunStep(Step, new Dictionary<string, string>(env) { ["RUNNER_TEMP"] = ReviewStepsBuild.Into(runner.Path) });
+		var done = Steps.RunStep(Step, env);
 		Assert.True(done.ExitCode == 0, done.Stderr);
 		return done.Stdout;
 	}

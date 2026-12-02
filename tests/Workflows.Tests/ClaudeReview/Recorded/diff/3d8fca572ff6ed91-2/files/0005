@@ -1,7 +1,0 @@
-The PR's diff of 1 file(s) in 3 piece(s). For each piece: its name, lines, and whether the prompt asks you to read it; then, indented, each file's diff it holds, by kind and path as git prints it (quoted when unusual). Files Copilot code review excludes come next, in no piece; last, under held, the files that hold the merge for a person.
-001.diff	9 lines	read
-	workflow	.github/workflows/ci.yml (part 1 of 3)
-002.diff	8 lines	read
-	workflow	.github/workflows/ci.yml (part 2 of 3)
-003.diff	12 lines	read
-	workflow	.github/workflows/ci.yml (part 3 of 3)

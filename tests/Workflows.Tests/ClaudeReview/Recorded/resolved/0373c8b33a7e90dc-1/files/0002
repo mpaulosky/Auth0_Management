@@ -1,8 +1,0 @@
-threads<<EOF_<R1>
-RESOLVED-THREADS-<R2>
-- src/App.cs:12, raised by Claude Review, resolved by owner:
-    First page.
-- src/App.cs:12, raised by Claude Review, resolved by owner:
-    Second page.
-RESOLVED-THREADS-<R2>
-EOF_<R1>

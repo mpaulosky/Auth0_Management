@@ -2,42 +2,37 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Workflows.Tests.Support;
 
 /// <summary>
-/// The recordings of claude-review.yml's six Python steps (#7): what each run of one of them printed, its exit code and the files it
-/// wrote, for every run a test makes, so the C# that replaces a step is held to what the Python did, byte for byte.
+/// The recordings of claude-review.yml's Python steps that #7 ports to claude_review_steps.cs: what each run printed, its exit code and
+/// the files it wrote, for every run a test makes, so the C# is held to what the Python did, byte for byte, and still is once the Python
+/// is gone. Each port records its own steps, in the PR that ports them.
 /// <para>
-/// <see cref="Steps.RunStep"/> starts one for each run of a recorded step. With WORKFLOWS_TESTS_RECORD=1 in the test host's environment,
-/// the run is written to Recorded/&lt;step&gt;/&lt;test&gt;-&lt;n&gt;/ under tests/Workflows.Tests/ClaudeReview, replacing what was there;
-/// otherwise the run must match that recording, and a run with none fails. &lt;test&gt; is a hash of the test's display name, and n counts
-/// the test's runs of the step from 1.
+/// <see cref="Steps.RunStep"/> runs a ported step twice, its Python and then the C#, and holds both to the step's recording. With
+/// WORKFLOWS_TESTS_RECORD=1 in the test host's environment, the Python's run is recorded, replacing the test's runs in the recording, and
+/// the C#'s is held to it; otherwise each must match the recording, and a run with none fails.
 /// </para>
 /// <para>
-/// A recording holds test (the display name), code, stdout, stderr and files: one line for each file the run created or changed
-/// ("M &lt;n&gt; &lt;path&gt;", its bytes in files/&lt;n&gt;) or removed ("D &lt;path&gt;"), path a JSON string. The files looked at are those
-/// under the working directory (work), and each env value that is an absolute path outside the checkout (named for its variable); a
-/// .git folder is left out. Two things differ from run to run, so both sides are written with them replaced, by order of first
-/// appearance: a temp folder (&lt;TMP1&gt;, ...), and a random token (the hex of an EOF_, REVIEW-NOTES- or RESOLVED-THREADS- delimiter
-/// and of a ::stop-commands:: token, &lt;R1&gt;, ...) that appears in none of the run's inputs. A part over <see cref="MaxKept"/> bytes
-/// (a diff piece, say) is kept as &lt;name&gt;.sha256, its SHA-256 and length, so the recordings stay small and still pin every byte. The
-/// GitShim's copy of git grep's -f file is kept with its lines sorted: the Python writes them from a set, in an order that changes. A
-/// Python traceback in stderr keeps its first and last lines: its frames name the interpreter's files, which change with its version.
+/// A step's recording is Recorded/&lt;step&gt;.jsonl under tests/Workflows.Tests/ClaudeReview: one JSON line per run, sorted by test (its
+/// display name) and run (the test's runs of the step, from 1), each with the run's code, stdout, stderr and files: each file the run
+/// created or changed, by path, as its text, or {"base64": ...} when it isn't UTF-8, and null for each it removed. The files looked at are
+/// those under the working directory (work), and each env value that is an absolute path outside the checkout (named for its variable);
+/// a .git folder is left out. Two things differ from run to run, so both are written with them replaced, by order of first appearance:
+/// a temp folder (&lt;TMP1&gt;, ...), and a random token (the hex of an EOF_ or REVIEW-NOTES- delimiter, &lt;R1&gt;, ...) that appears in
+/// none of the run's inputs. A part over <see cref="MaxKept"/> bytes is kept as {"sha256": ..., "length": ...}, which still pins every byte.
 /// </para>
 /// </summary>
 internal sealed partial class StepRecordings
 {
-	/// <summary>The recorded steps, by id, or name for the one with no id, and the folder each records into.</summary>
+	/// <summary>The ported steps, by id, or name for one with no id, and the name of each one's recording.</summary>
 	static readonly Dictionary<string, string> Recorded = new(StringComparer.Ordinal)
 	{
-		["check"] = "check",
-		["diff"] = "diff",
-		["resolved"] = "resolved",
 		["notes"] = "notes",
-		["answer"] = "answer",
 		["Warn when Claude didn't review"] = "warn",
 	};
 
@@ -46,174 +41,258 @@ internal sealed partial class StepRecordings
 	// Each display name's test, so two tests that share one (whose runs would share recordings) fail instead.
 	static readonly ConcurrentDictionary<string, string> TestsByName = new(StringComparer.Ordinal);
 
+	// The recordings as read, by step, then by test and run.
+	static readonly ConcurrentDictionary<string, Lazy<Dictionary<(string Test, int Run), string>>> Read = new(StringComparer.Ordinal);
+
+	// The tests whose earlier runs this process has dropped from a recording, by step and test, and the lock for writing one.
+	static readonly HashSet<string> Rewritten = new(StringComparer.Ordinal);
+	static readonly Lock Writing = new();
+
 	// The most bytes a part of a recording keeps as they are; a bigger one keeps its SHA-256 and length, which hold it to the same bytes.
 	internal const int MaxKept = 16 * 1024;
 
 	// Bytes as Latin-1 characters, one each, so a regex can work on any bytes and give them back unchanged.
 	static readonly Encoding Bytes = Encoding.Latin1;
 
+	static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+	static readonly JsonWriterOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
 	public static string Folder => Repo.Path("tests", "Workflows.Tests", "ClaudeReview", "Recorded");
 
 	static bool Recording => Environment.GetEnvironmentVariable("WORKFLOWS_TESTS_RECORD") == "1";
 
-	readonly string folder;
+	readonly string name;
 	readonly string test;
-	readonly List<(string Label, string Path)> roots;
-	readonly Dictionary<string, byte[]> before;
-	readonly string inputs;
+	readonly int run;
 
-	StepRecordings(string folder, string test, List<(string, string)> roots, Dictionary<string, byte[]> before, string inputs)
+	StepRecordings(string name, string test, int run)
 	{
-		this.folder = folder;
+		this.name = name;
 		this.test = test;
-		this.roots = roots;
-		this.before = before;
-		this.inputs = inputs;
+		this.run = run;
 	}
 
-	/// <summary>The folder a step's runs are recorded in, or null for a step that isn't recorded.</summary>
-	internal static string? StepFolder(WorkflowStep step) =>
+	/// <summary>The name of a step's recording, or null for a step that isn't recorded.</summary>
+	internal static string? StepName(WorkflowStep step) =>
 		step.Workflow == "claude-review.yml" && (step.Id ?? step.Name) is { } key && Recorded.TryGetValue(key, out var name) ? name : null;
 
-	/// <summary>A recording of this run of step, taken before it runs, or null for a step that isn't recorded.</summary>
-	public static StepRecordings? Start(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin, string workingDirectory)
+	/// <summary>The recording of this run of step, or null for a step that isn't recorded.</summary>
+	public static StepRecordings? For(WorkflowStep step)
 	{
-		if (StepFolder(step) is not { } name)
+		if (StepName(step) is not { } name)
 			return null;
 		var test = TestContext.Current.Test?.TestDisplayName
 			?? throw new InvalidOperationException($"a run of claude-review.yml's {name} step is recorded, so it must run in a test");
 		var id = TestContext.Current.Test!.UniqueID;
 		if (TestsByName.GetOrAdd(test, id) != id)
 			throw new InvalidOperationException($"two tests are named {test}, so their runs can't be told apart in the recordings");
-		var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(test)))[..16];
-		var run = RunsByTest.AddOrUpdate($"{name}/{test}", 1, (_, n) => n + 1);
-		var folder = Path.Combine(Folder, name, $"{hash}-{run.ToString(CultureInfo.InvariantCulture)}");
+		return new StepRecordings(name, test, RunsByTest.AddOrUpdate($"{name}/{test}", 1, (_, n) => n + 1));
+	}
 
+	string File => Path.Combine(Folder, name + ".jsonl");
+
+	/// <summary>Takes what the files under roots hold before a run, to tell what it changed.</summary>
+	public static Before Take(IReadOnlyDictionary<string, string> env, string? stdin, string workingDirectory)
+	{
 		var roots = Roots(env, workingDirectory);
-		var before = Snapshot(roots);
+		var files = Snapshot(roots);
 		var inputs = new StringBuilder(stdin ?? "");
 		foreach (var value in env.Values)
 			inputs.Append('\n').Append(value);
-		foreach (var content in before.Values)
+		foreach (var content in files.Values)
 			inputs.Append('\n').Append(Bytes.GetString(content));
-		return new StepRecordings(folder, test, roots, before, inputs.ToString());
+		return new Before(roots, files, Folders(roots), inputs.ToString());
 	}
 
-	/// <summary>Writes the run's recording, or checks it against the one written before.</summary>
-	public void Finish(ProcessResult result)
+	/// <summary>What the files under the roots held before a run.</summary>
+	internal sealed record Before(List<(string Label, string Path)> Roots, Dictionary<string, byte[]> Files, HashSet<string> Folders, string Inputs)
 	{
-		var after = Snapshot(roots);
-		var made = Made(result, after);
+		/// <summary>Puts the files back as they were: removes each the run made, folders included, and writes back each it changed.</summary>
+		public void Restore()
+		{
+			var after = Snapshot(Roots);
+			foreach (var (path, content) in after)
+			{
+				if (!Files.TryGetValue(path, out var old))
+					System.IO.File.Delete(Full(path));
+				else if (!old.AsSpan().SequenceEqual(content))
+					System.IO.File.WriteAllBytes(Full(path), old);
+			}
+			foreach (var (path, content) in Files.Where(file => !after.ContainsKey(file.Key)))
+				System.IO.File.WriteAllBytes(Full(path), content);
+			foreach (var folder in StepRecordings.Folders(Roots).Except(Folders).OrderByDescending(path => path.Length))
+				Directory.Delete(folder, recursive: true);
+		}
+
+		string Full(string key)
+		{
+			var slash = key.IndexOf('/', StringComparison.Ordinal);
+			var label = slash < 0 ? key : key[..slash];
+			var root = Roots.Single(root => root.Label == label).Path;
+			return slash < 0 ? root : Path.Combine(root, key[(slash + 1)..]);
+		}
+	}
+
+	/// <summary>The Python's run: recorded, or held to the recording.</summary>
+	public void Python(Before before, ProcessResult result)
+	{
+		var line = Line(before, result);
 		if (Recording)
 		{
-			Write(made);
+			Write(line);
 			return;
 		}
-		if (!Directory.Exists(folder))
-			Assert.Fail($"No recording of this run at {folder} ({test}). Record one with WORKFLOWS_TESTS_RECORD=1 while the step is still Python.");
-		var problems = Compare(made);
-		Assert.True(problems.Count == 0, $"The run differs from its recording at {folder}:\n{string.Join("\n", problems)}");
+		Check(line, "The Python's run");
 	}
 
-	/// <summary>The run as its recording's files (relative path: bytes).</summary>
-	SortedDictionary<string, byte[]> Made(ProcessResult result, Dictionary<string, byte[]> after)
+	/// <summary>The C#'s run, held to the recording (the Python's run just written, when recording).</summary>
+	public void CSharp(Before before, ProcessResult result) => Check(Line(before, result), "The C#'s run");
+
+	void Check(string line, string which)
 	{
-		var changed = after.Where(file => !before.TryGetValue(file.Key, out var old) || !old.AsSpan().SequenceEqual(file.Value))
+		var recorded = Recording ? Load(File)
+			: Read.GetOrAdd(name, _ => new(() => Load(File))).Value;
+		if (!recorded.TryGetValue((test, run), out var expected))
+			Assert.Fail($"No recording of run {run} of {test} in {File}. Record one with WORKFLOWS_TESTS_RECORD=1.");
+		Assert.True(expected == line, $"{which} differs from run {run} of its recording in {File}:\n{Differences(expected, line)}");
+	}
+
+	static Dictionary<(string Test, int Run), string> Load(string file)
+	{
+		var lines = new Dictionary<(string, int), string>();
+		if (!System.IO.File.Exists(file))
+			return lines;
+		foreach (var line in System.IO.File.ReadAllLines(file, StrictUtf8))
+		{
+			using var document = JsonDocument.Parse(line);
+			lines[(document.RootElement.GetProperty("test").GetString()!, document.RootElement.GetProperty("run").GetInt32())] = line;
+		}
+		return lines;
+	}
+
+	void Write(string line)
+	{
+		lock (Writing)
+		{
+			var lines = Load(File);
+			if (Rewritten.Add($"{name}/{test}"))
+			{
+				foreach (var key in lines.Keys.Where(key => key.Test == test).ToList())
+					lines.Remove(key);
+			}
+			lines[(test, run)] = line;
+			Directory.CreateDirectory(Folder);
+			System.IO.File.WriteAllText(File, string.Concat(lines.OrderBy(pair => pair.Key.Test, StringComparer.Ordinal).ThenBy(pair => pair.Key.Run)
+				.Select(pair => pair.Value + "\n")), StrictUtf8);
+		}
+	}
+
+	/// <summary>The run as its recording's line.</summary>
+	string Line(Before before, ProcessResult result)
+	{
+		var after = Snapshot(before.Roots);
+		var changed = after.Where(file => !before.Files.TryGetValue(file.Key, out var old) || !old.AsSpan().SequenceEqual(file.Value))
 			.OrderBy(file => file.Key, StringComparer.Ordinal).ToList();
-		var removed = before.Keys.Where(key => !after.ContainsKey(key)).Order(StringComparer.Ordinal).ToList();
+		var removed = before.Files.Keys.Where(key => !after.ContainsKey(key)).Order(StringComparer.Ordinal).ToList();
 
 		// One normalizer across every part, in a fixed order, so a token is numbered where it first appears in the run as a whole.
-		var normalizer = new Normalizer(inputs);
-		var files = new SortedDictionary<string, byte[]>(StringComparer.Ordinal)
+		var normalizer = new Normalizer(before.Inputs);
+		var stdout = normalizer.Apply(Encoding.UTF8.GetBytes(result.Stdout));
+		var stderr = normalizer.Apply(Encoding.UTF8.GetBytes(result.Stderr));
+		var files = changed.Select(file => (file.Key, normalizer.Apply(file.Value))).ToList();
+
+		using var buffer = new MemoryStream();
+		using (var json = new Utf8JsonWriter(buffer, Compact))
 		{
-			["test"] = Encoding.UTF8.GetBytes(test + "\n"),
-			["code"] = Encoding.UTF8.GetBytes(result.ExitCode.ToString(CultureInfo.InvariantCulture) + "\n"),
-			["stdout"] = normalizer.Apply(Encoding.UTF8.GetBytes(result.Stdout)),
-			["stderr"] = normalizer.Apply(Encoding.UTF8.GetBytes(WithoutFrames(result.Stderr))),
-		};
-		var manifest = new StringBuilder();
-		var n = 0;
-		foreach (var (path, content) in changed)
-		{
-			n++;
-			var number = n.ToString("D4", CultureInfo.InvariantCulture);
-			manifest.Append(CultureInfo.InvariantCulture, $"M {number} {JsonSerializer.Serialize(path)}\n");
-			files[$"files/{number}"] = normalizer.Apply(Unordered().IsMatch(path) ? SortedLines(content) : content);
+			json.WriteStartObject();
+			json.WriteString("test", test);
+			json.WriteNumber("run", run);
+			json.WriteNumber("code", result.ExitCode);
+			json.WritePropertyName("stdout");
+			Part(json, stdout);
+			json.WritePropertyName("stderr");
+			Part(json, stderr);
+			json.WriteStartObject("files");
+			foreach (var (path, content) in files)
+			{
+				json.WritePropertyName(path);
+				Part(json, content);
+			}
+			foreach (var path in removed)
+				json.WriteNull(path);
+			json.WriteEndObject();
+			json.WriteEndObject();
 		}
-		foreach (var path in removed)
-			manifest.Append(CultureInfo.InvariantCulture, $"D {JsonSerializer.Serialize(path)}\n");
-		files["files.txt"] = Encoding.UTF8.GetBytes(manifest.ToString());
-		Condense(files);
-		return files;
+		return Encoding.UTF8.GetString(buffer.ToArray());
 	}
 
-	/// <summary>content's lines, sorted by their bytes, each ending with a newline.</summary>
-	internal static byte[] SortedLines(byte[] content)
+	/// <summary>Writes a part as its text, as {"base64": ...} when it isn't UTF-8, or as its SHA-256 and length when it's over <see cref="MaxKept"/>.</summary>
+	internal static void Part(Utf8JsonWriter json, byte[] content)
 	{
-		var text = Bytes.GetString(content);
-		var lines = text.Split('\n').ToList();
-		if (lines[^1].Length == 0)
-			lines.RemoveAt(lines.Count - 1);
-		lines.Sort(StringComparer.Ordinal);
-		return Bytes.GetBytes(string.Concat(lines.Select(line => line + "\n")));
-	}
-
-	// A Python traceback's frames, which name the interpreter's own files and lines, so they change with its version; the exception
-	// line after them is kept.
-	internal static string WithoutFrames(string stderr) => Frames().Replace(stderr, "$1  (frames left out)\n");
-
-	[GeneratedRegex(@"^(Traceback \(most recent call last\):\n)(?: .*\n)+", RegexOptions.Multiline)]
-	private static partial Regex Frames();
-
-	// A file whose lines are a set, written in an order that changes from run to run: the GitShim's copy of the diff step's git grep -f
-	// file, whose stems Python writes from a set, in its hash order.
-	[GeneratedRegex(@"\ASHIM_DIR/stems\.[0-9]+\z")]
-	private static partial Regex Unordered();
-
-	/// <summary>Replaces each part over <see cref="MaxKept"/> bytes with &lt;name&gt;.sha256: its SHA-256 and its length.</summary>
-	internal static void Condense(SortedDictionary<string, byte[]> files)
-	{
-		foreach (var (name, content) in files.Where(part => part.Value.Length > MaxKept).ToList())
+		if (content.Length > MaxKept)
 		{
-			files.Remove(name);
-			files[name + ".sha256"] = Encoding.UTF8.GetBytes($"{Convert.ToHexStringLower(SHA256.HashData(content))} {content.Length.ToString(CultureInfo.InvariantCulture)}\n");
+			json.WriteStartObject();
+			json.WriteString("sha256", Convert.ToHexStringLower(SHA256.HashData(content)));
+			json.WriteNumber("length", content.Length);
+			json.WriteEndObject();
+			return;
 		}
-	}
-
-	void Write(SortedDictionary<string, byte[]> files)
-	{
-		if (Directory.Exists(folder))
-			Directory.Delete(folder, recursive: true);
-		foreach (var (name, content) in files)
+		string text;
+		try
 		{
-			var path = Path.Combine(folder, name);
-			Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-			File.WriteAllBytes(path, content);
+			text = StrictUtf8.GetString(content);
 		}
+		catch (DecoderFallbackException)
+		{
+			json.WriteStartObject();
+			json.WriteString("base64", Convert.ToBase64String(content));
+			json.WriteEndObject();
+			return;
+		}
+		json.WriteStringValue(text);
 	}
 
-	List<string> Compare(SortedDictionary<string, byte[]> made)
+	/// <summary>Each field of the two lines that differs, with the first line of it that does.</summary>
+	internal static string Differences(string expected, string actual)
 	{
+		using var want = JsonDocument.Parse(expected);
+		using var got = JsonDocument.Parse(actual);
 		var problems = new List<string>();
-		var recorded = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
-			.ToDictionary(path => Path.GetRelativePath(folder, path).Replace('\\', '/'), File.ReadAllBytes, StringComparer.Ordinal);
-		foreach (var name in recorded.Keys.Union(made.Keys).Order(StringComparer.Ordinal))
+		Compare("", want.RootElement, got.RootElement, problems);
+		return string.Join("\n", problems);
+	}
+
+	static void Compare(string path, JsonElement want, JsonElement got, List<string> problems)
+	{
+		if (want.ValueKind == JsonValueKind.Object && got.ValueKind == JsonValueKind.Object && !want.TryGetProperty("base64", out _)
+			&& !want.TryGetProperty("sha256", out _))
 		{
-			if (!made.TryGetValue(name, out var actual))
-				problems.Add($"{name}: recorded, but this run has none");
-			else if (!recorded.TryGetValue(name, out var expected))
-				problems.Add($"{name}: this run has it, but the recording doesn't:\n{Encoding.UTF8.GetString(actual)}");
-			else if (!expected.AsSpan().SequenceEqual(actual))
-				problems.Add($"{name} differs:\n{FirstDifference(expected, actual)}");
+			var names = want.EnumerateObject().Select(p => p.Name).Union(got.EnumerateObject().Select(p => p.Name)).Order(StringComparer.Ordinal);
+			foreach (var name in names)
+			{
+				var here = path.Length == 0 ? name : $"{path}.{name}";
+				if (!want.TryGetProperty(name, out var a))
+					problems.Add($"{here}: this run has it, but the recording doesn't");
+				else if (!got.TryGetProperty(name, out var b))
+					problems.Add($"{here}: recorded, but this run has none");
+				else
+					Compare(here, a, b, problems);
+			}
+			return;
 		}
-		return problems;
+		if (want.GetRawText() == got.GetRawText())
+			return;
+		problems.Add(want.ValueKind == JsonValueKind.String && got.ValueKind == JsonValueKind.String
+			? $"{path} differs:\n{FirstDifference(want.GetString()!, got.GetString()!)}"
+			: $"{path} differs: recorded {Shown(want.GetRawText())}, this run {Shown(got.GetRawText())}");
 	}
 
 	/// <summary>The first line where actual differs from expected, with both.</summary>
-	internal static string FirstDifference(byte[] expected, byte[] actual)
+	internal static string FirstDifference(string expected, string actual)
 	{
-		var want = Encoding.UTF8.GetString(expected).Split('\n');
-		var got = Encoding.UTF8.GetString(actual).Split('\n');
+		var want = expected.Split('\n');
+		var got = actual.Split('\n');
 		for (var i = 0; i < Math.Max(want.Length, got.Length); i++)
 		{
 			var a = i < want.Length ? want[i] : "(no line)";
@@ -221,7 +300,7 @@ internal sealed partial class StepRecordings
 			if (a != b)
 				return $"  line {i + 1}, recorded: {Shown(a)}\n  line {i + 1}, this run: {Shown(b)}";
 		}
-		return $"  the same lines, {expected.Length} bytes recorded and {actual.Length} in this run";
+		return $"  the same lines, {expected.Length} characters recorded and {actual.Length} in this run";
 	}
 
 	static string Shown(string line) => JsonSerializer.Serialize(line.Length > 300 ? line[..300] + "..." : line);
@@ -239,7 +318,7 @@ internal sealed partial class StepRecordings
 			if (name == "PATH" || !Path.IsPathRooted(value) || value.Contains('\n', StringComparison.Ordinal))
 				continue;
 			var full = Processes.Resolved(value);
-			if (Under(full, checkout) || full == "/" || !(File.Exists(full) || Directory.Exists(full) || Directory.Exists(Path.GetDirectoryName(full))))
+			if (Under(full, checkout) || full == "/" || !(System.IO.File.Exists(full) || Directory.Exists(full) || Directory.Exists(Path.GetDirectoryName(full))))
 				continue;
 			found.Add((name, full));
 		}
@@ -255,28 +334,41 @@ internal sealed partial class StepRecordings
 		var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
 		foreach (var (label, path) in roots)
 		{
-			if (File.Exists(path) || new FileInfo(path).LinkTarget is not null)
+			if (System.IO.File.Exists(path) || new FileInfo(path).LinkTarget is not null)
 			{
 				files[label] = Content(path);
 				continue;
 			}
-			if (!Directory.Exists(path))
-				continue;
-			var pending = new Stack<string>([path]);
-			while (pending.TryPop(out var folder))
+			foreach (var entry in Entries(path))
 			{
-				foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos())
-				{
-					if (entry.Name == ".git")
-						continue;
-					if (entry is DirectoryInfo && entry.LinkTarget is null)
-						pending.Push(entry.FullName);
-					else
-						files[$"{label}/{Path.GetRelativePath(path, entry.FullName)}"] = Content(entry.FullName);
-				}
+				if (entry is not DirectoryInfo || entry.LinkTarget is not null)
+					files[$"{label}/{Path.GetRelativePath(path, entry.FullName)}"] = Content(entry.FullName);
 			}
 		}
 		return files;
+	}
+
+	/// <summary>Every folder under the roots (not a linked one, nor .git), by its full path.</summary>
+	static HashSet<string> Folders(List<(string Label, string Path)> roots) =>
+		roots.SelectMany(root => Entries(root.Path)).Where(entry => entry is DirectoryInfo && entry.LinkTarget is null)
+			.Select(entry => entry.FullName).ToHashSet(StringComparer.Ordinal);
+
+	static IEnumerable<FileSystemInfo> Entries(string path)
+	{
+		if (!Directory.Exists(path) || new DirectoryInfo(path).LinkTarget is not null)
+			yield break;
+		var pending = new Stack<string>([path]);
+		while (pending.TryPop(out var folder))
+		{
+			foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos())
+			{
+				if (entry.Name == ".git")
+					continue;
+				if (entry is DirectoryInfo && entry.LinkTarget is null)
+					pending.Push(entry.FullName);
+				yield return entry;
+			}
+		}
 	}
 
 	static byte[] Content(string path)
@@ -286,7 +378,7 @@ internal sealed partial class StepRecordings
 			return Encoding.UTF8.GetBytes($"-> {target}");
 		try
 		{
-			return (info.UnixFileMode & UnixFileMode.UserRead) == 0 ? Encoding.UTF8.GetBytes("(unreadable)") : File.ReadAllBytes(path);
+			return (info.UnixFileMode & UnixFileMode.UserRead) == 0 ? Encoding.UTF8.GetBytes("(unreadable)") : System.IO.File.ReadAllBytes(path);
 		}
 		catch (IOException)
 		{
@@ -328,8 +420,8 @@ internal sealed partial class StepRecordings
 			return placeholder;
 		}
 
-		// A delimiter's or a stop-commands token's random hex.
-		[GeneratedRegex(@"(?:EOF_|REVIEW-NOTES-|RESOLVED-THREADS-)(?<hex>[0-9a-f]{16})(?![0-9a-f])|(?<![0-9a-f])(?<hex>[0-9a-f]{32})(?![0-9a-f])")]
+		// A delimiter's random hex.
+		[GeneratedRegex(@"(?:EOF_|REVIEW-NOTES-)(?<hex>[0-9a-f]{16})(?![0-9a-f])")]
 		private static partial Regex RandomToken();
 	}
 }

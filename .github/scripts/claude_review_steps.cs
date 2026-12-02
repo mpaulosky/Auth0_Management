@@ -19,6 +19,8 @@
 //
 //   notes [--call-timeout SECONDS]   "Read the author's accepted findings": the PR description's Review notes section, for the prompt.
 //   warn                             "Warn when Claude didn't review": a warning for each batch whose Review step didn't answer.
+//   has STEP                         Exits 0 when this build has STEP, 1 when it doesn't. Until #7's last part, each step keeps its Python
+//                                    and runs it when the base's build hasn't the step yet, so the PR that ports a step still reviews.
 //
 // A usage error exits 2. An uncaught exception is a message on stderr and exit 1, as a Python traceback was.
 //
@@ -43,7 +45,10 @@ namespace Baseline.ReviewSteps
 {
 	static class Steps
 	{
-		const string Usage = "usage: claude_review_steps.dll {notes [--call-timeout SECONDS] | warn}";
+		const string Usage = "usage: claude_review_steps.dll {notes [--call-timeout SECONDS] | warn | has STEP}";
+
+		/// <summary>The steps this build has, for has.</summary>
+		public static readonly string[] Names = ["notes", "warn"];
 
 		public static int Run(string[] args, Func<string, string?> env, TextWriter stdout, TextWriter stderr)
 		{
@@ -55,6 +60,8 @@ namespace Baseline.ReviewSteps
 					return Notes.Run(env, stdout, timeout);
 				case ["warn"]:
 					return Warn.Run(env, stdout);
+				case ["has", var step]:
+					return Names.Contains(step, StringComparer.Ordinal) ? 0 : 1;
 				default:
 					stderr.Write(Usage + "\n");
 					return 2;

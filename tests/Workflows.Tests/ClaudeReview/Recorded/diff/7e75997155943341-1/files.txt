@@ -1,3 +1,0 @@
-M 0001 "RUNNER_TEMP/claude-review/diff/INDEX"
-M 0002 "RUNNER_TEMP/claude-review/pr.diff"
-M 0003 "RUNNER_TEMP/output"

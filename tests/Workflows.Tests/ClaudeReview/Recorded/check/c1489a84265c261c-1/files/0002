@@ -1,3 +1,0 @@
-["api","repos/octo/demo/pulls/7","--jq",".head.sha"]
-["api","repos/octo/demo/actions/runs?head_sha=ffffffffffffffffffffffffffffffffffffffff&event=pull_request","--jq",".workflow_runs[] | select(.name == \"Claude Review\") | .id"]
-["api","--paginate","--slurp","repos/octo/demo/pulls/7/reviews"]

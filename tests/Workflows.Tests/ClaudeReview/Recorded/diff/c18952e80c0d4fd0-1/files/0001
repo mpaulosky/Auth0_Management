@@ -1,8 +1,0 @@
-==> src/a/config.py (changed in this PR) <==
-     1	x = 1
-==> src/b/config.py (changed in this PR) <==
-     1	x = 2
-==> lib/first.py (names src/a/config.py) <==
-     1	import config
-==> lib/second.py (names src/a/config.py) <==
-     1	import config

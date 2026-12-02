@@ -1,8 +1,0 @@
-threads<<EOF_<R1>
-RESOLVED-THREADS-<R2>
-- src/App.cs:12, raised by Claude Review, resolved by owner:
-    **The Roles tab is a dead link.**
-  Reply from owner:
-    Accepted: issue #35 asks for the tab.
-RESOLVED-THREADS-<R2>
-EOF_<R1>

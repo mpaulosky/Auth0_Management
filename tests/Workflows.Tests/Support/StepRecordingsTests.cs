@@ -1,8 +1,10 @@
 using System.Text;
+using System.Text.Json;
 
 namespace Workflows.Tests.Support;
 
-// StepRecordings: which runs it records, which files count as the run's, and what it replaces so a recording holds across runs.
+// StepRecordings: which runs it records, which files count as the run's, what it replaces so a recording holds across runs, how it
+// writes a part, and how it puts the files back between a ported step's two runs.
 public class StepRecordingsTests
 {
 	static byte[] Utf8(string text) => Encoding.UTF8.GetBytes(text);
@@ -11,26 +13,25 @@ public class StepRecordingsTests
 
 	static WorkflowStep Step(string workflow, string? id, string? name) => new(workflow, id, name, "true\n", new Dictionary<string, string>());
 
-	[Theory]
-	[InlineData("check", "check")]
-	[InlineData("diff", "diff")]
-	[InlineData("resolved", "resolved")]
-	[InlineData("notes", "notes")]
-	[InlineData("answer", "answer")]
-	public void StepFolder_EachPythonStepOfClaudeReview_IsRecordedUnderItsId(string id, string folder) =>
-		Assert.Equal(folder, StepRecordings.StepFolder(Step("claude-review.yml", id, "Some name")));
+	[Fact]
+	public void StepName_TheNotesStep_IsRecordedUnderItsId() =>
+		Assert.Equal("notes", StepRecordings.StepName(Step("claude-review.yml", "notes", "Read the author's accepted findings")));
 
 	[Fact]
-	public void StepFolder_TheWarnStep_IsRecordedByItsName() =>
-		Assert.Equal("warn", StepRecordings.StepFolder(Step("claude-review.yml", null, "Warn when Claude didn't review")));
+	public void StepName_TheWarnStep_IsRecordedByItsName() =>
+		Assert.Equal("warn", StepRecordings.StepName(Step("claude-review.yml", null, "Warn when Claude didn't review")));
 
+	// The steps a later part of #7 ports are recorded in that part.
 	[Theory]
+	[InlineData("claude-review.yml", "check", null)]
+	[InlineData("claude-review.yml", "diff", null)]
+	[InlineData("claude-review.yml", "resolved", null)]
+	[InlineData("claude-review.yml", "answer", null)]
 	[InlineData("claude-review.yml", "post", null)]
-	[InlineData("claude-review.yml", null, "Post the review on the head commit")]
 	[InlineData("pr-automerge.yml", "notes", null)]
 	[InlineData("claude-review.yml", null, null)]
-	public void StepFolder_AnyOtherStep_IsNotRecorded(string workflow, string? id, string? name) =>
-		Assert.Null(StepRecordings.StepFolder(Step(workflow, id, name)));
+	public void StepName_AnyOtherStep_IsNotRecorded(string workflow, string? id, string? name) =>
+		Assert.Null(StepRecordings.StepName(Step(workflow, id, name)));
 
 	[Fact]
 	public void Normalizer_ARandomDelimiterOrNonce_IsNumberedByFirstAppearance()
@@ -51,13 +52,11 @@ public class StepRecordingsTests
 	}
 
 	[Fact]
-	public void Normalizer_AStopCommandsToken_IsReplaced_ButNotAShaOrALongerRun()
+	public void Normalizer_AShaOrALongerRun_IsKept()
 	{
-		var token = new string('a', 32);
 		var sha = new string('b', 40);
-		var normalizer = new StepRecordings.Normalizer("");
 
-		Assert.Equal($"::stop-commands::<R1>\n::<R1>::\n{sha}\n", Apply(normalizer, $"::stop-commands::{token}\n::{token}::\n{sha}\n"));
+		Assert.Equal($"{sha} EOF_{sha}\n", Apply(new StepRecordings.Normalizer(""), $"{sha} EOF_{sha}\n"));
 	}
 
 	[Fact]
@@ -133,36 +132,60 @@ public class StepRecordingsTests
 	}
 
 	[Fact]
-	public void Condense_APartOverTheLimit_KeepsItsHashAndLength_AndOneAtTheLimitStaysWhole()
+	public void Restore_PutsBackWhatARunChanged_AndRemovesWhatItMade()
+	{
+		using var tmp = new TempFolder();
+		var work = tmp.Folder("work");
+		File.WriteAllText(Path.Combine(work, "changed"), "before");
+		File.WriteAllText(Path.Combine(work, "removed"), "kept");
+		var output = tmp.File("output");
+		var before = StepRecordings.Take(new Dictionary<string, string> { ["GITHUB_OUTPUT"] = output }, null, work);
+
+		File.WriteAllText(Path.Combine(work, "changed"), "after");
+		File.Delete(Path.Combine(work, "removed"));
+		Directory.CreateDirectory(Path.Combine(work, "made", "deeper"));
+		File.WriteAllText(Path.Combine(work, "made", "deeper", "file"), "x");
+		File.WriteAllText(output, "notes<<EOF\n");
+		before.Restore();
+
+		Assert.Equal(["changed", "removed"], Directory.EnumerateFileSystemEntries(work).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+		Assert.Equal("before", File.ReadAllText(Path.Combine(work, "changed")));
+		Assert.Equal("kept", File.ReadAllText(Path.Combine(work, "removed")));
+		Assert.False(File.Exists(output));
+	}
+
+	static string PartOf(byte[] content)
+	{
+		using var buffer = new MemoryStream();
+		using (var json = new Utf8JsonWriter(buffer))
+			StepRecordings.Part(json, content);
+		return Encoding.UTF8.GetString(buffer.ToArray());
+	}
+
+	[Fact]
+	public void Part_UTF8_IsItsText_AndAnythingElseItsBase64()
+	{
+		Assert.Equal("\"a\\nb\"", PartOf(Utf8("a\nb")));
+		Assert.Equal("{\"base64\":\"/2E=\"}", PartOf([0xff, (byte)'a']));
+	}
+
+	[Fact]
+	public void Part_OverTheLimit_KeepsItsHashAndLength_AndOneAtTheLimitStaysWhole()
 	{
 		var big = new byte[StepRecordings.MaxKept + 1];
-		var atLimit = new byte[StepRecordings.MaxKept];
-		var files = new SortedDictionary<string, byte[]>(StringComparer.Ordinal) { ["files/0001"] = big, ["stdout"] = atLimit };
+		var atLimit = Utf8(new string('a', StepRecordings.MaxKept));
 
-		StepRecordings.Condense(files);
-
-		Assert.Equal(["files/0001.sha256", "stdout"], files.Keys);
-		Assert.Equal($"{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(big))} {big.Length}\n", Encoding.UTF8.GetString(files["files/0001.sha256"]));
-		Assert.Same(atLimit, files["stdout"]);
+		Assert.Equal($"{{\"sha256\":\"{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(big))}\",\"length\":{big.Length}}}", PartOf(big));
+		Assert.Equal($"\"{new string('a', StepRecordings.MaxKept)}\"", PartOf(atLimit));
 	}
 
 	[Fact]
-	public void WithoutFrames_ATracebacksFrames_AreLeftOutAndItsExceptionKept()
-	{
-		const string stderr = "HTTP 502\nTraceback (most recent call last):\n  File \"<stdin>\", line 7, in git\n    raise X(\nsubprocess.CalledProcessError: boom\n";
-
-		Assert.Equal("HTTP 502\nTraceback (most recent call last):\n  (frames left out)\nsubprocess.CalledProcessError: boom\n",
-			StepRecordings.WithoutFrames(stderr));
-	}
-
-	[Theory]
-	[InlineData("b\na\nc\n", "a\nb\nc\n")]
-	[InlineData("b\na", "a\nb\n")]
-	[InlineData("", "")]
-	public void SortedLines_SortsTheLinesByTheirBytes(string content, string sorted) =>
-		Assert.Equal(sorted, Encoding.UTF8.GetString(StepRecordings.SortedLines(Utf8(content))));
+	public void Differences_NamesEachFieldThatDiffers_WithItsFirstDifferentLine() =>
+		Assert.Equal("code differs: recorded \"0\", this run \"1\"\nstdout differs:\n  line 2, recorded: \"b\"\n  line 2, this run: \"c\"",
+			StepRecordings.Differences("{\"code\":0,\"stdout\":\"a\\nb\\n\",\"files\":{}}", "{\"code\":1,\"stdout\":\"a\\nc\\n\",\"files\":{}}"));
 
 	[Fact]
-	public void FirstDifference_NamesTheLineAndBothSides() =>
-		Assert.Equal("  line 2, recorded: \"b\"\n  line 2, this run: \"c\"", StepRecordings.FirstDifference(Utf8("a\nb\n"), Utf8("a\nc\n")));
+	public void Differences_NamesAFileOnlyOneSideHas() =>
+		Assert.Equal("files.GITHUB_OUTPUT: recorded, but this run has none",
+			StepRecordings.Differences("{\"files\":{\"GITHUB_OUTPUT\":\"x\"}}", "{\"files\":{}}"));
 }

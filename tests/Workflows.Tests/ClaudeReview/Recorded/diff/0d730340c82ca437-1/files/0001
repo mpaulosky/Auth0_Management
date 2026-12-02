@@ -1,4 +1,0 @@
-==> src/app.py (changed in this PR) <==
-     1	# reads global.json, pnpm-lock.yaml and src/helper.py
-==> src/helper.py (named by src/app.py) <==
-     1	h = 1

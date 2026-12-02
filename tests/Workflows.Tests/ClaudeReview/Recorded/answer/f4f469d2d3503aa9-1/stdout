@@ -1,6 +1,0 @@
-::warning::Claude Review didn't read all of diff pieces 002.diff, so the review holds the merge. Their files:
-::stop-commands::<R1>
-  002.diff  40 lines  read
-    source  src/app.py
-    source  "src/odd\tname.py"
-::<R1>::

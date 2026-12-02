@@ -1,7 +1,0 @@
-diff --git a/deps/tools.map b/deps/tools.map
-new file mode 160000
-index 0000000..4444444
---- /dev/null
-+++ b/deps/tools.map
-@@ -0,0 +1 @@
-+Subproject commit 4444444444444444444444444444444444444444

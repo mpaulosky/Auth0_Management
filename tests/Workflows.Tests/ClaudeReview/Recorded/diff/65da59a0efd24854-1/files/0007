@@ -1,7 +1,0 @@
-The PR's diff of 3 file(s) in 3 piece(s). For each piece: its name, lines, and whether the prompt asks you to read it; then, indented, each file's diff it holds, by kind and path as git prints it (quoted when unusual). Files Copilot code review excludes come next, in no piece; last, under held, the files that hold the merge for a person.
-001.diff	906 lines	read
-	docs	docs/f00.md
-002.diff	906 lines	read
-	docs	docs/f01.md
-003.diff	906 lines	read
-	docs	docs/f02.md

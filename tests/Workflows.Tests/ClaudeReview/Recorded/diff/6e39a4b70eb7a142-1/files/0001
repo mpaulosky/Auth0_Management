@@ -1,9 +1,0 @@
-==> .github/workflows/ci.yml (changed in this PR) <==
-     1	jobs:
-     2	  b:
-     3	    steps:
-     4	      - run: scripts/helper.sh
-==> src/module_one.py (changed in this PR) <==
-     1	x = 1
-==> scripts/helper.sh (named by .github/workflows/ci.yml) <==
-     1	echo hi

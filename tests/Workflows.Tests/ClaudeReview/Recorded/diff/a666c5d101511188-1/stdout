@@ -1,3 +1,0 @@
-Wrote 1 context piece(s) of whole files (198 bytes); left out 0 file(s).
-Split the diff of 1 file(s) into 1 piece(s), leaving out 0 file(s) Copilot code review excludes; 1 review(s) read 1 of them (at most 272 bytes in one).
-::warning::1 changed file(s) are excluded code, binaries, submodule bumps, symlinks or LFS pointers, so nobody reads them here and the review holds the merge for a person (the answer check's log lists them).

@@ -1,4 +1,0 @@
-==> src/module_one.py (changed in this PR) <==
-     1	x = 1
-==> lib/user.py (names src/module_one.py) <==
-     1	import module_one

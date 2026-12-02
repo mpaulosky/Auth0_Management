@@ -1,6 +1,0 @@
-findings<<EOF_<R1>
-{"summary": "u8jzPde0IgxL4Gn", "findings": [{"path": "a.py", "line": 1, "body": "cfBA3pTJSXKhoY6"}]}
-EOF_<R1>
-redacted<<EOF_<R2>
-0
-EOF_<R2>

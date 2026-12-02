@@ -1,8 +1,0 @@
-M 0001 "RUNNER_TEMP/claude-review/context/001.txt"
-M 0002 "RUNNER_TEMP/claude-review/diff/001.diff"
-M 0003 "RUNNER_TEMP/claude-review/diff/002.diff"
-M 0004 "RUNNER_TEMP/claude-review/diff/003.diff"
-M 0005 "RUNNER_TEMP/claude-review/diff/004.diff"
-M 0006 "RUNNER_TEMP/claude-review/diff/INDEX"
-M 0007 "RUNNER_TEMP/claude-review/pr.diff"
-M 0008 "RUNNER_TEMP/output"

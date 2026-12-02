@@ -1,6 +1,0 @@
-::warning::Claude Review didn't read 2 changed file(s), so the review holds the merge. The files:
-::stop-commands::<R1>
-  held  (nobody reads these here, so they hold the merge for a person)
-    excluded  dist/index.js
-    binary  lib/Tool.dll
-::<R1>::

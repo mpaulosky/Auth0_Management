@@ -1,6 +1,0 @@
-findings<<EOF_<R1>
-{"summary": "Uses [redacted]", "findings": [{"path": "a.py", "line": 1, "body": "See [redacted]"}]}
-EOF_<R1>
-redacted<<EOF_<R2>
-2
-EOF_<R2>
