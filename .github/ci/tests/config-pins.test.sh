@@ -422,6 +422,74 @@ no_py_files() {
 }
 no_py_files
 result "no tracked *.py file: git ls-files '*.py' is empty" $?
+# no_stray_pnpm_files: true when git tracks the root pnpm-lock.yaml and pnpm-workspace.yaml and no other file of
+# either name. pnpm runs as a workspace from the root (#214), so one below it is a stray that a pnpm install inside
+# src/UI/ wrote. Needing both root files keeps them tracked, and keeps the pin from passing when its pathspecs match
+# nothing. A git ls-files that fails fails the pin too.
+no_stray_pnpm_files() {
+  local tracked strays name
+  tracked="$(git -C "$ROOT" ls-files -- ':(glob)**/pnpm-lock.yaml' ':(glob)**/pnpm-workspace.yaml')" || {
+    echo "     git ls-files failed, so the pin can't tell which pnpm files are tracked"
+    return 2
+  }
+  for name in pnpm-lock.yaml pnpm-workspace.yaml; do
+    grep -qxF "$name" <<< "$tracked" || {
+      echo "     the root $name isn't tracked"
+      return 1
+    }
+  done
+  strays="$(grep -vxE 'pnpm-(lock|workspace)\.yaml' <<< "$tracked")"
+  [[ -z "$strays" ]] || {
+    echo "     tracked: ${strays//$'\n'/ }"
+    return 1
+  }
+}
+no_stray_pnpm_files
+result "#214: git tracks the root pnpm-lock.yaml and pnpm-workspace.yaml and no other copy" $?
+# stray_pnpm_case <name> <expected exit> <path>...: no_stray_pnpm_files on a scratch repo where only the paths are
+# tracked, each force-added past .gitignore. The scratch git reads no global or system config, has HOME in the
+# scratch folder and runs no hooks, and the variables a calling hook may set (GIT_DIR and the like) are unset.
+stray_pnpm_case() {
+  local name="$1" expected="$2" scratch repo code
+  shift 2
+  scratch="$(mktemp -d)" || {
+    result "#214 self-test: $name: could not make its scratch directory" 1
+    return
+  }
+  repo="$scratch/repo"
+  (
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_CEILING_DIRECTORIES
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 HOME="$scratch"
+    git init -q "$repo" && git -C "$repo" config core.hooksPath /dev/null || exit 3
+    printf 'pnpm-lock.yaml\npnpm-workspace.yaml\n' > "$repo/.gitignore"
+    for path in "$@"; do
+      mkdir -p "$repo/$(dirname "$path")" && echo "lockfileVersion: '9.0'" > "$repo/$path" || exit 3
+      git -C "$repo" add -f -- "$path" || exit 3
+    done
+    ROOT="$repo" no_stray_pnpm_files > /dev/null
+  )
+  code=$?
+  rm -rf "$scratch"
+  [[ $code == "$expected" ]]
+  result "#214 self-test: $name (exit $expected)" $?
+}
+stray_pnpm_case "passes with just the root files tracked" 0 pnpm-lock.yaml pnpm-workspace.yaml
+stray_pnpm_case "fails on a nested src/UI/sub/ stray" 1 pnpm-lock.yaml pnpm-workspace.yaml src/UI/sub/pnpm-lock.yaml
+stray_pnpm_case "fails on a stray outside src/" 1 pnpm-lock.yaml pnpm-workspace.yaml tests/pnpm-workspace.yaml
+stray_pnpm_case "fails when the root pnpm-workspace.yaml isn't tracked" 1 pnpm-lock.yaml
+stray_pnpm_case "fails when the root pnpm-lock.yaml isn't tracked" 1 pnpm-workspace.yaml
+stray_pnpm_case "fails when no pnpm file is tracked" 1
+# #214: .gitignore ignores a stray below the root at any depth, in or out of src/, but never the root ones. --no-index
+# asks .gitignore, not the index.
+for path in src/UI/pnpm-lock.yaml src/UI/pnpm-workspace.yaml src/Other/pnpm-lock.yaml src/Other/pnpm-workspace.yaml \
+  src/UI/sub/pnpm-lock.yaml src/UI/sub/pnpm-workspace.yaml tests/pnpm-lock.yaml tests/pnpm-workspace.yaml; do
+  git -C "$ROOT" check-ignore -q --no-index -- "$path"
+  result "#214: .gitignore ignores $path" $?
+done
+for path in pnpm-lock.yaml pnpm-workspace.yaml; do
+  ! git -C "$ROOT" check-ignore -q --no-index -- "$path"
+  result "#214: .gitignore doesn't ignore the root $path" $?
+done
 # pytest and ruff went with the last Python test (#6): no pins, hook steps, CI job, Dependabot entry or ignore rules for them.
 gone .github/scripts/requirements-tests.txt .github/hooks/pre-push.d/76-ruff.sh .github/hooks/pre-push.d/78-pytest.sh \
   .github/hooks/tests/fakes/python3.sh .github/hooks/tests/fakes/venv-python.sh
