@@ -6622,12 +6622,13 @@ test("#176: a fork, draft, closed, other-base or conflicting PR gets no follow-u
 // The comment text of a block of workflow lines, its `#` prefixes taken off and its lines joined by spaces.
 const commentText = (lines) => lines.filter((line) => /^\s*#/.test(line)).map((line) => line.replace(/^\s*#\s?/, "")).join(" ").replace(/\s+/g, " ");
 
-test("#182: PR Review Submitted's header names a person's review as the last blocker, never Copilot's", () => {
+// #217 (Q62 a, superseding #182's Claude-only premise): Copilot's review of the head stands in for Claude Review's, so
+// it can be the last thing a PR waits on too.
+test("#182, #217: PR Review Submitted's header names a person's review and Copilot's as the last blocker", () => {
   const lines = readFileSync(new URL("../../workflows/pr-review-submitted.yml", import.meta.url), "utf8").split("\n");
   const header = commentText(lines.slice(0, lines.findIndex((line) => line.startsWith('"on":'))));
 
-  assert.ok(!/copilot/i.test(header), header);
-  assert.match(header, /A person's review can be the last thing a PR waits on/);
+  assert.match(header, /A person's review, or Copilot code review's \(which stands in for Claude Review's on the head it reviewed, #217\), can be the last thing a PR waits on/);
 });
 
 test("#182: on auto_merge_enabled, a PR read as unarmed is read once more after a delay, and its auto-merge turned off", async () => {
