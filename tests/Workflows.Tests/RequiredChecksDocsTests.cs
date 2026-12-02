@@ -40,21 +40,46 @@ public partial class RequiredChecksDocsTests
 
 	// The comment block right above a ci.yml job that main-rules requires doesn't call it "not a required status check".
 	[Fact]
-	public void CiJobComments_OfARequiredJob_DontSayItIsntRequired()
+	public void CiJobComments_OfARequiredJob_DontSayItIsntRequired() =>
+			Assert.Empty(RequiredJobsCalledNotRequired(File.ReadAllLines(Repo.Path(".github", "workflows", "ci.yml"))));
+
+	// The scan finds a job's header comment when other lines sit between the job's key and its name: Test Suite's job (report) has an
+	// if: and a comment of its own there (Copilot on #233).
+	[Fact]
+	public void RequiredJobsCalledNotRequired_AJobWithLinesBeforeItsName_ReadsTheCommentAboveItsKey()
 	{
-		var lines = File.ReadAllLines(Repo.Path(".github", "workflows", "ci.yml"));
+		string[] lines =
+		[
+			"jobs:",
+			"  # Not a required status check.",
+			"  report:",
+			"    if: ${{ always() }}",
+			"    # A required status check on main's ruleset: keep this name stable.",
+			"    name: Test Suite",
+			"    runs-on: ubuntu-latest",
+		];
+
+		Assert.Equal(["Test Suite"], RequiredJobsCalledNotRequired(lines));
+	}
+
+	// The names of the required jobs in a workflow whose comment block, the run of "  #" lines right above the job's key, calls it "not a
+	// required (status) check". The key is the nearest two-space "  key:" line above the job's "    name:".
+	static List<string> RequiredJobsCalledNotRequired(string[] lines)
+	{
 		var wrong = new List<string>();
 		for (var i = 0; i < lines.Length; i++)
 		{
 			var name = Regex.Match(lines[i], @"^    name: ""?(?<name>[^""]+)""?$");
 			if (!name.Success || !RequiredChecks.Contains(name.Groups["name"].Value, StringComparer.Ordinal))
 				continue;
-			// lines[i - 1] is the job's key; its comment is the run of "  #" lines above that.
-			var comment = string.Join(" ", lines[..(i - 1)].Reverse().TakeWhile(line => line.StartsWith("  #", StringComparison.Ordinal)));
+			var key = i - 1;
+			while (key >= 0 && !Regex.IsMatch(lines[key], @"^  [A-Za-z0-9_-]+:\s*$"))
+				key--;
+			var comment = string.Join(" ", lines[..Math.Max(key, 0)].Reverse().TakeWhile(line => line.StartsWith("  #", StringComparison.Ordinal)));
 			if (Regex.IsMatch(comment, @"not a required (status )?check", RegexOptions.IgnoreCase))
 				wrong.Add(name.Groups["name"].Value);
 		}
 
-		Assert.Empty(wrong);
+		return wrong;
 	}
 }
