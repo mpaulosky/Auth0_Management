@@ -26,7 +26,8 @@ fi
 
 # The Review rounds record (#190, docs/PROCESS.md): an optional "## Review rounds" section of the description, whose
 # first block (up to a blank line) is "None yet." alone or the table | Round | Reviewer | Finding | Fix commit |
-# Re-review |, its delimiter row and a row per review or finding, none yet too. Prose may follow the block (Fixes #n, a
+# Re-review |, its delimiter row and a row per review or finding, none yet too. A section with no block, or only the
+# description's footer, is empty, as None yet. is. Prose may follow the block (Fixes #n, a
 # footer), but no table row may. The check is the record's shape: the header, 5 cells a row and each cell's form, never
 # what the prose in it says. Every PR's record is checked, one that gets no post too. A failure names the row and the
 # cell, never the text, which is untrusted where the log runs workflow commands. A heading in a fence isn't one; the
@@ -68,7 +69,11 @@ rounds_script='
   }
   # check(): the section held in L[1..count], its non-blank lines.
   function check(    i, n, row) {
-    if (count == 0) { bad(": the section is empty; write None yet. or the table"); return }
+    # An empty section is the record before any finding, as None yet. is: nothing before the next heading or the end,
+    # or only the footer (a line ending in Generated with [Claude Code](https://claude.com/claude-code)) that closes a
+    # description. A blank line follows the heading in both, so the footer is the section'"'"'s one block.
+    if (count == 0) return
+    if (count == 1 && L[1] ~ /^[^A-Za-z0-9|]*Generated with \[Claude Code\]\(https:\/\/claude\.com\/claude-code\)[ \t]*$/) return
     if (L[1] ~ /^[ \t]*None yet\.[ \t]*$/) {
       if (count > 1) bad(" line 2: None yet. stands alone in the section")
       return

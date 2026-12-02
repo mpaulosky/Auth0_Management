@@ -76,7 +76,7 @@ the description: the repository's squash setting (`COMMIT_MESSAGES`) makes it th
 
 Each PR's review history goes in a **Review rounds** section of its description, so it's in one place: what each
 review found and which commit fixed it. Before any review is recorded, the section says `None yet.`, holds the table
-with no rows, or is left out. After that it's a table with a row per finding, and a row for a review that found
+with no rows, is a bare heading with nothing under it, or is left out. After that it's a table with a row per finding, and a row for a review that found
 nothing:
 
 ```markdown
@@ -111,7 +111,9 @@ now may read `pending` (decision 57d45311).
 
 The required **PR description** check checks the section's shape on every PR that has one: a single `## Review rounds`
 heading, whose first block (up to a blank line) is `None yet.` alone or the table, with that header, its delimiter row
-and 5 cells a row, each in the form above. It checks the form of the Round, Fix commit and Re-review cells and that the
+and 5 cells a row, each in the form above. A heading with nothing under it before the next heading or the end, or with
+only the description's footer (`Generated with [Claude Code](https://claude.com/claude-code)`), is an empty section,
+the same as `None yet.`. It checks the form of the Round, Fix commit and Re-review cells and that the
 Reviewer and Finding aren't empty, never what the free text says. Prose may follow after a blank line, as `Fixes #n`
 and a footer do, but a table row may not. Its failures name the row and the cell.
 

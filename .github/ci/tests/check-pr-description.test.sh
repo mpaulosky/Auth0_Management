@@ -26,7 +26,7 @@
 #   - Review rounds (#190): the description's "## Review rounds" section is optional, and checked on every PR, an
 #     exempt one too. If present, it's the only one, and its first block (up to a blank line) is "None yet." alone or
 #     the table | Round | Reviewer | Finding | Fix commit | Re-review | with its delimiter row and any number of rows,
-#     none too. Prose may follow the block (Fixes #n, a footer), but a table row may not. A row has 5 cells: its Round
+#     none too. No block, or only the footer, is an empty section, as None yet. is. Prose may follow the block (Fixes #n, a footer), but a table row may not. A row has 5 cells: its Round
 #     is a number from 1, Final, or Claude Review with an optional (n); its Reviewer and Finding are free text, not
 #     empty; its Fix commit is a lowercase commit SHA (7 to 40 hex characters, in backticks or not) or body edit, either
 #     with an optional (name), or none; its Re-review is Approved at <SHA>, Rejected at <SHA> with optional text after
@@ -396,7 +396,22 @@ expect_pass "prose after a blank line under None yet., as Fixes and a footer are
 expect_pass "prose after a blank line under the table passes" \
   "$TITLE" "$(printf '%s\n\n%s\n%s\n%s\n\nFixes #12\n' "$RR" "$HEAD_ROW" "$DELIM" "$ROW1")" ""
 
-expect_fail "an empty Review rounds section fails" "$TITLE" "$(rounds)" "" "$SHAPE" "is empty" "None yet."
+# An empty section is the record before any finding, as None yet. is (#190): a bare heading, then blank lines and the next
+# heading or the end of the description, or the footer a PR's description ends with, as open PR #203's does.
+FOOTER="$(printf '\xf0\x9f\xa4\x96') Generated with [Claude Code](https://claude.com/claude-code)"
+expect_pass "an empty Review rounds section, then the next heading, passes" "$TITLE" "$(rounds)" ""
+expect_pass "an empty Review rounds section with several blank lines passes" \
+  "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n\n\n\n## Verification\n\nThe tests pass.\n' "$RR")" ""
+expect_pass "an empty Review rounds section at the end of the description passes" \
+  "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n' "$RR")" ""
+expect_pass "an empty Review rounds section, then the footer, as PR #203's description has it, passes" \
+  "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n## Size\n\n7 pieces.\n\n%s\n\n%s\n' "$RR" "$FOOTER")" ""
+expect_pass "an empty Review rounds section, then the footer, in CRLF lines passes" \
+  "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n\n%s\n' "$RR" "$FOOTER" | sed 's/$/\r/')" ""
+expect_fail "a Review rounds section whose only line is a footer-like prose line fails" \
+  "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n\nGenerated with Claude.\n' "$RR")" "" "$SHAPE" "line 1"
+expect_fail "a footer followed by a table row in the Review rounds section fails" \
+  "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n\n%s\n%s\n' "$RR" "$FOOTER" "$ROW1")" "" "$SHAPE"
 expect_fail "a Review rounds section with a prose line fails" "$TITLE" "$(rounds "Claude found nothing.")" "" "$SHAPE" "line 1"
 expect_fail "None yet. with a table fails" "$TITLE" "$(rounds "None yet." "$HEAD_ROW" "$DELIM" "$ROW1")" "" "$SHAPE"
 expect_fail "a table after a prose line fails" "$TITLE" "$(rounds "Rounds:" "$HEAD_ROW" "$DELIM" "$ROW1")" "" "$SHAPE"
@@ -430,7 +445,7 @@ expect_fail "an empty Reviewer fails" "$TITLE" "$(table "| 1 |  | A thing | 1a2b
 expect_fail "an empty Finding fails" "$TITLE" "$(table "| 1 | Claude |   | 1a2b3c4 | $OK |")" "" "$SHAPE" "Finding"
 for fix in "" 1a2b3c 1A2B3C4 1a2b3cz "${TICK}1a2b3c4" "0123456789abcdef0123456789abcdef012345678" "abc def" "None" \
   "Body edit" "body-edit" "body edit ()" "body edit (Simon" "1a2b3c4(Simon)" "1a2b3c4 (Simon) (Mal)" "none (Simon)" \
-  "(Simon)" "1a2b3c4 Simon"; do
+  "(Simon)" "1a2b3c4 Simon" edit "edit (Simon)" "body" "fix"; do
   expect_fail "a Fix commit of \"$fix\" fails" "$TITLE" "$(table "| 1 | Claude | A thing | $fix | $OK |")" "" \
     "$SHAPE" "row 1" "Fix commit"
 done
@@ -438,7 +453,7 @@ done
 # widened to them, and Approved at or Rejected at with no SHA or a bad one.
 for verdict in "" ok approved rejected Approved Rejected Pending N/A "n/a." na clean "approved." "approved at 1a2b3c4" \
   "Approved at" "Approved at 1a2b3c" "Approved at 1A2B3C4" "Approved at 1a2b3c4 (decision 1943d50d)" "Approved 1a2b3c4" \
-  "Rejected at" "Rejected at 1a2b3c4z" "Rejected at 1a2b3c" "Rejected at none" "Mal approved (1a2b3c4)"; do
+  "Rejected at" "Rejected at 1a2b3c4z" "Rejected at 1a2b3c" "Rejected at none" "Mal approved (1a2b3c4)" done "done at 1a2b3c4" resolved; do
   expect_fail "a Re-review of \"$verdict\" fails" "$TITLE" "$(table "| 1 | Claude | A thing | 1a2b3c4 | $verdict |")" "" \
     "$SHAPE" "row 1" "Re-review"
 done
