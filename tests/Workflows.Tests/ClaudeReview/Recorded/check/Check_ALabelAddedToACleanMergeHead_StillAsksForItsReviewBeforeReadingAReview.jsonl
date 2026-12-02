@@ -1,0 +1,1 @@
+{"test":"ClaudeReview.MergeCheckTests.Check_ALabelAddedToACleanMergeHead_StillAsksForItsReviewBeforeReadingAReview","run":1,"code":0,"stdout":"","stderr":"","files":{"RUNNER_TEMP/gh.log":"[\"api\",\"repos/octo/demo/pulls/7\",\"--jq\",\".head.sha\"]\n","RUNNER_TEMP/output":"skip=false\n"}}

@@ -21,6 +21,13 @@ public class StepRecordingsTests
 	public void StepName_TheWarnStep_IsRecordedByItsName() =>
 		Assert.Equal("warn", StepRecordings.StepName(Step("claude-review.yml", null, "Warn when Claude didn't review")));
 
+	// Part B of #7 ports the merge-from-main check and the resolved threads.
+	[Theory]
+	[InlineData("check", "Skip a stale head, or a clean merge of main into a reviewed commit")]
+	[InlineData("resolved", "Read the PR's resolved review threads")]
+	public void StepName_PartBsSteps_AreRecordedUnderTheirIds(string id, string name) =>
+		Assert.Equal(id, StepRecordings.StepName(Step("claude-review.yml", id, name)));
+
 	[Fact]
 	public void TestName_LeavesOutOnlyTheLeadingWorkflowsTestsNamespace() =>
 		Assert.Equal("ClaudeReview.WarnStepTests.Warn_X(a: \"Workflows.Tests.\")",
@@ -40,9 +47,7 @@ public class StepRecordingsTests
 
 	// The steps a later part of #7 ports are recorded in that part.
 	[Theory]
-	[InlineData("claude-review.yml", "check", null)]
 	[InlineData("claude-review.yml", "diff", null)]
-	[InlineData("claude-review.yml", "resolved", null)]
 	[InlineData("claude-review.yml", "answer", null)]
 	[InlineData("claude-review.yml", "post", null)]
 	[InlineData("pr-automerge.yml", "notes", null)]
@@ -59,6 +64,69 @@ public class StepRecordingsTests
 
 		Assert.Equal("notes<<EOF_<R1>\nREVIEW-NOTES-<R2>\nx\nREVIEW-NOTES-<R2>\nEOF_<R1>\n", text);
 	}
+
+	[Fact]
+	public void Normalizer_TheResolvedThreadsNonce_IsNumbered()
+	{
+		var normalizer = new StepRecordings.Normalizer("");
+
+		var text = Apply(normalizer, "threads<<EOF_00112233445566aa\nRESOLVED-THREADS-0123456789abcdef\nx\nRESOLVED-THREADS-0123456789abcdef\nEOF_00112233445566aa\n");
+
+		Assert.Equal("threads<<EOF_<R1>\nRESOLVED-THREADS-<R2>\nx\nRESOLVED-THREADS-<R2>\nEOF_<R1>\n", text);
+	}
+
+	[Fact]
+	public void WithoutFrames_KeepsATracebacksFirstAndLastLines_AndTheRest()
+	{
+		const string stderr = "before\nTraceback (most recent call last):\n  File \"<stdin>\", line 9, in <module>\n    x()\n"
+			+ "  File \"/usr/lib/python3.14/subprocess.py\", line 577, in run\nsubprocess.CalledProcessError: Command '['git']' returned non-zero exit status 128.\n";
+
+		Assert.Equal("before\nTraceback (most recent call last):\n  (frames left out)\nsubprocess.CalledProcessError: Command '['git']' returned non-zero exit status 128.\n",
+			StepRecordings.WithoutFrames(stderr));
+		Assert.Equal("no traceback\n  indented\n", StepRecordings.WithoutFrames("no traceback\n  indented\n"));
+	}
+
+	const string ATraceback = "Traceback (most recent call last):\n  (frames left out)\nsubprocess.CalledProcessError: Command '['git']' returned non-zero exit status 128.\n";
+
+	// Q31 a: stderr is exempt only where the Python's is a traceback and nothing else.
+	[Theory]
+	[InlineData(ATraceback, true)]
+	[InlineData("Traceback (most recent call last):\n  (frames left out)\nKeyboardInterrupt\n", true)]
+	[InlineData("", false)]
+	[InlineData("::warning::Couldn't read the threads.\n", false)]
+	[InlineData("a warning first\n" + ATraceback, false)]
+	[InlineData(ATraceback + "and a line after\n", false)]
+	[InlineData(ATraceback + ATraceback, false)]
+	[InlineData("Traceback (most recent call last):\n  File \"<stdin>\", line 9, in <module>\nValueError: x\n", false)]
+	public void IsTraceback_IsOnlyARecordedTracebackAndNothingElse(string stderr, bool traceback) =>
+		Assert.Equal(traceback, StepRecordings.IsTraceback(stderr));
+
+	[Fact]
+	public void ExemptStderr_ATracebackRun_ComparesAllButStderr()
+	{
+		var recorded = "{\"test\":\"t\",\"run\":1,\"code\":1,\"stdout\":\"\",\"stderr\":" + System.Text.Json.JsonSerializer.Serialize(ATraceback) + "}";
+
+		var (expected, line) = StepRecordings.ExemptStderr(recorded, "{\"test\":\"t\",\"run\":1,\"code\":1,\"stdout\":\"\",\"stderr\":\"CalledProcessError: x\\n\"}");
+
+		Assert.Equal("{\"test\":\"t\",\"run\":1,\"code\":1,\"stdout\":\"\"}", expected);
+		Assert.Equal(expected, line);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("::warning::Couldn't read the threads.\n")]
+	[InlineData("a warning first\n" + ATraceback)]
+	public void ExemptStderr_ARunWhoseRecordedStderrIsntATraceback_Fails(string stderr)
+	{
+		var recorded = "{\"test\":\"t\",\"run\":1,\"code\":1,\"stdout\":\"\",\"stderr\":" + System.Text.Json.JsonSerializer.Serialize(stderr) + "}";
+
+		Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => StepRecordings.ExemptStderr(recorded, recorded));
+	}
+
+	[Fact]
+	public void WithoutStderr_LeavesOutOnlyStderr() =>
+		Assert.Equal("{\"test\":\"t\",\"run\":1,\"code\":1,\"stdout\":\"é\\n\",\"files\":{\"a\":null}}",
+			StepRecordings.WithoutStderr("{\"test\":\"t\",\"run\":1,\"code\":1,\"stdout\":\"é\\n\",\"stderr\":\"Traceback\",\"files\":{\"a\":null}}"));
 
 	[Fact]
 	public void Normalizer_ATokenThatIsInTheInputs_IsKept()
