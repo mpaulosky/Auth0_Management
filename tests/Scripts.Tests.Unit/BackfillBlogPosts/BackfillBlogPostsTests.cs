@@ -5,8 +5,9 @@ using System.Text.Json.Nodes;
 namespace Baseline.Tests;
 
 // Tests of this repo's .github/scripts/BackfillBlogPosts.cs, one method each (named Method_Scenario_Expected), on throwaway folders: the
-// script's behaviour first, then tests that only the C# port needs. A test that replaces urlopen hands Run a stand-in UrlOpen, one
-// that replaces run or sleep hands Command or Run a stand-in, and the log writer Run takes holds what the script prints.
+// script's behaviour first, then tests that only the C# port needs. A test that gives a post an AI summary hands Run the summaries
+// ReadSummaries would read, one that replaces run or sleep hands Command or Run a stand-in, and the log writer Run takes holds what the
+// script prints.
 public sealed class BackfillBlogPostsTests : IDisposable
 {
 	const string Repo = "octo/demo";
@@ -109,9 +110,10 @@ public sealed class BackfillBlogPostsTests : IDisposable
 	static List<(BigInteger, string)> Select(string blogDir, bool regenerate = false, ISet<BigInteger>? only = null) =>
 			[.. BackfillBlogPosts.SelectReleases(new FakeGitHub().Releases(), blogDir, TextWriter.Null, regenerate, only).Select(pair => (pair.Pr, pair.Tag))];
 
-	static List<BigInteger> Run(string root, IReleaseGitHub gh, bool regenerate = false, string? apiKey = null, UrlOpen? urlopen = null, ISet<BigInteger>? waitFor = null,
-			Action<int>? sleep = null, TextWriter? log = null) =>
-			BackfillBlogPosts.Run(Repo, gh, root, regenerate, apiKey: apiKey, urlopen: urlopen, waitFor: waitFor, sleep: sleep ?? (_ => { }), log: log ?? TextWriter.Null);
+	static List<BigInteger> Run(string root, IReleaseGitHub gh, bool regenerate = false, IReadOnlyDictionary<long, string>? summaries = null,
+			ISet<BigInteger>? waitFor = null, Action<int>? sleep = null, TextWriter? log = null, string? promptsDir = null) =>
+			BackfillBlogPosts.Run(Repo, gh, root, regenerate, summaries: summaries, promptsDir: promptsDir, waitFor: waitFor, sleep: sleep ?? (_ => { }),
+				log: log ?? TextWriter.Null);
 
 	public static TheoryData<string?, long[]?> PrNumbers => new()
 	{
@@ -211,9 +213,7 @@ public sealed class BackfillBlogPostsTests : IDisposable
 		Directory.CreateDirectory(Path.GetDirectoryName(pin)!);
 		File.Copy(global::Repo.Path(ReleasePost.EmailPinFile), pin);
 
-		static byte[] Urlopen(SummaryRequest request, int timeout) => Encoding.UTF8.GetBytes("""{"content": [{"type": "text", "text": "A summary."}]}""");
-
-		Run(tmp, new FakeGitHub(), apiKey: "sk-test", urlopen: Urlopen);
+		Run(tmp, new FakeGitHub(), summaries: new Dictionary<long, string> { [1] = "A summary.", [2] = "A summary." });
 		Assert.DoesNotContain("## Summary", Py.SplitLines(Read(Path.Join(BlogDir(tmp), "2026-09-19-pr-2-bump-codeql-action.md"))));
 		Assert.Contains("## Summary", Py.SplitLines(Read(Path.Join(BlogDir(tmp), "2026-09-18-pr-1-chore-first.md"))));
 	}
@@ -292,9 +292,75 @@ public sealed class BackfillBlogPostsTests : IDisposable
 		Assert.Equal(Repo, calls.Repository);
 		Assert.True(calls.Regenerate);
 		Assert.Equal(Set(1, 3).Order(), calls.Only!.Order());
-		Assert.Equal("sk-test", calls.ApiKey);
+		Assert.Null(calls.SummariesDir);
+		Assert.Null(calls.SummaryPrs);
+		Assert.Null(calls.PromptsDir);
 		Assert.Equal(ReleasePost.DefaultModel, calls.Model);
 		Assert.Null(calls.WaitFor);
+	}
+
+	[Fact]
+	public void Command_SummariesOptions_PassesThemToRun()
+	{
+		var calls = CallMain(["--repo", Repo, "--summaries-dir", "/tmp/s", "--summary-prs", "4, 1"]);
+
+		Assert.Equal("/tmp/s", calls.SummariesDir);
+		Assert.Equal(Set(1, 4).Order(), calls.SummaryPrs!.Order());
+	}
+
+	// The docs job always names the list, empty when the prompts job wrote no prompt: then no summary is kept, whatever the folder holds.
+	[Fact]
+	public void Command_AnEmptySummaryPrs_IsAnEmptyListNotNoLimit()
+	{
+		var calls = CallMain(["--repo", Repo, "--summaries-dir", "/tmp/s", "--summary-prs", ""]);
+
+		Assert.NotNull(calls.SummaryPrs);
+		Assert.Empty(calls.SummaryPrs);
+	}
+
+	[Fact]
+	public void Command_PromptsDir_PassesItToRun()
+	{
+		var calls = CallMain(["--repo", Repo, "--prompts-dir", "/tmp/p", "--wait-for-prs", "4"]);
+
+		Assert.Equal("/tmp/p", calls.PromptsDir);
+		Assert.Equal(Set(4).Order(), calls.WaitFor!.Order());
+	}
+
+	[Fact]
+	public void Command_PromptsDirWithSummariesDir_IsAUsageError()
+	{
+		StringWriter stderr = new();
+		var ran = false;
+
+		var code = BackfillBlogPosts.Command(["--repo", Repo, "--prompts-dir", "/tmp/p", "--summaries-dir", "/tmp/s"], TextWriter.Null, stderr, _ => ran = true, _ => null);
+
+		Assert.Equal(2, code);
+		Assert.False(ran);
+		Assert.Contains("--prompts-dir and --summaries-dir", stderr.ToString());
+	}
+
+	// The prompts job's run: a prompt for each post the docs job will write, Dependabot's aside, and no post or table.
+	[Fact]
+	public void Run_PromptsDir_WritesAPromptPerMissingPost_AndNoDocs()
+	{
+		MakeRepo(tmp);
+		var before = ReadAll(tmp);
+		var prompts = Directory.CreateTempSubdirectory("backfill-prompts.").FullName;
+		try
+		{
+			var written = Run(tmp, new FakeGitHub(), promptsDir: prompts);
+
+			Assert.Equal(List(1, 4), written);
+			Assert.Equal(["1.txt", "4.txt"], Directory.EnumerateFileSystemEntries(prompts).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+			Assert.StartsWith("Write a 3-5 sentence narrative summary", Read(Path.Join(prompts, "1.txt")));
+			Assert.Contains("<title>chore: First</title>", Read(Path.Join(prompts, "1.txt")));
+			Assert.Equal(before, ReadAll(tmp));
+		}
+		finally
+		{
+			Directory.Delete(prompts, true);
+		}
 	}
 
 	// Lists v0.0.4 (PR 4) only from the given call on, like a just-published Release.
@@ -433,7 +499,10 @@ public sealed class BackfillBlogPostsTests : IDisposable
 		Assert.Equal(2, code);
 		Assert.Equal("", stdout.ToString());
 		Assert.Equal("usage: backfill_blog_posts.cs [-h] [--regenerate REGENERATE]\n                              [--pr-numbers PR_NUMBERS]\n"
-				+ $"                              [--wait-for-prs WAIT_FOR_PRS] [--repo REPO]\nbackfill_blog_posts.cs: error: {message}\n", stderr.ToString());
+				+ "                              [--wait-for-prs WAIT_FOR_PRS] [--repo REPO]\n"
+				+ "                              [--summaries-dir SUMMARIES_DIR]\n"
+				+ "                              [--summary-prs SUMMARY_PRS]\n"
+				+ $"                              [--prompts-dir PROMPTS_DIR]\nbackfill_blog_posts.cs: error: {message}\n", stderr.ToString());
 	}
 
 	[Fact]

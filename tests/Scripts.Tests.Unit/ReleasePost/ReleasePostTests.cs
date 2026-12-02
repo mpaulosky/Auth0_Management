@@ -6,7 +6,8 @@ namespace Baseline.Tests;
 // Tests of this repo's .github/scripts/ReleasePost.cs, one method each (named Method_Scenario_Expected), on throwaway folders.
 // This file holds the module's helpers; the tests are in the partial class's other files, grouped by the part of the post they cover,
 // except the two that time the scanning, which are in ReleasePostTimingTests.cs so they run alone (their shapes stay here). A test that
-// replaces urlopen hands RequestSummary a stand-in UrlOpen, and the log writer the methods take holds what they print.
+// gives the post an AI summary plants it as a summaries folder's 42.md, read by ReadSummaries as the docs job reads the summarize job's
+// artifact, and the log writer the methods take holds what they print.
 public sealed partial class ReleasePostTests : IDisposable
 {
 	const string Repo = "octo/demo";
@@ -100,10 +101,22 @@ public sealed partial class ReleasePostTests : IDisposable
 	}
 
 	// run(tmp_path, gh, ...): what it logged, as capsys read it.
-	static string Run(string root, FakeGitHub? gh = null, string? apiKey = null, string model = ReleasePost.DefaultModel, UrlOpen? urlopen = null)
+	// With a summary, it is planted as 42.md in a summaries folder of its own, outside root, and read back through ReadSummaries.
+	static string Run(string root, FakeGitHub? gh = null, string? summary = null, string model = ReleasePost.DefaultModel)
 	{
 		StringWriter log = new();
-		ReleasePost.Run(Repo, 42, "v0.0.3", gh ?? new FakeGitHub(), root, apiKey, model, urlopen, log);
+		var folder = Directory.CreateTempSubdirectory("release-post-summaries.").FullName;
+		try
+		{
+			if (summary is not null)
+				File.WriteAllText(Path.Join(folder, "42.md"), summary);
+			var summaries = summary is null ? null : ReleasePost.ReadSummaries(folder, null, log);
+			ReleasePost.Run(Repo, 42, "v0.0.3", gh ?? new FakeGitHub(), root, summaries, model, log);
+		}
+		finally
+		{
+			Directory.Delete(folder, true);
+		}
 		return log.ToString();
 	}
 

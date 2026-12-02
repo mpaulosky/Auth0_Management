@@ -26,8 +26,8 @@ name: Release
 permissions: {}
 
 env:
-  # Model for the AI Summary in release blog posts (used only when the
-  # ANTHROPIC_API_KEY secret is set).
+  # Model for the AI Summary in release blog posts: the summarize job runs
+  # Claude Code with it, and the docs job names it in each post.
   ANTHROPIC_MODEL: claude-sonnet-5-5
 
 # One group for every run that can release, so releases never overlap and
@@ -421,6 +421,266 @@ jobs:
           echo "Already released: ${ALREADY_RELEASED}"
           echo "Tag: ${TAG}"
 
+  # The AI summaries take three jobs (#52), so CLAUDE_CODE_OAUTH_TOKEN is only
+  # ever in a job that runs no checkout, no build and no third-party action.
+  # This one, in no environment and with read scopes, writes the prompt for
+  # each post the docs job will write: the Releases main has no post for,
+  # after the release job, the same list the docs job works out.
+  prompts:
+    name: Build the summary prompts
+    needs: [plan, release]
+    # As the docs job: also after a failed or skipped release job, not after a
+    # cancel.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # to check out main and list the Releases
+      pull-requests: read # to read each PR, its commits and its files
+    outputs:
+      prs: ${{ steps.prompts.outputs.prs }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Build the blog post script
+        run: dotnet build .github/scripts/backfill_blog_posts.cs
+
+      - name: Write the summary prompts
+        id: prompts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          QUEUE: ${{ needs.plan.outputs.prs }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/prompts"
+          dotnet run --no-build --file .github/scripts/backfill_blog_posts.cs -- --wait-for-prs "$(jq -r 'join(",")' <<< "${QUEUE:-[]}")" \
+            --prompts-dir "$RUNNER_TEMP/prompts"
+          # The PRs prompted, from the files' names (the script names them
+          # <n>.txt), for summarize's if: and the docs job's --summary-prs.
+          PRS=$(find "$RUNNER_TEMP/prompts" -maxdepth 1 -type f -name '*.txt' -printf '%f\n' \
+            | sed -n 's/^\([1-9][0-9]*\)\.txt$/\1/p' | sort -n | paste -sd , -)
+          echo "prs=${PRS}" >> "$GITHUB_OUTPUT"
+
+      # "Re-run failed jobs" re-runs this job in the same run, and the upload
+      # fails on a name the run already holds unless it overwrites.
+      - name: Upload the prompts
+        if: steps.prompts.outputs.prs != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-prompts
+          path: ${{ runner.temp }}/prompts
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # Claude Code writes each summary with CLAUDE_CODE_OAUTH_TOKEN, which the
+  # release environment holds. The job checks nothing out and builds nothing,
+  # and the artifact actions are its only actions, so no earlier step can
+  # plant a GITHUB_ENV or GITHUB_PATH entry that catches the token. The one
+  # step that names the token runs the pinned CLI with every tool, MCP server,
+  # setting and hook source off, from fresh folders under RUNNER_TEMP. A step
+  # with no secret then checks Claude's events, and fails the job on any sign
+  # of a tool: the posts still go out, without their summaries, and the red
+  # run is the alarm. backfill-blog-posts.yml has the same job, and a test
+  # keeps the two the same.
+  summarize:
+    name: Summarize the PRs
+    needs: prompts
+    # After a failed or skipped release job too, since it needs only prompts.
+    # Not after a cancel: a cancel means stop, not spend the token.
+    if: ${{ !cancelled() && needs.prompts.result == 'success' && needs.prompts.outputs.prs != '' }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions: {}
+    timeout-minutes: 30
+    outputs:
+      summaries: ${{ steps.check.outputs.summaries }}
+    steps:
+      # This run's artifact alone: no run-id, so no other run's. It keeps a
+      # day, and a re-run of this job after that finds none. Nothing brings
+      # it back, so every later step is skipped and the job keeps no summary:
+      # the posts go out without them, and the error annotation says why.
+      - name: Download the prompts
+        id: prompts
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-prompts
+          path: ${{ runner.temp }}/prompts
+
+      # The linux-x64 platform package holds the claude binary alone and has
+      # no install script; npm pack only downloads it. Its sha512 is the
+      # registry's dist.integrity for the version.
+      - name: Install Claude Code
+        if: steps.prompts.outcome == 'success'
+        env:
+          CLAUDE_CODE_VERSION: "2.1.334"
+          CLAUDE_CODE_INTEGRITY: sha512-yTE0god52MSUmvLiIasNaY2H3ZRaeP5Utdke0WhmmrZA4QrekCh8ZvzYCDRaYSBNFCwbsAOtz4i7cWrbQH5EHw==
+        run: |
+          cli="$RUNNER_TEMP/claude-cli"
+          mkdir -p "$cli"
+          cd "$cli"
+          npm pack --silent "@anthropic-ai/claude-code-linux-x64@${CLAUDE_CODE_VERSION}" > /dev/null
+          tarball="anthropic-ai-claude-code-linux-x64-${CLAUDE_CODE_VERSION}.tgz"
+          actual="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
+          if [ "$actual" != "$CLAUDE_CODE_INTEGRITY" ]; then
+            echo "::error::The Claude Code ${CLAUDE_CODE_VERSION} package doesn't match its pinned integrity."
+            exit 1
+          fi
+          tar -xzf "$tarball" package/claude
+          # Each flag the claude step relies on, in this version's help.
+          HOME="$(mktemp -d "$RUNNER_TEMP/claude-help-home.XXXXXX")" "$cli/package/claude" --help > help.txt
+          for flag in --tools --strict-mcp-config --setting-sources --disable-slash-commands --no-session-persistence --include-hook-events; do
+            if ! grep -qE -- "^ +${flag} " help.txt; then
+              echo "::error::Claude Code ${CLAUDE_CODE_VERSION} has no ${flag} option."
+              exit 1
+            fi
+          done
+
+      # The only step that names the token. HOME and the working folder are
+      # fresh and outside the checkout's folder, so no CLAUDE.md, .claude/,
+      # .mcp.json or user setting loads. claude's stdout (the events) and
+      # stderr go to files, never the log, where the runner reads workflow
+      # commands. A PR whose call fails, or times out, only goes without a
+      # summary.
+      # The calls run one after another, and a cancelled job uploads nothing,
+      # so the step has a budget of its own (#199): it starts a call only if
+      # the call's worst case (call, then kill) ends inside budget, which is
+      # timeout-minutes less 5 minutes for the other steps. A PR it doesn't
+      # reach gets an empty stream and status 124, as a timed-out call does,
+      # so check and the upload still run for the finished ones. A test ties
+      # the numbers: budget = timeout-minutes * 60 - 300 = 6 * (call + kill).
+      - name: Summarize each PR with Claude
+        id: claude
+        if: steps.prompts.outcome == 'success'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          unset CLAUDE_CONFIG_DIR
+          claude="$RUNNER_TEMP/claude-cli/package/claude"
+          events="$RUNNER_TEMP/events"
+          mkdir -p "$events"
+          work="$(mktemp -d "$RUNNER_TEMP/claude-cwd.XXXXXX")"
+          home="$(mktemp -d "$RUNNER_TEMP/claude-home.XXXXXX")"
+          cd "$work"
+          export HOME="$home"
+          budget=1500
+          call=240
+          kill=10
+          shopt -s nullglob
+          for prompt in "$RUNNER_TEMP"/prompts/*.txt; do
+            n="$(basename "$prompt" .txt)"
+            if ! [[ "$n" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::A prompt file isn't named <PR number>.txt."
+              exit 1
+            fi
+            if (( SECONDS + call + kill > budget )); then
+              : > "$events/$n.jsonl"
+              echo 124 > "$events/$n.status"
+              echo "PR #${n}: skipped, the step's ${budget} s budget is spent."
+              continue
+            fi
+            status=0
+            timeout --kill-after="$kill" "$call" "$claude" -p --model "$ANTHROPIC_MODEL" --tools "" --strict-mcp-config --setting-sources user \
+              --disable-slash-commands --no-session-persistence --include-hook-events --output-format stream-json --verbose \
+              < "$prompt" > "$events/$n.jsonl" 2> "$events/$n.stderr" || status=$?
+            echo "$status" > "$events/$n.status"
+            echo "PR #${n}: claude exited ${status}."
+          done
+
+      # No secret. Each stream is untrusted: the job fails, keeping no
+      # summary, on a stream jq can't read, on any tool, MCP server or hook
+      # event, a permission denial or more than one turn.
+      # An empty stream, an error result, an empty one or a failed call drops
+      # only that PR's summary. A good result's text goes from jq straight to
+      # <n>.md, and the log names only the PR and the summary's size.
+      - name: Check the events and keep the summaries
+        id: check
+        if: steps.prompts.outcome == 'success'
+        env:
+          CHECK: |
+            if length == 0 then "skip:no events"
+            elif any(.[]; type != "object") then "fail:an event that isn't an object"
+            elif ([.[] | select(.type == "system" and .subtype == "init")] | length) != 1 then "fail:not one init event"
+            elif any(.[]; .type == "system" and .subtype == "init" and (.tools != [] or .mcp_servers != [])) then "fail:a tool or MCP server loaded"
+            elif any(.[]; ((.type // "") | tostring | test("hook")) or ((.subtype // "") | tostring | test("hook"))) then "fail:a hook event"
+            elif any(.[]; .type == "assistant" and ((.message.content | type) != "array"
+              or any(.message.content[]; type != "object" or ((.type // "") | tostring | test("tool"))))) then "fail:a tool use"
+            else ([.[] | select(.type == "result")] | last) as $r
+              | if $r == null then "skip:no result"
+                elif ($r.permission_denials // []) != [] then "fail:a permission denial"
+                elif $r.num_turns != 1 then "fail:not one turn"
+                elif $r.is_error != false or $r.subtype != "success" then "skip:an error result"
+                elif ($r.result | type) != "string" or ($r.result | test("\\S") | not) then "skip:an empty result"
+                else "ok" end
+            end
+        run: |
+          events="$RUNNER_TEMP/events"
+          summaries="$RUNNER_TEMP/summaries"
+          mkdir -p "$summaries"
+          failed=0
+          count=0
+          shopt -s nullglob
+          for status_file in "$events"/*.status; do
+            n="$(basename "$status_file" .status)"
+            if ! [[ "$n" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::An events file isn't named <PR number>."
+              failed=1
+              continue
+            fi
+            status="$(cat "$status_file")"
+            [[ "$status" =~ ^[0-9]+$ ]] || status=1
+            verdict="$(jq -s -r "$CHECK" "$events/$n.jsonl" 2> /dev/null)" || verdict="fail:a stream jq can't read"
+            case "$verdict" in
+              ok)
+                if [ "$status" -ne 0 ]; then
+                  echo "::warning::PR #${n} gets no summary: claude exited ${status}."
+                  continue
+                fi
+                jq -s -j '[.[] | select(.type == "result")] | last | .result' "$events/$n.jsonl" > "$summaries/$n.md"
+                count=$((count + 1))
+                echo "PR #${n}: a summary of $(wc -c < "$summaries/$n.md") bytes."
+                ;;
+              skip:*)
+                echo "::warning::PR #${n} gets no summary: ${verdict#skip:} (claude exited ${status})."
+                ;;
+              fail:*)
+                echo "::error::PR #${n}: ${verdict#fail:}. Failing the job and keeping no summary."
+                failed=1
+                ;;
+              *)
+                echo "::error::PR #${n}: the check gave no verdict. Failing the job and keeping no summary."
+                failed=1
+                ;;
+            esac
+          done
+          if [ "$failed" -ne 0 ]; then
+            rm -rf "$summaries"
+            echo "summaries=0" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "summaries=${count}" >> "$GITHUB_OUTPUT"
+
+      # The job's last step, after every PR passed the check. It overwrites
+      # for a re-run, as "Upload the prompts" does.
+      - name: Upload the summaries
+        if: steps.prompts.outcome == 'success' && steps.check.outputs.summaries != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-summaries
+          path: ${{ runner.temp }}/summaries
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
   # One blog PR per run, not one per released PR. Each would start from main
   # and rewrite the same README and blog tables, so after the first merged the
   # rest would conflict. This job writes a post for every Release that main
@@ -429,10 +689,14 @@ jobs:
   # one branch, so there's never more than one blog PR open.
   docs:
     name: Blog posts and release tables
-    needs: [plan, release]
+    needs: [plan, release, prompts, summarize]
     # Also after a failed or skipped release job: the Releases that did go out
-    # still get their posts, and a manual run re-delivers a missing one.
-    if: always() && needs.plan.result == 'success'
+    # still get their posts, and a manual run re-delivers a missing one. And
+    # after a failed or skipped summarize job: the posts go out without their
+    # AI summaries. Not after a cancel, which means stop: a Release that went
+    # out before it gets its post from the next run, or from a dispatch of
+    # this workflow or backfill-blog-posts.yml.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     # For RELEASE_PR_PAT, as the release job.
     environment: release
@@ -460,20 +724,34 @@ jobs:
       - name: Build the blog post script
         run: dotnet build .github/scripts/backfill_blog_posts.cs
 
+      # This run's summaries, outside the checkout. Only when summarize kept
+      # some: it uploads nothing otherwise, and a download by name would fail.
+      # The artifact keeps a day but summarize's outputs outlive it, so a
+      # re-run of this job after that finds none. That costs the summaries,
+      # never the posts: the script reads a missing folder as no summaries.
+      - name: Download the summaries
+        if: needs.summarize.result == 'success' && needs.summarize.outputs.summaries != '0' && needs.summarize.outputs.summaries != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-summaries
+          path: ${{ runner.temp }}/summaries
+
       - name: Write missing blog posts and release tables
         id: docs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
-          # Optional: without it (or when the API fails) a post is written
-          # without the AI Summary section and the release carries on.
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           QUEUE: ${{ needs.plan.outputs.prs }}
+          SUMMARY_PRS: ${{ needs.prompts.outputs.prs }}
         run: |
           # The release list can lag a Release published seconds ago, so name
           # the PRs this run released: the script lists again until each has
-          # one, for up to half a minute.
-          dotnet run --no-build --file .github/scripts/backfill_blog_posts.cs -- --wait-for-prs "$(jq -r 'join(",")' <<< "${QUEUE:-[]}")"
+          # one, for up to half a minute. The summaries are untrusted data: the
+          # script keeps only <n>.md files for the PRs prompts listed, and a
+          # post without one goes out without its AI Summary section.
+          dotnet run --no-build --file .github/scripts/backfill_blog_posts.cs -- --wait-for-prs "$(jq -r 'join(",")' <<< "${QUEUE:-[]}")" \
+            --summaries-dir "$RUNNER_TEMP/summaries" --summary-prs "$SUMMARY_PRS"
 
           # git status (not git diff) so brand-new, still-untracked files count.
           if [ -z "$(git status --porcelain -- docs/blogs README.md docs/README.md docs/index.html)" ]; then

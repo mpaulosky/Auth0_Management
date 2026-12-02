@@ -62,12 +62,6 @@ sealed class ReleaseGitHub(string repository) : IReleaseGitHub
 	public List<JsonNode?> Releases() => List("releases?per_page=100", ".[] | select(.draft | not) | @json");
 }
 
-// The request request_summary() sends, and what a stand-in for urlopen() is given: the URL, the headers and the JSON body.
-sealed record SummaryRequest(string Url, IReadOnlyDictionary<string, string> Headers, byte[] Data);
-
-// urllib.request.urlopen(request, timeout): the response's body, or an exception.
-delegate byte[] UrlOpen(SummaryRequest request, int timeout);
-
 // A row of the releases tables: release_entries()'s dicts.
 sealed class ReleaseEntry
 {
@@ -115,8 +109,8 @@ readonly record struct InlineItem(int Start, int End, InlineKind Kind, string? C
 static class ReleasePost
 {
 	public const string DefaultModel = "claude-sonnet-5-5";
-	public const string AnthropicUrl = "https://api.anthropic.com/v1/messages";
-	public const int ApiTimeoutSeconds = 60;
+	// The most a summary file may hold, in bytes: a 3-5 sentence summary is well under 2 KiB.
+	public const int SummaryLimit = 16 * 1024;
 	public const int DiffLimit = 60_000;
 	public const int TableSize = 10;
 
@@ -441,72 +435,80 @@ static class ReleasePost
 				+ $"<diff>\n{(diff.Length > 0 ? diff : "(empty)")}\n</diff>\n";
 	}
 
-	// urlopen() itself: a POST through HttpClient, any status but a success an error, as urllib raises HTTPError.
-	public static byte[] Open(SummaryRequest request, int timeout)
+	// The prompt the summarize job hands Claude for a merged PR (#52), or null for a PR that gets no summary (Dependabot's).
+	public static string? PromptFor(IReleaseGitHub gh, long prNumber)
 	{
-		using HttpClient client = new() { Timeout = TimeSpan.FromSeconds(timeout) };
-		using HttpRequestMessage message = new(HttpMethod.Post, request.Url) { Content = new ByteArrayContent(request.Data) };
-		foreach (var (name, value) in request.Headers)
-		{
-			if (!message.Headers.TryAddWithoutValidation(name, value))
-				message.Content.Headers.TryAddWithoutValidation(name, value);
-		}
-		using var response = client.Send(message);
-		response.EnsureSuccessStatusCode();
-		using MemoryStream body = new();
-		response.Content.ReadAsStream().CopyTo(body);
-		return body.ToArray();
+		var pr = gh.Pull(prNumber);
+		return GetsSummary(pr) ? BuildPrompt(pr, gh.Commits(prNumber), BuildDiff(gh.Files(prNumber))) : null;
 	}
 
-	// Claude's summary, or null after logging a warning. Never throws.
-	public static string? RequestSummary(string apiKey, string model, string prompt, UrlOpen? urlopen = null, TextWriter? log = null)
+	static bool GetsSummary(JsonNode? pr) => !NoSummaryAuthors.Contains(Text(Get(Get(pr, "user"), "login")) ?? "");
+
+	// A summary file's name: the PR's number, with no sign or leading zero, and .md. Its length keeps the number a long.
+	static readonly Regex SummaryName = R(@"\A[1-9][0-9]{0,17}\.md\z");
+
+	// The summaries in summariesDir, the summarize job's artifact (#52), by PR number, each stripped and with universal newlines; null when
+	// no folder is given. The artifact is untrusted data: an entry is left out, with a warning that names no file, when it isn't a regular
+	// file (a symlink or a folder), its name isn't <PR number>.md, its PR isn't in prs (when prs is given), or it's over SummaryLimit bytes,
+	// isn't valid UTF-8 or is blank. A symlinked or missing folder gives no summaries. Nothing here is run, sourced or written anywhere but
+	// the post, after RedactSummary.
+	public static Dictionary<long, string>? ReadSummaries(string? summariesDir, ISet<BigInteger>? prs, TextWriter log)
 	{
-		log ??= Console.Out;
-		urlopen ??= Open;
-		JsonObject body = new()
+		if (summariesDir is null)
+			return null;
+		Dictionary<long, string> summaries = [];
+		DirectoryInfo folder = new(summariesDir);
+		if (folder.LinkTarget is not null)
 		{
-			["model"] = model,
-			["max_tokens"] = 1024,
-			["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = prompt }),
-		};
-		SummaryRequest request = new(AnthropicUrl, new Dictionary<string, string>
+			Log(log, "::warning::The summaries folder is a symlink; writing every post without an AI summary.");
+			return summaries;
+		}
+		if (!folder.Exists)
 		{
-			["x-api-key"] = apiKey,
-			["anthropic-version"] = "2023-06-01",
-			["content-type"] = "application/json",
-		}, Utf8.GetBytes(body.ToJsonString()));
-		string text;
-		try
+			Log(log, "::notice::There is no summaries folder; writing every post without an AI summary.");
+			return summaries;
+		}
+		foreach (var entry in folder.EnumerateFileSystemInfos().OrderBy(entry => entry.Name, StringComparer.Ordinal))
 		{
-			var payload = JsonNode.Parse(Utf8.GetString(urlopen(request, ApiTimeoutSeconds)));
-			if (payload is not JsonObject)
-				throw new InvalidOperationException($"the response is {payload?.GetValueKind().ToString() ?? "null"}, not an object");
-			// payload.get("content", []): a missing list is none, anything but a list fails, as iterating it would.
-			var content = ((JsonObject)payload).TryGetPropertyValue("content", out var listed)
-					? listed as JsonArray ?? throw new InvalidOperationException("content isn't a list")
-					: [];
-			StringBuilder joined = new();
-			foreach (var block in content)
+			if (!SummaryName.IsMatch(entry.Name))
 			{
-				if (block is not JsonObject item)
-					throw new InvalidOperationException("a content block isn't an object");
-				if (Text(Get(item, "type")) == "text")
-					joined.Append(item.TryGetPropertyValue("text", out var part) ? Text(part) ?? throw new InvalidOperationException("a text block's text isn't a string") : "");
+				Log(log, "::warning::Left out a summaries entry whose name isn't <PR number>.md.");
+				continue;
 			}
-			text = Py.Strip(joined.ToString());
+			var number = long.Parse(entry.Name[..^3], NumberStyles.None, CultureInfo.InvariantCulture);
+			if (entry.LinkTarget is not null || entry is not FileInfo file || (file.Attributes & (FileAttributes.Directory | FileAttributes.Device)) != 0)
+			{
+				Log(log, $"::warning::Left out PR #{number}'s summary: it isn't a regular file.");
+				continue;
+			}
+			if (prs is not null && !prs.Contains(number))
+			{
+				Log(log, $"::warning::Left out PR #{number}'s summary: the prompts job didn't list that PR.");
+				continue;
+			}
+			if (file.Length > SummaryLimit)
+			{
+				Log(log, $"::warning::Left out PR #{number}'s summary: it's over {SummaryLimit} bytes.");
+				continue;
+			}
+			string text;
+			try
+			{
+				text = Py.Strip(Universal(Utf8.GetString(File.ReadAllBytes(file.FullName))));
+			}
+			catch (DecoderFallbackException)
+			{
+				Log(log, $"::warning::Left out PR #{number}'s summary: it isn't valid UTF-8.");
+				continue;
+			}
+			if (text.Length == 0)
+			{
+				Log(log, $"::warning::Left out PR #{number}'s summary: it's blank.");
+				continue;
+			}
+			summaries[number] = text;
 		}
-		catch (Exception error)
-		{
-			// Any failure only drops the summary.
-			Log(log, $"::warning::AI summary request failed ({error.GetType().Name}: {error.Message}); writing the post without it.");
-			return null;
-		}
-		if (text.Length == 0)
-		{
-			Log(log, "::warning::AI summary response had no text; writing the post without it.");
-			return null;
-		}
-		return text;
+		return summaries;
 	}
 
 	// Email redaction (#57). check-blog-posts.sh runs config-pins' pin_email over every post before the blog branch is pushed, so one address its
@@ -2863,8 +2865,9 @@ static class ReleasePost
 	}
 
 	// Write the post for a merged PR and its blog index row; return (merged date, title line).
-	public static (string MergedDate, string TitleLine) WritePost(IReleaseGitHub gh, long prNumber, string tag, string root = ".", string? apiKey = null,
-			string model = DefaultModel, UrlOpen? urlopen = null, TextWriter? log = null)
+	// summaries are ReadSummaries' (null: none were given).
+	public static (string MergedDate, string TitleLine) WritePost(IReleaseGitHub gh, long prNumber, string tag, string root = ".",
+			IReadOnlyDictionary<long, string>? summaries = null, string model = DefaultModel, TextWriter? log = null)
 	{
 		log ??= Console.Out;
 		var pr = gh.Pull(prNumber);
@@ -2879,13 +2882,14 @@ static class ReleasePost
 			mergedDate = DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
 		string? summary = null;
-		var author = Text(Get(Get(pr, "user"), "login")) ?? "";
-		if (NoSummaryAuthors.Contains(author))
-			Log(log, $"::notice::PR #{prNumber} is by {author}; writing the post without an AI summary.");
-		else if (!string.IsNullOrEmpty(apiKey))
-			summary = RedactSummary(RequestSummary(apiKey, model, BuildPrompt(pr, commits, BuildDiff(files)), urlopen, log), root, log, RepoUrlOf(pr));
+		if (!GetsSummary(pr))
+			Log(log, $"::notice::PR #{prNumber} is by {Text(Get(Get(pr, "user"), "login"))}; writing the post without an AI summary.");
+		else if (summaries is null)
+			Log(log, "::notice::No AI summaries were given; writing the post without an AI summary.");
+		else if (summaries.TryGetValue(prNumber, out var given))
+			summary = RedactSummary(given, root, log, RepoUrlOf(pr));
 		else
-			Log(log, "::notice::ANTHROPIC_API_KEY is not set; writing the post without an AI summary.");
+			Log(log, $"::notice::PR #{prNumber} has no AI summary; writing the post without one.");
 
 		var blogDir = Path.Combine(root, "docs", "blogs");
 		Directory.CreateDirectory(blogDir);
@@ -2925,10 +2929,10 @@ static class ReleasePost
 		UpdateIndexHtml(Path.Combine(root, "docs", "index.html"), Join(Join(PathText(root), "docs"), "index.html"), entries, ReadBlogPosts(blogDir), repository, log);
 	}
 
-	public static void Run(string repository, long prNumber, string tag, IReleaseGitHub gh, string root = ".", string? apiKey = null, string model = DefaultModel,
-			UrlOpen? urlopen = null, TextWriter? log = null)
+	public static void Run(string repository, long prNumber, string tag, IReleaseGitHub gh, string root = ".", IReadOnlyDictionary<long, string>? summaries = null,
+			string model = DefaultModel, TextWriter? log = null)
 	{
-		var (mergedDate, titleLine) = WritePost(gh, prNumber, tag, root, apiKey, model, urlopen, log);
+		var (mergedDate, titleLine) = WritePost(gh, prNumber, tag, root, summaries, model, log);
 		// This runs before "Create tag and release", so the new release is passed in.
 		ReleaseEntry current = new() { Tag = tag, Date = mergedDate, Pr = prNumber.ToString(CultureInfo.InvariantCulture), Title = titleLine };
 		UpdateTables(repository, gh, root, current, log);
@@ -2943,7 +2947,8 @@ static class ReleasePost
 	// A variable stripped of its blanks, or null when it is unset or only blanks.
 	public static string? Setting(string name, Func<string, string?> getenv) => Py.Strip(getenv(name) ?? "") is { Length: > 0 } value ? value : null;
 
-	// release_post.cs's entry point: the command line, then Run with the gh CLI, the key and the model from the environment. Its log is stdout.
+	// release_post.cs's entry point: the command line, then Run with the gh CLI and the model from the environment, and no AI summary. Its
+	// log is stdout.
 	// gh and getenv stand in for the gh CLI and the environment in a test, and root for the current folder.
 	public static int Command(IEnumerable<string> args, TextWriter stdout, TextWriter stderr, Func<string, IReleaseGitHub>? gh = null,
 			Func<string, string?>? getenv = null, string root = ".")
@@ -2960,7 +2965,7 @@ static class ReleasePost
 			return parser.Error("--repo is required when REPOSITORY and GITHUB_REPOSITORY are unset", stderr);
 
 		Run(repository, (long)parser.IntValue("--pr", 0), Py.Strip(parser.Value("--tag", "")), (gh ?? (name => new ReleaseGitHub(name)))(repository), root,
-				apiKey: Setting("ANTHROPIC_API_KEY", getenv), model: Setting("ANTHROPIC_MODEL", getenv) ?? DefaultModel, log: stdout);
+				model: Setting("ANTHROPIC_MODEL", getenv) ?? DefaultModel, log: stdout);
 		return 0;
 	}
 }
