@@ -1,0 +1,1 @@
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_skips_an_extensionless_skill_file_that_isnt_a_shell_script[#!/usr/bin/env node\ngh pr view 1\n]

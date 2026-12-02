@@ -1,0 +1,5 @@
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_checks_shell_files_in_scope[scripts/x.sh]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_checks_shell_files_in_scope[scripts/x.bash]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_checks_shell_files_in_scope[.github/ci/prepare.sh]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_checks_shell_files_in_scope[scripts/tests/y.test.sh]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_checks_shell_files_in_scope[.claude/skills/mine/run.sh]

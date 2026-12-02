@@ -1,0 +1,1 @@
+repo	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_passes_a_symlink_to_a_file_inside_the_root

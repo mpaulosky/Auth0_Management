@@ -1,0 +1,2 @@
+export GH_REPO=${GITHUB_REPOSITORY:?set it}
+gh pr view 1

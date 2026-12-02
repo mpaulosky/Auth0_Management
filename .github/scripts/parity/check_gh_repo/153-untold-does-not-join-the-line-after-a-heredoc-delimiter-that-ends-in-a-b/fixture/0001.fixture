@@ -1,0 +1,4 @@
+cat <<'GH_REPO=o/r \'
+x
+GH_REPO=o/r \
+gh pr view 1

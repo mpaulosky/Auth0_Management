@@ -1,0 +1,3 @@
+command -v gh ||
+  exit 1
+gh pr view 1

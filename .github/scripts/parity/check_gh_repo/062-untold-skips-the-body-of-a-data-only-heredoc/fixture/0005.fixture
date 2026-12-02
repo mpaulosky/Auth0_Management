@@ -1,0 +1,5 @@
+cat > usage.txt <<END
+Run gh pr view 1 to see it.
+END
+export GH_REPO=o/r
+gh pr list

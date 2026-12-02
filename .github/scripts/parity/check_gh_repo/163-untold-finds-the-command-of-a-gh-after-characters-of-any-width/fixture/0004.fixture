@@ -1,0 +1,2 @@
+echo é€; sudo gh pr view 1
+export GH_REPO=o/r

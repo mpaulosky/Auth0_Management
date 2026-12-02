@@ -1,0 +1,5 @@
+scripts/tests/y.test.sh:1: gh pr view 1
+scripts/x.bash:1: gh pr view 1
+scripts/x.sh:1: gh pr view 1
+.github/ci/prepare.sh:1: gh pr view 1
+.claude/skills/mine/run.sh:1: gh pr view 1

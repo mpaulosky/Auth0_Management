@@ -1,0 +1,4 @@
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_doesnt_walk_node_modules_or_git[scripts/node_modules/p/x.sh]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_doesnt_walk_node_modules_or_git[.claude/skills/node_modules/p/SKILL.md]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_doesnt_walk_node_modules_or_git[.github/ci/node_modules/x.sh]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_doesnt_walk_node_modules_or_git[scripts/.git/x.sh]

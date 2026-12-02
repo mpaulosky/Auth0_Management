@@ -1,0 +1,4 @@
+export GH_REPO=o/r
+cat <<EOF
+Open PRs: $(gh pr list)
+EOF

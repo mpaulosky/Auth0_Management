@@ -1,0 +1,1 @@
+repo	Python 3.12 Path.suffix (CI's python3): a trailing dot is no suffix, and a name of leading dots keeps its last one

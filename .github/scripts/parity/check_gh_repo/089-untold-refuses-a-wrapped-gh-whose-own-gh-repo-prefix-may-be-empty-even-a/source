@@ -1,0 +1,2 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_wrapped_gh_whose_own_gh_repo_prefix_may_be_empty_even_after_an_export[sudo GH_REPO= gh pr view 1]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_wrapped_gh_whose_own_gh_repo_prefix_may_be_empty_even_after_an_export[sudo GH_REPO="$repo" gh pr view 1]

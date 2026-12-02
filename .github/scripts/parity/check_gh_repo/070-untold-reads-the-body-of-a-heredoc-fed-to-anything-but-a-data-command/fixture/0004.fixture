@@ -1,0 +1,4 @@
+cat > "$work/run.sh" <<'EOF'
+gh pr view 1
+EOF
+bash "$work/run.sh"

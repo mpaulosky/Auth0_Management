@@ -34,7 +34,7 @@ fail() {
 # can leave pnpm or corepack out whatever the machine has installed.
 SYSBIN="$TMP/sysbin"
 mkdir -p "$SYSBIN"
-for tool in bash env mkdir dirname cat chmod; do
+for tool in bash env mkdir dirname cat chmod mv rm; do
   ln -s "$(command -v "$tool")" "$SYSBIN/$tool"
 done
 
@@ -64,7 +64,24 @@ echo "corepack $* @ $PWD" >> "$LOG"
 cat "$STUB_DIR/pnpm" > "$3/pnpm"
 chmod +x "$3/pnpm"
 STUB
-  chmod +x "$REPO/stubs/pnpm" "$REPO/stubs/corepack"
+  # curl -o <file> <url>: logs its call and writes a stand-in shfmt that prints v3.14.1, or fails when FAIL_DOWNLOAD=1.
+  cat > "$REPO/stubs/curl" << 'STUB'
+#!/usr/bin/env bash
+echo "curl $* @ $PWD" >> "$LOG"
+[[ "${FAIL_DOWNLOAD:-}" != 1 ]] || exit 22
+while (($#)); do
+  if [[ "$1" == -o ]]; then printf '#!/usr/bin/env bash\necho v3.14.1\n' > "$2"; fi
+  shift
+done
+STUB
+  # sha256sum -c -: logs the line it was asked to check, and fails when FAIL_CHECKSUM=1.
+  cat > "$REPO/stubs/sha256sum" << 'STUB'
+#!/usr/bin/env bash
+IFS= read -r line
+echo "sha256sum $* < $line @ $PWD" >> "$LOG"
+[[ "${FAIL_CHECKSUM:-}" != 1 ]]
+STUB
+  chmod +x "$REPO/stubs/pnpm" "$REPO/stubs/corepack" "$REPO/stubs/curl" "$REPO/stubs/sha256sum"
   # expose-dnx.sh beside the script: logs its run, and fails when FAIL_EXPOSE=1.
   cat > "$REPO/.github/ci/expose-dnx.sh" << 'STUB'
 #!/usr/bin/env bash
@@ -82,6 +99,7 @@ run() {
   OUTPUT="$(cd "$REPO/src" && env -i HOME="$TMP" PATH="$path" LOG="$LOG" STUB_DIR="$REPO/stubs" \
     RUNNER_TEMP="${RUNNER_TEMP_CASE:-$REPO/runner-temp}" ${GITHUB_PATH_CASE:+GITHUB_PATH="$GITHUB_PATH_CASE"} \
     ${FAIL_INSTALL:+FAIL_INSTALL=1} ${NO_TAILWIND:+NO_TAILWIND=1} ${FAIL_EXPOSE:+FAIL_EXPOSE=1} \
+    ${FAIL_DOWNLOAD:+FAIL_DOWNLOAD=1} ${FAIL_CHECKSUM:+FAIL_CHECKSUM=1} \
     bash "$REPO/.github/ci/prepare.sh" "$@" 2>&1)"
   STATUS=$?
 }
@@ -177,6 +195,69 @@ new_repo
 # shellcheck disable=SC2016 # the $( is the point: a literal name, not an expansion
 run "$REPO/stubs:$SYSBIN" test 'x$(echo pwned > "$LOG")'
 if grep -q pwned "$LOG"; then fail "the test name is never evaluated" "$(cat "$LOG")"; else pass "the test name is never evaluated"; fi
+
+# The test jobs that run check_gh_repo.cs get the pinned shfmt release, checked against its SHA-256, in a folder of the runner's own
+# that later steps get through GITHUB_PATH.
+shfmt_url="https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_amd64"
+shfmt_sum="76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf  shfmt.download"
+for name in Scripts.Tests.Unit Scripts.Tests.Integration Workflows.Tests; do
+  new_repo
+  GITHUB_PATH_CASE="$REPO/github_path" run "$REPO/stubs:$SYSBIN" test "$name"
+  expect_status "test $name installs shfmt" 0
+  expect_log "test $name downloads the pinned shfmt release" \
+    "curl -fsSL --retry 3 --retry-all-errors -o $REPO/runner-temp/shfmt-bin/shfmt.download $shfmt_url @ $REPO"
+  expect_log "test $name checks the download against its pinned SHA-256" "sha256sum -c - < $shfmt_sum @ $REPO/runner-temp/shfmt-bin"
+  expect_output "test $name prints the installed shfmt's version" "v3.14.1"
+  if [[ -x "$REPO/runner-temp/shfmt-bin/shfmt" && "$(cat "$REPO/github_path" 2> /dev/null)" == "$REPO/runner-temp/shfmt-bin" ]]; then
+    pass "test $name puts shfmt on GITHUB_PATH for the later steps"
+  else
+    fail "test $name puts shfmt on GITHUB_PATH for the later steps" "$(cat "$REPO/github_path" 2>&1)"
+  fi
+  GITHUB_PATH_CASE=""
+done
+
+new_repo
+run "$REPO/stubs:$SYSBIN" test UI.Tests.Unit
+expect_status "a test job that doesn't run shfmt succeeds" 0
+if ! grep -q '^curl' "$LOG"; then pass "a test job that doesn't run shfmt downloads nothing"; else fail "a test job that doesn't run shfmt downloads nothing" "$(cat "$LOG")"; fi
+
+new_repo
+FAIL_CHECKSUM=1 run "$REPO/stubs:$SYSBIN" test Scripts.Tests.Unit
+FAIL_CHECKSUM=""
+expect_status "a shfmt download that fails its checksum fails the setup" 1
+expect_output "a failed checksum is named" "doesn't match its pinned SHA-256"
+if [[ -z "$(ls -A "$REPO/runner-temp/shfmt-bin")" ]]; then
+  pass "a shfmt download that fails its checksum isn't installed"
+else
+  fail "a shfmt download that fails its checksum isn't installed" "$(ls -l "$REPO/runner-temp/shfmt-bin")"
+fi
+
+new_repo
+FAIL_DOWNLOAD=1 run "$REPO/stubs:$SYSBIN" test Workflows.Tests
+FAIL_DOWNLOAD=""
+expect_status "a failed shfmt download fails the setup" 1
+expect_output "a failed shfmt download is named" "downloading shfmt v3.14.1 failed"
+
+# prepare.sh names the shfmt jobs by hand, so the list is pinned to the repo: each test project under tests/ (its test_name is its
+# folder's, as discover_tests.cs gives it) gets shfmt exactly when a C# file of its own names check_gh_repo, the checker that runs it.
+repo_root="$(cd "$(dirname "$SCRIPT")/../.." && pwd)"
+projects=0
+for project in "$repo_root"/tests/*/; do
+  project="${project%/}"
+  compgen -G "$project/*.csproj" > /dev/null || continue
+  name="${project##*/}"
+  projects=$((projects + 1))
+  if grep -rlq --include='*.cs' --exclude-dir=bin --exclude-dir=obj check_gh_repo "$project"; then want=yes; else want=no; fi
+  new_repo
+  run "$REPO/stubs:$SYSBIN" test "$name"
+  if grep -q '^curl' "$LOG"; then got=yes; else got=no; fi
+  if [[ "$got" == "$want" ]]; then
+    pass "test $name gets shfmt only if it runs check_gh_repo ($want)"
+  else
+    fail "test $name gets shfmt only if it runs check_gh_repo" "it runs check_gh_repo: $want; prepare.sh installs shfmt: $got"
+  fi
+done
+if ((projects > 0)); then pass "the repo's test projects were found"; else fail "the repo's test projects were found" "none under $repo_root/tests"; fi
 
 echo
 echo "prepare.sh: $PASSED passed, $FAILED failed"

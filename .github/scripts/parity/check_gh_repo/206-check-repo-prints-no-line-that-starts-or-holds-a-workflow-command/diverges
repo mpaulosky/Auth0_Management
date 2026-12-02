@@ -1,0 +1,8 @@
+This case's expected.stdout is written by hand, not recorded: here the C# port departs from check_gh_repo.py on purpose.
+python.stdout is what the Python (d294677, Python 3.12.13) printed, and record.sh leaves a case with this file alone.
+
+The Python printed a line as it was, so a file's name or line could start or hold a GitHub Actions workflow command:
+- a symlink in scope reports its target by its real path, which can be any repo file, such as ::error::spoofed.md, and the
+  runner reads a line that starts with :: (leading blanks aside) as a command;
+- the runner reads the older form, ##[name]data, anywhere in a line.
+The port prints such a line as ./<path>, and each ##[ as #\x23[. Only these lines differ from python.stdout.

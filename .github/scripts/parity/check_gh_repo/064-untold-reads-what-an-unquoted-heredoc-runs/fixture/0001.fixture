@@ -1,0 +1,4 @@
+body=$(cat <<EOF
+Open PRs: $(gh pr list --state open)
+EOF
+)

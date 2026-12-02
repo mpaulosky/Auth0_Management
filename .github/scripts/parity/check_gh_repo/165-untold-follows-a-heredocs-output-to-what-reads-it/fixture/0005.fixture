@@ -1,0 +1,4 @@
+local x=$(cat <<'EOF'
+gh pr view 1
+EOF
+)

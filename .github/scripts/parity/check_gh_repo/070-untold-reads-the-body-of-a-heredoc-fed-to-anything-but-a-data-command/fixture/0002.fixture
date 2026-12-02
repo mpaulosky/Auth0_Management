@@ -1,0 +1,3 @@
+node - <<'EOF'
+execSync("gh pr list")
+EOF

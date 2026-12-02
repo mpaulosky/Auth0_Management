@@ -1,0 +1,5 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_finds_the_command_of_a_gh_after_characters_of_any_width[echo \xe9; GH_REPO=o/r gh pr view 1\n-refused0]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_finds_the_command_of_a_gh_after_characters_of_any_width[echo \xe9; gh pr view 1\n-refused1]
+0003	.github/scripts/tests/test_check_gh_repo.py::test_untold_finds_the_command_of_a_gh_after_characters_of_any_width[echo \xc3\xa9\xe2\x82\xac; GH_REPO=o/r gh pr view 1\n-refused2]
+0004	.github/scripts/tests/test_check_gh_repo.py::test_untold_finds_the_command_of_a_gh_after_characters_of_any_width[echo \xc3\xa9\xe2\x82\xac; sudo gh pr view 1\nexport GH_REPO=o/r\n-refused3]
+0005	.github/scripts/tests/test_check_gh_repo.py::test_untold_finds_the_command_of_a_gh_after_characters_of_any_width[# \xc3\xa9\nexport GH_REPO=o/r\necho "\xe2\x82\xac" # gh pr view 1\ngh pr view 2\n-refused4]
