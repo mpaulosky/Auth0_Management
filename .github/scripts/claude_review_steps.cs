@@ -2184,7 +2184,7 @@ namespace Baseline.ReviewSteps
 		}
 
 		/// <summary>The python's error name for an exception a step's except names in a warning.</summary>
-		static string ErrorName(Exception error) => error switch
+		internal static string ErrorName(Exception error) => error switch
 		{
 			AggregateException { InnerExceptions.Count: 1 } aggregate => ErrorName(aggregate.InnerExceptions[0]),
 			_ when Py.ErrorName(error) is { } name => name,
@@ -2410,13 +2410,20 @@ namespace Baseline.ReviewSteps
 				return result;
 			}
 
+			/// <summary>tempfile.TMP_MAX: the names tempfile tries in a folder (20 since Python 3.14.3; the runner has 3.14.4).</summary>
+			const int TmpMax = 20;
+
 			/// <summary>
 			/// A new empty file, mode 0600, open for writing, as NamedTemporaryFile makes it: named tmp, eight of tempfile's characters and
-			/// suffix, in the folder tempfile.gettempdir() picks. That is the first of TMPDIR, TEMP and TMP (each when set), /tmp, /var/tmp,
-			/// /usr/tmp and the current folder where a probe file can be made: one that is taken is tried again under another name, and any
-			/// other failure moves on to the next folder. None found is FileNotFoundError.
+			/// suffix, in the folder tempfile.gettempdir() picks (TempDir).
 			/// </summary>
-			internal FileStream TempFile(string suffix)
+			internal FileStream TempFile(string suffix) => CreateIn(TempDir(TempDirCandidates(env), RandomName), suffix, RandomName);
+
+			/// <summary>
+			/// tempfile._candidate_tempdir_list(): TMPDIR, TEMP and TMP (each when set and not empty), /tmp, /var/tmp, /usr/tmp, then the
+			/// current folder, or "." when there is none.
+			/// </summary>
+			internal static string[] TempDirCandidates(Func<string, string?> env)
 			{
 				string current;
 				try
@@ -2427,45 +2434,77 @@ namespace Baseline.ReviewSteps
 				{
 					current = ".";
 				}
-				string[] candidates = [.. ((string?[])[env("TMPDIR"), env("TEMP"), env("TMP")]).Where(dir => !string.IsNullOrEmpty(dir)).Select(dir => dir!),
+				return [.. ((string?[])[env("TMPDIR"), env("TEMP"), env("TMP")]).Where(dir => !string.IsNullOrEmpty(dir)).Select(dir => dir!),
 					"/tmp", "/var/tmp", "/usr/tmp", current];
-				foreach (var candidate in candidates.Select(Path.GetFullPath))
+			}
+
+			/// <summary>
+			/// tempfile._get_default_tempdir(candidates): the first candidate, made absolute (all but "."), where a probe file named by namer
+			/// can be made, written and removed. A name that is taken is tried again under the next, up to TmpMax; any other failure, at the
+			/// open, the write, the close or the removal, moves on to the next folder. None found is FileNotFoundError. create opens a
+			/// probe (Create, but for a test's).
+			/// </summary>
+			internal static string TempDir(IReadOnlyList<string> candidates, Func<string> namer, Func<string, FileStream>? create = null)
+			{
+				create ??= Create;
+				foreach (var candidate in candidates)
 				{
-					for (var attempt = 0; attempt < 100; attempt++)
+					var folder = candidate == "." ? candidate : Path.GetFullPath(candidate);
+					for (var attempt = 0; attempt < TmpMax; attempt++)
 					{
-						var probe = Fs.Join(candidate, RandomName());
+						var probe = Fs.Join(folder, namer());
+						FileStream file;
 						try
 						{
-							using (var file = Create(probe))
-								file.Write("blat"u8);
-							File.Delete(probe);
-							return CreateIn(candidate, suffix);
+							file = create(probe);
 						}
 						catch (Exception error) when (Fs.IsOsError(error))
 						{
-							if (!Taken(probe, error))
-								break;
+							if (Taken(probe, error))
+								continue;
+							break;
+						}
+						try
+						{
+							try
+							{
+								using (file)
+									file.Write("blat"u8);
+							}
+							finally
+							{
+								File.Delete(probe);
+							}
+							return folder;
+						}
+						catch (Exception error) when (Fs.IsOsError(error))
+						{
+							break;
 						}
 					}
 				}
-				throw new FileNotFoundException($"No usable temporary directory found in [{string.Join(", ", candidates)}]");
+				throw new FileNotFoundException($"No usable temporary directory found in [{string.Join(", ", candidates.Select(Py.Repr))}]");
 			}
 
-			/// <summary>The temp file itself, in folder: a name that is taken is tried again under another, up to tempfile's TMP_MAX.</summary>
-			static FileStream CreateIn(string folder, string suffix)
+			/// <summary>
+			/// tempfile._mkstemp_inner: the temp file itself, in folder, named by namer: a name that is taken is tried again under the next,
+			/// up to TmpMax, then FileExistsError.
+			/// </summary>
+			internal static FileStream CreateIn(string folder, string suffix, Func<string> namer)
 			{
-				for (var attempt = 0; ; attempt++)
+				for (var attempt = 0; attempt < TmpMax; attempt++)
 				{
-					var name = Fs.Join(folder, "tmp" + RandomName() + suffix);
+					var name = Fs.Join(Path.GetFullPath(folder), "tmp" + namer() + suffix);
 					try
 					{
 						return Create(name);
 					}
-					catch (Exception error) when (Fs.IsOsError(error) && Taken(name, error) && attempt < 10_000)
+					catch (Exception error) when (Fs.IsOsError(error) && Taken(name, error))
 					{
 						// Taken: try another name, as tempfile does.
 					}
 				}
+				throw new PyError("FileExistsError", "No usable temporary file name found");
 			}
 
 			/// <summary>Whether the open that failed with error failed because name is already there (FileExistsError).</summary>

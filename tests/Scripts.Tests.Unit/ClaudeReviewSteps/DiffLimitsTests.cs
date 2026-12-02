@@ -90,6 +90,23 @@ public class DiffLimitsTests
 		Assert.Equal(Enumerable.Range(1, DiffLimits.Names.Length), DiffLimits.Names.Select(name => limits[name]));
 	}
 
+	// Each named limit the step reads is its own name's value: a property that read another name, or added to its value, fails here.
+	[Fact]
+	public void EachProperty_IsItsOwnNamesValue()
+	{
+		var spec = string.Join(',', DiffLimits.Names.Select((name, i) => $"{name}={((i + 1) * 100).ToString(CultureInfo.InvariantCulture)}"));
+		var limits = DiffLimits.Parse(spec)!;
+		int Of(string name) => limits[name];
+
+		Assert.Equal(
+			[Of("MAX_PIECE_BYTES"), Of("MAX_PIECE_LINES"), Of("MAX_READ_PIECES"), Of("MAX_READ_BYTES"), Of("MAX_BATCHES"),
+				Of("MAX_CONTEXT_PIECES"), Of("MAX_CONTEXT_BYTES"), Of("MAX_TOTAL_BYTES"), Of("MAX_CHANGED_FILE_BYTES"),
+				Of("MAX_CONTEXT_USERS"), Of("USERS_TIMEOUT"), Of("MAX_PIECE_BYTES"), Of("MAX_PIECE_BYTES") / 4],
+			[limits.PieceBytes, limits.PieceLines, limits.ReadPieces, limits.ReadBytes, limits.Batches,
+				limits.ContextPieces, limits.ContextBytes, limits.TotalBytes, limits.ChangedFileBytes,
+				limits.ContextUsers, limits.UsersTimeout, limits.RelatedFileBytes, limits.LongLine]);
+	}
+
 	[Fact]
 	public void Parse_TheLargestInt_IsALimit() =>
 		Assert.Equal(int.MaxValue, DiffLimits.Parse("MAX_TOTAL_BYTES=2147483647")?["MAX_TOTAL_BYTES"]);
