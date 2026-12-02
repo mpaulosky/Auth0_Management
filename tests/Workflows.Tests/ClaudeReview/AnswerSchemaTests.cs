@@ -14,7 +14,7 @@ namespace Workflows.Tests.ClaudeReview;
 // What claude-review.yml asks Claude for and how it reads the answer: its header, the --json-schema the Review steps give, the prompt,
 // and the answer check's credential patterns, run on their own through python3 -I - with the step's own definitions.
 //
-// The schema cases validate with JsonSchema.Net, pinned in Directory.Packages.props, under Draft 2020-12, as the pytest suite's
+// The schema cases validate with JsonSchema.Net, pinned in Directory.Packages.props, under Draft 2020-12, as the Python suite's
 // jsonschema.Draft202012Validator did.
 //
 // Ported from .github/scripts/tests/test_claude_review_workflow.py (#4); docs/migration/pytest-map-claude-review.tsv maps each case.

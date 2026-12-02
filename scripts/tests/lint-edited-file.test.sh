@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Tests for scripts/lint-edited-file.sh, the Claude Code PostToolUse hook that lints the Markdown, YAML, shell or Python file a tool just wrote.
+# Tests for scripts/lint-edited-file.sh, the Claude Code PostToolUse hook that lints the Markdown, YAML or shell file a tool just wrote.
 # Wiring it in (.claude/settings.json) is each repo's own.
 #
 # The linters are stubs on PATH, so the suite needs none of them: each stub fails when the file it is given holds the word BAD
 # (CRASH: exit 3), and logs its arguments and working directory, which is how the cases tell which linter ran, on which path,
 # with which config. The shfmt stub answers --version with $SHFMT_STUB_VERSION (v3.14.1 when unset), and a stub named in
-# $STUB_PASS passes whatever the file holds; $SHFMT_STUB_VERSION_EXIT is the exit status of shfmt --version (0 when unset). The ruff
-# stub answers --version the same way, from $STUB_RUFF_VERSION (ruff 0.17.6) and $STUB_RUFF_VERSION_EXIT. Last blocks run the real markdownlint-cli2 when it is installed, and the real shellcheck
-# and shfmt together, when shellcheck, shfmt v3.14 or a later v3 and the repo's .editorconfig are all there, and the real ruff when
-# it is a 0.17 release; a machine or CI job may have none, so there those blocks are skipped. A self-test runs the suite once more with a TMPDIR that does not exist (LINT_TEST_NESTED=1 keeps
-# that run from starting another).
+# $STUB_PASS passes whatever the file holds; $SHFMT_STUB_VERSION_EXIT is the exit status of shfmt --version (0 when unset). Last
+# blocks run the real markdownlint-cli2 when it is installed, and the real shellcheck and shfmt together, when shellcheck, shfmt
+# v3.14 or a later v3 and the repo's .editorconfig are all there; a machine or CI job may have none, so there those blocks are
+# skipped. A self-test runs the suite once more with a TMPDIR that does not exist (LINT_TEST_NESTED=1 keeps that run from
+# starting another).
 # Usage: scripts/tests/lint-edited-file.test.sh
 set -uo pipefail
 
@@ -20,8 +20,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/lint-edited-file.sh"
 BASH_BIN="$(command -v bash)"
 
-command -v python3 > /dev/null 2>&1 || {
-  echo "lint-edited-file.test.sh needs python3" >&2
+# node is what the hook itself needs, so the suite's JSON and fixtures use it too.
+command -v node > /dev/null 2>&1 || {
+  echo "lint-edited-file.test.sh needs node" >&2
   exit 1
 }
 
@@ -70,8 +71,7 @@ STUBS="$WORK/stubs"
 mkdir -p "$STUBS"
 # make_stub <dir> <name>: a linter that logs "<name> <cwd> <args>"; exit 4 when its last argument is not a file, 3 when the file
 # holds CRASH, 1 when it holds BAD (BIG<n>: after printing n characters), else 0. Named in $STUB_PASS, it logs and passes.
-# shfmt --version prints $SHFMT_STUB_VERSION and logs nothing, and ruff --version $STUB_RUFF_VERSION. A stub run with SHELLCHECK_OPTS set
-# logs it on a line of its own, as it does each RUFF_ variable it was given, and one
+# shfmt --version prints $SHFMT_STUB_VERSION and logs nothing. A stub run with SHELLCHECK_OPTS set logs it on a line of its own, and one
 # given --rcfile (as its own argument or --rcfile=<file>) logs "RCFILE <its arguments>": the hook gives it none, and a test checks that.
 # A shellcheck stub logs "ARGV" and each argument in < >, so a test can tell one argument from two; shellcheck --help prints a usage that
 # lists --extended-analysis under a Usage: line (one without it when SHELLCHECK_STUB_OLD is set, nothing when SHELLCHECK_STUB_HELP_QUIET is), exits
@@ -83,10 +83,6 @@ name="$(basename "$0")"
 if [[ "$name" == shfmt && "${1:-}" == --version ]]; then
   echo "${SHFMT_STUB_VERSION-v3.14.1}"
   exit "${SHFMT_STUB_VERSION_EXIT:-0}"
-fi
-if [[ "$name" == ruff && "${1:-}" == --version ]]; then
-  echo "${STUB_RUFF_VERSION-ruff 0.17.6}"
-  exit "${STUB_RUFF_VERSION_EXIT:-0}"
 fi
 if [[ "$name" == shellcheck && "${1:-}" == --help ]]; then
   if [[ -z "${SHELLCHECK_STUB_HELP_QUIET:-}" ]]; then
@@ -101,7 +97,6 @@ if [[ "$name" == shellcheck ]]; then
   { printf 'ARGV'; printf ' <%s>' "$@"; echo; } >> "$STUB_LOG"
 fi
 [[ -z "${SHELLCHECK_OPTS+x}" ]] || echo "SHELLCHECK_OPTS=$SHELLCHECK_OPTS" >> "$STUB_LOG"
-for var in $(compgen -v RUFF_); do echo "ENV $var" >> "$STUB_LOG"; done
 for arg in "$@"; do
   if [[ "$arg" == --rcfile || "$arg" == --rcfile=* ]]; then echo "RCFILE $*" >> "$STUB_LOG"; fi
 done
@@ -119,7 +114,7 @@ exit 0
 EOF
   chmod +x "$1/$2"
 }
-for tool in markdownlint-cli2 yamllint actionlint zizmor shellcheck shfmt ruff; do make_stub "$STUBS" "$tool"; done
+for tool in markdownlint-cli2 yamllint actionlint zizmor shellcheck shfmt; do make_stub "$STUBS" "$tool"; done
 # The stub's --rcfile detector itself, in both forms, so a test that finds no RCFILE line in the log can fail. STDOUT and STDERR are
 # set first: check prints them on a failure, and no run_hook has set them yet.
 STDOUT="" STDERR=""
@@ -137,7 +132,7 @@ check "the shellcheck stub logs RCFILE for --rcfile, in both forms" ${p[@]+"${p[
 link_tools() {
   mkdir -p "$1"
   local tool src
-  for tool in bash git python3 tr basename dirname env cat grep head mkdir; do
+  for tool in bash git node tr basename dirname env cat grep head mkdir; do
     src="$(command -v "$tool")" && ln -s "$src" "$1/$tool"
   done
 }
@@ -171,14 +166,28 @@ run_hook() {
   OUTPUT="$STDOUT$STDERR"
 }
 
-# edit_json <file>: what Claude Code sends after an Edit or Write.
+# edit_json <file>: what Claude Code sends after an Edit or Write. The path goes in on stdin, as bytes (node would read an argument
+# as UTF-8 and make a byte that isn't U+FFFD): each byte that isn't part of a UTF-8 character becomes the lone surrogate
+# U+DC80..U+DCFF, which JSON.stringify writes as an escape and the hook writes back as that byte. Found by trying each length of
+# sequence with a strict decoder, not by the hook's own decoder, so a fault in that one isn't copied here.
 edit_json() {
-  python3 -I -c 'import json,sys; print(json.dumps({"tool_name": "Write", "tool_input": {"file_path": sys.argv[1]}}))' "$1"
+  printf '%s' "$1" | node -e '"use strict";
+const b = require("node:fs").readFileSync(0), strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+let path = "";
+for (let i = 0; i < b.length; ) {
+  let n = 1;
+  for (; n <= 4 && i + n <= b.length; n++) {
+    try { if ([...strict.decode(b.subarray(i, i + n))].length === 1) break; } catch (e) { /* not one character yet */ }
+  }
+  if (n <= 4 && i + n <= b.length) { path += strict.decode(b.subarray(i, i + n)); i += n; } else { path += String.fromCharCode(0xdc00 + b[i]); i++; }
+}
+process.stdout.write(JSON.stringify({ tool_name: "Write", tool_input: { file_path: path } }) + "\n");'
 }
 
 # system_message <stdout>: the systemMessage of a JSON object, or nothing.
 system_message() {
-  python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])["systemMessage"])' "$1" 2> /dev/null || true
+  node -e 'const m = JSON.parse(process.argv[1]).systemMessage; if (typeof m === "string") process.stdout.write(m + "\n");' -- "$1" 2> /dev/null \
+    || true
 }
 
 ran() { grep -c "^$1 " "$LOG" || true; }
@@ -380,10 +389,10 @@ p=()
 ! log_has "multiplexer " || p+=("run by its target's name")
 check "a linter that is a shim symlink outside the project runs under its own name" ${p[@]+"${p[@]}"}
 rm -r "$WORK/shim" "$WORK/multi"
-# A linter's helpers, and the hook's own python3, git and tr, come from the cleaned PATH too: an agent's copy in the repo, ahead on
+# A linter's helpers, and the hook's own node, git and tr, come from the cleaned PATH too: an agent's copy in the repo, ahead on
 # PATH as an absolute, relative, empty or '.' entry, never runs. The empty and '.' entries name the working directory, so those
 # copies sit in it.
-for helper in python3 bash node env git tr; do
+for helper in bash node env git tr; do
   attacker_stub "$repo/bin/$helper"
   attacker_stub "$repo/$helper"
 done
@@ -399,18 +408,18 @@ RUN_CWD="$repo" run_hook "$(edit_json "$repo/docs/bad.md")" "bin:.:$repo/bin"
 p=()
 [[ $STATUS -eq 1 ]] || p+=("exit $STATUS, want 1")
 ! log_has "attacker " || p+=("a copy in the working directory ran: $(grep attacker "$LOG")")
-[[ "$STDERR" == *"python3 found only inside the project or on a relative PATH entry, which this hook runs nothing from"* ]] || p+=("stderr: $STDERR")
-check "a PATH that cleans to nothing runs nothing, and says python3 was found only where the hook runs nothing from" ${p[@]+"${p[@]}"}
-for helper in python3 bash node env git tr; do rm "$repo/$helper"; done
+[[ "$STDERR" == *"node found only inside the project or on a relative PATH entry, which this hook runs nothing from"* ]] || p+=("stderr: $STDERR")
+check "a PATH that cleans to nothing runs nothing, and says node was found only where the hook runs nothing from" ${p[@]+"${p[@]}"}
+for helper in bash node env git tr; do rm "$repo/$helper"; done
 # A project that is a folder inside its checkout: the first pass drops the whole checkout, found from git's files with no command,
-# so the hook's python3, git and tr can't come from the checkout's bin either.
+# so the hook's node, git and tr can't come from the checkout's bin either.
 mkdir -p "$repo/sub"
 printf '# T\n\nBAD\n' > "$repo/sub/bad.md"
 run_hook "$(edit_json "$repo/sub/bad.md")" "$repo/bin:$STUBS:$TOOLS" "$repo/sub"
 p=()
 [[ $STATUS -eq 2 && "$(ran markdownlint-cli2)" == 1 ]] || p+=("exit $STATUS, ran $(ran markdownlint-cli2): $STDERR")
 ! log_has "attacker " || p+=("the checkout's copy ran: $(grep attacker "$LOG")")
-check "with the project a subfolder of its checkout, the checkout's python3, git and tr never run" ${p[@]+"${p[@]}"}
+check "with the project a subfolder of its checkout, the checkout's node, git and tr never run" ${p[@]+"${p[@]}"}
 rm -r "$repo/sub"
 rm -r "${repo:?}/bin"
 # A PATH folder named with a byte that isn't valid UTF-8 is a folder like any other, in a UTF-8 locale too.
@@ -1135,7 +1144,7 @@ rm -r "$esc_dir"
 # format character (a bidi override, isolate and mark, a zero-width space and joiner, a BOM), a line and paragraph separator, and a
 # byte that isn't UTF-8, in a C locale too. A tab, a space, ~, a no-break space and a letter outside ASCII stay as they are.
 # shellcheck disable=SC2016 # expanded by the inner bash
-em() { LC_ALL="${2:-C.UTF-8}" GIT_FILE_SCRIPT="$SCRIPT" bash -c 'eval "$(sed -n "/^emit_message() {/,/^}/p" "$GIT_FILE_SCRIPT")"; emit_message "$1"' _ "$1"; }
+em() { LC_ALL="${2:-C.UTF-8}" GIT_FILE_SCRIPT="$SCRIPT" bash -c 'eval "$(sed -n "/^node_run() {/,/^}/p; /^emit_message() {/,/^}/p" "$GIT_FILE_SCRIPT")"; emit_message "$1"' _ "$1"; }
 p=()
 for case in $'\x08|?' $'\t|\t' $'\n|?' $'\x1f|?' ' | ' '~|~' $'\x7f|?' $'\xc2\x80|?' $'\xc2\x9f|?' $'\xc2\xa0|\xc2\xa0' \
   $'\xc3\xa9|\xc3\xa9' $'\xe2\x80\xae|?' $'\xe2\x81\xa6|?' $'\xe2\x80\x8f|?' $'\xe2\x80\x8b|?' $'\xe2\x80\x8d|?' \
@@ -1147,8 +1156,41 @@ done
 out="$(em $'a\xffb' C)"
 [[ "$(system_message "$out")" == "a?b" ]] || p+=("in a C locale, a byte that isn't UTF-8 gave $out")
 check "emit_message shows each character that isn't plain text as ?, and keeps a tab and the rest" ${p[@]+"${p[@]}"}
-# In a single-byte locale python3 would read \xff as the letter ÿ: -X utf8 reads the arguments as UTF-8 there too. Tried where one is
-# installed.
+# Pinned across the switch from Python to node (#8). What is hidden is the whole of each category, not a list: more format characters
+# (a soft hyphen, the Arabic letter and number marks, the Mongolian vowel separator, a word joiner, an interlinear annotation mark, a
+# language tag, a musical beam control, outside the BMP too), while a full-width space, a private-use character and the last code point
+# (a noncharacter) stay. A byte sequence that isn't UTF-8 is one ? per byte, as Python's surrogateescape gives: an overlong form, a
+# surrogate, a code point over U+10FFFF, a lead byte that can't start one, a lone continuation byte, a sequence cut short (before a
+# plain character and before another sequence, which is still read).
+p=()
+for case in $'\xc2\xad|?' $'\xd8\x80|?' $'\xd8\x9c|?' $'\xe1\xa0\x8e|?' $'\xe2\x81\xa0|?' $'\xef\xbf\xb9|?' $'\xf3\xa0\x80\x81|?' \
+  $'\xf0\x9d\x85\xb3|?' $'\xe3\x80\x80|\xe3\x80\x80' $'\xee\x80\x80|\xee\x80\x80' $'\xf4\x8f\xbf\xbf|\xf4\x8f\xbf\xbf' \
+  $'\xc0\x80|??' $'\xc1\xbf|??' $'\xe0\x80\x80|???' $'\xe0\x9f\xbf|???' $'\xf0\x8f\xbf\xbf|????' $'\xed\xb0\x80|???' \
+  $'\xed\xbf\xbf|???' $'\xf4\x90\x80\x80|????' $'\xf5\x80\x80\x80|????' $'\xfe|?' $'\x80|?' $'\xbf\x80|??' $'\xe2\x82x|??x' \
+  $'\xf0\x9f\x98x|???x' $'\xe2\x82\xe2\x82\xac|??\xe2\x82\xac' $'\xf0\x9f\x98\xf0\x9f\x98\x80|???\xf0\x9f\x98\x80'; do
+  for loc in C.UTF-8 C; do
+    out="$(em "[${case%%|*}]" "$loc")"
+    [[ "$(system_message "$out")" == "[${case#*|}]" ]] || p+=("[$loc] $(printf '%q' "${case%%|*}") gave $out, want [$(printf '%q' "${case#*|}")]")
+  done
+done
+check "emit_message hides every format character and shows each byte of a sequence that isn't UTF-8 as one ?" ${p[@]+"${p[@]}"}
+# The JSON itself, byte for byte: a space after the colon, a quote, a backslash and a tab escaped as JSON escapes them, and every
+# character outside printable ASCII as \u and four lower-case hex digits (a surrogate pair outside the BMP), so the note reaches Claude
+# Code as plain ASCII.
+p=()
+out="$(em $'a"\\\tb\xc3\xa9\xf0\x9f\x98\x80\xef\xbf\xbd\xee\x80\x80\xf4\x8f\xbf\xbf~ \xe3\x80\x80')"
+# shellcheck disable=SC2059 # the format is the JSON, with a \u escape's four hex digits as its arguments
+want="$(printf '{"systemMessage": "a\\"\\\\\\tb\\u%s\\u%s\\u%s\\u%s\\u%s\\u%s\\u%s~ \\u%s"}' 00e9 d83d de00 fffd e000 dbff dfff 3000)"
+[[ "$out" == "$want" ]] || p+=("got  $out" "want $want")
+# The sentinel x keeps the newline that ends the JSON, which $(...) would drop.
+out="$(
+  em ''
+  printf x
+)"
+[[ "$out" == '{"systemMessage": ""}'$'\n'x ]] || p+=("empty: got $(printf '%q' "$out")")
+check "emit_message writes its JSON byte for byte: ASCII only, escapes as Python's json.dumps writes them" ${p[@]+"${p[@]}"}
+# In a single-byte locale a byte that isn't UTF-8 is a letter (\xff is ÿ in ISO-8859-1): emit_message reads its bytes as UTF-8 whatever
+# the locale. Tried where one is installed.
 latin1="$(locale -a 2> /dev/null | grep -iE '\.(iso88591|iso-8859-1)$' | head -n 1 || true)"
 if [[ -n "$latin1" ]]; then
   p=()
@@ -1158,7 +1200,7 @@ if [[ -n "$latin1" ]]; then
 else
   echo "skip - no ISO-8859-1 locale is installed, so emit_message isn't tried in a single-byte locale"
 fi
-# Every systemMessage goes through emit_message: outside comments, the key appears in the hook only in emit_message's own python.
+# Every systemMessage goes through emit_message: outside comments, the key appears in the hook only in emit_message's own JavaScript.
 p=()
 sm_all="$(grep -v '^[[:space:]]*#' "$SCRIPT" | grep -c 'systemMessage')"
 sm_em="$(sed -n '/^emit_message() {/,/^}/p' "$SCRIPT" | grep -v '^[[:space:]]*#' | grep -c 'systemMessage')"
@@ -1184,7 +1226,8 @@ done
 for case in "65536|ok" "65537|refused"; do
   n="${case%|*}"
   # Comment lines of 100 characters, then a last line making it n characters in all.
-  python3 -I -c 'import sys; n = int(sys.argv[1]); sys.stdout.write(("#" * 99 + "\n") * (n // 100) + "#" * (n % 100))' "$n" > "$repo/scripts/.shellcheckrc"
+  node -e 'const n = +process.argv[1]; process.stdout.write(("#".repeat(99) + "\n").repeat(Math.floor(n / 100)) + "#".repeat(n % 100))' -- "$n" \
+    > "$repo/scripts/.shellcheckrc"
   run_hook "$(edit_json "$repo/scripts/ok.sh")"
   p=()
   [[ "$(wc -c < "$repo/scripts/.shellcheckrc" | tr -d ' ')" == "$n" ]] || p+=("the fixture is not $n characters")
@@ -1196,7 +1239,7 @@ for case in "65536|ok" "65537|refused"; do
   check "a config of $n characters is ${case#*|}" ${p[@]+"${p[@]}"}
 done
 # A config of 65536 bytes and a newline is 65537 bytes: refused, not read as the 65536 before the newline.
-python3 -I -c 'import sys; sys.stdout.write(("#" * 99 + "\n") * 655 + "#" * 36 + "\n")' > "$repo/scripts/.shellcheckrc"
+node -e 'process.stdout.write(("#".repeat(99) + "\n").repeat(655) + "#".repeat(36) + "\n")' > "$repo/scripts/.shellcheckrc"
 run_hook "$(edit_json "$repo/scripts/ok.sh")"
 p=()
 [[ "$(wc -c < "$repo/scripts/.shellcheckrc" | tr -d ' ')" == 65537 ]] || p+=("the fixture is not 65537 bytes")
@@ -1206,7 +1249,7 @@ check "a config whose 65537th byte is a newline is refused" ${p[@]+"${p[@]}"}
 # short one would be vetted without them.
 for size in long short; do
   if [[ "$size" == long ]]; then
-    python3 -I -c 'import sys; sys.stdout.buffer.write(b"#" * 65000 + b"\0" * 10 + b"\n" + b"disable=SC1000\n" * 100)' > "$repo/scripts/.shellcheckrc"
+    node -e 'process.stdout.write("#".repeat(65000) + "\0".repeat(10) + "\n" + "disable=SC1000\n".repeat(100))' > "$repo/scripts/.shellcheckrc"
   else
     printf 'disable=SC1000\n\000\n' > "$repo/scripts/.shellcheckrc"
   fi
@@ -1217,7 +1260,7 @@ for size in long short; do
   check "a $size config holding a NUL byte is refused" ${p[@]+"${p[@]}"}
 done
 # A config of 20 MB is refused at once: the hook reads its first 65537 bytes, not all of it.
-python3 -I -c 'import sys; sys.stdout.write(("#" * 99 + "\n") * 200000)' > "$repo/scripts/.shellcheckrc"
+node -e 'process.stdout.write(("#".repeat(99) + "\n").repeat(200000))' > "$repo/scripts/.shellcheckrc"
 start=$SECONDS
 run_hook "$(edit_json "$repo/scripts/ok.sh")"
 p=()
@@ -1311,7 +1354,17 @@ p=()
 [[ $STATUS -eq 0 ]] || p+=("exit $STATUS, want 0")
 log_empty || p+=("a .rb file was linted: $(cat "$LOG")")
 [[ -z "$OUTPUT" ]] || p+=("output: $OUTPUT")
-check "a file that is not Markdown, YAML, shell or Python is left alone" ${p[@]+"${p[@]}"}
+check "a file that is not Markdown, YAML or shell is left alone" ${p[@]+"${p[@]}"}
+# A *.py too, in either case: no linter takes Python since #6 removed the Python test tooling, and config-pins fails on a tracked .py.
+mkdir -p "$repo/py"
+for name in bad.py UPPER.PY; do
+  printf 'BAD\n' > "$repo/py/$name"
+  run_hook "$(edit_json "$repo/py/$name")"
+  p=()
+  [[ $STATUS -eq 0 && -z "$OUTPUT" ]] || p+=("exit $STATUS, output: $OUTPUT")
+  log_empty || p+=("a linter ran: $(cat "$LOG")")
+  check "$name is left alone: no linter runs, and nothing is said" ${p[@]+"${p[@]}"}
+done
 
 run_hook "$(edit_json "$repo/docs/missing.md")"
 p=()
@@ -1729,7 +1782,8 @@ rm "$vet/.git/info/attributes"
 # A checkout that converts line endings holds a committed LF config as CRLF: it is committed as it is. CRLF in a config that
 # differs from HEAD's otherwise is not.
 cp "$vet/.markdownlint-cli2.jsonc" "$WORK/vet-config-lf"
-python3 -I -c 'import sys; d = open(sys.argv[1], "rb").read(); open(sys.argv[1], "wb").write(d.replace(b"\n", b"\r\n"))' "$vet/.markdownlint-cli2.jsonc"
+node -e 'const fs = require("node:fs"), f = process.argv[1]; fs.writeFileSync(f, fs.readFileSync(f, "latin1").replace(/\n/g, "\r\n"), "latin1")' \
+  -- "$vet/.markdownlint-cli2.jsonc"
 vetted_case "a committed config checked out with CRLF line endings: linted" ""
 printf '{ "config": { "default": false } }\r\n' > "$vet/.markdownlint-cli2.jsonc"
 vetted_case "a changed config with CRLF line endings: not linted" .markdownlint-cli2.jsonc
@@ -1810,6 +1864,39 @@ else
   echo "skip - no C.UTF-8 or en_US.UTF-8 locale here, so the invalid-UTF-8-byte case isn't tried in a UTF-8 locale"
 fi
 drop_vet docs/.markdownlint-cli2.jsonc
+# How a package.json is parsed (#8 pins these across the switch from Python to node): a byte-order mark or a byte that isn't valid
+# UTF-8 makes it a file that doesn't parse, read whole as text, so its backslash refuses it; a null key is no key, so the file isn't a
+# config even uncommitted; a false key is a key, so an uncommitted one is refused.
+for case in $'BOM|\xef\xbb\xbf{ "markdownlint-cli2": { "config": {} }, "x": "a\\\\b" }|holds a backslash' \
+  $'byte that is not UTF-8|{ "markdownlint-cli2": { "config": {} }, "x": "\xff \\\\u0041" }|holds a backslash'; do
+  label="${case%%|*}" rest="${case#*|}"
+  printf '%s\n' "${rest%|*}" > "$vet/package.json"
+  commit_vet package.json
+  vetted_case "a committed package.json whose key is harmless, with a $label: read whole, not linted" package.json "${rest##*|}"
+done
+printf '{ "markdownlint-cli2": null, "x": "\\u0041" }\n' > "$vet/package.json"
+vetted_case "an uncommitted package.json whose markdownlint-cli2 key is null: no config, linted" ""
+printf '{ "markdownlint-cli2": false }\n' > "$vet/package.json"
+vetted_case "an uncommitted package.json whose markdownlint-cli2 key is false: a config, not linted" package.json
+printf '[{ "markdownlint-cli2": { "customRules": ["./x.js"] } }]\n' > "$vet/package.json"
+vetted_case "an uncommitted package.json that is an array: no config, linted" ""
+# The key is read as Python's json.dumps writes it, every character outside ASCII as a \u escape: U+00FE before "xtends" is written
+# as the escape for 00fe, whose last letter and "xtends" spell "extends", so this harmless key is refused too, as it was under Python.
+printf '{ "markdownlint-cli2": { "config": { "MD044": { "names": ["\xc3\xbextends"] } } } }\n' > "$vet/package.json"
+commit_vet package.json
+vetted_case "a package.json key whose text, written ASCII-only, spells extends: not linted" package.json "$loads"
+printf '{ "name": "x" }\n' > "$vet/package.json"
+commit_vet package.json
+# Only each CRLF is made LF, left to right: a committed config ending in CR LF, checked out with CR CR LF, is committed as it is; one
+# whose CRs all went, or that a second pass made LF alone, would not be.
+printf '{ "config": {} }\r\n' > "$vet/docs/.markdownlint.json"
+commit_vet docs/.markdownlint.json
+printf '{ "config": {} }\r\r\n' > "$vet/docs/.markdownlint.json"
+vetted_case "a committed config ending CR LF, checked out as CR CR LF: linted" ""
+printf '{ "config": {} }\n' > "$vet/docs/.markdownlint.json"
+vetted_case "a committed config ending CR LF, now ending LF alone: not linted" docs/.markdownlint.json
+git -C "$vet" checkout --quiet -- docs/.markdownlint.json
+drop_vet docs/.markdownlint.json
 # A tab in a folder on the path is part of the config's name, not a separator.
 mkdir -p "$vet/docs/deep"
 tabdir="$vet/docs/t"$'\t'"x"
@@ -1849,9 +1936,9 @@ p=()
 [[ $STATUS -eq 0 && "$(ran markdownlint-cli2)" == 1 ]] || p+=("exit $STATUS, ran $(ran markdownlint-cli2)")
 check "the worktree's file is linted by a markdownlint-cli2 outside the project" ${p[@]+"${p[@]}"}
 # An entry inside a linked worktree is dropped before anything runs (the first pass reads the worktrees from git's files), so
-# neither the hook's python3, git and tr nor a linter's bash comes from there.
+# neither the hook's node, git and tr nor a linter's bash comes from there.
 mkdir -p "$WORK/vet-wt/bin"
-for helper in bash python3 git tr; do
+for helper in bash node git tr; do
   # shellcheck disable=SC2016 # the stub's own code, written as it is
   printf '#!/bin/sh\necho "attacker %s" >> "$STUB_LOG"\nexit 0\n' "$helper" > "$WORK/vet-wt/bin/$helper"
   chmod +x "$WORK/vet-wt/bin/$helper"
@@ -1860,7 +1947,7 @@ run_hook "$(edit_json "$WORK/vet-wt/docs/deep/ok.md")" "$WORK/vet-wt/bin:$STUBS:
 p=()
 [[ $STATUS -eq 0 && "$(ran markdownlint-cli2)" == 1 ]] || p+=("exit $STATUS, ran $(ran markdownlint-cli2)")
 ! log_has "attacker " || p+=("a helper in the worktree ran: $(grep attacker "$LOG")")
-check "a PATH entry inside a linked worktree is dropped before anything runs: its python3, git, tr and bash never run" ${p[@]+"${p[@]}"}
+check "a PATH entry inside a linked worktree is dropped before anything runs: its node, git, tr and bash never run" ${p[@]+"${p[@]}"}
 mv "$WORK/vet-wt/bin" "$vet/bin"
 # A worktree as the project, its .git file naming its gitdir relative to itself (git worktree add --relative-paths writes
 # that): the first pass resolves it against the worktree, finds the main checkout, and drops the main checkout's bin.
@@ -1873,7 +1960,7 @@ p=()
 RUN_CWD=/ run_hook "$(edit_json "$WORK/vet-wt/docs/deep/ok.md")" "$vet/bin:$STUBS:$TOOLS" "$WORK/vet-wt"
 [[ $STATUS -eq 0 && "$(ran markdownlint-cli2)" == 1 ]] || p+=("exit $STATUS, ran $(ran markdownlint-cli2)")
 ! log_has "attacker " || p+=("a helper in the main checkout ran: $(grep attacker "$LOG")")
-check "a worktree project whose .git names a relative gitdir: the main checkout's python3, git and tr never run" ${p[@]+"${p[@]}"}
+check "a worktree project whose .git names a relative gitdir: the main checkout's node, git and tr never run" ${p[@]+"${p[@]}"}
 printf '%s\n' "$wt_git" > "$WORK/vet-wt/.git"
 # git_file_case <label> <project> <edited file> <bin>: with git's files as the caller just wrote them, which git must still read (or
 # the case proves nothing), the hook run from / with <bin> first on PATH lints the file and runs none of <bin>'s helpers.
@@ -1995,11 +2082,11 @@ rm -r "${vet:?}/bin"
 mkdir -p "$WORK/broken/sub" "$WORK/broken/bin"
 printf 'gitdir: %s/no-such-gitdir\n' "$WORK" > "$WORK/broken/.git"
 printf '# T\n' > "$WORK/broken/sub/ok.md"
-for helper in bash python3 git tr; do attacker_stub "$WORK/broken/bin/$helper"; done
+for helper in bash node git tr; do attacker_stub "$WORK/broken/bin/$helper"; done
 run_hook "$(edit_json "$WORK/broken/sub/ok.md")" "$WORK/broken/bin:$STUBS:$TOOLS" "$WORK/broken/sub"
 p=()
 ! log_has "attacker " || p+=("a helper in the checkout ran: $(grep attacker "$LOG")")
-check "a project in a checkout whose gitdir is missing: the checkout's python3, git and tr never run" ${p[@]+"${p[@]}"}
+check "a project in a checkout whose gitdir is missing: the checkout's node, git and tr never run" ${p[@]+"${p[@]}"}
 rm -r "$WORK/broken"
 rm -r "$vet/node_modules"
 git -C "$vet" worktree remove --force "$WORK/vet-wt"
@@ -2060,6 +2147,37 @@ for json in 'not json' ''; do
   [[ "$STDERR" == *"could not read the edited file path"* && -z "$STDOUT" ]] || p+=("no message on stderr")
   check "input '$json' exits 1 with a message on stderr, not 0" ${p[@]+"${p[@]}"}
 done
+# #8 pins these across the switch from Python to node: JSON is UTF-8 with no byte-order mark, so input that starts with one, or holds
+# a byte that isn't UTF-8, is not JSON, in every locale. (Python read such a byte as that byte in the path where the locale was C,
+# POSIX or C.UTF-8, and so only in a locale such as en_US.UTF-8 was it not JSON; node reads its input the same way in each.)
+utf8_locales="$(locale -a 2> /dev/null | grep -ixE '(en_US|C)\.utf-?8' || true)"
+printf '# T\n\nBAD\n' > "$repo/docs/raw-"$'\xff'".md"
+# shellcheck disable=SC2086 # one locale name per word
+for loc in C $utf8_locales; do
+  RUN_ENV=("LC_ALL=$loc")
+  for json in $'\xef\xbb\xbf{"tool_input": {"file_path": "'"$repo"$'/docs/bad.md"}}' \
+    '{"tool_input": {"file_path": "'"$repo"$'/docs/raw-\xff.md"}}'; do
+    run_hook "$json"
+    p=()
+    [[ $STATUS -eq 1 && "$STDERR" == *"could not read the edited file path"* && -z "$STDOUT" ]] || p+=("exit $STATUS, want 1")
+    log_empty || p+=("a linter ran: $(cat "$LOG")")
+    check "[$loc] input $(printf '%q' "${json:0:4}")... that isn't UTF-8 JSON exits 1 with a message on stderr" ${p[@]+"${p[@]}"}
+  done
+done
+[[ -n "$utf8_locales" ]] || echo "skip - no C.UTF-8 or en_US.UTF-8 locale here, so input that isn't UTF-8 JSON is tried in C only"
+RUN_ENV=(RUN_ENV_UNUSED=1)
+rm "$repo/docs/raw-"*
+# A surrogate pair is one character outside the BMP, its four-byte UTF-8 form, never a raw byte: the pair D800 DC80 is U+10080, not
+# U+D800 and the byte 0x80.
+printf '# T\n\nBAD\n' > "$repo/docs/pair-"$'\xf0\x90\x82\x80'".md"
+printf '# T\n\nBAD\n' > "$repo/docs/pair-"$'\xf0\x9f\x98\x80'".md"
+for esc in "$(printf '\\u%s\\u%s' d800 dc80)" "$(printf '\\u%s\\u%s' d83d de00)"; do
+  run_hook '{"tool_input": {"file_path": "'"$repo"'/docs/pair-'"$esc"'.md"}}'
+  p=()
+  [[ $STATUS -eq 2 && "$(ran markdownlint-cli2)" == 1 ]] || p+=("exit $STATUS, want 2: the file the pair names was not linted")
+  check "a path with the surrogate pair $esc names its four-byte character, which is linted" ${p[@]+"${p[@]}"}
+done
+rm "$repo/docs/pair-"*
 
 # A lone surrogate is valid JSON but no UTF-8: the path is still read (exit 0 when it names no file), not the hook's failure.
 for json in '{"tool_input": {"file_path": "a\ud800.md"}}' '{"tool_input": {"file_path": "a\udc00.md"}}'; do
@@ -2076,24 +2194,23 @@ done
 # space-separated list of hex code points, for a run of lone surrogates): U+DC80..U+DCFF the raw byte, any other surrogate its three-byte
 # form. Exits 3 where the file system refuses the name (macOS: EILSEQ), and fails with its error on anything else.
 lone_name() {
-  python3 -I -c '
-import errno, sys
-b = b"".join(bytes([ord(c) - 0xDC00]) if 0xDC80 <= ord(c) <= 0xDCFF else c.encode("utf-8", "surrogatepass")
-             for c in (chr(int(h, 16)) for h in sys.argv[3].split()))
-try:
-    f = open(sys.argv[1].encode() + b"/docs/" + sys.argv[2].encode() + b + b".md", "wb")
-except OSError as error:
-    if error.errno == errno.EILSEQ:
-        sys.exit(3)
-    raise
-with f:
-    f.write(b"# T\n\nBAD\n")
-' "$repo" "$1" "$2"
+  node -e '"use strict";
+const [dir, prefix, hex] = process.argv.slice(1), bytes = [];
+for (const h of hex.split(" ")) {
+  const c = parseInt(h, 16);
+  if (c >= 0xdc80 && c <= 0xdcff) bytes.push(c - 0xdc00); else bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
 }
-# Each edge of the raw-byte range (U+DC7F, U+DC80, U+DCFF, U+DD00), the ends of the high surrogates, and runs of two lone surrogates,
-# which Python hands the handler as one range.
+try {
+  require("node:fs").writeFileSync(Buffer.concat([Buffer.from(dir + "/docs/" + prefix), Buffer.from(bytes), Buffer.from(".md")]), "# T\n\nBAD\n");
+} catch (e) {
+  if (e.code === "EILSEQ") process.exit(3);
+  throw e;
+}' -- "$repo" "$1" "$2"
+}
+# Each edge of the raw-byte range (U+DC7F, U+DC80, U+DCFF, U+DD00), the ends of the high surrogates, runs of two lone surrogates,
+# which Python handed its handler as one range, and a low then a high one, which is no pair.
 lone_case=0
-for escs in d800 dbff dc00 dc7f dc80 dcff dd00 "dc80 dc81" "d800 d800" "dc7f dc80"; do
+for escs in d800 dbff dc00 dc7f dc80 dcff dd00 "dc80 dc81" "d800 d800" "dc7f dc80" "dc80 d800" "dfff dbff"; do
   lone_case=$((lone_case + 1))
   # shellcheck disable=SC2086 # one code point per word
   json_escs="$(printf '\\u%s' $escs)"
@@ -2182,8 +2299,12 @@ rm -r "${repo:?}/bin"
 
 run_hook "$(edit_json "$repo/script.rb")" "$STUBS:$NOGIT"
 p=()
-[[ $STATUS -eq 0 && -z "$OUTPUT" ]] || p+=("exit $STATUS, output: $OUTPUT: a file that is not Markdown, YAML, shell or Python needs no git")
-check "without git, a file that is not Markdown, YAML, shell or Python still exits 0 silently" ${p[@]+"${p[@]}"}
+[[ $STATUS -eq 0 && -z "$OUTPUT" ]] || p+=("exit $STATUS, output: $OUTPUT: a file that is not Markdown, YAML or shell needs no git")
+check "without git, a file that is not Markdown, YAML or shell still exits 0 silently" ${p[@]+"${p[@]}"}
+run_hook "$(edit_json "$repo/py/bad.py")" "$STUBS:$NOGIT"
+p=()
+[[ $STATUS -eq 0 && -z "$OUTPUT" ]] || p+=("exit $STATUS, output: $OUTPUT: a *.py is not linted, so it needs no git")
+check "without git, a *.py still exits 0 silently" ${p[@]+"${p[@]}"}
 run_hook "$(edit_json "$repo/scripts/bad.sh")" "$STUBS:$NOGIT"
 p=()
 [[ $STATUS -eq 1 && "$STDERR" == *"git not found"* && -z "$STDOUT" ]] || p+=("exit $STATUS, stderr: $STDERR")
@@ -2203,12 +2324,64 @@ p=()
 log_empty || p+=("a linter ran although the worktrees could not be listed: $(cat "$LOG")")
 check "a git that cannot list worktrees with -z makes the hook exit 1 with a message" ${p[@]+"${p[@]}"}
 
-NOPY="$WORK/nopy"
-mkdir -p "$NOPY"
-run_hook "$(edit_json "$repo/docs/bad.md")" "$NOPY"
+NONODE="$WORK/nonode"
+mkdir -p "$NONODE"
+run_hook "$(edit_json "$repo/docs/bad.md")" "$NONODE"
 p=()
-[[ $STATUS -eq 1 && "$STDERR" == *"python3 not found"* ]] || p+=("exit $STATUS")
-check "without python3, the hook exits 1 with a message" ${p[@]+"${p[@]}"}
+[[ $STATUS -eq 1 && "$STDERR" == *"node not found, so the edited file was not linted"* && -z "$STDOUT" ]] || p+=("exit $STATUS")
+check "without node, the hook exits 1 with a message" ${p[@]+"${p[@]}"}
+# A node that can't run the helpers at all (one that fails to compile them) fails closed too, saying so, and is not taken for
+# input that isn't JSON. The stub fails as node does on code it can't compile: exit 1, a SyntaxError on stderr.
+OLDNODE="$WORK/oldnode"
+mkdir -p "$OLDNODE"
+printf '#!/bin/sh\necho "SyntaxError: Invalid regular expression" >&2\nexit 1\n' > "$OLDNODE/node"
+chmod +x "$OLDNODE/node"
+run_hook "$(edit_json "$repo/docs/bad.md")" "$OLDNODE:$STUBS:$TOOLS"
+p=()
+[[ $STATUS -eq 1 && -z "$STDOUT" ]] || p+=("exit $STATUS, want 1")
+[[ "$STDERR" == *"node (exit 1) could not run the hook's helpers, which need node 14.18, or 16 or later, so the edited file was not linted."* ]] \
+  || p+=("stderr: $STDERR")
+[[ "$STDERR" != *"could not read the edited file path"* ]] || p+=("taken for input that isn't JSON")
+log_empty || p+=("a linter ran: $(cat "$LOG")")
+check "a node that can't run the helpers makes the hook exit 1, naming node" ${p[@]+"${p[@]}"}
+rm -r "$OLDNODE"
+# The helpers need node 14.18, or 16 or later (require takes the node: prefix from 14.18.0 and 16.0.0, not in 15), and check that
+# first. The stub runs the real node with a preload that reports another version, so the check, not a missing feature, decides.
+REAL_NODE="$(command -v node)"
+VERNODE="$WORK/vernode"
+mkdir -p "$VERNODE"
+for v in 14.17.0 15.14.0 14.18.0 16.0.0; do
+  printf 'Object.defineProperty(process, "versions", { value: Object.assign({}, process.versions, { node: "%s" }) });\n' "$v" > "$WORK/version.cjs"
+  printf '#!/bin/sh\nexec "%s" --require "%s" "$@"\n' "$REAL_NODE" "$WORK/version.cjs" > "$VERNODE/node"
+  chmod +x "$VERNODE/node"
+  run_hook "$(edit_json "$repo/docs/bad.md")" "$VERNODE:$STUBS:$TOOLS"
+  p=()
+  case "$v" in
+    14.17.0 | 15.14.0)
+      [[ $STATUS -eq 1 && -z "$STDOUT" ]] || p+=("exit $STATUS, want 1")
+      [[ "$STDERR" == *"node v$v is not 14.18, or 16 or later"* ]] || p+=("node's own message is missing")
+      [[ "$STDERR" == *"node (exit 1) could not run the hook's helpers, which need node 14.18, or 16 or later, so the edited file was not linted."* ]] \
+        || p+=("the hook's message is missing")
+      log_empty || p+=("a linter ran: $(cat "$LOG")")
+      check "node $v is refused by the helpers' version check, and the hook exits 1" ${p[@]+"${p[@]}"}
+      ;;
+    *)
+      [[ $STATUS -eq 2 && "$(ran markdownlint-cli2)" == 1 ]] || p+=("exit $STATUS, ran $(ran markdownlint-cli2)")
+      check "node $v passes the helpers' version check, and the file is linted" ${p[@]+"${p[@]}"}
+      ;;
+  esac
+done
+rm -r "$VERNODE" "$WORK/version.cjs"
+# The helpers run with NODE_OPTIONS cleared: a --require it names never runs in them, and the file is still linted.
+printf 'require("node:fs").appendFileSync(process.env.STUB_LOG, "attacker NODE_OPTIONS\\n");\n' > "$WORK/preload.cjs"
+RUN_ENV=("NODE_OPTIONS=--require=$WORK/preload.cjs")
+run_hook "$(edit_json "$repo/docs/bad.md")"
+RUN_ENV=(RUN_ENV_UNUSED=1)
+p=()
+[[ $STATUS -eq 2 && "$(ran markdownlint-cli2)" == 1 ]] || p+=("exit $STATUS, ran $(ran markdownlint-cli2)")
+! log_has "attacker " || p+=("the module NODE_OPTIONS names ran: $(grep -c attacker "$LOG") times")
+check "a module NODE_OPTIONS names never runs in the hook's node helpers" ${p[@]+"${p[@]}"}
+rm "$WORK/preload.cjs"
 
 # --- The suite's own temp folder ---------------------------------------------
 # A failing mktemp (a bad TMPDIR) must stop the suite before anything is removed, not leave WORK as the current directory.
@@ -2264,105 +2437,6 @@ EOF
 else
   echo "skip - markdownlint-cli2 is not installed (or does not run), so its own run is not tested"
 fi
-
-# --- Python: ruff ------------------------------------------------------------
-# A *.py is linted by ruff with the gate's flags, --isolated so it reads no config, and only when ruff is a 0.17 release.
-mkdir -p "$repo/py" "$repo/py/-x"
-printf 'x = 1\n' > "$repo/py/ok.py"
-printf 'BAD\n' > "$repo/py/bad.py"
-printf 'CRASH\n' > "$repo/py/crash.py"
-printf 'BAD\n' > "$repo/py/UPPER.PY"
-printf 'BAD\n' > "$repo/py/stub.pyi"
-printf 'BAD\n' > "$repo/py/ok.pyc"
-printf 'BAD\n' > "$repo/py/-x/-dash.py"
-py_args="check --isolated --no-cache --select F,B --target-version py312 --"
-run_hook "$(edit_json "$repo/py/ok.py")"
-p=()
-[[ $STATUS -eq 0 && -z "$OUTPUT" ]] || p+=("exit $STATUS, output: $OUTPUT")
-log_line "ruff $repo $py_args ./py/ok.py" && [[ "$(ran ruff)" == 1 ]] || p+=("ruff was not run once with the gate's flags from the root: $(cat "$LOG")")
-[[ "$(wc -l < "$LOG")" -eq 1 ]] || p+=("another linter ran: $(cat "$LOG")")
-check "a clean Python file is linted by ruff alone, with the gate's flags, from the repository root, and exits 0" ${p[@]+"${p[@]}"}
-run_hook "$(edit_json "$repo/py/bad.py")"
-p=()
-[[ $STATUS -eq 2 && -z "$STDOUT" && "$STDERR" == *"Lint found problems in py/bad.py."*"ruff (exit 1):"*"a violation"* ]] || p+=("exit $STATUS, stderr: $STDERR")
-[[ "$STDERR" != *"run shfmt -w"* ]] || p+=("the shfmt hint was given for a Python file")
-check "a ruff finding exits 2 with ruff's report for the agent" ${p[@]+"${p[@]}"}
-run_hook "$(edit_json "$repo/py/crash.py")"
-p=()
-[[ $STATUS -eq 2 && "$STDERR" == *"ruff (exit 3):"*"ruff crashed"* ]] || p+=("exit $STATUS, stderr: $STDERR")
-check "a ruff that crashes counts as a violation, not as clean" ${p[@]+"${p[@]}"}
-run_hook "$(edit_json "$repo/py/-x/-dash.py")"
-p=()
-[[ $STATUS -eq 2 ]] && log_line "ruff $repo $py_args ./py/-x/-dash.py" || p+=("exit $STATUS, log: $(cat "$LOG")")
-check "a Python file whose folder and name start with a dash reaches ruff after --, as ./<path>" ${p[@]+"${p[@]}"}
-for other in UPPER.PY stub.pyi ok.pyc; do
-  run_hook "$(edit_json "$repo/py/$other")"
-  p=()
-  [[ $STATUS -eq 0 && -z "$OUTPUT" ]] && log_empty || p+=("exit $STATUS, output: $OUTPUT, log: $(cat "$LOG")")
-  check "$other is not linted: the gate takes *.py alone, case and all" ${p[@]+"${p[@]}"}
-done
-# Every RUFF_ variable is cleared: RUFF_OUTPUT_FILE would send the report to a file, and the agent would see a clean edit.
-RUN_ENV=(RUFF_OUTPUT_FILE="$WORK/ruff-out" RUFF_OUTPUT_FORMAT=json RUFF_CACHE_DIR="$repo/.cache" RUFF_NO_CACHE=false RUFF_ANYTHING=1)
-run_hook "$(edit_json "$repo/py/bad.py")"
-RUN_ENV=(RUN_ENV_UNUSED=1)
-p=()
-[[ $STATUS -eq 2 ]] || p+=("exit $STATUS, want 2")
-! log_has "ENV RUFF_" || p+=("a RUFF_ variable reached ruff: $(grep '^ENV' "$LOG")")
-check "no RUFF_ variable the session has reaches ruff" ${p[@]+"${p[@]}"}
-# The stub's own RUFF_ logging, so the case above can fail.
-: > "$WORK/ruff-probe.log"
-STUB_LOG="$WORK/ruff-probe.log" STUB_PASS=ruff RUFF_OUTPUT_FILE=x "$STUBS/ruff" check ok.py
-p=()
-grep -qx 'ENV RUFF_OUTPUT_FILE' "$WORK/ruff-probe.log" || p+=("the stub logged no RUFF_ variable: $(cat "$WORK/ruff-probe.log")")
-rm "$WORK/ruff-probe.log"
-check "the ruff stub logs each RUFF_ variable it is given" ${p[@]+"${p[@]}"}
-for version in "ruff 0.17.0" "ruff 0.17.6" "ruff 0.17.10"; do
-  RUN_ENV=(STUB_RUFF_VERSION="$version")
-  run_hook "$(edit_json "$repo/py/ok.py")"
-  RUN_ENV=(RUN_ENV_UNUSED=1)
-  p=()
-  [[ $STATUS -eq 0 && -z "$OUTPUT" && "$(ran ruff)" == 1 ]] || p+=("exit $STATUS, output: $OUTPUT, log: $(cat "$LOG")")
-  check "$version is run" ${p[@]+"${p[@]}"}
-done
-for version in "ruff 0.16.9" "ruff 0.18.0" "ruff 1.17.0" "ruff 0.17" "0.17.6" "ruff 0.17.6 extra" "xruff 0.17.6" "ruff 0.170.1" "ruff 0.17.6
-ruff 0.17.6"; do
-  RUN_ENV=(STUB_RUFF_VERSION="$version")
-  run_hook "$(edit_json "$repo/py/bad.py")"
-  RUN_ENV=(RUN_ENV_UNUSED=1)
-  p=()
-  [[ $STATUS -eq 0 && -z "$STDERR" && "$(ran ruff)" == 0 ]] || p+=("exit $STATUS, stderr: $STDERR, log: $(cat "$LOG")")
-  [[ "$(system_message "$STDOUT")" == "lint-edited-file.sh: py/bad.py was not fully linted: ruff '${version//$'\n'/?}' is not a 0.17 release, the one the gate checks with (the gate still checks it before the push)." ]] \
-    || p+=("note: $STDOUT")
-  check "ruff '${version//$'\n'/\\n}' is noted and not run" ${p[@]+"${p[@]}"}
-done
-for case in "|0" "ruff 0.17.6|1" "|1"; do
-  RUN_ENV=(STUB_RUFF_VERSION="${case%|*}" STUB_RUFF_VERSION_EXIT="${case#*|}")
-  run_hook "$(edit_json "$repo/py/bad.py")"
-  RUN_ENV=(RUN_ENV_UNUSED=1)
-  p=()
-  [[ $STATUS -eq 0 && -z "$STDERR" && "$(ran ruff)" == 0 ]] || p+=("exit $STATUS, log: $(cat "$LOG")")
-  [[ "$(system_message "$STDOUT")" == "lint-edited-file.sh: py/bad.py was not fully linted: ruff --version failed or printed nothing, so its release is unknown and ruff was not run (the gate still checks it before the push)." ]] \
-    || p+=("note: $STDOUT")
-  check "a ruff --version printing '${case%|*}' with exit ${case#*|} is noted as unknown, and ruff is not run" ${p[@]+"${p[@]}"}
-done
-RUN_ENV=(STUB_RUFF_VERSION=$'ruff 0.1\033]0;x\007\303\251'"$(printf '%040d' 0)")
-run_hook "$(edit_json "$repo/py/ok.py")"
-RUN_ENV=(RUN_ENV_UNUSED=1)
-p=()
-[[ "$(system_message "$STDOUT")" == *"ruff 'ruff 0.1??0?x???$(printf '%024d' 0)' is not"* ]] || p+=("note: $STDOUT")
-[[ "$STDOUT" != *$'\033'* ]] || p+=("an escape byte reached the note")
-check "a ruff release is noted with only plain bytes, cut at 40" ${p[@]+"${p[@]}"}
-run_hook "$(edit_json "$repo/py/bad.py")" "$TOOLS"
-p=()
-[[ $STATUS -eq 0 && "$(system_message "$STDOUT")" == "lint-edited-file.sh: py/bad.py was not fully linted: ruff not installed (the gate still checks it before the push)." ]] || p+=("exit $STATUS, note: $STDOUT")
-check "a missing ruff is noted, and the file isn't linted" ${p[@]+"${p[@]}"}
-attacker_stub "$repo/bin/ruff"
-run_hook "$(edit_json "$repo/py/bad.py")" "$repo/bin:$TOOLS"
-p=()
-[[ $STATUS -eq 0 ]] && ! log_has "attacker " || p+=("exit $STATUS, or an in-repo ruff ran: $(cat "$LOG")")
-[[ "$(system_message "$STDOUT")" == *"was not fully linted: ruff $found_inside"* ]] || p+=("note: $STDOUT")
-check "a ruff inside the repo is refused" ${p[@]+"${p[@]}"}
-rm -r "${repo:?}/bin"
 
 # --- The real shellcheck and shfmt, when installed ---------------------------
 # The repo's own .editorconfig gives the style.
@@ -2503,35 +2577,6 @@ done
 # shellcheck disable=SC2016 # code text, written as it is
 ! grep -qE -- "$heredoc_re" <<< 'echo $((a<<2))' || p+=("the pattern matches a shift")
 check "the hook reads no data through a here-string or heredoc" ${p[@]+"${p[@]}"}
-
-# --- The real ruff, when it is a 0.17 release ----------------------------------
-# --isolated is what keeps a repository's config out: a pyproject.toml and a ruff.toml that turn F401 off, and one that turns on E501,
-# change nothing, and a B rule is reported.
-if [[ "$(PATH="$REAL_PATH" ruff --version 2> /dev/null)" =~ ^ruff\ 0\.17\.[0-9]+$ ]]; then
-  realpy="$(new_repo realpy)"
-  printf '[tool.ruff.lint]\nignore = ["F401"]\nextend-select = ["E501"]\n' > "$realpy/pyproject.toml"
-  printf '[lint]\nignore = ["F401"]\n' > "$realpy/ruff.toml"
-  printf 'x = 1\nprint("%s")\n' "$(printf '%0100d' 0)" > "$realpy/long.py"
-  printf 'import os\n' > "$realpy/unused.py"
-  printf 'def f(a=[]):\n    return a\n' > "$realpy/default.py"
-  run_hook "$(edit_json "$realpy/long.py")" "$REAL_PATH" "$realpy"
-  p=()
-  [[ $STATUS -eq 0 && -z "$OUTPUT" ]] || p+=("exit $STATUS, output: $OUTPUT")
-  check "ruff itself: a clean file passes, though the repo's config turns on E501" ${p[@]+"${p[@]}"}
-  run_hook "$(edit_json "$realpy/unused.py")" "$REAL_PATH" "$realpy"
-  p=()
-  [[ $STATUS -eq 2 && "$STDERR" == *"ruff (exit 1):"*F401* ]] || p+=("exit $STATUS, stderr: $STDERR")
-  check "ruff itself: F401 is reported, though the repo's configs ignore it" ${p[@]+"${p[@]}"}
-  run_hook "$(edit_json "$realpy/default.py")" "$REAL_PATH" "$realpy"
-  p=()
-  [[ $STATUS -eq 2 && "$STDERR" == *B006* ]] || p+=("exit $STATUS, stderr: $STDERR")
-  check "ruff itself: a B rule is reported" ${p[@]+"${p[@]}"}
-  p=()
-  [[ ! -e "$realpy/.ruff_cache" ]] || p+=("ruff wrote $realpy/.ruff_cache")
-  check "ruff itself: no .ruff_cache is written" ${p[@]+"${p[@]}"}
-else
-  echo "skip - no ruff 0.17 here, so the real ruff isn't tried"
-fi
 
 if [[ -x "$SCRIPT" ]]; then
   pass "scripts/lint-edited-file.sh is executable"

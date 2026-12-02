@@ -71,6 +71,27 @@ issue. Write it for a reader who wasn't there.
 **The description is published.** It becomes the squash commit's message, the Release's notes and the release blog
 post, word for word. Keep it current: after every follow-up commit, update it so it describes the final change.
 
+## PR size
+
+Claude Review cuts a PR's diff into pieces, and one review reads at most 8 of them, in at most 4 reviews: a piece past the 32nd
+is never read (decision f33e9792). The **PR size** check ([`pr-size.yml`](../.github/workflows/pr-size.yml)) cuts the diff with
+Claude Review's own step, so the counts can't drift apart, and lists the count and each batch's files in its job summary. Files
+Copilot code review excludes (lockfiles, SVGs, `dist/` and the like) are in no piece and don't count. It runs the base branch's
+copy of [`check-pr-size.sh`](../.github/ci/check-pr-size.sh) and of Claude Review's step, so a PR can't change its own limit.
+
+- **Target: 8 pieces at most**, what one review reads. The check passes.
+- **9 to 32 pieces** passes with a warning. Say in the PR description why the change can't be smaller.
+- **Over 32 pieces** fails, unless the PR has the **`size:exception`** label and the repository's owner added it; a person then
+  reviews the pieces Claude Review doesn't read. The check enforces who added it: the sender of the event that adds the label,
+  else the latest person to add it in the PR's timeline. Anyone else's label doesn't count, and nor does one whose adder the
+  check can't read, so it fails closed.
+- **Agents never add `size:exception`.** The check can only see whose account added the label, and a Claude Code session posting
+  with the owner's token counts as the owner. So "only the owner adds it" still rests on this rule: a session or agent that
+  thinks a PR needs the exception asks the owner, who adds the label themselves.
+
+Split a bigger change into **related PRs in the same lane**: each one a step that builds and passes on its own, opened and merged
+in order, the next started from `main` once the one before it merges. Say in each description which part it is and what follows.
+
 ## Checks, review and merging
 
 - **Before a push**, the pre-push hook refuses a push to `main` and a branch name off the standard, and a branch that is behind
@@ -78,12 +99,10 @@ post, word for word. Keep it current: after every follow-up commit, update it so
   Then it runs the steps in `.github/hooks/pre-push.d/` in order, and the first that fails stops the push: the repo's own script tests,
   the central package pins check, the Copilot review instructions sync check, `.github/ci/prepare.sh`, `dotnet format`, the Release
   build with warnings as errors, the test projects CI runs, the coverage check against `.github/ci/coverage-threshold`, markdownlint,
-  shellcheck, `shfmt -d`, ruff, the Python tests (only when the branch changes `.github/scripts/`, `.github/workflows/` or
-  `.github/ci/`) and yamllint. [Its README](../.github/hooks/pre-push.d/README.md) lists each
+  shellcheck, `shfmt -d`, the Node tests and yamllint. [Its README](../.github/hooks/pre-push.d/README.md) lists each
   step and the tools it needs; a missing tool fails the step with an install hint.
 - **The hook's switches** are git config keys or environment variables (the variable wins). `prepush.e2e` (`PREPUSH_E2E`, on by
-  default) runs the E2E test projects; off skips them, and the coverage check then only warns. `prepush.pytest`
-  (`PREPUSH_PYTEST`, on by default) runs the Python tests. `prepush.actionlint` and
+  default) runs the E2E test projects; off skips them, and the coverage check then only warns. `prepush.actionlint` and
   `prepush.zizmor` (`PREPUSH_ACTIONLINT`, `PREPUSH_ZIZMOR`, off by default) add actionlint and zizmor, which CI runs anyway.
   `PREPUSH_ONLY=10,30` (some steps only) and `PREPUSH_FAST=1` (no tests or coverage) are for a run by hand,
   `.github/hooks/pre-push < /dev/null`; a real push with either set is refused.
@@ -100,16 +119,23 @@ post, word for word. Keep it current: after every follow-up commit, update it so
   before the push: PR Auto-Merge merges once the last thread is resolved, fix or not. On every other thread, whoever
   opened it (one you decline, one raising a finding someone accepted, one waiting on a person's decision), reply only
   "Left for the owner." and leave it unresolved, so the hold keeps it for the owner. The same reply on all of them
-  doesn't say which thread an accepted security finding is on. A Claude Code session ends every reply and comment it
+  doesn't say which thread an accepted security finding is on. If a ruleset still requests Copilot's review, its
+  threads are among these: a Copilot review counts for nothing, but its unresolved thread still holds the merge
+  (`main-rules` requires conversation resolution), so reply "Left for the owner." and the owner resolves it.
+  A Claude Code session ends every reply and comment it
   posts with `<!-- claude-session -->`: it posts with the owner's token, so nothing else tells its comments from the
   owner's. When a reviewer on GitHub finds a problem the pre-push hook missed, fix it with a lesson, so the next branch
   catches it locally: add a test, or a check in `.github/ci/tests/`.
 - **PR Auto-Merge squash-merges** a same-repo PR once its checks pass, Claude Review has reviewed its latest commit and every
   thread is resolved. To a ready PR whose head no Claude review covers it adds `review:claude` itself, which starts that
   review; `review:claude` starts a review of the head whoever adds it. PR Auto-Merge never asks Copilot for a review.
-  GitHub's native auto-merge would merge on the required checks alone, so PR Auto-Merge turns off a person's auto-merge
+  GitHub's native auto-merge would merge without a Claude review, since none of the required checks is Claude's, so PR
+  Auto-Merge turns off a person's auto-merge
   and posts one notice per head, until a Claude review covers the head with no unresolved thread and no finding outside
-  the diff. It then merges the PR itself, so there's no need to arm auto-merge again. The release-notes and blog-backfill
+  the diff. It then merges the PR itself, so there's no need to arm auto-merge again. The run that turns auto-merge off
+  does nothing else: `review:claude` goes on only at the PR's next event or the next sweep. On a PR left armed, a
+  person's inline thread added after arming holds the merge in GitHub itself: `main-rules` has "Require conversation
+  resolution before merging" on (decision 811bc486). The release-notes and blog-backfill
   docs PRs and Dependabot's PRs keep their auto-merge: by the owner's decision (5ba93c16) bot PRs need no Claude review.
   A round is a review of a commit of yours (a merge of `main` into the PR is never one), and it is dirty when it raised
   a thread or a finding outside the diff. Every new commit nobody reviewed gets a review, until three dirty rounds in a
