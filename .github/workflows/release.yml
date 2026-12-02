@@ -468,6 +468,8 @@ jobs:
             | sed -n 's/^\([1-9][0-9]*\)\.txt$/\1/p' | sort -n | paste -sd , -)
           echo "prs=${PRS}" >> "$GITHUB_OUTPUT"
 
+      # "Re-run failed jobs" re-runs this job in the same run, and the upload
+      # fails on a name the run already holds unless it overwrites.
       - name: Upload the prompts
         if: steps.prompts.outputs.prs != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -476,6 +478,7 @@ jobs:
           path: ${{ runner.temp }}/prompts
           retention-days: 1
           if-no-files-found: error
+          overwrite: true
 
   # Claude Code writes each summary with CLAUDE_CODE_OAUTH_TOKEN, which the
   # release environment holds. The job checks nothing out and builds nothing,
@@ -639,7 +642,8 @@ jobs:
           fi
           echo "summaries=${count}" >> "$GITHUB_OUTPUT"
 
-      # The job's last step, after every PR passed the check.
+      # The job's last step, after every PR passed the check. It overwrites
+      # for a re-run, as "Upload the prompts" does.
       - name: Upload the summaries
         if: steps.check.outputs.summaries != '0'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -648,6 +652,7 @@ jobs:
           path: ${{ runner.temp }}/summaries
           retention-days: 1
           if-no-files-found: error
+          overwrite: true
 
   # One blog PR per run, not one per released PR. Each would start from main
   # and rewrite the same README and blog tables, so after the first merged the

@@ -208,6 +208,21 @@ public partial class ReleaseSummaryJobTests
 		Assert.True(JsonNode.DeepEquals(Job("release.yml", "summarize"), Job("backfill-blog-posts.yml", "summarize")),
 			"release.yml's and backfill-blog-posts.yml's summarize jobs differ");
 
+	// "Re-run failed jobs" re-runs prompts and summarize as dependents of a failed job, in the same run, and upload-artifact fails with
+	// a 409 on a name that run already holds unless it overwrites. A failed prompts upload skips summarize, so the posts lose every
+	// summary on the usual way to recover a release. The downloads take the run's artifact by name, so they get the latest upload.
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void EveryArtifactUpload_Overwrites_SoARerunKeepsItsSummaries(string workflow)
+	{
+		var uploads = Jobs(workflow).Select(job => job.Key).SelectMany(job => StepsOf(workflow, job).Select(step => (job, step)))
+			.Where(pair => Uses(pair.step).StartsWith("actions/upload-artifact@", StringComparison.Ordinal)).ToList();
+
+		Assert.Equal(["prompts: Upload the prompts", "summarize: Upload the summaries"], uploads.Select(pair => $"{pair.job}: {Text(pair.step["name"])}"));
+		Assert.All(uploads, pair => Assert.True(pair.step["with"]?["overwrite"] is JsonValue value && Text(value) == "true",
+			$"{workflow}'s {pair.job} job's \"{Text(pair.step["name"])}\" doesn't set overwrite: true"));
+	}
+
 	// ── The job that writes the posts ──
 
 	[Theory]

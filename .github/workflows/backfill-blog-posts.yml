@@ -93,6 +93,7 @@ jobs:
           path: ${{ runner.temp }}/prompts
           retention-days: 1
           if-no-files-found: error
+          overwrite: true
 
   # The same job as release.yml's summarize, and a test keeps the two the
   # same: release.yml says why each step is as it is.
@@ -240,6 +241,7 @@ jobs:
           path: ${{ runner.temp }}/summaries
           retention-days: 1
           if-no-files-found: error
+          overwrite: true
 
   backfill:
     name: Backfill blog posts
