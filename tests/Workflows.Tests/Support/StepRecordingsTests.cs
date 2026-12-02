@@ -263,6 +263,24 @@ public class StepRecordingsTests
 	}
 
 	[Fact]
+	public void LiveRun_ACSharpRunThatLeavesADifferentFile_Fails()
+	{
+		using var tmp = new TempFolder();
+		var live = StepRecordings.Live(Step("claude-review.yml", "diff", "Write the PR's diff"));
+		var before = StepRecordings.Take(new Dictionary<string, string>(), null, tmp.Path);
+		live.Taken(before);
+		File.WriteAllText(Path.Combine(tmp.Path, "piece"), "python's");
+		live.Python(new ProcessResult(0, "a\n", ""));
+		before.Restore();
+		live.Taken(before);
+		File.WriteAllText(Path.Combine(tmp.Path, "piece"), "c#'s");
+
+		var error = Assert.ThrowsAny<Exception>(() => live.CSharp(new ProcessResult(0, "a\n", "")));
+
+		Assert.Contains("The C#'s run differs from the Python's", error.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void LiveRun_ACSharpRunLikeThePythons_Passes()
 	{
 		using var tmp = new TempFolder();
