@@ -647,7 +647,9 @@ static class ReleasePost
 	// A removed line keeps what holds the post's structure: a front matter line its key, a fence its marker (with the note in the info
 	// string's place, so an opener still opens and nothing new closes), and any other line its quote, list and heading markers.
 	static readonly Regex FrontMatterKey = At("[A-Za-z_][A-Za-z0-9_]*:");
-	static readonly Regex FenceMarker = At(" {0,3}(?:`{3,}|~{3,})");
+	// Only a line check-blog-posts.sh reads as a fence: a tilde run, or a backtick run with no backtick after it on the line. ```js `x` isn't
+	// one (a backtick info string can't hold a backtick); it is a code span in a paragraph, and keeping its marker would open a fence.
+	static readonly Regex FenceMarker = At(" {0,3}(?:`{3,}(?!.*`)|~{3,})");
 	static readonly Regex BlockMarkers = At(@"(?:[ \t]*(?:>|(?:[-+*]|[0-9]{1,9}[.)]|#{1,6})(?=[ \t])))*[ \t]*");
 
 	static string RemoveLine(string line, bool frontMatter)
@@ -681,6 +683,19 @@ static class ReleasePost
 			lines[index] = RemoveLine(lines[index], index > 0 && index < frontEnd);
 		Log(log, $"::warning::Removed {hits.Count} line{(hits.Count == 1 ? "" : "s")} from PR #{prNumber}'s post: each names a term the config pins forbid.");
 		return string.Join("\n", lines);
+	}
+
+	// Whether a PR's title names a term the pins forbid where WritePost writes it: the post's title lines, its file name and its row in
+	// docs/blogs/README.md, which check-blog-posts.sh reads too. Both the title as given, which post_title holds, and the row are checked.
+	// The row holds the file name, and its title is sanitized, which drops an HTML comment, so a term split by one names a term there and
+	// not in the title as given. False when root has no config-pins.test.sh or the pins can't run; RedactTerms then warns for the post.
+	public static bool TitleNamesATerm(string titleLine, string mergedDate, long prNumber, string root)
+	{
+		var pins = Path.GetFullPath(Path.Combine(root, EmailPinFile));
+		if (!File.Exists(pins))
+			return false;
+		var postName = $"{mergedDate}-pr-{prNumber}-{Slugify(titleLine)}.md";
+		return TermLines([titleLine, BlogIndexRow(mergedDate, titleLine, postName)], pins, out _) is { Count: > 0 };
 	}
 
 	// Whether the AI summary, written as the post holds it (SummaryAsWritten), passes check-blog-posts.sh: its terms, links and ADR paths. It
@@ -2295,6 +2310,10 @@ static class ReleasePost
 
 	static readonly Regex LinkedPost = R(@"\]\(([^)]+\.md)\)");
 
+	// A post's row in docs/blogs/README.md.
+	public static string BlogIndexRow(string mergedDate, string titleLine, string postName) =>
+			$"| {mergedDate} | [{LinkLabel(SanitizeInline(titleLine, liquid: true)).Replace("|", "\\|", StringComparison.Ordinal)}]({postName}) | release,automation |";
+
 	public static void UpdateBlogIndex(string blogDir, string mergedDate, string titleLine, string postName)
 	{
 		var blogIndex = Path.Combine(blogDir, "README.md");
@@ -2323,9 +2342,8 @@ static class ReleasePost
 			return !linked.Success || Exists(Path.Combine(blogDir, linked.Groups[1].Value));
 		}
 
-		var rowTitle = LinkLabel(SanitizeInline(titleLine, liquid: true)).Replace("|", "\\|", StringComparison.Ordinal);
 		rows = [.. rows.Where(r => !r.Contains($"({postName})", StringComparison.Ordinal) && LinkedPostExists(r))];
-		rows.Insert(0, $"| {mergedDate} | [{rowTitle}]({postName}) | release,automation |");
+		rows.Insert(0, BlogIndexRow(mergedDate, titleLine, postName));
 
 		// Stable sort by date only, so same-day rows keep their merge order.
 		static string RowDate(string row) => Py.Strip(row.Trim('|').Split('|')[0]);
@@ -3035,6 +3053,13 @@ static class ReleasePost
 		}
 		else
 			Log(log, $"::notice::PR #{prNumber} has no AI summary; writing the post without one.");
+
+		// A title that names a term would fail the post, its file name and its blog index row, and so the run: all three use "PR #<n>" (#206).
+		if (TitleNamesATerm(titleLine, mergedDate, prNumber, root))
+		{
+			titleLine = $"PR #{prNumber}";
+			Log(log, $"::warning::PR #{prNumber}'s title names a term the config pins forbid; its post, file name and blog index row use \"{titleLine}\" instead.");
+		}
 
 		var blogDir = Path.Combine(root, "docs", "blogs");
 		Directory.CreateDirectory(blogDir);

@@ -27,25 +27,34 @@ public sealed partial class ReleasePostTests
 		}
 	}
 
-	// PR 42, whose changed files and commits name the term.
-	sealed class TermGitHub(string term) : IReleaseGitHub
+	// PR 42, whose changed files and commits name the term; or, with only the fixture given, one whose sole hit is that changed file's path,
+	// as #165's; and with a title given, PR 42 under that title.
+	sealed class TermGitHub(string term, string? title = null, string? fixture = null) : IReleaseGitHub
 	{
 		readonly FakeGitHub inner = new();
 
-		public JsonNode? Pull(long number) => inner.Pull(number);
+		public JsonNode? Pull(long number)
+		{
+			var pull = inner.Pull(number)!.DeepClone();
+			if (title is not null)
+				pull["title"] = title;
+			return pull;
+		}
 
 		public string PullTitle(BigInteger number) => inner.PullTitle(number);
 
-		public List<JsonNode?> Commits(long number) =>
-		[
-			new JsonObject { ["sha"] = "abcdef1234567", ["commit"] = new JsonObject { ["message"] = $"test: Exempt the .{term}/ fixture\n\nIts .{term}/x.sh row." } },
-			new JsonObject { ["sha"] = "1234567abcdef", ["commit"] = new JsonObject { ["message"] = "feat(ui): Add theme tokens" } },
-		];
+		public List<JsonNode?> Commits(long number) => fixture is not null
+				? [new JsonObject { ["sha"] = "abcdef1234567", ["commit"] = new JsonObject { ["message"] = "test: Add the parity fixture" } }]
+				:
+				[
+					new JsonObject { ["sha"] = "abcdef1234567", ["commit"] = new JsonObject { ["message"] = $"test: Exempt the .{term}/ fixture\n\nIts .{term}/x.sh row." } },
+					new JsonObject { ["sha"] = "1234567abcdef", ["commit"] = new JsonObject { ["message"] = "feat(ui): Add theme tokens" } },
+				];
 
 		public List<JsonNode?> Files(long number) =>
 		[
 			new JsonObject { ["filename"] = "src/Web/Theme.cs", ["additions"] = 10, ["deletions"] = 2 },
-			new JsonObject { ["filename"] = $"tests/fixture/dot-{term}/x.sh.fixture", ["additions"] = 1, ["deletions"] = 0 },
+			new JsonObject { ["filename"] = fixture ?? $"tests/fixture/dot-{term}/x.sh.fixture", ["additions"] = 1, ["deletions"] = 0 },
 		];
 
 		public List<JsonNode?> Releases() => inner.Releases();
@@ -235,5 +244,107 @@ public sealed partial class ReleasePostTests
 
 		Assert.Equal(post, ReleasePost.RedactTerms(post, tmp, 42, log));
 		Assert.Equal("", log.ToString());
+	}
+
+	// A title that names a term (#206 round 1). It is in the post's title lines, its file name and its row in docs/blogs/README.md, which
+	// check-blog-posts.sh reads too, so removing the post's lines alone still failed the run. The post, its row and its file name use the
+	// neutral title "PR #<n>" instead, and check-blog-posts.sh passes over the whole of docs/blogs.
+	// The second title names none as given, but the row's sanitized title drops its HTML comment and so names one.
+	[Theory]
+	[InlineData("")]
+	[InlineData("<!-- x -->")]
+	public void WritePost_TheTitleNamesAForbiddenTerm_UsesANeutralTitleEverywhere(string split)
+	{
+		MakeRepo(tmp);
+		CopyPostChecks(tmp);
+		StringWriter log = new();
+		var named = Term[..4] + split + Term[4..];
+
+		var (_, titleLine) = ReleasePost.WritePost(new TermGitHub(Term, title: $"chore: Drop the {named} label"), 42, "v0.0.3", tmp, null,
+				ReleasePost.DefaultModel, log);
+
+		Assert.Equal("PR #42", titleLine);
+		var blogs = Path.Join(tmp, "docs", "blogs");
+		var post = Read(Path.Join(blogs, "2026-09-24-pr-42-pr-42.md"));
+		Assert.Contains("post_title: \"PR #42\"", post);
+		Assert.Contains("\n# PR #42\n", post);
+		var index = Read(Path.Join(blogs, "README.md"));
+		Assert.Contains("| 2026-09-24 | [PR #42](2026-09-24-pr-42-pr-42.md) | release,automation |", index);
+		foreach (var file in Directory.EnumerateFiles(blogs))
+		{
+			Assert.DoesNotContain(Term, Path.GetFileName(file), StringComparison.OrdinalIgnoreCase);
+			Assert.DoesNotContain(Term, Read(file), StringComparison.OrdinalIgnoreCase);
+		}
+		Assert.Contains("::warning::PR #42's title names a term the config pins forbid; its post, file name and blog index row use \"PR #42\" instead.",
+				log.ToString());
+		Assert.DoesNotContain(Term, log.ToString(), StringComparison.OrdinalIgnoreCase);
+		Assert.Equal(0, CheckBlogPosts(tmp));
+	}
+
+	// A title that names none keeps its own post name and row.
+	[Fact]
+	public void WritePost_TheTitleNamesNoTerm_KeepsIt()
+	{
+		MakeRepo(tmp);
+		CopyPostChecks(tmp);
+		StringWriter log = new();
+
+		var (_, titleLine) = ReleasePost.WritePost(new TermGitHub(Term), 42, "v0.0.3", tmp, null, ReleasePost.DefaultModel, log);
+
+		Assert.Equal("feat(ui): Add the \"dark\" theme", titleLine);
+		Assert.Contains("# feat(ui): Add the \"dark\" theme\n", PostText(tmp));
+		Assert.DoesNotContain("title names a term", log.ToString());
+		Assert.Equal(0, CheckBlogPosts(tmp));
+	}
+
+	// #165's real case: its only hit is a changed file's path, the parity fixture's. Only that line goes.
+	[Fact]
+	public void WritePost_Pr165sFixturePath_RemovesOnlyThatLine()
+	{
+		MakeRepo(tmp);
+		CopyPostChecks(tmp);
+		StringWriter log = new();
+		var fixture = ".github/scripts/parity/check_gh_repo/024-check-repo-only-walks-scripts-github-ci-and-skills/fixture/dot-" + Term + "/x.sh.fixture";
+
+		ReleasePost.WritePost(new TermGitHub(Term, fixture: fixture), 42, "v0.0.3", tmp, null, ReleasePost.DefaultModel, log);
+		var post = PostText(tmp);
+
+		Assert.Equal(1, Count(post, ReleasePost.RemovedLine));
+		Assert.Contains($"- {ReleasePost.RemovedLine}\n", post);
+		Assert.Contains("`src/Web/Theme.cs`", post);
+		Assert.Contains("test: Add the parity fixture", post);
+		Assert.DoesNotContain(Term, post, StringComparison.OrdinalIgnoreCase);
+		Assert.Contains("::warning::Removed 1 line from PR #42's post: each names a term the config pins forbid.", log.ToString());
+		Assert.Equal(0, CheckBlogPosts(tmp));
+	}
+
+	// A line that starts with a backtick run but has a backtick after it isn't a fence: a backtick info string can't hold one, so it reads as a
+	// code span in a paragraph. Keeping its marker would open a fence nothing closes, and the rest of the post would render as code. Only a
+	// line check-blog-posts.sh reads as a fence keeps its marker.
+	[Fact]
+	public void RedactTerms_ABacktickRunThatIsNoFence_GetsThePlainReplacement()
+	{
+		CopyPostChecks(tmp);
+		var removed = ReleasePost.RemovedLine;
+		var post = $"Intro.\n```js `{Term}`\n[x](y.md)\n~~~js `{Term}`\nc\n~~~\n```` x\n{Term}\n````\nEnd.\n";
+
+		Assert.Equal($"Intro.\n{removed}\n[x](y.md)\n~~~{removed}\nc\n~~~\n```` x\n{removed}\n````\nEnd.\n",
+				ReleasePost.RedactTerms(post, tmp, 42, TextWriter.Null));
+	}
+
+	// Simon's round-1 probe: the summary check links docs/blogs' entries, so a summary that links a sibling post passes and is kept.
+	[Fact]
+	public void WritePost_ASummaryLinksAnotherPost_KeepsIt()
+	{
+		MakeRepo(tmp);
+		CopyPostChecks(tmp);
+		Write(Path.Join(tmp, "docs", "blogs", "2026-01-01-pr-1-x.md"), "# X\n");
+		StringWriter log = new();
+
+		var post = WriteTermPost(tmp, "See [the earlier post](2026-01-01-pr-1-x.md).", log);
+
+		Assert.Contains("## Summary", post);
+		Assert.Contains("(2026-01-01-pr-1-x.md)", post);
+		Assert.Equal(0, CheckBlogPosts(tmp));
 	}
 }
