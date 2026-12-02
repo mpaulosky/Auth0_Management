@@ -8,33 +8,54 @@ namespace Baseline.Tests;
 // does that).
 public class CheckWindowsPathsTests
 {
-	static void Git(string repo, params string[] args)
+	// Runs git in repo and returns its stdout; a failure fails the test with git's stderr.
+	static string Git(string repo, string[] args, string? stdin = null)
 	{
-		var start = new ProcessStartInfo("git") { WorkingDirectory = repo, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+		var start = new ProcessStartInfo("git")
+		{
+			WorkingDirectory = repo,
+			RedirectStandardInput = stdin is not null,
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+			UseShellExecute = false,
+		};
 		foreach (var arg in new[] { "-c", "user.name=Test", "-c", "user.email=test@example.test" }.Concat(args))
 			start.ArgumentList.Add(arg);
 		using var run = Process.Start(start)!;
+		if (stdin is not null)
+		{
+			run.StandardInput.Write(stdin);
+			run.StandardInput.Close();
+		}
 		var err = run.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-		run.StandardOutput.ReadToEnd();
+		var output = run.StandardOutput.ReadToEnd();
 		run.WaitForExit();
 		Assert.True(run.ExitCode == 0, $"git {string.Join(" ", args)}: {err.Result}");
+		return output;
 	}
 
-	// A repo holding a source file and a doc, with the paths given added to its index. The folder is removed when the test ends.
+	// A repo holding a source file and a doc, with the paths given added to its index only. The paths never touch the disk: on a
+	// case-insensitive volume docs/Guide.md would overwrite the baseline docs/guide.md, and Windows can't hold a:b.md or notes. at all, so
+	// a test there would check a different name from the one it asked for. Each goes in as an index entry for a blob, with
+	// core.protectNTFS off (Git for Windows refuses such a name with it on) and core.ignoreCase off (so a case twin stays its own entry).
+	// The folder is removed when the test ends.
 	sealed class Repo : IDisposable
 	{
 		public readonly string Path = Directory.CreateTempSubdirectory("check-windows-paths.").FullName;
 
 		public Repo(params string[] paths)
 		{
-			Git(Path, "init", "-q", "-b", "main");
-			foreach (var path in ((string[])["src/App.cs", "docs/guide.md"]).Concat(paths))
+			Git(Path, ["init", "-q", "-b", "main"]);
+			foreach (var path in (string[])["src/App.cs", "docs/guide.md"])
 			{
 				var full = System.IO.Path.Combine(Path, path);
 				Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!);
 				File.WriteAllText(full, "x\n");
 			}
-			Git(Path, "add", "-A");
+			Git(Path, ["add", "-A"]);
+			var blob = Git(Path, ["hash-object", "-w", "--stdin"], "x\n").Trim();
+			foreach (var path in paths)
+				Git(Path, ["-c", "core.protectNTFS=false", "-c", "core.ignoreCase=false", "update-index", "--add", "--cacheinfo", $"100644,{blob},{path}"]);
 		}
 
 		public void Dispose() => Directory.Delete(Path, recursive: true);
@@ -70,6 +91,7 @@ public class CheckWindowsPathsTests
 
 		var (code, stdout, _) = Run("--root", repo.Path);
 
+		Assert.False(File.Exists(Path.Combine(repo.Path, path)), "the name is only in the index, as a Windows checkout can't hold it");
 		Assert.Equal(1, code);
 		Assert.Equal(
 			$"::error::{error}\n::error::Windows can't check out this tree: 1 finding among 3 tracked paths. tests/Architecture.Tests/Rules/WindowsPathRule.cs has the rules.\n",
@@ -84,6 +106,7 @@ public class CheckWindowsPathsTests
 
 		var (code, stdout, _) = Run("--root", repo.Path);
 
+		Assert.Equal(["guide.md"], Directory.GetFiles(Path.Combine(repo.Path, "docs")).Select(Path.GetFileName));
 		Assert.Equal(1, code);
 		Assert.Contains("::error::docs/Guide.md and docs/guide.md: differ only in case\n", stdout, StringComparison.Ordinal);
 	}
@@ -132,7 +155,14 @@ public class CheckWindowsPathsTests
 		var folder = Directory.CreateTempSubdirectory("check-windows-paths-none.").FullName;
 		try
 		{
-			Assert.Equal(1, Script.Run((stdout, stderr) => CheckWindowsPaths.Run(["--root", folder], stdout, stderr), TextWriter.Null, TextWriter.Null));
+			using var stderr = new StringWriter();
+
+			var code = Script.Run((stdout, err) => CheckWindowsPaths.Run(["--root", folder], stdout, err), TextWriter.Null, stderr);
+
+			Assert.Equal(1, code);
+			Assert.StartsWith(
+				$"CalledProcessError: Command 'git -C {folder} ls-files -z' returned non-zero exit status 128. It said: fatal: not a git repository",
+				stderr.ToString(), StringComparison.Ordinal);
 		}
 		finally
 		{
