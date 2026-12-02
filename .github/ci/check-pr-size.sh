@@ -193,6 +193,8 @@ excepted() {
 }
 
 split="split it into related PRs in the same lane, merged in order, each green on its own (docs/PROCESS.md)"
+# What the reviews read, from INDEX: a batch also stops at MAX_READ_BYTES, so it can be fewer than CAP.
+read_note="Claude Review reads $((pieces - unread)) of them, so a person reviews the other ${unread}."
 if ((pieces <= TARGET)); then
   echo "Within the target of ${TARGET} pieces."
 elif ((pieces <= CAP)); then
@@ -200,9 +202,9 @@ elif ((pieces <= CAP)); then
     "description, or ${split}."
 elif excepted; then
   echo "::warning::This PR's diff is ${pieces} Claude Review pieces, over the cap of ${CAP}; the size:exception label allows it." \
-    "Claude Review reads only ${CAP}, so a person reviews the rest."
+    "${read_note}"
 else
   echo "::error::This PR's diff is ${pieces} Claude Review pieces, over the cap of ${CAP}, past what Claude Review reads: ${split}." \
-    "Only the owner's size:exception label lets it through."
+    "${read_note} Only the owner's size:exception label lets it through."
   exit 1
 fi

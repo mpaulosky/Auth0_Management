@@ -474,6 +474,30 @@ public sealed partial class PrSizeTests
 		Assert.Contains("34 piece(s)", run.Summary, StringComparison.Ordinal);
 		Assert.Contains($"Claude Review cuts this PR's diff into 34 piece(s); its reviews read {DiffStep.MaxReadPieces * DiffStep.MaxBatches} of them.",
 			run.Log, StringComparison.Ordinal);
+		Assert.Contains("Claude Review reads 32 of them, so a person reviews the other 2.", run.Log, StringComparison.Ordinal);
+	}
+
+	// A batch also stops at MAX_READ_BYTES: 33 pieces of about 38,500 bytes fit 7 to a batch, so 4 reviews read 28, not the cap's 32,
+	// and the messages say 28 and the other 5.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void SizeCheck_BatchesTheByteLimitCuts_SayHowManyPiecesAreReallyRead(bool excepted)
+	{
+		using var repo = SizeRepo();
+		var line = new string('x', 46) + "\n";
+		var files = Enumerable.Range(0, 33).ToDictionary(i => $"docs/b{i:D2}.md", i => (object?)string.Concat(Enumerable.Repeat(line, 800)));
+		var head = repo.Commit(files);
+
+		var run = Check(repo, head, excepted ? OwnerLabels : null);
+
+		Assert.Equal(33, run.Count);
+		Assert.Equal(DiffStep.MaxBatches, run.Batches.Count);
+		Assert.Equal(5, run.Unread.Count);
+		Assert.Contains("Claude Review cuts this PR's diff into 33 piece(s); its reviews read 28 of them.", run.Log, StringComparison.Ordinal);
+		Assert.Contains("Claude Review reads 28 of them, so a person reviews the other 5.", run.Log, StringComparison.Ordinal);
+		Assert.DoesNotContain("reads only 32", run.Log, StringComparison.Ordinal);
+		Assert.True(run.ExitCode == (excepted ? 0 : 1), run.Log);
 	}
 
 	[Fact]

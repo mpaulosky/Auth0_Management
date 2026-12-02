@@ -19,7 +19,7 @@ public class PrAutomergeTriggersTests
 	[
 		"backfill-blog-posts.yml", "ci.yml", "claude-review.yml", "code-metrics.yml", "codeql-analysis.yml", "copilot-review-sync.yml",
 		"dependabot-auto-merge.yml", "lint-actions.yml", "lint-markdown.yml", "lint-yaml.yml", "pr-automerge.yml",
-		"pr-review-submitted.yml", "pr-title.yml", "release.yml",
+		"pr-review-submitted.yml", "pr-size.yml", "pr-title.yml", "release.yml",
 	];
 
 	// The named workflow files that exist, as { file name: root node }.
