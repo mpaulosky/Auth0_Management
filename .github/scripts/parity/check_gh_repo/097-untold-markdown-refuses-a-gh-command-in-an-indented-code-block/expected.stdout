@@ -1,0 +1,8 @@
+.claude/skills/0001/SKILL.md:3:     gh pr view 1
+.claude/skills/0002/SKILL.md:3: 	gh pr view 1
+.claude/skills/0003/SKILL.md:3:         gh pr view 1
+.claude/skills/0004/SKILL.md:4:     gh pr view 1
+.claude/skills/0005/SKILL.md:5:     gh pr view 1
+.claude/skills/0006/SKILL.md:4:     gh pr list
+.claude/skills/0007/SKILL.md:3:     GH_REPO="$repo" gh pr view 1
+.claude/skills/0008/SKILL.md:5:     gh issue list

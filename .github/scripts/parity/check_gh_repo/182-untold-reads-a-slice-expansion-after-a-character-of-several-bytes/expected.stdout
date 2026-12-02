@@ -1,0 +1,1 @@
+../scratch/0001:3: echo ${y:2}; sudo gh pr view 1

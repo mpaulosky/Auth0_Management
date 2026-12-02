@@ -1,0 +1,4 @@
+echo "x \
+y \
+z" # GH_REPO=o/r \
+gh pr view 1

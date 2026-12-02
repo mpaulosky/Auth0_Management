@@ -1,0 +1,19 @@
+../scratch/0001:5: gh pr view 1
+../scratch/0002:7: gh pr view 1
+../scratch/0003:6: gh pr view 1
+../scratch/0004:6: gh pr view 1
+../scratch/0005:2: echo `sudo gh pr view 1`
+../scratch/0006:5: gh pr view 1
+../scratch/0007:5: gh pr view 1
+../scratch/0008:5: gh pr view 1
+../scratch/0009:5: gh pr view 1
+../scratch/0010:7: gh pr view 1
+../scratch/0011:7: gh pr view 1
+../scratch/0012:4: gh pr view 1
+../scratch/0013:4: gh pr view 1
+../scratch/0014:4: gh pr view 1
+../scratch/0015:4: gh pr view 1
+../scratch/0016:6: gh pr view 1
+../scratch/0017:6: gh pr view 1
+../scratch/0018:8: gh pr view 1
+../scratch/0019:5: gh pr view 1

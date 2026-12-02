@@ -1,0 +1,8 @@
+.claude/skills/0001/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_an_indented_code_block[Intro.\n\n    gh pr view 1\n-3]
+.claude/skills/0002/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_an_indented_code_block[Intro.\n\n\tgh pr view 1\n-3]
+.claude/skills/0003/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_an_indented_code_block[Intro.\n\n        gh pr view 1\n-3]
+.claude/skills/0004/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_an_indented_code_block[Intro.\n\n    echo hi\n    gh pr view 1\n-4]
+.claude/skills/0005/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_an_indented_code_block[Intro.\n\n    echo hi\n\n    gh pr view 1\n-5]
+.claude/skills/0006/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_an_indented_code_block[Intro.\n\n    gh pr view 1 --repo o/r\n    gh pr list\n-4]
+.claude/skills/0007/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_an_indented_code_block[# Title\n\n    GH_REPO="$repo" gh pr view 1\n-3]
+.claude/skills/0008/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_an_indented_code_block[> Intro.\n\nText.\n\n    gh issue list\n-5]

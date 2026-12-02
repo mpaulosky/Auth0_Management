@@ -37,6 +37,13 @@ else
   echo "⚠️  No merge-base with origin/main to compare with, so the Python tests run."
 fi
 
+# The last suites were ported to xUnit (#5): with no test file left, pytest would collect nothing and exit 5, so the step
+# skips instead, until #6 removes it. The glob looks in the top folder only, where every test file has been; pytest would
+# also collect from subfolders, but none holds a test file.
+shopt -s nullglob
+suites=(.github/scripts/tests/test_*.py .github/scripts/tests/*_test.py)
+shopt -u nullglob
+[[ ${#suites[@]} -gt 0 ]] || step_skip "There are no Python test files in .github/scripts/tests (all are ported to xUnit), so pytest doesn't run."
 need_tool python3 "Install Python 3.12 or later (python3): https://www.python.org/downloads/"
 [[ -f "$REQUIREMENTS" ]] || step_fail "There is no $REQUIREMENTS to build the test venv from."
 if command -v sha256sum > /dev/null 2>&1; then

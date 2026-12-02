@@ -1,0 +1,6 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_joins_the_continued_lines_after_a_syntax_error_to_find_a_wrapper[export GH_REPO=o/r\n(\nsudo \\\ngh pr view 1\n-refused0]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_joins_the_continued_lines_after_a_syntax_error_to_find_a_wrapper[export GH_REPO=o/r\n(\nenv -i \\\n  A=1 \\\ngh pr view 1\n-refused1]
+0003	.github/scripts/tests/test_check_gh_repo.py::test_untold_joins_the_continued_lines_after_a_syntax_error_to_find_a_wrapper[export GH_REPO=o/r\n(\nsudo \\\\\ngh pr view 1\n-refused2]
+0004	.github/scripts/tests/test_check_gh_repo.py::test_untold_joins_the_continued_lines_after_a_syntax_error_to_find_a_wrapper[export GH_REPO=o/r\n(\nsudo\ngh pr view 1\n-refused3]
+0005	.github/scripts/tests/test_check_gh_repo.py::test_untold_joins_the_continued_lines_after_a_syntax_error_to_find_a_wrapper[export GH_REPO=o/r\n(\necho \\\ngh pr view 1\n-refused4]
+0006	.github/scripts/tests/test_check_gh_repo.py::test_untold_joins_the_continued_lines_after_a_syntax_error_to_find_a_wrapper[(\nGH_REPO=o/r \\\ngh pr view 1\n-refused5]

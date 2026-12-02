@@ -1,0 +1,4 @@
+cat <<'EOF' | \
+bash
+gh pr list
+EOF

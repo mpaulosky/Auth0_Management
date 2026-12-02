@@ -1,0 +1,8 @@
+../scratch/0001:2: gh pr view 1
+../scratch/0002:2: gh pr view 1
+../scratch/0003:2: gh pr view 1
+../scratch/0004:2: gh pr view 1
+../scratch/0005:2: 	gh pr view 1
+../scratch/0006:2: gh pr view 1
+../scratch/0007:3: gh repo view
+../scratch/0008:3: gh "$@"

@@ -1,0 +1,31 @@
+../scratch/0001:2: gh pr view 1
+../scratch/0002:1: gh issue list
+../scratch/0003:1: gh api repos/{owner}/{repo}/pulls
+../scratch/0004:1: echo "$(gh pr view --json number)"
+../scratch/0005:1: gh pr view 1 --repo o/r
+../scratch/0006:1: gh pr view 1
+../scratch/0007:3: gh pr view 1
+../scratch/0008:1: GH_REPO= gh pr view 1
+../scratch/0009:1: GH_REPO=o/r echo; gh pr view 1
+../scratch/0010:1: export GH_REPO=o/r && gh pr view 1
+../scratch/0011:1: gh \
+../scratch/0012:1: if command -v gh
+../scratch/0013:1: gh "$@"
+../scratch/0014:1: gh $sub view 1
+../scratch/0015:1: gh "${args[@]}"
+../scratch/0016:1: gh_() { (cd "$primary" && gh "$@"); }
+../scratch/0017:2: gh pr view 1
+../scratch/0018:2: gh pr view 1
+../scratch/0019:1: GH_REPO="$repo" gh api repos/{owner}/{repo}/pulls
+../scratch/0020:2: gh_() { gh "$@"; }
+../scratch/0021:2: gh $sub view
+../scratch/0022:2: gh pr view 1
+../scratch/0023:2: gh pr view 1
+../scratch/0024:2: gh 2>/dev/null repo view --json name
+../scratch/0025:2: gh >"$log" repo edit o
+../scratch/0026:2: gh {repo,} view
+../scratch/0027:2: GH_REPO= gh pr view 1
+../scratch/0028:3: gh pr view 1
+../scratch/0029:3: gh pr view 1
+../scratch/0030:2: subprocess.run(["gh", "pr", "view"])
+../scratch/0031:4: gh pr view 1

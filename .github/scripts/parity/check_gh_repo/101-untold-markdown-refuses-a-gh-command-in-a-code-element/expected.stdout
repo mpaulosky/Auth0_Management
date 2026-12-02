@@ -1,0 +1,4 @@
+.claude/skills/0001/SKILL.md:1: Run <code>gh pr view 1</code> now.
+.claude/skills/0002/SKILL.md:2: <code>gh issue list</code>
+.claude/skills/0003/SKILL.md:1: Use <code>gh pr view 1 --repo o/r</code> or <code>gh pr list</code>.
+.claude/skills/0004/SKILL.md:1: <code class="sh">gh pr view 1</code>

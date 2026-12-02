@@ -1,0 +1,2 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_accepts_a_wrapped_gh_told_by_its_own_gh_repo_prefix_without_an_export[sudo GH_REPO=o/r gh pr view 1]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_accepts_a_wrapped_gh_told_by_its_own_gh_repo_prefix_without_an_export[su -c 'GH_REPO=o/r gh pr view 1' bob]

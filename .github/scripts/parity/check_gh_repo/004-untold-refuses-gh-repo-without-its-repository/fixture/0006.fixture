@@ -1,0 +1,1 @@
+gh repo edit -R o/r --enable-auto-merge

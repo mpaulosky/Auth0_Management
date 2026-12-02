@@ -270,6 +270,8 @@ printf '%s\n' '#!/usr/bin/env bash' 'printf "repo-test\t%s\thelper\n" "$PWD" >> 
 : > "$BASE/.github/scripts/discover_tests.cs"
 printf 'extends: default\n' > "$BASE/.yamllint.yml"
 printf 'pytest==9.0.1 --hash=sha256:00\n' > "$BASE/.github/scripts/requirements-tests.txt"
+mkdir -p "$BASE/.github/scripts/tests"
+printf 'def test_ok():\n    pass\n' > "$BASE/.github/scripts/tests/test_ok.py"
 printf '.venv-tests/\n' > "$BASE/.gitignore"
 # The shell files Lint Actions' shellcheck job picks, a Squad one among them, and files it doesn't: a .py, a dotted
 # scripts/ file, a nested script without .sh, and a hook folder's README.
@@ -889,6 +891,17 @@ GATE_PATH=""
 PREP=branch_touching
 run_steps 78
 expect_status "78-pytest skips (exit 78) when the branch has no changes past origin/main" 78
+# Once every suite is ported to xUnit, pytest would collect nothing and fail (exit 5), so the step skips.
+no_python_tests() {
+  git -C "$1" rm -q .github/scripts/tests/test_ok.py
+  git -C "$1" -c user.name=test -c user.email=test@example.com commit -q -m "port the last suite"
+}
+PREP=no_python_tests
+run_steps 78
+expect_status "78-pytest skips (exit 78) when .github/scripts/tests has no test file left" 78 && {
+  check "it says why" say 'no Python test files'
+  check "it runs no python then" test "$(grep -cE $'^(python3|venv-python)\t' "$LOG")" -eq 0
+}
 # A change still in the working tree counts too.
 uncommitted_script_change() {
   git -C "$1" update-ref refs/remotes/origin/main HEAD

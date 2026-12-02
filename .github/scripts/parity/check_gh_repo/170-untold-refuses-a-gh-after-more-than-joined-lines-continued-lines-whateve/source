@@ -1,0 +1,2 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_after_more_than_joined_lines_continued_lines_whatever_tells_it[100-refused0]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_after_more_than_joined_lines_continued_lines_whatever_tells_it[101-refused1]

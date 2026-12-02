@@ -1,0 +1,1 @@
+su -c 'GH_REPO=o/r gh pr view 1' bob

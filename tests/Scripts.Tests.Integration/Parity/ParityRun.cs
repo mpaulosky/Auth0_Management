@@ -62,14 +62,15 @@ static class ParityRun
 		return environment;
 	}
 
-	// The fake gh's folder, dotnet's, the folders git, jq and bash are in (Homebrew's on macOS), and the system's.
+	// The fake gh's folder, dotnet's, the folders git, jq, bash and shfmt (check_gh_repo's parser) are in (Homebrew's on macOS), and the
+	// system's.
 	static string SearchPath(string bin)
 	{
 		IEnumerable<string?> folders =
 		[
 			bin,
 			Path.GetDirectoryName(ScriptBuilds.Dotnet),
-			.. new[] { "git", "jq", "bash" }.Select(tool => Tool.Which(tool) is { } found ? Path.GetDirectoryName(found) : null),
+			.. new[] { "git", "jq", "bash", "shfmt" }.Select(tool => Tool.Which(tool) is { } found ? Path.GetDirectoryName(found) : null),
 			"/usr/local/bin", "/usr/bin", "/bin",
 		];
 		return string.Join(':', folders.OfType<string>().Distinct(StringComparer.Ordinal));

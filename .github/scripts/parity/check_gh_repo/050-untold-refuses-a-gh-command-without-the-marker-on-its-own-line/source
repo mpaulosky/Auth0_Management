@@ -1,0 +1,4 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_command_without_the_marker_on_its_own_line[command -v gh >/dev/null\n-1]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_command_without_the_marker_on_its_own_line[echo gh-repo: ok; gh pr view 1\n-1]
+0003	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_command_without_the_marker_on_its_own_line[gh pr view 1 # gh-repo: okay\n-1]
+0004	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_command_without_the_marker_on_its_own_line[# gh-repo: ok\ngh pr view 1\n-2]

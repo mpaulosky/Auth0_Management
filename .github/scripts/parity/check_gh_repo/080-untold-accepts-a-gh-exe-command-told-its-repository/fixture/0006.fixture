@@ -1,0 +1,1 @@
+command -v gh.exe >/dev/null # gh-repo: ok

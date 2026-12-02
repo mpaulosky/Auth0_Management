@@ -1,0 +1,4 @@
+../scratch/0001:1: command -v gh >/dev/null
+../scratch/0002:1: echo gh-repo: ok; gh pr view 1
+../scratch/0003:1: gh pr view 1 # gh-repo: okay
+../scratch/0004:2: gh pr view 1

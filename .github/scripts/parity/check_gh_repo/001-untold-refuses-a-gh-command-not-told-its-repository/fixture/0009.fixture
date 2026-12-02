@@ -1,0 +1,1 @@
+GH_REPO=o/r echo; gh pr view 1

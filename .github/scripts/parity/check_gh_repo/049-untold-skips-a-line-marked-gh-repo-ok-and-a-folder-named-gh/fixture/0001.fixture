@@ -1,0 +1,1 @@
+command -v gh >/dev/null || exit 1 # gh-repo: ok

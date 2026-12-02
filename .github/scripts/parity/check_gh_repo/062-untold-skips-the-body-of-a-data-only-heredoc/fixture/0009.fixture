@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+cat <<'EOF'
+gh pr view 1
+EOF

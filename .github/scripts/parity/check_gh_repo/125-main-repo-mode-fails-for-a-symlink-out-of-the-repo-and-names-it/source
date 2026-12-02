@@ -1,0 +1,1 @@
+main	.github/scripts/tests/test_check_gh_repo.py::test_main_repo_mode_fails_for_a_symlink_out_of_the_repo_and_names_it

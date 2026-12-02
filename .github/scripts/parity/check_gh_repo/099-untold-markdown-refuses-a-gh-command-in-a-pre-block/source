@@ -1,0 +1,7 @@
+.claude/skills/0001/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_a_pre_block[<pre>\ngh pr view 1\n</pre>\n-2]
+.claude/skills/0002/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_a_pre_block[<pre>\necho hi\ngh pr view 1\n</pre>\n-3]
+.claude/skills/0003/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_a_pre_block[<pre class="sh">\ngh pr view 1\n</pre>\n-2]
+.claude/skills/0004/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_a_pre_block[<pre><code>gh pr view 1\n</code></pre>\n-1]
+.claude/skills/0005/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_a_pre_block[<pre><code class="language-bash">\ngh pr view 1\n</code></pre>\n-2]
+.claude/skills/0006/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_a_pre_block[<pre>gh pr view 1</pre>\n-1]
+.claude/skills/0007/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_command_in_a_pre_block[Text\n\n<pre>\n\ngh pr view 1\n\n</pre>\n-5]

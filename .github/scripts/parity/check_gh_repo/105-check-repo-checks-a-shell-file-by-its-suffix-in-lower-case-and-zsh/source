@@ -1,0 +1,2 @@
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_checks_a_shell_file_by_its_suffix_in_lower_case_and_zsh[scripts/up.Sh]
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_checks_a_shell_file_by_its_suffix_in_lower_case_and_zsh[scripts/z.ZSH]

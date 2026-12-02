@@ -1,0 +1,3 @@
+read -r -d '' usage <<'EOF'
+needs gh
+EOF

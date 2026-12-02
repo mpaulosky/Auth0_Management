@@ -1,0 +1,4 @@
+cat <<'EOF'
+# gh-repo: ok
+EOF
+gh pr view 1

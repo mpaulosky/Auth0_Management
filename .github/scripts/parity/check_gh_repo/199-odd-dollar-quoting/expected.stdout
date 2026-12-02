@@ -1,0 +1,8 @@
+../scratch/0001:1: GH_REPO=$'o/r' gh pr view 1
+../scratch/0002:1: GH_REPO="$(echo o/r)" gh pr view 1
+../scratch/0003:2: gh pr view 1
+../scratch/0004:2: gh pr view 1
+../scratch/0006:1: gh pr view $'1'
+../scratch/0007:1: gh "pr" view 1
+../scratch/0008:1: gh repo view $'o/r'
+../scratch/0009:1: GH_REPO=$"o/r" gh pr view 1

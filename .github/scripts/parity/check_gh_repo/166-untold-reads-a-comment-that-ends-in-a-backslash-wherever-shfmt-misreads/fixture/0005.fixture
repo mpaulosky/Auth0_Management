@@ -1,0 +1,4 @@
+export GH_REPO=o/r # c \
+gh pr view 1
+(
+gh pr view 2

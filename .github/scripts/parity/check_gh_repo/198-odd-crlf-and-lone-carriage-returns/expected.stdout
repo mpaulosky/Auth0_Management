@@ -1,0 +1,4 @@
+../scratch/0002:1: gh pr view 1\r
+../scratch/0003:1: export GH_REPO=o/r\rgh pr view 1
+../scratch/0004:4: gh pr list
+../scratch/0005:1: gh pr view 1\

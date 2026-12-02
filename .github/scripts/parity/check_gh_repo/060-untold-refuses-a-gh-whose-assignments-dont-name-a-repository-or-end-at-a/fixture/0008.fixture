@@ -1,0 +1,1 @@
+GH_REPO=o/r GH_TOKEN=x env gh pr view 1

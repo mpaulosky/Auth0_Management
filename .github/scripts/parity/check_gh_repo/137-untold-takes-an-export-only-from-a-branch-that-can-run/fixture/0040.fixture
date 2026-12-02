@@ -1,0 +1,3 @@
+echo x # ; if false; then
+export GH_REPO=o/r
+gh pr view 1
