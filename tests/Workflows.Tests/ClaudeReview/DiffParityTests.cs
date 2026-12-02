@@ -760,20 +760,28 @@ public partial class DiffParityTests
 			["lib/conf_user.py"] = "import config\n",
 			["lib/data_user.json"] = "config\n",
 			["lib/both.py"] = "module_one-common_name\n",
+			["lib/four_user.py"] = "import four\n",
+			// A basename two files have, neither named by its path.
+			["p/twin.py"] = "t = 1\n",
+			["q/twin.py"] = "t = 2\n",
 		};
+		// common_name has exactly MAX_CONTEXT_USERS users besides itself: it names its own stem, and u0 names it twice, so counting either
+		// takes it over the limit and loses lib/both.py.
 		foreach (var n in Enumerable.Range(0, 7))
-			unchanged[$"users/u{n}.py"] = "import common_name\n";
+			unchanged[$"users/u{n}.py"] = n == 0 ? "import common_name\ncommon_name.run()\n" : "import common_name\n";
 		foreach (var n in Enumerable.Range(0, 9))
 			unchanged[$"crowd/c{n}.py"] = "import crowded_name\n";
 		repo.Base = repo.Commit(unchanged);
 		var head = repo.Commit(new()
 		{
 			["src/app.py"] = "# uses ./scripts/a.sh ../lib/b.py /c/d.py helper.py util.py x/util.py *.py config/settings.json docs/guide.md src/app.py "
-				+ "nothere/x.py .github and x.py ./../src/helper.py\n",
+				+ "nothere/x.py .github and x.py ./../src/helper.py twin.py\n",
 			["src/module_one.py"] = "x = 1\n",
 			["src/abc.py"] = "a = 1\n",
-			["src/common_name.py"] = "c = 1\n",
+			["src/common_name.py"] = "common_name = 1\n",
 			["src/crowded_name.py"] = "c = 2\n",
+			// A stem one short of the 5 characters a stem needs.
+			["src/four.py"] = "f = 4\n",
 			["a/config.json"] = "{}\n",
 			["z/config.py"] = "c = 3\n",
 			["docs/notes.md"] = "see lib/doc_only.py\n",
@@ -790,6 +798,8 @@ public partial class DiffParityTests
 		Assert.Contains("lib/s5_user.py (names src/stem5.py)", headers);
 		Assert.Contains("lib/shadowed.py (names src/module_one.py)", headers);
 		Assert.DoesNotContain(headers, header => header.StartsWith("crowd/", StringComparison.Ordinal));
+		Assert.DoesNotContain(headers, header => header.StartsWith("lib/four_user.py", StringComparison.Ordinal));
+		Assert.DoesNotContain(headers, header => header.Contains("/twin.py", StringComparison.Ordinal));
 		Assert.Contains("lib/conf_user.py (names z/config.py)", headers);
 	}
 
@@ -997,10 +1007,26 @@ public partial class DiffParityTests
 		var outside = repo.Folder("outside");
 		File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(outside, "v1")).FullName, "token.ts"), "leak\n");
 		File.CreateSymbolicLink(Path.Combine(Directory.CreateDirectory(Path.Combine(repo.Work, "_actions", "evil")).FullName, "act"), outside);
+		// Symlinks at every other level, each to a folder outside the action whose path starts with the folder it escapes, so a check
+		// without its trailing / lets it through. The whole action through a link to that link:
+		File.CreateSymbolicLink(Path.Combine(repo.Work, "_actions", "evil", "again"), Path.Combine(repo.Work, "_actions", "evil", "act"));
+		// The owner's folder, to a sibling of _actions:
+		Action(repo, "x", "act", "v1", new() { ["src/token.ts"] = "owner-leak\n" });
+		Directory.Move(Path.Combine(repo.Work, "_actions", "x"), Path.Combine(repo.Work, "_actions.evil"));
+		File.CreateSymbolicLink(Path.Combine(repo.Work, "_actions", "evilowner"), Path.Combine(repo.Work, "_actions.evil"));
+		// The subfolder a pin names, so its action.yml is a regular file outside the action, and a link to that link:
+		Action(repo, "anthropics", "act", "v1-outside", new() { ["action.yml"] = "subfolder-leak\n" });
+		File.CreateSymbolicLink(Path.Combine(root, "linkdir"), Path.Combine(repo.Work, "_actions", "anthropics", "act", "v1-outside"));
+		File.CreateSymbolicLink(Path.Combine(root, "linklink"), "linkdir");
+		// A folder the walk passes, which it doesn't follow, and a file linked to a link.
+		File.CreateSymbolicLink(Path.Combine(root, "src", "linked"), Path.Combine(repo.Work, "_actions", "anthropics", "act", "v1-outside"));
+		File.WriteAllText(Path.Combine(repo.Work, "_actions", "anthropics", "act", "v1-outside", "walk_token.ts"), "walk-leak\n");
+		File.CreateSymbolicLink(Path.Combine(root, "src", "link2_token.ts"), "link_token.ts");
 		const string pins = "jobs:\n  b:\n    steps:\n      - uses: anthropics/act@v1\n      - uses: 'anthropics/act/sub@v1'\n"
 			+ "      - uses:\n          other/missing@v2\n      - uses: evil/act@v1\n      - uses: ./local\n      - uses: \"anthropics/dot.repo@v1.2\"\n"
 			+ "      - uses: anthropics/act/../..@v1\n      -   uses:   anthropics/act@v1\n      - uses: anthropics/act/nosub@v1\n"
-			+ "      - uses:\n          anthropics/next@v1\n      - uses: anthropics/dotdot/x/..@v1\n";
+			+ "      - uses:\n          anthropics/next@v1\n      - uses: anthropics/dotdot/x/..@v1\n      - uses: evil/again@v1\n"
+			+ "      - uses: evilowner/act@v1\n      - uses: anthropics/act/linkdir@v1\n      - uses: anthropics/act/linklink@v1\n";
 		var head = repo.Commit(new()
 		{
 			[".github/workflows/ci.yml"] = pins + "      - run: echo ci\n",
@@ -1012,6 +1038,7 @@ public partial class DiffParityTests
 		var split = Run(repo, head);
 
 		Assert.Contains("_actions/anthropics/act/v1/src/validation.ts (source of anthropics/act, which .github/workflows/ci.yml pins)", Headers(split));
+		// None of leak, owner-leak, subfolder-leak and walk-leak.
 		Assert.DoesNotContain("leak", ContextText(split), StringComparison.Ordinal);
 		Assert.Contains("_actions/anthropics/next/v1/src/actor.ts (source of anthropics/next, which .github/workflows/ci.yml pins)", Headers(split));
 		Assert.DoesNotContain(Headers(split), header => header.Contains("dotdot", StringComparison.Ordinal));
