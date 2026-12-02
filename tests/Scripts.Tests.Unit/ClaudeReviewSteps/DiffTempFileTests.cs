@@ -141,8 +141,11 @@ public sealed class DiffTempDirTests : IDisposable
 		foreach (var name in names)
 			File.WriteAllText(Path.Combine(full, name), "");
 		var next = Folder("next");
+		var queue = new Queue<string>([.. names, "free"]);
 
-		Assert.Equal(next, Diff.Context.TempDir([full, next], Names([.. names, "free"])));
+		Assert.Equal(next, Diff.Context.TempDir([full, next], queue.Dequeue));
+		// All 20 asked in full, and the next name in next: none fewer, none more.
+		Assert.Empty(queue);
 	}
 
 	[Fact]
@@ -230,7 +233,12 @@ public sealed class DiffTempDirTests : IDisposable
 		foreach (var name in names)
 			File.WriteAllText(Path.Combine(folder, $"tmp{name}.stems"), "");
 
-		var error = Assert.Throws<PyError>(() => Diff.Context.CreateIn(folder, ".stems", Names([.. names, "free"])));
+		var queue = new Queue<string>([.. names, "free"]);
+
+		var error = Assert.Throws<PyError>(() => Diff.Context.CreateIn(folder, ".stems", queue.Dequeue));
+
+		// All 20 asked, and no more.
+		Assert.Equal(["free"], queue);
 
 		Assert.Equal("No usable temporary file name found", error.Message);
 		Assert.Equal("FileExistsError", Diff.ErrorName(error));
