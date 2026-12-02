@@ -66,7 +66,7 @@ public partial class ResolvedThreadsTests
 
 	/// <summary>
 	/// Runs the step against pages (a list of pages, or "fail" or "hang"). author: the PR's author as the event names it. traceback: the
-	/// run fails with a Python traceback, so the C#'s stderr is held to naming the same error, not to the recording.
+	/// run fails with a Python traceback, so the C#'s stderr isn't held to the recording (Q31 a, Steps.RunStepWithATraceback).
 	/// </summary>
 	static Ran Run(JsonNode pages, string? author = "author", WorkflowStep? step = null, string? authorType = null, bool traceback = false)
 	{
@@ -98,9 +98,7 @@ public partial class ResolvedThreadsTests
 		ProcessResult result;
 		if (traceback)
 		{
-			var (python, csharp) = Steps.RunStepExceptStderr(step ?? Step, env);
-			Steps.AssertTheSameError(python, csharp);
-			result = csharp;
+			result = Steps.RunStepWithATraceback(step ?? Step, env);
 		}
 		else
 			result = Steps.RunStep(step ?? Step, env);

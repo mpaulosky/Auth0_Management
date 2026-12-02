@@ -142,7 +142,7 @@ public partial class MergeCheckTests
 		/// <summary>
 		/// Runs the step for a pull_request synchronize event at head. reviewed: commits Claude Review reviewed; reviews: any other reviews; current: the PR's head by now (head when not given);
 		/// runs: how the check job went in each Claude Review run for current; action: the event's action. traceback: the run fails
-		/// with a Python traceback, so the C#'s stderr is held to naming the same error, not to the recording (Steps.RunStepExceptStderr).
+		/// with a Python traceback, so the C#'s stderr isn't held to the recording (Q31 a, Steps.RunStepWithATraceback).
 		/// </summary>
 		public Checked Check(string head, IEnumerable<string>? reviewed = null, string? current = null, IEnumerable<string>? runs = null,
 			IEnumerable<JsonObject>? reviews = null, string action = "synchronize",
@@ -210,9 +210,7 @@ public partial class MergeCheckTests
 			ProcessResult result;
 			if (traceback)
 			{
-				var (python, csharp) = Steps.RunStepExceptStderr(step, stepEnv, workingDirectory: Path);
-				Steps.AssertTheSameError(python, csharp);
-				result = csharp;
+				result = Steps.RunStepWithATraceback(step, stepEnv, workingDirectory: Path);
 			}
 			else
 				result = Steps.RunStep(step, stepEnv, workingDirectory: Path);

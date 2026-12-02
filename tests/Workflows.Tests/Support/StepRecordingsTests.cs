@@ -86,6 +86,43 @@ public class StepRecordingsTests
 		Assert.Equal("no traceback\n  indented\n", StepRecordings.WithoutFrames("no traceback\n  indented\n"));
 	}
 
+	const string ATraceback = "Traceback (most recent call last):\n  (frames left out)\nsubprocess.CalledProcessError: Command '['git']' returned non-zero exit status 128.\n";
+
+	// Q31 a: stderr is exempt only where the Python's is a traceback and nothing else.
+	[Theory]
+	[InlineData(ATraceback, true)]
+	[InlineData("Traceback (most recent call last):\n  (frames left out)\nKeyboardInterrupt\n", true)]
+	[InlineData("", false)]
+	[InlineData("::warning::Couldn't read the threads.\n", false)]
+	[InlineData("a warning first\n" + ATraceback, false)]
+	[InlineData(ATraceback + "and a line after\n", false)]
+	[InlineData(ATraceback + ATraceback, false)]
+	[InlineData("Traceback (most recent call last):\n  File \"<stdin>\", line 9, in <module>\nValueError: x\n", false)]
+	public void IsTraceback_IsOnlyARecordedTracebackAndNothingElse(string stderr, bool traceback) =>
+		Assert.Equal(traceback, StepRecordings.IsTraceback(stderr));
+
+	[Fact]
+	public void ExemptStderr_ATracebackRun_ComparesAllButStderr()
+	{
+		var recorded = "{\"test\":\"t\",\"run\":1,\"code\":1,\"stdout\":\"\",\"stderr\":" + System.Text.Json.JsonSerializer.Serialize(ATraceback) + "}";
+
+		var (expected, line) = StepRecordings.ExemptStderr(recorded, "{\"test\":\"t\",\"run\":1,\"code\":1,\"stdout\":\"\",\"stderr\":\"CalledProcessError: x\\n\"}");
+
+		Assert.Equal("{\"test\":\"t\",\"run\":1,\"code\":1,\"stdout\":\"\"}", expected);
+		Assert.Equal(expected, line);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("::warning::Couldn't read the threads.\n")]
+	[InlineData("a warning first\n" + ATraceback)]
+	public void ExemptStderr_ARunWhoseRecordedStderrIsntATraceback_Fails(string stderr)
+	{
+		var recorded = "{\"test\":\"t\",\"run\":1,\"code\":1,\"stdout\":\"\",\"stderr\":" + System.Text.Json.JsonSerializer.Serialize(stderr) + "}";
+
+		Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => StepRecordings.ExemptStderr(recorded, recorded));
+	}
+
 	[Fact]
 	public void WithoutStderr_LeavesOutOnlyStderr() =>
 		Assert.Equal("{\"test\":\"t\",\"run\":1,\"code\":1,\"stdout\":\"é\\n\",\"files\":{\"a\":null}}",

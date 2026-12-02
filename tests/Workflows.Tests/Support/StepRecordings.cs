@@ -175,8 +175,9 @@ internal sealed partial class StepRecordings
 	}
 
 	/// <summary>
-	/// The C#'s run, held to the recording (the Python's run just written, when recording). With exceptStderr, every part but stderr: for
-	/// a run whose recorded stderr is a Python traceback, which the C# doesn't print (<see cref="Steps.RunStepExceptStderr"/>).
+	/// The C#'s run, held to the recording (the Python's run just written, when recording). With exceptStderr, every part but stderr, and
+	/// only for a run whose recorded stderr is a Python traceback and nothing else (<see cref="Steps.RunStepWithATraceback"/>). That's
+	/// team decision Q31 a: exit code, stdout and files always match byte for byte, and stderr does too unless the Python's is a traceback.
 	/// </summary>
 	public void CSharp(Before before, ProcessResult result, bool exceptStderr = false) =>
 		Check(Line(before, result), "The C#'s run", exceptStderr);
@@ -188,12 +189,29 @@ internal sealed partial class StepRecordings
 		if (!recorded.TryGetValue((test, run), out var expected))
 			Assert.Fail($"No recording of run {run} of {test} in {File}. Record one with WORKFLOWS_TESTS_RECORD=1.");
 		if (exceptStderr)
-		{
-			expected = WithoutStderr(expected);
-			line = WithoutStderr(line);
-		}
+			(expected, line) = ExemptStderr(expected, line);
 		Assert.True(expected == line, $"{which} differs from run {run} of its recording in {File}:\n{Differences(expected, line)}");
 	}
+
+	/// <summary>
+	/// A recorded line and a run's, each with its stderr left out (Q31 a), when the recorded stderr is a traceback and nothing else
+	/// (<see cref="IsTraceback"/>); any other recorded stderr fails, so the exemption can't cover a stderr that must match.
+	/// </summary>
+	internal static (string Expected, string Line) ExemptStderr(string expected, string line)
+	{
+		using (var document = JsonDocument.Parse(expected))
+		{
+			var stderr = document.RootElement.GetProperty("stderr").GetString() ?? "";
+			Assert.True(IsTraceback(stderr), $"stderr is exempt only when the Python's is a traceback (Q31 a), and this run's isn't:\n{stderr}");
+		}
+		return (WithoutStderr(expected), WithoutStderr(line));
+	}
+
+	/// <summary>Whether stderr, as recorded (<see cref="WithoutFrames"/>), is one Python traceback and nothing before or after it.</summary>
+	internal static bool IsTraceback(string stderr) => OnlyATraceback().IsMatch(stderr);
+
+	[GeneratedRegex(@"\ATraceback \(most recent call last\):\n  \(frames left out\)\n[A-Za-z_][\w.]*(?:: [^\n]*)?\n\z")]
+	private static partial Regex OnlyATraceback();
 
 	/// <summary>A recording's line with its stderr left out, so the rest can be compared without it.</summary>
 	internal static string WithoutStderr(string line)
