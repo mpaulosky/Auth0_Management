@@ -7,8 +7,10 @@ namespace Workflows.Tests.ClaudeReview;
 
 // #217 (decision Q61 a): Claude Review skips a PR whose current head Copilot has reviewed. claude-review.yml's "Look for Copilot's
 // review" step (id: copilot) reads the PR's reviews and outputs reviewed=true when Copilot's bot submitted one of the event's head
-// (HEAD_SHA) whose body starts with Copilot's overview marker; a review of an older head, or a quota or failure note (no marker),
-// leaves the review to Claude. The merge-from-main job runs
+// whose body starts with Copilot's overview marker; a review of an older head, or a quota or failure note (no marker),
+// leaves the review to Claude. The head is the PR's live one, read just before, not the event's (HEAD_SHA): an app's clean merge of
+// main while the run was queued moves the head on, and the app's own run skips, so Copilot's review of the event's head must not
+// skip the review that covers the merge (Copilot's thread z2Us on #223). A failed or empty read of the live head reviews. The merge-from-main job runs
 // it first and skips the review on it; the post job runs it again, so a review Claude started before Copilot's arrived (the race) isn't
 // posted, though an answer the review job withheld still fails. PR Auto-Merge reads Copilot's reviews by the same rule
 // (copilotReviewed, pr-automerge.test.mjs).
@@ -41,12 +43,17 @@ public class CopilotSkipTests
 			? new JsonObject { ["__error__"] = "HTTP 502: Bad Gateway" }
 			: new JsonObject { ["payload"] = reviews });
 
-	// Runs a job's copilot step against the fake gh, whose reviews route is route.
-	static Looked LookAt(string job, JsonObject route)
+	// The fake gh's route for the PR itself: its live head is the event's.
+	static JsonObject LiveHead(string sha = Head) => new() { ["payload"] = new JsonObject { ["head"] = new JsonObject { ["sha"] = sha } } };
+
+	// Runs a job's copilot step against the fake gh, whose reviews route is route and whose PR route is pull (the event's head
+	// by default).
+	static Looked LookAt(string job, JsonObject route, JsonObject? pull = null)
 	{
 		using var runner = new TempFolder();
 		var routes = new JsonObject
 		{
+			["pulls/7"] = pull ?? LiveHead(),
 			["pulls/7/reviews"] = route,
 		};
 		var routesFile = runner.File("routes.json");
@@ -88,7 +95,9 @@ public class CopilotSkipTests
 			Assert.True(looked.ExitCode == 0, looked.Output);
 			Assert.Equal("true", looked.Reviewed);
 			Assert.Contains("::notice::", looked.Output, StringComparison.Ordinal);
-			Assert.Equal(["api", "--paginate", "--slurp", $"repos/{Repository}/pulls/7/reviews"], Assert.Single(looked.Calls));
+			Assert.Equal(
+				[["api", $"repos/{Repository}/pulls/7", "--jq", ".head.sha"], ["api", "--paginate", "--slurp", $"repos/{Repository}/pulls/7/reviews"]],
+				looked.Calls);
 		}
 	}
 
@@ -119,6 +128,48 @@ public class CopilotSkipTests
 			Assert.True(looked.ExitCode == 0, $"{name} ({job}): {looked.Output}");
 			Assert.Null(looked.Reviewed);
 		}
+	}
+
+	// An app clean-merged main while the run was queued: Copilot reviewed the event's head, not the live one, so Claude reviews,
+	// and its review of the event's head covers the merge (the check step and PR Auto-Merge count it under a clean merge).
+	[Theory]
+	[MemberData(nameof(Jobs))]
+	public void CopilotStep_CopilotsReviewOfTheEventsHead_WhenTheLiveHeadMovedOn_LeavesTheReviewToClaude(string job)
+	{
+		var looked = LookAt(job, new JsonObject { ["payload"] = new JsonArray(CopilotReview()) }, LiveHead("def5678"));
+
+		Assert.True(looked.ExitCode == 0, looked.Output);
+		Assert.Null(looked.Reviewed);
+	}
+
+	// Copilot reviewed the live head: nothing Claude would review is left uncovered, so it skips (the newer head's own run does too).
+	[Theory]
+	[MemberData(nameof(Jobs))]
+	public void CopilotStep_CopilotsReviewOfTheLiveHead_WhenTheEventsHeadIsOlder_IsReviewed(string job)
+	{
+		var looked = LookAt(job, new JsonObject { ["payload"] = new JsonArray(CopilotReview("def5678")) }, LiveHead("def5678"));
+
+		Assert.True(looked.ExitCode == 0, looked.Output);
+		Assert.Equal("true", looked.Reviewed);
+	}
+
+	// The live head can't be read, or gh printed nothing for it: the step can't tell which head Copilot must have reviewed, so
+	// Claude reviews, even with Copilot's review of the event's head in.
+	public static TheoryData<string, string> UnreadLiveHeads => new()
+	{
+		{ "merge-from-main", "error" }, { "post", "error" }, { "merge-from-main", "empty" }, { "post", "empty" },
+	};
+
+	[Theory]
+	[MemberData(nameof(UnreadLiveHeads))]
+	public void CopilotStep_AnUnreadLiveHead_WarnsAndLeavesTheReviewToClaude(string job, string how)
+	{
+		var pull = how == "error" ? new JsonObject { ["__error__"] = "HTTP 502: Bad Gateway" } : new JsonObject { ["__raw__"] = "" };
+		var looked = LookAt(job, new JsonObject { ["payload"] = new JsonArray(CopilotReview()) }, pull);
+
+		Assert.True(looked.ExitCode == 0, looked.Output);
+		Assert.Null(looked.Reviewed);
+		Assert.Contains("::warning::", looked.Output, StringComparison.Ordinal);
 	}
 
 	[Theory]

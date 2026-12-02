@@ -171,7 +171,9 @@ name: PR Auto-Merge
 # takes contents: write and pull-requests: write), on auto_merge_enabled and
 # on a push to the PR, synchronize (disarm-auto-merge, which does nothing
 # else: native auto-merge stays armed across a push, and would merge the new
-# head once its required checks pass), and on merge-when-ready's runs, and
+# head once its required checks pass), on an edit, edited (an edit of the
+# body can withdraw the team's final approval, #223), and on
+# merge-when-ready's runs, and
 # posts one notice per head, marked <!-- pr-automerge:auto-merge-off -->.
 # On auto_merge_enabled, a PR read as not armed is read once more after
 # MERGE_STATE_RETRY_MS, in case the read came before the arming showed (#182).
@@ -214,7 +216,9 @@ name: PR Auto-Merge
     # turned off at once (#175). That takes no PAT but contents: write, so
     # disarm-auto-merge makes it, and nothing else; auto_merge_enabled starts
     # no workflow, so the PR is judged on its next event or sweep, and
-    # synchronize's PR Title run judges it in merge-when-ready. The turn-off's
+    # synchronize's PR Title run judges it in merge-when-ready. So does
+    # edited's PR Title and PR Description runs, after disarm-auto-merge
+    # turns auto-merge off if the edit withdrew the approval. The turn-off's
     # own auto_merge_disabled isn't listed, so it starts nothing.
     types: [opened, ready_for_review, reopened, edited, synchronize, labeled, auto_merge_enabled]
     branches: [main]
@@ -238,6 +242,7 @@ name: PR Auto-Merge
       - "Lint Actions"
       - "CodeQL"
       - "PR Title"
+      - "PR Description"
       - "PR Size"
       - "PR Review Submitted"
       - "Claude Review"
@@ -265,8 +270,8 @@ permissions: {}
 # workflow_run list above (PR Title on opened, edited, synchronize, reopened
 # and ready_for_review, Claude Review on labeled), whose completion runs
 # merge-when-ready for the PR's head (PrAutomergeTriggersTests checks it),
-# and the sweeps cover the rest. auto_merge_enabled and synchronize (after
-# which an armed head may be one no review covers) turn a person's
+# and the sweeps cover the rest. auto_merge_enabled, synchronize and edited
+# (after which an armed head may be one no review or approval covers) turn a person's
 # auto-merge off, which needs no PAT but contents: write, so
 # disarm-auto-merge takes them, on the event, rather than leaving it to
 # merge-when-ready's next run, and makes no other call. merge-when-ready
@@ -1632,17 +1637,36 @@ jobs:
             // Re-review of n/a. A SHA is 7 to 40 lowercase hex characters, in
             // backticks or not. The record is the first block under the one
             // "## Review rounds" heading; a heading or a row in a code fence
-            // isn't one. Anything else (no record, None yet., a malformed
-            // row, more than one section, a Final row pending or rejected) is
-            // null, so the PR waits: the gate fails closed.
+            // or an HTML comment isn't one (a comment hides it, so it's
+            // withdrawn), and a comment or a fence ends the block. Every row
+            // has the cells check-pr-description.sh checks: a Round, a
+            // Reviewer, a Finding, a Fix commit and a Re-review of its forms.
+            // Anything else (no record, None yet., a malformed row, a table
+            // row in the section after the record's block, more than one
+            // section, a Final row pending or rejected) is null, so the PR
+            // waits: the gate fails closed.
             function finalApproval(pr) {
               const lines = String(pr.body ?? "").split("\n").map((line) => line.replace(/\r$/, ""));
               let fence = null;
+              let comment = false;
               let sections = 0;
               let inSection = false;
               const block = [];
               let blockDone = false;
+              let strayRow = false;
               for (const line of lines) {
+                // An HTML comment (CommonMark's HTML block that opens on
+                // "<!--" and ends on the line holding "-->") shows nothing.
+                if (comment) {
+                  comment = !line.includes("-->");
+                  if (inSection && block.length > 0) blockDone = true;
+                  continue;
+                }
+                if (!fence && /^ {0,3}<!--/.test(line)) {
+                  comment = !line.slice(line.indexOf("<!--") + 4).includes("-->");
+                  if (inSection && block.length > 0) blockDone = true;
+                  continue;
+                }
                 const opener = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
                 if (fence) {
                   const closer = /^ {0,3}(`+|~+)[ \t]*$/.exec(line);
@@ -1662,7 +1686,12 @@ jobs:
                   if (inSection) sections++;
                   continue;
                 }
-                if (!inSection || sections !== 1 || blockDone) {
+                if (!inSection || sections !== 1) {
+                  continue;
+                }
+                if (blockDone) {
+                  // check-pr-description.sh fails a table row after the record.
+                  if (/^[ \t]*\|/.test(line)) strayRow = true;
                   continue;
                 }
                 if (line.trim() === "") {
@@ -1671,7 +1700,7 @@ jobs:
                 }
                 block.push(line);
               }
-              if (sections !== 1 || block.length < 3) {
+              if (sections !== 1 || block.length < 3 || strayRow) {
                 return null;
               }
               const cells = (line) => {
@@ -1687,10 +1716,27 @@ jobs:
               if (delimiter?.length !== 5 || !delimiter.every((cell) => /^:?-+:?$/.test(cell))) {
                 return null;
               }
+              // Each cell's form, as check-pr-description.sh's round, fix and
+              // rereview read it.
+              const sha = (text) => /^[0-9a-f]{7,40}$/.test(/^`.*`$/.test(text) ? text.slice(1, -1) : text);
+              const round = (text) => /^[1-9][0-9]*$/.test(text) || text === "Final" || /^Claude Review( \([1-9][0-9]*\))?$/.test(text);
+              const fix = (text) => {
+                if (text === "none") return true;
+                const bare = text.replace(/ \([^()]*[^() \t][^()]*\)$/, "");
+                return bare === "body edit" || sha(bare);
+              };
+              const reReview = (text) => {
+                if (text === "pending" || text === "n/a") return true;
+                if (text.startsWith("Approved at ")) return sha(text.slice(12));
+                if (!text.startsWith("Rejected at ")) return false;
+                const rest = text.slice(12);
+                const at = /^`?[0-9a-f]+`?/.exec(rest);
+                return Boolean(at) && sha(at[0]) && /^[:;,.]?([ \t].*)?$/.test(rest.slice(at[0].length));
+              };
               let approved = null;
               for (const line of block.slice(2)) {
                 const row = cells(line);
-                if (row?.length !== 5) {
+                if (row?.length !== 5 || !round(row[0]) || row[1] === "" || row[2] === "" || !fix(row[3]) || !reReview(row[4])) {
                   return null;
                 }
                 if (row[0] === "Final") {
@@ -2598,7 +2644,26 @@ jobs:
               const { claudeReviews, reviewedCommits } = reviewState(pr);
               const claudeCovering = await reviewCovering(head, reviewedCommits, pr.baseRefName).catch(() => null);
               const review = claudeCovering ? claudeReviews.findLast((found) => found.commit?.oid === claudeCovering) : undefined;
-              // Copilot's review stands in for Claude's (#217).
+              // Copilot's review stands in for Claude's (#217), but not below
+              // a review loop that is exhausted, or whose state can't be read:
+              // mergeIfReady holds those for a person (Q65 a), and native
+              // auto-merge, left on, would merge past that hold (#223).
+              let loopHold = null;
+              if (!claudeCovering && copilotReviewed(pr)) {
+                const loop = await reviewLoopState(pullNumber, pr);
+                if (loop.unreadable) {
+                  loopHold = "its review loop's state can't be read";
+                } else if (loop.exhausted || loop.markerNewest) {
+                  loopHold = `its review loop is exhausted (${EXHAUSTED_BY})`;
+                }
+              }
+              if (loopHold) {
+                const short = `\`${head.slice(0, 7)}\``;
+                return {
+                  log: `${loopHold}, and no Claude review covers ${head}`,
+                  sentence: `Copilot reviewed the head ${short}, but ${loopHold}, so the PR waits for a person.`
+                };
+              }
               const covering = Boolean(claudeCovering) || copilotReviewed(pr);
               const threads = pr.reviewThreads;
               const unresolved = threads.totalCount > threads.nodes.length || threads.nodes.some((thread) => !thread.isResolved);
@@ -2720,10 +2785,11 @@ jobs:
               return false;
             }
 
-            // auto_merge_enabled's and synchronize's run: disarm-auto-merge's,
-            // the one job with the scopes the turn-off takes (see its
-            // permissions). Native auto-merge stays armed across a push, so a
-            // push can leave it armed over a head no review covers. It turns a
+            // auto_merge_enabled's, synchronize's and edited's run:
+            // disarm-auto-merge's, the one job with the scopes the turn-off
+            // takes (see its permissions). Native auto-merge stays armed across
+            // a push, so a push can leave it armed over a head no review
+            // covers, and an edit can withdraw the final approval. It turns a
             // person's auto-merge off as mergeIfReady does, and nothing else:
             // no other call, and no judging, which the PR's other events, the
             // workflow runs a push starts and the sweeps make. A fork's PR, a
@@ -2764,11 +2830,13 @@ jobs:
               // Before any check that can end this run: a draft or a red PR
               // is still reviewed on every push while the label is on.
               if (labelTried === null && isOpenSameRepoPrIntoMain(pr) && pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL)) {
-                // The label stands whoever added it (#175). A Copilot review
-                // doesn't take it off: claude-review.yml skips each run on a PR
-                // Copilot reviewed (#217). An exhausted loop, Claude's review cap (#100),
-                // and a clean review of the head each take it off; only
-                // exhaustion changes what merges. A loop whose state can't be
+                // The label stands whoever added it (#175). An exhausted loop,
+                // Claude's review cap (#100), a clean review of the head and
+                // Copilot's review of the head (#217, #223) each take it off;
+                // only exhaustion changes what merges. Left on after Copilot's
+                // review, a later push would start a paid Claude run before
+                // Copilot could review it; a head Copilot doesn't review gets
+                // the label back (callInClaude). A loop whose state can't be
                 // read keeps the label: the next run decides.
                 const loop = await reviewLoopState(pullNumber, pr);
                 if (loop.exhausted) {
@@ -2779,6 +2847,11 @@ jobs:
                   labelRemoved = await removeClaudeLabel(
                     pullNumber, `Claude's review of ${pr.headRefOid} came back clean`,
                     "so no push or ready-for-review starts another paid round until a new head needs one"
+                  );
+                } else if (!loop.unreadable && copilotReviewed(pr)) {
+                  labelRemoved = await removeClaudeLabel(
+                    pullNumber, `Copilot reviewed ${pr.headRefOid}`,
+                    "so no push starts a paid Claude round until a head Copilot didn't review needs one"
                   );
                 }
               }
@@ -3183,9 +3256,10 @@ jobs:
             // Review's: it can review an older head that a clean merge from
             // main now covers (claude-review.yml), so its completion
             // evaluates every open PR holding that commit. On
-            // auto_merge_enabled and synchronize, pull_request_target events,
-            // only disarm-auto-merge runs, and it only turns auto-merge off.
-            if (context.payload.pull_request && ["auto_merge_enabled", "synchronize"].includes(context.payload.action)) {
+            // auto_merge_enabled, synchronize and edited, pull_request_target
+            // events, only disarm-auto-merge runs, and it only turns
+            // auto-merge off.
+            if (context.payload.pull_request && ["auto_merge_enabled", "synchronize", "edited"].includes(context.payload.action)) {
               await disarmOnEvent(context.payload.pull_request.number, context.payload.action);
               return;
             }
@@ -3295,12 +3369,13 @@ jobs:
       checks: read
       statuses: read
     # Of the labels, only review:claude is worth a run (see the trigger).
-    # auto_merge_enabled and synchronize are disarm-auto-merge's; a push is
-    # judged by merge-when-ready on the PR Title run it starts.
+    # auto_merge_enabled, synchronize and edited are disarm-auto-merge's; a
+    # push or an edit is judged by merge-when-ready on the PR Title and PR
+    # Description runs it starts.
     if: >-
       ${{ github.event_name == 'pull_request_target' &&
       github.event.action != 'auto_merge_enabled' &&
-      github.event.action != 'synchronize' &&
+      github.event.action != 'synchronize' && github.event.action != 'edited' &&
       (github.event.action != 'labeled' || github.event.label.name == 'review:claude') }}
     runs-on: ubuntu-latest
     steps:
@@ -3317,7 +3392,9 @@ jobs:
   # checks alone, or pushed to a PR already armed, which stays armed and
   # would merge the new head once its checks pass, before any later run
   # could turn it off. A clean merge from main onto a reviewed head stays
-  # covered, so its push leaves the PR armed. GitHub refuses
+  # covered, so its push leaves the PR armed. edited too (#223): an edit of
+  # the body can withdraw the team's final approval of an armed PR, which
+  # native auto-merge would merge regardless. GitHub refuses
   # disablePullRequestAutoMerge to a GITHUB_TOKEN without contents: write,
   # which judge-pr-event doesn't hold, so this job makes the turn-off at
   # once rather than leaving it to merge-when-ready's next run.
@@ -3333,17 +3410,20 @@ jobs:
     # alone); pull-requests: write also posts the notice. contents: write
     # reads the head's commits, parents and trees for a covering review.
     # checks: read and statuses: read: the script's one PR query reads the
-    # head's check runs and commit statuses, and fails without them. No
-    # issues: or actions: the turn-off reads no label events, workflow runs
-    # or issues.
+    # head's check runs and commit statuses, and fails without them.
+    # issues: read: the review loop's label events, read when only Copilot
+    # reviewed the head, since an exhausted loop holds the PR then (#223). No
+    # actions: the turn-off reads no workflow runs.
     permissions:
       contents: write
       pull-requests: write
+      issues: read
       checks: read
       statuses: read
     if: >-
       ${{ github.event_name == 'pull_request_target' &&
-      (github.event.action == 'auto_merge_enabled' || github.event.action == 'synchronize') &&
+      (github.event.action == 'auto_merge_enabled' || github.event.action == 'synchronize' ||
+      github.event.action == 'edited') &&
       github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     steps:

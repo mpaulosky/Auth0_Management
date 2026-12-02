@@ -320,7 +320,8 @@ const PAT_TOKEN = "pat-token";
 // The id of the job that runs the script for an event (#83): judge-pr-event on a PR event, but disarm-auto-merge on
 // auto_merge_enabled and synchronize (#175), and merge-when-ready on any other. "runs each event as the job its if:
 // picks" checks this against the jobs' if: expressions.
-const DISARM_ACTIONS = ["auto_merge_enabled", "synchronize"];
+// Copilot's thread z2X3 on #223: edited withdraws a final approval, so it is disarm-auto-merge's too, as a push is.
+const DISARM_ACTIONS = ["auto_merge_enabled", "synchronize", "edited"];
 function jobFor(prEvent, action) {
   if (!prEvent) {
     return "merge-when-ready";
@@ -4413,10 +4414,12 @@ test("grants the workflow nothing, and each job the permissions GITHUB_TOKEN's r
 
 test("#175: disarm-auto-merge holds exactly the turn-off's scopes and its PR read's, no environment and no PAT", () => {
   // disablePullRequestAutoMerge takes contents: write and pull-requests: write; the PR query reads the head's checks
-  // and statuses. No issues: or actions: scope, which only judging uses.
+  // and statuses; issues: read reads the review loop's label events, since an exhausted loop holds a PR only Copilot
+  // reviewed (#223). No actions: scope, which only judging uses.
   assert.deepEqual(jobPermissions("disarm-auto-merge"), {
     contents: "write",
     "pull-requests": "write",
+    issues: "read",
     checks: "read",
     statuses: "read"
   });
@@ -6957,6 +6960,68 @@ test("#217: the final approval is read again just before the merge, so an approv
   }
 });
 
+// Copilot's thread z2X3 on #223: a body edit that withdraws the final approval of an armed PR turns its auto-merge off at
+// once, on edited, in disarm-auto-merge (the one PR-event job that can), before GitHub's native merge can fire.
+test("#217: a body edit that withdraws the final approval turns a person's auto-merge off on edited", async () => {
+  for (const reviewed of [{ claudeReviews: claudeReviewsOf(HEAD) }, { claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } }]) {
+    const withdrawn = personArmed({ ...reviewed, body: finalApproval(HEAD, { reReview: `Rejected at ${HEAD}: F9` }) });
+    const result = await evaluate(withdrawn, [], { prEvent: true, action: "edited" });
+    const why = result.logs.join("\n");
+
+    assert.equal(result.context.job, "disarm-auto-merge", why);
+    assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE], why);
+    assert.deepEqual(result.merges, [], why);
+
+    // An edit that leaves the approval standing leaves auto-merge on.
+    const kept = await evaluate(personArmed(reviewed), [], { prEvent: true, action: "edited" });
+    assert.deepEqual(disarms(kept), [], kept.logs.join("\n"));
+  }
+});
+
+// Copilot's thread z2Yz on #223: once Copilot has reviewed the head, review:claude comes off, as after a clean review of
+// Claude's, so no later push starts a paid Claude run before Copilot can review it (a head Copilot doesn't review gets the
+// label back from the #175 fallback). Copilot's review of an older head, a quota note or a lookalike takes nothing off.
+test("#217: takes review:claude off once Copilot has reviewed the head, and only then", async () => {
+  const labels = labelled(CLAUDE_LABEL);
+  for (const prEvent of [false, true]) {
+    const reviewed = await evaluate(copilotOnly({ labels }), [], { prEvent });
+    const why = `${prEvent ? "PR event" : "PAT's job"}\n${reviewed.logs.join("\n")}`;
+    assert.deepEqual(reviewed.removedLabels.map(({ name }) => name), [CLAUDE_LABEL], why);
+    assert.ok(reviewed.logs.some((line) => line.startsWith(`Copilot reviewed ${HEAD} on PR #7: removed ${CLAUDE_LABEL}`)), why);
+
+    for (const [name, review] of [
+      ["an older head", copilotReview("one")],
+      ["a quota note", copilotReview(HEAD, { body: COPILOT_QUOTA_NOTE })],
+      ["a user's lookalike", copilotReview(HEAD, { author: { __typename: "User", login: COPILOT } })]
+    ]) {
+      const kept = await evaluate(copilotOnly({ labels, copilotReviews: { nodes: [review] } }), [], { prEvent });
+      assert.deepEqual(kept.removedLabels, [], `${name}, ${prEvent ? "PR event" : "PAT's job"}\n${kept.logs.join("\n")}`);
+    }
+  }
+});
+
+// Copilot's thread z2YR on #223 (decision Q61 a): Copilot's review counts for the exact head only, so a clean merge from
+// main onto the commit Copilot reviewed (graph()'s merge1 onto rev) isn't covered by it, unlike by Claude's: Claude is
+// called in, and the PR doesn't merge. docs/PROCESS.md says so.
+test("#217 (Q61 a): Copilot's review of the commit under a clean merge from main doesn't cover the merge, so Claude is called in", async () => {
+  const merged = copilotOnly({
+    headRefOid: "merge1",
+    headRef: checksOn("merge1", requiredCheck("Build Solution")),
+    copilotReviews: { nodes: [copilotReview(REV)] },
+    body: finalApproval(REV)
+  });
+  const result = await evaluate(merged);
+  const why = result.logs.join("\n");
+
+  assert.deepEqual(result.merges, [], why);
+  assert.deepEqual(result.addedLabels.map(({ labels }) => labels), [[CLAUDE_LABEL]], why);
+  assert.ok(!result.logs.some((line) => line.includes("Copilot reviewed it")), why);
+
+  // Claude's review of that commit covers the merge, and the PR merges.
+  const claude = await evaluate(readyPr({ headRefOid: "merge1", headRef: checksOn("merge1", requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf(REV), body: finalApproval(REV) }));
+  assert.equal(claude.merges.length, 1, claude.logs.join("\n"));
+});
+
 test("#217: a failed read of the description just before the merge holds it", async () => {
   for (const reviewed of [{}, { claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } }]) {
     const failed = await evaluate([readyPr(reviewed), readyPr(reviewed), new Error("Server error")]);
@@ -7017,7 +7082,28 @@ test("#217: a malformed or spoofed Review rounds record never approves", async (
     "a fence never closed": `## Review rounds\n\n\`\`\`\n${table([approving])}`,
     "final in lowercase": `## Review rounds\n\n${table([`| final | River | none | none | Approved at ${HEAD} |`])}`,
     "FINAL in capitals": `## Review rounds\n\n${table([`| FINAL | River | none | none | Approved at ${HEAD} |`])}`,
-    "an escaped pipe that makes the Re-review prose": `## Review rounds\n\n${table([`| Final | River | none | none \\| Approved at ${HEAD} | n/a |`])}`
+    "an escaped pipe that makes the Re-review prose": `## Review rounds\n\n${table([`| Final | River | none | none \\| Approved at ${HEAD} | n/a |`])}`,
+    // Copilot's thread z2WP on #223: a table row after the record's block is no part of it, and check-pr-description.sh
+    // fails it, so it holds here too, whatever it says.
+    "a pending Final row in a second block": `## Review rounds\n\n${table([approving])}\n| Final | Mal | F3: a gap | 3c4d5e6 | pending |\n`,
+    "a rejected Final row after prose": `## Review rounds\n\n${table([approving])}\nMal's review:\n| Final | Mal | F3 | none | Rejected at ${HEAD} |\n`,
+    "an indented row after the block": `## Review rounds\n\n${table([approving])}\n   | 2 | Simon | F4 | none | pending |\n`,
+    // Thread z2W4: every row's cells have the forms check-pr-description.sh checks, not just the Final rows' count.
+    "an empty Reviewer": `## Review rounds\n\n${table([`| Final |  | none | none | Approved at ${HEAD} |`])}`,
+    "an empty Finding": `## Review rounds\n\n${table([`| Final | River |  | none | Approved at ${HEAD} |`])}`,
+    "an earlier row's Fix commit that isn't one": `## Review rounds\n\n${table([`| 1 | Simon | F1 | the fix | Approved at ${HEAD} |`, approving])}`,
+    "an earlier row's Re-review that isn't one": `## Review rounds\n\n${table(["| 1 | Simon | F1 | 1a2b3c4 | soon |", approving])}`,
+    "an earlier row's Round that isn't one": `## Review rounds\n\n${table([`| R1 | Simon | F1 | 1a2b3c4 | Approved at ${HEAD} |`, approving])}`,
+    "a later FINAL row marked pending": `## Review rounds\n\n${table([approving, "| FINAL | Mal | F3 | 3c4d5e6 | pending |"])}`,
+    "a later row of 4 cells": `## Review rounds\n\n${table([approving, "| 2 | Simon | F4 | pending |"])}`,
+    // Thread 1Tjt: a record in an HTML comment isn't shown, so it's withdrawn.
+    "a record in an HTML comment": `## Review rounds\n\n<!--\n${table([approving])}-->\n`,
+    "a record in an HTML comment that opens on its own text": `## Review rounds\n\n<!-- withdrawn\n${table([approving])}-->\n`,
+    "a record in an HTML comment never closed": `## Review rounds\n\n<!--\n${table([approving])}`,
+    // The comment runs on past its first lines: a record on its third line or later, then a blank line, is still hidden.
+    "a record deep in a long HTML comment": `## Review rounds\n\n<!--\nwithdrawn\n\n${table([approving])}\n-->\n`,
+    "a heading and record in an HTML comment": `<!--\n## Review rounds\n\n${table([approving])}-->\n`,
+    "a comment that opens inside the record": `## Review rounds\n\n${table([approving]).replace("| --- | --- | --- | --- | --- |\n", "| --- | --- | --- | --- | --- |\n<!--\n")}-->\n`
   };
   for (const reviewed of [{}, { claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } }]) {
     for (const [name, body] of Object.entries(missing)) {
@@ -7029,6 +7115,23 @@ test("#217: a malformed or spoofed Review rounds record never approves", async (
     }
     const aligned = await evaluate(readyPr({ ...reviewed, body: `## Review rounds\n\n${table([approving], undefined, "| :--- | :---: | ---: | --- | --- |")}` }));
     assert.equal(aligned.merges.length, 1, aligned.logs.join("\n"));
+    // Every form docs/PROCESS.md's record takes still approves, and so do a comment outside the record and prose after it.
+    const approvingRecords = {
+      "every Round, Fix commit and Re-review form": `## Review rounds\n\n${table([
+        `| 1 | Mal | REJECT at ${HEAD}: W6 untested | 57dff49 (Simon) | Approved at \`${HEAD}\` |`,
+        "| 2 | River (security) | the body named the wrong flag | body edit (Simon) | Rejected at 57dff49: still wrong |",
+        "| 12 | Kaylee | Approved at 57dff49 (decision 565ad29b) | none | n/a |",
+        "| Claude Review | Claude | artifact uploads lack overwrite | a7bc908 | pending |",
+        "| Claude Review (2) | Claude | a race | body edit | Approved at a7bc908 |",
+        approving
+      ])}\nCloses #1\n`,
+      "a comment before the section and one after the record": `<!-- a note -->\n\n## Review rounds\n\n${table([approving])}\n<!-- claude-session -->\n`,
+      "a one-line comment between sections": `## Why\n\n<!--\nhidden\n-->\n\n## Review rounds\n\n${table([approving])}`
+    };
+    for (const [name, body] of Object.entries(approvingRecords)) {
+      const result = await evaluate(readyPr({ ...reviewed, body }));
+      assert.equal(result.merges.length, 1, `${name}\n${result.logs.join("\n")}`);
+    }
   }
 });
 
@@ -7041,6 +7144,29 @@ test("#217: an exhausted Claude loop still waits for a person when Copilot revie
   assert.deepEqual(result.merges, [], why);
   assert.deepEqual(result.addedLabels, [], why);
   assert.ok(result.logs.some((line) => line.startsWith(EXHAUSTED_NOTICE)), why);
+});
+
+// Copilot's thread 0WoK on #223: native auto-merge merges on the required checks alone, so the exhausted-loop hold (Q65 a)
+// must turn a person's auto-merge off too, or GitHub merges a PR that waits for a person. So must a loop that can't be read,
+// which mergeIfReady waits on. Both disarming runs: arming, and a push to a PR already armed.
+test("#217: an exhausted or unreadable Claude loop turns a person's auto-merge off when only Copilot reviewed the head", async () => {
+  const copilotOnly = { claudeReviews: exhaustedRounds(), copilotReviews: { nodes: [copilotReview(HEAD)] } };
+  for (const action of ["synchronize", "auto_merge_enabled"]) {
+    const exhausted = await evaluate(personArmed(copilotOnly), [], { prEvent: true, action });
+    assert.deepEqual(disarms(exhausted), [DISABLE_AUTO_MERGE], `${action}\n${exhausted.logs.join("\n")}`);
+    assert.ok((exhausted.disarmPosts[0]?.body ?? "").includes("review loop is exhausted"), exhausted.logs.join("\n"));
+
+    const unreadable = await evaluate(personArmed(copilotOnly), [], { prEvent: true, action, eventsError: new Error("HTTP 502") });
+    assert.deepEqual(disarms(unreadable), [DISABLE_AUTO_MERGE], `${action}\n${unreadable.logs.join("\n")}`);
+
+    // A loop that isn't exhausted leaves Copilot's review standing in, so auto-merge stays on.
+    const fresh = await evaluate(personArmed({ claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } }), [], { prEvent: true, action });
+    assert.deepEqual(disarms(fresh), [], `${action}\n${fresh.logs.join("\n")}`);
+  }
+  // merge-when-ready's own turn-off (a sweep) holds it the same way.
+  const swept = await evaluate(personArmed(copilotOnly));
+  assert.deepEqual(disarms(swept), [DISABLE_AUTO_MERGE], swept.logs.join("\n"));
+  assert.deepEqual(swept.merges, [], swept.logs.join("\n"));
 });
 
 test("#217: the auto-merge notice names Copilot's review and the final approval, and a Copilot quota note disarms", async () => {

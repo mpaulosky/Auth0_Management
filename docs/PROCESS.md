@@ -164,7 +164,10 @@ in order, the next started from `main` once the one before it merges. Say in eac
 - **Copilot's review stands in for Claude's** (#217, decision Q61 a): a PR whose current head Copilot code review has
   reviewed (a review by `copilot-pull-request-reviewer[bot]` of the head commit that carries Copilot's overview) gets no
   Claude review, and Claude Review is the fallback for a head Copilot hasn't reviewed. A Copilot review of an older head
-  doesn't count, and a Copilot quota or failure note isn't a review.
+  doesn't count, a clean merge from `main` onto the commit Copilot reviewed included, and a Copilot quota or failure
+  note isn't a review. Once Copilot has reviewed the head, PR Auto-Merge takes `review:claude` off; a later head Copilot
+  doesn't review gets it back. Below an exhausted review loop, or one whose state can't be read, Copilot's review
+  doesn't stand in: the PR waits for a person, and a person's auto-merge is turned off.
   A draft gets no Claude review until it's marked ready. Copilot reviews a draft as it opens only if the repository's
   Copilot settings review drafts; otherwise it reviews the PR when it's marked ready, and Claude reviews it then only if
   Copilot hasn't reviewed the head. If Copilot's review of the head lands while Claude's is under way, Claude's isn't
@@ -232,8 +235,10 @@ in order, the next started from `main` once the one before it merges. Say in eac
   body is editable by anyone with write access, so this is a process gate, not a security one.
 - **A ready PR is kept up to date.** When `main` moves on, PR Auto-Merge merges `main` into a PR that is otherwise ready
   (Dependabot rebases its own on request). The merge from `main` needs no new review when it is exactly what merging
-  `main` gives and no file was changed on both sides; otherwise (a conflict resolved, a file both sides changed, or a
-  change of its own) it waits for a new Claude review, and PR Auto-Merge adds `review:claude` for it. If the label
+  `main` gives and no file was changed on both sides, and the commit under it has Claude's review; otherwise (a conflict
+  resolved, a file both sides changed, a change of its own, or a commit under it that only Copilot reviewed, since
+  Copilot's review counts for the exact head only) it waits for a new review, and PR Auto-Merge adds `review:claude` for
+  it unless Copilot reviews the merge first. If the label
   is already on, Claude reviews the push itself, unless a bot or app pushed it; then remove and re-add the label.
 - **A draft is never merged.** Open a PR as a draft to hold it back, and mark it ready when it is.
 - **Merging is squash only.** Nobody merges by hand except a fork's PR, which the maintainer merges.

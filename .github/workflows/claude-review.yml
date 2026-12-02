@@ -147,7 +147,7 @@ jobs:
       # #217 (decision Q61 a): a PR whose current head Copilot has reviewed
       # gets no Claude review. Its review counts when Copilot's bot
       # (copilot-pull-request-reviewer[bot], type Bot) submitted it of the
-      # event's head (HEAD_SHA), with a body that starts with Copilot's
+      # PR's live head (read just before, not the event's HEAD_SHA), with a body that starts with Copilot's
       # overview marker; a review of an older head, or a quota or failure note
       # (no marker), leaves the review to Claude, the fallback. Copilot's
       # threads hold PR Auto-Merge's merge until they're resolved (Q62 a;
@@ -165,9 +165,17 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          # The PR's live head, not the event's: an app's clean merge of main
+          # while this run was queued moves the head on, and the app's run
+          # skips, so Copilot's review of the event's head mustn't skip the
+          # review that covers the merge. A failed or empty read reviews.
+          if ! live="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)" || [ -z "$live" ]; then
+            echo "::warning::Couldn't read the PR's head, so Claude reviews ${HEAD_SHA} whether Copilot has reviewed it or not."
+            exit 0
+          fi
           reviews="${RUNNER_TEMP}/copilot-reviews.json"
           if ! gh api --paginate --slurp "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews" > "$reviews" ||
-            ! reviewed="$(jq --arg head "$HEAD_SHA" 'any(.[][]; .user.login == "copilot-pull-request-reviewer[bot]"
+            ! reviewed="$(jq --arg head "$live" 'any(.[][]; .user.login == "copilot-pull-request-reviewer[bot]"
                 and .user.type == "Bot" and .commit_id == $head and ((.body // "") | startswith("<!-- ccr-overview-")))' \
                 "$reviews")"; then
             echo "::warning::Couldn't read the PR's reviews, so Claude reviews it whether Copilot has or not."
@@ -2746,7 +2754,9 @@ jobs:
       # them equal), read again just before the post (#217): Copilot reviews a
       # PR as it opens or is marked ready, so its review can land while
       # Claude's runs. Claude's review is then not posted (the Post step,
-      # COPILOT_REVIEWED), so the PR is reviewed once.
+      # COPILOT_REVIEWED), so the PR is reviewed once. Only Copilot's review of
+      # the live head stops the post: Claude's review of an older head still
+      # covers a clean merge of main on top of it.
       - name: Look for Copilot's review
         id: copilot
         continue-on-error: true
@@ -2757,9 +2767,17 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          # The PR's live head, not the event's: an app's clean merge of main
+          # while this run was queued moves the head on, and the app's run
+          # skips, so Copilot's review of the event's head mustn't skip the
+          # review that covers the merge. A failed or empty read reviews.
+          if ! live="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)" || [ -z "$live" ]; then
+            echo "::warning::Couldn't read the PR's head, so Claude reviews ${HEAD_SHA} whether Copilot has reviewed it or not."
+            exit 0
+          fi
           reviews="${RUNNER_TEMP}/copilot-reviews.json"
           if ! gh api --paginate --slurp "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews" > "$reviews" ||
-            ! reviewed="$(jq --arg head "$HEAD_SHA" 'any(.[][]; .user.login == "copilot-pull-request-reviewer[bot]"
+            ! reviewed="$(jq --arg head "$live" 'any(.[][]; .user.login == "copilot-pull-request-reviewer[bot]"
                 and .user.type == "Bot" and .commit_id == $head and ((.body // "") | startswith("<!-- ccr-overview-")))' \
                 "$reviews")"; then
             echo "::warning::Couldn't read the PR's reviews, so Claude reviews it whether Copilot has or not."
