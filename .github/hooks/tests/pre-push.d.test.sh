@@ -18,7 +18,6 @@
 #   10-repo-tests  runs each .github/ci/tests/*.test.sh, with bash
 #   12-central-pins  dotnet build .github/scripts/check_central_pins.cs, then dotnet run --no-build --file
 #                  .github/scripts/check_central_pins.cs -- --root ., as CI's build job does
-#   14-copilot-sync  bash scripts/sync-copilot-review.sh --check, as the Copilot Review Sync workflow does
 #   20-prepare     bash .github/ci/prepare.sh build (before the build: pnpm's verifyDepsBeforeRun)
 #   30-format      dotnet format <the one *.slnx> --verify-no-changes; exit 1 unless there is exactly one .slnx
 #   40-build       dotnet build <slnx> --configuration Release -warnaserror
@@ -261,12 +260,9 @@ printf 'extends: default\n' > "$BASE/.yamllint.yml"
 # The shell files Lint Actions' shellcheck job picks, a Squad one among them, and files it doesn't: a .py, a dotted
 # scripts/ file, a nested script without .sh, and a hook folder's README.
 mkdir -p "$BASE/scripts/lib" "$BASE/.squad/templates" "$BASE/tools"
-# shellcheck disable=SC2016
-printf '%s\n' '#!/usr/bin/env bash' 'printf "copilot-sync\t%s\t%s\n" "$PWD" "$*" >> "$STUB_LOG"' \
-  '[[ -z "${STUB_FAIL_COPILOT_SYNC:-}" ]] || { echo "copilot-instructions.md has drifted" >&2; exit 1; }' \
-  > "$BASE/scripts/sync-copilot-review.sh"
-printf '#!/usr/bin/env bash\n' | tee "$BASE/scripts/tool" "$BASE/scripts/lib/nested" "$BASE/.github/hooks/pre-commit" \
-  "$BASE/.github/hooks/commit-msg" "$BASE/tools/run.sh" "$BASE/.squad/templates/sync.sh" > /dev/null
+printf '#!/usr/bin/env bash\n' | tee "$BASE/scripts/tool" "$BASE/scripts/check.sh" "$BASE/scripts/lib/nested" \
+  "$BASE/.github/hooks/pre-commit" "$BASE/.github/hooks/commit-msg" "$BASE/tools/run.sh" "$BASE/.squad/templates/sync.sh" \
+  > /dev/null
 printf 'print(1)\n' > "$BASE/.github/scripts/x.py"
 # Two Node suites and a helper module that isn't one, for 77-node-tests.
 mkdir -p "$BASE/.github/scripts/tests"
@@ -285,7 +281,7 @@ git -C "$BASE" add -A
 git -C "$BASE" -c user.name=test -c user.email=test@example.com commit -q -m fixture
 
 # ── Running a step ─────────────────────────────────────────────────────────
-STEP_FILES=(10-repo-tests.sh 12-central-pins.sh 14-copilot-sync.sh 20-prepare.sh 30-format.sh 40-build.sh 50-test.sh
+STEP_FILES=(10-repo-tests.sh 12-central-pins.sh 20-prepare.sh 30-format.sh 40-build.sh 50-test.sh
   60-coverage.sh 70-markdownlint.sh 72-shellcheck.sh 74-shfmt.sh 77-node-tests.sh 80-yamllint.sh 85-actionlint.sh 86-zizmor.sh)
 
 # step_file <NN>: the step's file name.
@@ -526,22 +522,6 @@ MISSING=dotnet
 run_steps 12
 expect_status "12-central-pins without dotnet exits 1" 1 && check "with an install hint naming dotnet" say 'install.*dotnet|dotnet.*install'
 
-# ── 14-copilot-sync ────────────────────────────────────────────────────────
-run_steps 14
-expect_status "14-copilot-sync passes when copilot-instructions.md is in sync" 0 \
-  && check "14-copilot-sync runs exactly sync-copilot-review.sh --check" test "$(logged copilot-sync)" = --check
-
-CASE_ENV=(STUB_FAIL_COPILOT_SYNC=1)
-run_steps 14
-expect_status "14-copilot-sync fails when copilot-instructions.md has drifted" nonzero \
-  && check "its output says so" say 'drifted'
-
-no_sync_script() { git -C "$1" rm -q scripts/sync-copilot-review.sh; }
-PREP=no_sync_script
-run_steps 14
-expect_status "14-copilot-sync without scripts/sync-copilot-review.sh exits 1" 1 \
-  && check "it names the missing script" say 'sync-copilot-review.sh'
-
 # ── 20-prepare ─────────────────────────────────────────────────────────────
 run_steps 20
 expect_status "20-prepare passes when prepare.sh passes" 0 \
@@ -745,7 +725,7 @@ given() {
 # picks <tool> <with .squad/: yes|no>: the call holds the files Lint Actions' shellcheck job picks, and nothing else.
 picks() {
   local tool="$1" path
-  for path in .github/hooks/commit-msg .github/hooks/pre-commit scripts/tool scripts/sync-copilot-review.sh tools/run.sh \
+  for path in .github/hooks/commit-msg .github/hooks/pre-commit scripts/tool scripts/check.sh tools/run.sh \
     .github/hooks/pre-push.d/lib.sh .github/ci/prepare.sh; do
     given "$tool" "$path" || return 1
   done

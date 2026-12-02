@@ -17,7 +17,7 @@ public class PrAutomergeTriggersTests
 	// The workflow files checked. The Squad workflows run on issues and labels, not on a PR's checks, so they aren't here.
 	static readonly string[] CheckedWorkflows =
 	[
-		"backfill-blog-posts.yml", "ci.yml", "claude-review.yml", "code-metrics.yml", "codeql-analysis.yml", "copilot-review-sync.yml",
+		"backfill-blog-posts.yml", "ci.yml", "claude-review.yml", "code-metrics.yml", "codeql-analysis.yml",
 		"dependabot-auto-merge.yml", "lint-actions.yml", "lint-markdown.yml", "lint-yaml.yml", "pr-automerge.yml",
 		"pr-review-submitted.yml", "pr-size.yml", "pr-title.yml", "release.yml",
 	];
