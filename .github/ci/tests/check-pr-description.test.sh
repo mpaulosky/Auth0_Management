@@ -453,7 +453,7 @@ done
 # widened to them, and Approved at or Rejected at with no SHA or a bad one.
 for verdict in "" ok approved rejected Approved Rejected Pending N/A "n/a." na clean "approved." "approved at 1a2b3c4" \
   "Approved at" "Approved at 1a2b3c" "Approved at 1A2B3C4" "Approved at 1a2b3c4 (decision 1943d50d)" "Approved 1a2b3c4" \
-  "Rejected at" "Rejected at 1a2b3c4z" "Rejected at 1a2b3c" "Rejected at none" "Mal approved (1a2b3c4)" done "done at 1a2b3c4" resolved; do
+  "Rejected at" "Rejected at 1a2b3c4z" "Rejected at 1a2b3c" "Rejected at none" "Mal approved (1a2b3c4)" "done" "done at 1a2b3c4" resolved; do
   expect_fail "a Re-review of \"$verdict\" fails" "$TITLE" "$(table "| 1 | Claude | A thing | 1a2b3c4 | $verdict |")" "" \
     "$SHAPE" "row 1" "Re-review"
 done
