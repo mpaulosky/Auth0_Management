@@ -458,8 +458,8 @@ jobs:
           persist-credentials: false
 
       # The steps below that read what the PR or Claude wrote (the resolved
-      # review threads, the author's accepted findings, the warning when
-      # Claude didn't review) run
+      # review threads, the author's accepted findings, the PR's diff, the
+      # warning when Claude didn't review) run
       # claude_review_steps.cs (#7). This job hands Claude the OAuth token, so
       # it is the base's copy, never the PR's: a push without the workflow
       # permission can still change .github/scripts. It's taken from the

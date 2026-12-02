@@ -243,6 +243,38 @@ public class StepRecordingsTests
 		Assert.False(File.Exists(output));
 	}
 
+	// A live run (Steps.RunAlike) has no recording: the C#'s run is held to the Python's, so one that differs must fail.
+	[Theory]
+	[InlineData(0, "b\n", "")]
+	[InlineData(1, "a\n", "")]
+	[InlineData(0, "a\n", "e\n")]
+	public void LiveRun_ACSharpRunThatDiffersFromThePythons_Fails(int code, string stdout, string stderr)
+	{
+		using var tmp = new TempFolder();
+		var live = StepRecordings.Live(Step("claude-review.yml", "diff", "Write the PR's diff"));
+		var before = StepRecordings.Take(new Dictionary<string, string>(), null, tmp.Path);
+		live.Taken(before);
+		live.Python(new ProcessResult(0, "a\n", ""));
+		live.Taken(before);
+
+		var error = Assert.ThrowsAny<Exception>(() => live.CSharp(new ProcessResult(code, stdout, stderr)));
+
+		Assert.Contains("The C#'s run differs from the Python's", error.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void LiveRun_ACSharpRunLikeThePythons_Passes()
+	{
+		using var tmp = new TempFolder();
+		var live = StepRecordings.Live(Step("claude-review.yml", "diff", "Write the PR's diff"));
+		var before = StepRecordings.Take(new Dictionary<string, string>(), null, tmp.Path);
+		live.Taken(before);
+		live.Python(new ProcessResult(0, "a\n", ""));
+		live.Taken(before);
+
+		live.CSharp(new ProcessResult(0, "a\n", ""));
+	}
+
 	static string PartOf(byte[] content)
 	{
 		using var buffer = new MemoryStream();

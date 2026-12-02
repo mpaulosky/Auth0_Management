@@ -303,4 +303,37 @@ public class BuildStepsTests
 		Assert.Equal($"{dll} has warn\n", File.ReadAllText(calls));
 		Assert.StartsWith("::warning::Claude Review ended without a review (Review step: failure)", done.Stdout, StringComparison.Ordinal);
 	}
+
+	[Fact]
+	public void TheDiffStep_WithABuildThatLacksIt_RunsItsPython()
+	{
+		// A base built before diff was ported: its dll is there, and has diff says no. A fake dotnet stands in for it.
+		using var repo = new DiffRepo();
+		var head = repo.Commit(new() { ["src/app.py"] = "a = 1\n" });
+		var bin = repo.Folder("bin");
+		var calls = Path.Combine(repo.Folder("calls"), "calls");
+		File.WriteAllText(Path.Combine(bin, "dotnet"), $"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> '{calls}'\nexit 1\n");
+		File.SetUnixFileMode(Path.Combine(bin, "dotnet"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		var runner = repo.Folder("runner");
+		var dll = Path.Combine(runner, "claude-review-steps", "out", "claude_review_steps.dll");
+		Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
+		File.WriteAllText(dll, "");
+		var output = Path.Combine(runner, "output");
+		File.WriteAllText(output, "");
+
+		// Run as a step with no name, so it isn't one of the step's recorded runs, which RunStep makes in pairs.
+		var done = Steps.RunStep(DiffStep.Step with { Id = null, Name = null }, new Dictionary<string, string>
+		{
+			["PATH"] = $"{bin}:{Environment.GetEnvironmentVariable("PATH")}",
+			["RUNNER_TEMP"] = runner,
+			["GITHUB_OUTPUT"] = output,
+			["BASE_SHA"] = repo.Base,
+			["HEAD_SHA"] = head,
+		}, workingDirectory: repo.Path);
+
+		Assert.Equal(0, done.ExitCode);
+		Assert.Equal($"{dll} has diff\n", File.ReadAllText(calls));
+		Assert.Contains("Wrote 1 context piece(s) of whole files", done.Stdout, StringComparison.Ordinal);
+		Assert.Contains("batches=1\n", File.ReadAllText(output), StringComparison.Ordinal);
+	}
 }
