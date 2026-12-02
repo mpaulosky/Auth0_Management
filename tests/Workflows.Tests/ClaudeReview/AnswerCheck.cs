@@ -51,7 +51,7 @@ internal static partial class AnswerCheck
 	];
 
 	// No character repeats in either secret part, so a 16-character window matches at one offset only, and a check that compared
-	// only some windows would fail these tests. The pytest suite drew them with random.Random(7).sample and random.Random(11).sample
+	// only some windows would fail these tests. The Python suite drew them with random.Random(7).sample and random.Random(11).sample
 	// over ASCII letters and digits; these are the fixed strings those draws gave at the base the port started from.
 	public const string Secret = "sk-ant-" + "oat01-" + "u8jzPde0IgxL4GncfBA3pTJSXKhoY6HNbrMQ7VRCFsWwOv29DilytaqE1Z5kUm";
 

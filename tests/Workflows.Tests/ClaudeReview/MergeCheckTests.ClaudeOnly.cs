@@ -184,7 +184,7 @@ public partial class MergeCheckTests
 		Assert.DoesNotMatch(new Regex(@"stands in\s+(#\s+)?for Copilot", RegexOptions.IgnoreCase), Workflow);
 	}
 
-	// #176: the pytest map points at xUnit cases that exist. #175 removed the Copilot gate's cases (DROPPED rows) and renamed others.
+	// #176: docs/migration/pytest-map-claude-review.tsv points at xUnit cases that exist. #175 removed the Copilot gate's cases (DROPPED rows) and renamed others.
 	[Fact]
 	public void ClaudeOnly_ThePytestMap_NamesOnlyCasesThatExist()
 	{

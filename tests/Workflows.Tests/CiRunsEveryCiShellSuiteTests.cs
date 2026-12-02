@@ -22,7 +22,7 @@ public class CiRunsEveryCiShellSuiteTests
 {
 	const string StepRun = "bash .github/hooks/pre-push.d/10-repo-tests.sh";
 
-	// The PATH the step runs with: the system's folders only, as the pytest suite gave it.
+	// The PATH the step runs with: the system's folders only, as the Python suite gave it.
 	const string SystemPath = "/usr/bin:/bin";
 
 	static JsonObject Ci() => WorkflowFiles.Json("ci.yml");
