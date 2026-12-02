@@ -88,6 +88,13 @@ public class DetectChangesTests
 	[InlineData("docsite/page.html", false)]
 	[InlineData("README.MD", false)]
 	[InlineData("src/docs/notes.txt", false)]
+	[InlineData(".squad/team.md", true)]
+	[InlineData(".squad/casting/policy.json", true)]
+	[InlineData(".squad/governance/lockouts.json", true)]
+	[InlineData(".squad", false)]
+	[InlineData(".squadron/x.json", false)]
+	[InlineData("src/.squad/x.json", false)]
+	[InlineData(".Squad/x.json", false)]
 	public void IsDoc_Path_ReturnsWhetherItIsDocumentation(string path, bool doc) => Assert.Equal(doc, DetectChanges.IsDoc(path));
 
 	[Fact]
@@ -162,6 +169,73 @@ public class DetectChangesTests
 		repo.Commit();
 
 		Assert.True(Classify(repo));
+	}
+
+	// Squad's team state (#219): a PR that changes only .squad/, or .squad/ with docs, skips the build like a docs-only PR.
+	[Fact]
+	public void IsCodeChange_SquadOnlyChange_ReturnsFalse()
+	{
+		using var repo = new Repo();
+		Write(repo.Path, ".squad/decisions.md", "# Decisions\n");
+		Write(repo.Path, ".squad/casting/policy.json", "{}\n");
+		Write(repo.Path, ".squad/governance/lockouts.json", "[]\n");
+		repo.Commit();
+
+		Assert.False(Classify(repo));
+	}
+
+	[Fact]
+	public void IsCodeChange_SquadAndDocsChange_ReturnsFalse()
+	{
+		using var repo = new Repo();
+		Write(repo.Path, ".squad/config.json", "{}\n");
+		Write(repo.Path, "docs/guide.md", "# Guide\n\nMore.\n");
+		Write(repo.Path, "docs/index.html", "<p>new</p>\n");
+		Write(repo.Path, "src/App/README.md", "# App\n");
+		repo.Commit();
+
+		Assert.False(Classify(repo));
+	}
+
+	[Fact]
+	public void IsCodeChange_SquadAndCodeChange_ReturnsTrue()
+	{
+		using var repo = new Repo();
+		Write(repo.Path, ".squad/config.json", "{}\n");
+		Write(repo.Path, "src/App.cs", "class App { }\n");
+		repo.Commit();
+
+		Assert.True(Classify(repo));
+	}
+
+	[Fact]
+	public void IsCodeChange_CodeMovedIntoSquad_ReturnsTrue()
+	{
+		using var repo = new Repo();
+		Directory.CreateDirectory(Path.Combine(repo.Path, ".squad"));
+		Git(repo.Path, "mv", "src/App.cs", ".squad/App.cs");
+		repo.Commit();
+
+		var paths = DetectChanges.ChangedPaths(repo.Base, cwd: repo.Path);
+		Assert.Equal([".squad/App.cs", "src/App.cs"], paths);
+		Assert.Equal("src/App.cs", DetectChanges.FirstCodePath(paths));
+		Assert.True(Classify(repo));
+	}
+
+	[Fact]
+	public void Run_SquadOnlyChange_SkipsTheBuildAsDocsOnly()
+	{
+		using var repo = new Repo();
+		Write(repo.Path, ".squad/casting/registry.json", "{}\n");
+		Write(repo.Path, ".squad/decisions.md", "# Decisions\n");
+		repo.Commit();
+		var output = repo.Output();
+
+		var (code, stdout) = RunMain(repo, "--base", repo.Base, "--output", output);
+
+		Assert.Equal(0, code);
+		Assert.Equal("code=false\nskip_reason=docs-only\n", File.ReadAllText(output));
+		Assert.Equal("::notice::Docs-only change (2 files); the build, tests and coverage are skipped.\n", stdout);
 	}
 
 	[Fact]
