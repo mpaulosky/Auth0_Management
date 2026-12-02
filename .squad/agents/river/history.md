@@ -5,10 +5,6 @@
 - **Role:** Security Engineer
 - **Joined:** 2026-11-29
 
-## Learnings
-
-<!-- Append new learnings below -->
-
 ## 2026-11-29: Baseline security audit before the first push
 
 - **Tools:** gitleaks and trufflehog aren't installed. Secrets were scanned with a custom Python blob scanner over `git rev-list --objects` for every branch. It reports path:line, type and length only.
@@ -34,7 +30,7 @@
 - **Dependencies:**
   - `dotnet list --vulnerable` is clean on the phase 2 and port tips (run in git-archive copies under /tmp, not the worktrees).
   - pnpm audit found re2js (high, ReDoS) and katex (low). Both are dev-only, via markdownlint-cli2.
-- **Branch content:** the integration plan (5700605) names /home/teqs absolute paths. The docs carry a personal outlook.com contact address.
+- **Branch content:** the integration plan (5700605) names /home/<user> absolute paths. The docs carry a personal outlook.com contact address.
 
 ## 2026-11-29: L3 follow-up — does sha_pinning_required accept docker:// digests?
 

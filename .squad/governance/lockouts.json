@@ -470,7 +470,7 @@
     {
       "subject": "add-secrets-validation",
       "paths": [
-        "/home/teqs/github/GitHub_Secrets/add-secrets.sh"
+        "~/github/GitHub_Secrets/add-secrets.sh"
       ],
       "state": "author-locked",
       "lockedAuthors": [
@@ -1289,16 +1289,49 @@
         ".github/scripts/ReleasePost.cs",
         "tests/Scripts.Tests.Unit/ReleasePost/**"
       ],
-      "state": "revision-submitted",
+      "state": "cleared",
       "lockedAuthors": [
-        "zoe",
+        "wash"
+      ],
+      "reviewer": "river",
+      "reason": "Two surviving mutants: ReleasePost.cs:632 FAIL-line guard and :732 symlink-delete guard; per /tmp/lr206/final.md",
+      "overrides": [],
+      "updatedAt": "2026-12-02T07:52:26.081Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr210-7c1",
+      "paths": [
+        "tests/**",
+        ".github/workflows/claude-review.yml"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
         "kaylee"
       ],
-      "reviewer": "simon",
-      "reason": "Body's missing-post count is stale: run 46828746332 (#203) also failed on #165, so 12 posts are owed; per /tmp/lr206/rerev.md",
+      "reviewer": "wash",
+      "reason": "Surviving mutants at claude-review.yml:1210 (subfolder-symlink realpath check) and :1046 (p != path); body line refs wrong; per /tmp/lr210/r1.md",
       "overrides": [],
-      "updatedAt": "2026-12-02T07:09:35.261Z",
-      "successor": "wash"
+      "updatedAt": "2026-12-02T10:35:19.345Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr208-team-state",
+      "paths": [
+        ".gitignore",
+        ".github/ci/tests/config-pins.test.sh",
+        ".squad/**",
+        ".github/agents/squad.agent.md"
+      ],
+      "state": "revision-assigned",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "wash",
+      "reason": "Pin for .squad/backend/ missing (mutant survives); PR size 48 pieces over cap 32; body's /home path privacy claim wrong; per /tmp/lr208/r1.md",
+      "overrides": [],
+      "updatedAt": "2026-12-02T14:47:52.643Z",
+      "successor": "river"
     }
   ]
 }
