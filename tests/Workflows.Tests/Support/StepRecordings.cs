@@ -49,7 +49,7 @@ internal sealed partial class StepRecordings
 	static readonly Lock Writing = new();
 
 	// The most bytes a part of a recording keeps as they are; a bigger one keeps its SHA-256 and length, which hold it to the same bytes.
-	internal const int MaxKept = 16 * 1024;
+	internal const int MaxKept = 4 * 1024;
 
 	// Bytes as Latin-1 characters, one each, so a regex can work on any bytes and give them back unchanged.
 	static readonly Encoding Bytes = Encoding.Latin1;

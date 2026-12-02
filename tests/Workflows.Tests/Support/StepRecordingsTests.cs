@@ -179,6 +179,21 @@ public class StepRecordingsTests
 		Assert.Equal($"\"{new string('a', StepRecordings.MaxKept)}\"", PartOf(atLimit));
 	}
 
+	// A recording is one of Claude Review's diff pieces at most (MAX_PIECE_BYTES in its diff step), so the PR that records a step stays
+	// within the size check's target (#192) rather than spend pieces on bytes a hash pins as well.
+	[Fact]
+	public void Recordings_EachFitsInOneOfClaudeReviewsDiffPieces()
+	{
+		var workflow = File.ReadAllText(Repo.Path(".github", "workflows", "claude-review.yml"));
+		var limit = int.Parse(System.Text.RegularExpressions.Regex.Match(workflow, @"\bMAX_PIECE_BYTES = ([0-9_]+)").Groups[1].Value.Replace("_", "", StringComparison.Ordinal),
+			System.Globalization.CultureInfo.InvariantCulture);
+		var recordings = Directory.GetFiles(StepRecordings.Folder, "*.jsonl");
+
+		Assert.NotEmpty(recordings);
+		Assert.All(recordings, file => Assert.True(new FileInfo(file).Length <= limit,
+			$"{Path.GetFileName(file)} is {new FileInfo(file).Length} bytes, over a diff piece's {limit}"));
+	}
+
 	[Fact]
 	public void Differences_NamesEachFieldThatDiffers_WithItsFirstDifferentLine() =>
 		Assert.Equal("code differs: recorded \"0\", this run \"1\"\nstdout differs:\n  line 2, recorded: \"b\"\n  line 2, this run: \"c\"",
