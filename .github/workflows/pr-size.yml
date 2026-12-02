@@ -16,9 +16,13 @@ name: PR Size
 # has nothing to check against and passes.
 #
 # On pull_request with a read-only token and no secrets: it reads the PR's
-# commits and labels only. labeled and unlabeled rerun it when size:exception
-# comes or goes; the job has no if:, so another label's event reruns it too,
-# and no skipped run can stand in for a failed one.
+# commits, labels and, for size:exception, who added it. labeled and unlabeled
+# rerun it when size:exception comes or goes; the job has no if:, so another
+# label's event reruns it too, and no skipped run can stand in for a failed
+# one. size:exception counts only when the repository's owner added it: the
+# event's sender when it's the labeled event that adds it, else the actor of
+# the PR timeline's latest labeled event for it (pull-requests: read). Who
+# added it that can't be told is no owner, so the check fails closed.
 "on":
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
@@ -37,6 +41,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: read
     steps:
       # The head and the whole history, as Claude Review checks it out, so
       # the diff is taken from the merge base.
@@ -53,7 +58,14 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          SIZE_EXCEPTION: ${{ contains(github.event.pull_request.labels.*.name, 'size:exception') }}
+          SIZE_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'size:exception') }}
+          EVENT_ACTION: ${{ github.event.action }}
+          EVENT_LABEL: ${{ github.event.label.name }}
+          SENDER: ${{ github.event.sender.login }}
+          OWNER: ${{ github.repository_owner }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT

@@ -81,8 +81,13 @@ copy of [`check-pr-size.sh`](../.github/ci/check-pr-size.sh) and of Claude Revie
 
 - **Target: 8 pieces at most**, what one review reads. The check passes.
 - **9 to 32 pieces** passes with a warning. Say in the PR description why the change can't be smaller.
-- **Over 32 pieces** fails, unless the PR has the **`size:exception`** label. Only the owner adds it, and only the owner's OK
-  lets a PR past the cap; a person then reviews the pieces Claude Review doesn't read.
+- **Over 32 pieces** fails, unless the PR has the **`size:exception`** label and the repository's owner added it; a person then
+  reviews the pieces Claude Review doesn't read. The check enforces who added it: the sender of the event that adds the label,
+  else the latest person to add it in the PR's timeline. Anyone else's label doesn't count, and nor does one whose adder the
+  check can't read, so it fails closed.
+- **Agents never add `size:exception`.** The check can only see whose account added the label, and a Claude Code session posting
+  with the owner's token counts as the owner. So "only the owner adds it" still rests on this rule: a session or agent that
+  thinks a PR needs the exception asks the owner, who adds the label themselves.
 
 Split a bigger change into **related PRs in the same lane**: each one a step that builds and passes on its own, opened and merged
 in order, the next started from `main` once the one before it merges. Say in each description which part it is and what follows.

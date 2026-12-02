@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -34,7 +35,7 @@ public sealed partial class PrSizeTests
 	private static partial Regex ExcludedSection();
 
 	/// <summary>What a run of the size step left: its exit code, what it printed and its job summary.</summary>
-	sealed record SizeRun(int ExitCode, string Log, string Summary)
+	sealed record SizeRun(int ExitCode, string Log, string Summary, List<List<string>> GhCalls)
 	{
 		public int Count
 		{
@@ -78,21 +79,65 @@ public sealed partial class PrSizeTests
 	static Dictionary<string, object?> Pieces(int count, string prefix = "docs/f") =>
 		Enumerable.Range(0, count).ToDictionary(i => $"{prefix}{i:D2}.md", i => (object?)string.Concat(Enumerable.Range(0, 800).Select(n => $"l{n}\n")));
 
-	static SizeRun Check(DiffRepo repo, string head, bool exception = false, string? @base = null)
+	const string Owner = "octo";
+	const string Repository = "octo/demo";
+	const int Pr = 7;
+	const string ExceptionLabel = "size:exception";
+
+	/// <summary>
+	/// The PR event the step runs on: its action, the label a labeled or unlabeled event names, who sent it, and whether the PR has
+	/// size:exception. Timeline is the PR's issue timeline as the fake gh serves it (null: the API fails).
+	/// </summary>
+	sealed record Event(string Action = "synchronize", string? Label = null, string Sender = "author", bool Excepted = false,
+		JsonArray? Timeline = null, bool TimelineFails = false);
+
+	static JsonObject Labeled(string login, string label = ExceptionLabel, string type = "labeled") => new()
 	{
+		["event"] = type,
+		["actor"] = new JsonObject { ["login"] = login },
+		["label"] = new JsonObject { ["name"] = label },
+	};
+
+	/// <summary>The owner adds size:exception on this event.</summary>
+	static Event OwnerLabels => new("labeled", ExceptionLabel, Owner, Excepted: true);
+
+	static SizeRun Check(DiffRepo repo, string head, Event? @event = null, string? @base = null)
+	{
+		@event ??= new Event();
 		var temp = repo.Folder($"size-{Guid.NewGuid():N}");
 		var summary = Path.Combine(temp, "summary.md");
 		File.WriteAllText(summary, "");
+		var routes = new JsonObject
+		{
+			[$"issues/{Pr}/timeline"] = @event.TimelineFails
+				? new JsonObject { ["__error__"] = "HTTP 502: Bad Gateway" }
+				: new JsonObject { ["payload"] = @event.Timeline?.DeepClone() ?? new JsonArray() },
+		};
+		var routesFile = Path.Combine(temp, "routes.json");
+		File.WriteAllText(routesFile, routes.ToJsonString());
+		var log = Path.Combine(temp, "gh.log");
+		File.WriteAllText(log, "");
 		var result = Steps.RunStep(SizeStep, new Dictionary<string, string>
 		{
+			["PATH"] = Fakes.OnPath("RoutedGh"),
 			["BASE_SHA"] = @base ?? repo.Base,
 			["HEAD_SHA"] = head,
 			["BASE_REF"] = "main",
-			["SIZE_EXCEPTION"] = exception ? "true" : "false",
+			["SIZE_LABEL"] = @event.Excepted ? "true" : "false",
+			["EVENT_ACTION"] = @event.Action,
+			["EVENT_LABEL"] = @event.Label ?? "",
+			["SENDER"] = @event.Sender,
+			["OWNER"] = Owner,
+			["REPOSITORY"] = Repository,
+			["PR_NUMBER"] = Pr.ToString(CultureInfo.InvariantCulture),
+			["GH_TOKEN"] = "token",
 			["GITHUB_STEP_SUMMARY"] = summary,
 			["RUNNER_TEMP"] = temp,
+			["FAKE_GH_ROUTES"] = routesFile,
+			["FAKE_GH_LOG"] = log,
 		}, workingDirectory: repo.Path);
-		return new SizeRun(result.ExitCode, result.Stdout + result.Stderr, File.ReadAllText(summary));
+		var calls = File.ReadAllLines(log).Select(line => JsonSerializer.Deserialize<List<string>>(line)!).ToList();
+		return new SizeRun(result.ExitCode, result.Stdout + result.Stderr, File.ReadAllText(summary), calls);
 	}
 
 	// ── The rule ──
@@ -140,6 +185,7 @@ public sealed partial class PrSizeTests
 		Assert.Equal(33, run.Count);
 		Assert.Contains("::error::This PR's diff is 33 Claude Review pieces, over the cap of 32", run.Log, StringComparison.Ordinal);
 		Assert.Contains("size:exception", run.Log, StringComparison.Ordinal);
+		Assert.Empty(run.GhCalls);
 	}
 
 	[Fact]
@@ -148,13 +194,158 @@ public sealed partial class PrSizeTests
 		using var repo = SizeRepo();
 		var head = repo.Commit(Pieces(33));
 
-		var run = Check(repo, head, exception: true);
+		var run = Check(repo, head, OwnerLabels);
 
 		Assert.True(run.ExitCode == 0, run.Log);
 		Assert.Equal(33, run.Count);
 		Assert.Contains("::warning::This PR's diff is 33 Claude Review pieces, over the cap of 32; the size:exception label allows it",
 			run.Log, StringComparison.Ordinal);
 		Assert.False(run.Errs, run.Log);
+		// The event's sender added the label: no API call.
+		Assert.Empty(run.GhCalls);
+	}
+
+	// ── Only the owner's size:exception counts ──
+	//
+	// The label counts only when the repository owner added it: on the labeled event that adds it, its sender; on any other event,
+	// the actor of the PR timeline's latest labeled event for it. Anyone who can label the PR could add it otherwise. Who added it
+	// that can't be told (the API fails, or the timeline has no such event) is no owner, so the check fails closed.
+
+	static void AssertNotExcepted(SizeRun run, string why)
+	{
+		Assert.True(run.ExitCode == 1, run.Log);
+		Assert.Contains("::error::This PR's diff is 33 Claude Review pieces, over the cap of 32", run.Log, StringComparison.Ordinal);
+		Assert.Contains(why, run.Log, StringComparison.Ordinal);
+		Assert.DoesNotContain("the size:exception label allows it", run.Log, StringComparison.Ordinal);
+	}
+
+	static void AssertReadTheTimeline(SizeRun run) =>
+		Assert.Equal([["api", "--paginate", $"repos/{Repository}/issues/{Pr}/timeline", "--jq",
+			""".[] | select(.event == "labeled" and .label.name == "size:exception") | .actor.login"""]], run.GhCalls);
+
+	[Fact]
+	public void SizeCheck_SizeExceptionAddedBySomeoneElse_DoesntCount()
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(Pieces(33));
+
+		var run = Check(repo, head, OwnerLabels with { Sender = "author" });
+
+		AssertNotExcepted(run, "size:exception was added by author, not by octo, the repository's owner, so it doesn't count");
+		Assert.Empty(run.GhCalls);
+	}
+
+	[Theory]
+	[InlineData("synchronize", null)]
+	[InlineData("reopened", null)]
+	// Another label's labeled event: its sender added that label, not size:exception.
+	[InlineData("labeled", "docs")]
+	[InlineData("unlabeled", "docs")]
+	public void SizeCheck_OnAnotherEvent_TheTimelinesLatestAddingOfSizeExceptionByTheOwner_Counts(string action, string? label)
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(Pieces(33));
+		JsonArray timeline =
+		[
+			Labeled("author"),
+			Labeled("author", type: "unlabeled"),
+			Labeled(Owner),
+			Labeled("author", "docs"),
+			new JsonObject { ["event"] = "committed" },
+		];
+
+		var run = Check(repo, head, new Event(action, label, "author", Excepted: true, timeline));
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Contains("the size:exception label allows it", run.Log, StringComparison.Ordinal);
+		AssertReadTheTimeline(run);
+	}
+
+	[Theory]
+	[InlineData("synchronize", null, "author")]
+	// The owner sends another label's event; size:exception is still someone else's.
+	[InlineData("labeled", "docs", Owner)]
+	public void SizeCheck_OnAnotherEvent_SizeExceptionLastAddedBySomeoneElse_DoesntCount(string action, string? label, string sender)
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(Pieces(33));
+		JsonArray timeline = [Labeled(Owner), Labeled(Owner, type: "unlabeled"), Labeled("author")];
+
+		var run = Check(repo, head, new Event(action, label, sender, Excepted: true, timeline));
+
+		AssertNotExcepted(run, "size:exception was added by author, not by octo, the repository's owner, so it doesn't count");
+		AssertReadTheTimeline(run);
+	}
+
+	[Fact]
+	public void SizeCheck_ATimelineThatCantBeRead_FailsClosed()
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(Pieces(33));
+
+		var run = Check(repo, head, new Event(Excepted: true, TimelineFails: true));
+
+		AssertNotExcepted(run, "can't tell who added size:exception, so it doesn't count");
+		AssertReadTheTimeline(run);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void SizeCheck_ATimelineWithNoAddingOfSizeException_FailsClosed(bool otherLabels)
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(Pieces(33));
+		JsonArray timeline = otherLabels ? [Labeled(Owner, "docs"), Labeled(Owner, type: "unlabeled")] : [];
+
+		var run = Check(repo, head, new Event(Excepted: true, Timeline: timeline));
+
+		AssertNotExcepted(run, "can't tell who added size:exception, so it doesn't count");
+		AssertReadTheTimeline(run);
+	}
+
+	// A ghost (deleted) account's event has actor null; jq prints null, which is no owner.
+	[Fact]
+	public void SizeCheck_SizeExceptionAddedByADeletedAccount_DoesntCount()
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(Pieces(33));
+		var ghost = Labeled(Owner);
+		ghost["actor"] = null;
+
+		var run = Check(repo, head, new Event(Excepted: true, Timeline: [Labeled(Owner), ghost]));
+
+		AssertNotExcepted(run, "doesn't count");
+		AssertReadTheTimeline(run);
+	}
+
+	// The owner added it once, but it's gone now: the PR's labels decide, not the timeline.
+	[Fact]
+	public void SizeCheck_SizeExceptionTheOwnerAddedAndSomeoneRemoved_DoesntCount()
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(Pieces(33));
+
+		var run = Check(repo, head, new Event("unlabeled", ExceptionLabel, "author", Excepted: false, [Labeled(Owner)]));
+
+		Assert.True(run.ExitCode == 1, run.Log);
+		Assert.DoesNotContain("the size:exception label allows it", run.Log, StringComparison.Ordinal);
+		Assert.Empty(run.GhCalls);
+	}
+
+	[Theory]
+	[InlineData(8)]
+	[InlineData(32)]
+	public void SizeCheck_WithinTheCap_DoesntAskWhoAddedSizeException(int count)
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(Pieces(count));
+
+		var run = Check(repo, head, new Event(Excepted: true, TimelineFails: true));
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.False(run.Errs, run.Log);
+		Assert.Empty(run.GhCalls);
 	}
 
 	[Fact]
@@ -181,6 +372,52 @@ public sealed partial class PrSizeTests
 		Assert.Equal(8, run.Count);
 		Assert.False(run.Warns, run.Log);
 		Assert.Equal(["assets/logo.svg", "web/package-lock.json"], run.Excluded.Order(StringComparer.Ordinal));
+	}
+
+	// The real diff step lists files that hold the merge for a person under its held heading, after the excluded section: a binary
+	// file that isn't media, and an excluded file the PR changes. Those PRs are read and counted, not failed as an unreadable INDEX.
+	[Fact]
+	public void SizeCheck_HeldFiles_AreReadFromTheRealStepsIndex()
+	{
+		using var repo = SizeRepo();
+		var files = Pieces(2);
+		files["assets/blob.bin"] = new byte[] { 0, 1, 2, 0, 255, 0 };
+		files["web/package-lock.json"] = "{}\n";
+		var head = repo.Commit(files);
+
+		var split = repo.Split(repo.Base, head);
+		var run = Check(repo, head);
+
+		Assert.Equal(new Dictionary<string, string> { ["assets/blob.bin"] = "binary", ["web/package-lock.json"] = "excluded" },
+			DiffStep.HeldOf(split.Folder));
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.False(run.Errs, run.Log);
+		Assert.Equal(DiffStep.Index(split.Folder).Count, run.Count);
+		Assert.Equal(["web/package-lock.json"], run.Excluded);
+	}
+
+	[Theory]
+	// Held rows after the excluded section, as the real step writes them.
+	[InlineData(@"The PR's diff.\n001.diff\t800 lines\tread\n\tdocs\tdocs/f00.md\n\tbinary\tassets/blob.bin\n"
+		+ @"excluded (Copilot doesn't review these)\n\texcluded\tweb/package-lock.json\n"
+		+ @"held\t(nobody reads these here, so they hold the merge for a person)\n\texcluded\tweb/package-lock.json\n\tbinary\tassets/blob.bin\n")]
+	// Held rows with no excluded section.
+	[InlineData(@"The PR's diff.\n001.diff\t800 lines\tread\n\tdocs\tdocs/f00.md\n\tsymlink\tdocs/link.md\n"
+		+ @"held\t(nobody reads these here, so they hold the merge for a person)\n\tsymlink\tdocs/link.md\n\tlfs\tdata.bin\n")]
+	public void SizeCheck_AHandWrittenIndexWithHeldRows_CountsItsPieces(string index)
+	{
+		ArgumentNullException.ThrowIfNull(index);
+		using var repo = RepoWritingIndex(index);
+		var head = repo.Commit(Pieces(1));
+
+		var run = Check(repo, head);
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Equal(1, run.Count);
+		Assert.False(run.Errs, run.Log);
+		// A held file isn't an excluded one: only the excluded section's rows are listed as left out.
+		Assert.DoesNotContain("assets/blob.bin", run.Excluded);
+		Assert.DoesNotContain("docs/link.md", run.Excluded);
 	}
 
 	[Fact]
@@ -229,7 +466,7 @@ public sealed partial class PrSizeTests
 		using var repo = SizeRepo();
 		var head = repo.Commit(Pieces(34));
 
-		var run = Check(repo, head, exception: true);
+		var run = Check(repo, head, OwnerLabels);
 
 		Assert.Equal(DiffStep.MaxBatches, run.Batches.Count);
 		Assert.All(run.Batches, batch => Assert.Equal(DiffStep.MaxReadPieces, batch.Count));
@@ -387,6 +624,19 @@ public sealed partial class PrSizeTests
 		AssertToolFailure(run, "Claude Review's diff step failed");
 	}
 
+	// The diff step reads the PR's diff, and needs no token: the job's, which reads who added size:exception, isn't passed to it.
+	[Fact]
+	public void SizeCheck_TheDiffStep_RunsWithoutTheJobsToken()
+	{
+		using var repo = RepoWritingIndex(@"The PR's diff.\n001.diff\t800 lines\tread\n\tdocs\tdocs/f00.md\n", "test -z \"${GH_TOKEN:-}\"");
+		var head = repo.Commit(Pieces(1));
+
+		var run = Check(repo, head);
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Equal(1, run.Count);
+	}
+
 	// The failed step's log is shown, but no line of it may read as a workflow command (#165's NotALogCommand and ForLog rule): the
 	// runner trims a line's leading blanks before it reads ::, so such a line gets ./ in front, and ##[ is escaped anywhere.
 	[Fact]
@@ -442,6 +692,10 @@ public sealed partial class PrSizeTests
 	[InlineData(@"The PR's diff.\n\tdocs\tdocs/f00.md\n001.diff\t800 lines\tread\n")]
 	// A piece row after the excluded section, which a section-skipping read would drop.
 	[InlineData(@"The PR's diff.\nexcluded (Copilot doesn't review these)\n\texcluded\tdocs/f99.md\n001.diff\t800 lines\tread\n\tdocs\tdocs/f00.md\n")]
+	// A piece row after the held section, which a section-skipping read would drop.
+	[InlineData(@"The PR's diff.\nheld\t(nobody reads these here)\n\tbinary\ta.bin\n001.diff\t800 lines\tread\n\tdocs\tdocs/f00.md\n")]
+	// The excluded section after the held one, out of the step's order.
+	[InlineData(@"The PR's diff.\n001.diff\t800 lines\tread\n\tdocs\tdocs/f00.md\nheld\t(x)\n\tbinary\ta.bin\nexcluded (Copilot doesn't review these)\n\texcluded\tb.lock\n")]
 	public void SizeCheck_AnIndexItCantRead_FailsAsAToolFailure(string index)
 	{
 		ArgumentNullException.ThrowIfNull(index);
@@ -505,7 +759,8 @@ public sealed partial class PrSizeTests
 		Assert.True(JsonNode.DeepEquals(Json["permissions"], new JsonObject()), Json["permissions"]?.ToJsonString());
 		var jobs = Json["jobs"]!.AsObject();
 		Assert.Equal(["size"], jobs.Select(pair => pair.Key));
-		Assert.True(JsonNode.DeepEquals(jobs["size"]!["permissions"], new JsonObject { ["contents"] = "read" }), jobs["size"]!["permissions"]?.ToJsonString());
+		Assert.True(JsonNode.DeepEquals(jobs["size"]!["permissions"], new JsonObject { ["contents"] = "read", ["pull-requests"] = "read" }),
+			jobs["size"]!["permissions"]?.ToJsonString());
 		Assert.DoesNotContain("secrets.", File.ReadAllText(Repo.Path(".github", "workflows", Workflow)), StringComparison.Ordinal);
 	}
 
@@ -521,14 +776,21 @@ public sealed partial class PrSizeTests
 	}
 
 	[Fact]
-	public void PrSize_Step_TakesTheShasAndTheLabelFromTheEvent()
+	public void PrSize_Step_TakesTheShasTheLabelAndWhoSentTheEventFromTheEvent()
 	{
 		Assert.Equal(new Dictionary<string, string>
 		{
 			["BASE_REF"] = "${{ github.base_ref }}",
 			["BASE_SHA"] = "${{ github.event.pull_request.base.sha }}",
+			["EVENT_ACTION"] = "${{ github.event.action }}",
+			["EVENT_LABEL"] = "${{ github.event.label.name }}",
+			["GH_TOKEN"] = "${{ github.token }}",
 			["HEAD_SHA"] = "${{ github.event.pull_request.head.sha }}",
-			["SIZE_EXCEPTION"] = "${{ contains(github.event.pull_request.labels.*.name, 'size:exception') }}",
+			["OWNER"] = "${{ github.repository_owner }}",
+			["PR_NUMBER"] = "${{ github.event.pull_request.number }}",
+			["REPOSITORY"] = "${{ github.repository }}",
+			["SENDER"] = "${{ github.event.sender.login }}",
+			["SIZE_LABEL"] = "${{ contains(github.event.pull_request.labels.*.name, 'size:exception') }}",
 		}, SizeStep.Env.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToDictionary());
 	}
 }

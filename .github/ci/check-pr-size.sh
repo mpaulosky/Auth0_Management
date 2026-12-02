@@ -4,7 +4,7 @@
 #
 #   - Up to TARGET (8) pieces: passes.
 #   - TARGET+1 to CAP (9 to 32): passes with a warning; the PR description must say why it's over the target.
-#   - Over CAP (32): fails, unless SIZE_EXCEPTION is true (the PR has the owner's size:exception label), when it warns.
+#   - Over CAP (32): fails, unless the PR has size:exception and the repository's owner added it (excepted, below), when it warns.
 #
 # The pieces are Claude Review's own: this takes .github/workflows/claude-review.yml from BASE_SHA, cuts out its "Write the PR's diff"
 # step (id: diff), and runs that step whole with its own RUNNER_TEMP and GITHUB_OUTPUT, and BASE_SHA and HEAD_SHA. It runs it with
@@ -17,7 +17,8 @@
 # pr-size.yml runs the base's copy of this file, never the PR's, and this file runs the base's diff step, so a PR can't change its limit.
 #
 # Usage, in the checkout, with BASE_SHA and HEAD_SHA in it and the event's values in the environment:
-#   BASE_SHA=... HEAD_SHA=... [SIZE_EXCEPTION=true] [GITHUB_STEP_SUMMARY=file] bash check-pr-size.sh
+#   BASE_SHA=... HEAD_SHA=... [SIZE_LABEL=true EVENT_ACTION=... EVENT_LABEL=... SENDER=... OWNER=... REPOSITORY=o/r PR_NUMBER=n
+#   GH_TOKEN=...] [GITHUB_STEP_SUMMARY=file] bash check-pr-size.sh
 #   bash check-pr-size.sh --diff-step <claude-review.yml>   # prints the diff step's run: text, as the check runs it
 # It prints "Claude Review cuts this PR's diff into N piece(s)", writes the count and each batch's files to GITHUB_STEP_SUMMARY, and
 # exits 0 (within the cap, or excepted), 1 (over the cap) or 2 (the diff step can't be found or fails, writes no diff/INDEX or one
@@ -83,7 +84,7 @@ mkdir "$work/runner"
 # Its log holds only counts and its own ::warning:: lines about the review, which would read as this check's, so it's shown on failure only,
 # and then as no workflow command (#165's NotALogCommand and ForLog): the runner trims a line's leading blanks before it reads ::, so
 # such a line gets ./ in front, and the legacy ##[ form is escaped anywhere in a line.
-if ! env -u GITHUB_STEP_SUMMARY RUNNER_TEMP="$work/runner" GITHUB_OUTPUT="$work/output" BASE_SHA="$BASE_SHA" HEAD_SHA="$HEAD_SHA" \
+if ! env -u GITHUB_STEP_SUMMARY -u GH_TOKEN RUNNER_TEMP="$work/runner" GITHUB_OUTPUT="$work/output" BASE_SHA="$BASE_SHA" HEAD_SHA="$HEAD_SHA" \
   bash --noprofile --norc -e -o pipefail "$work/diff-step.sh" > "$work/step.log" 2>&1; then
   sed -e 's/##\[/#\\x23[/g' -e 's|^[[:space:]]*::|./&|' "$work/step.log"
   tool_failure "Claude Review's diff step failed, so the PR's pieces can't be counted."
@@ -168,13 +169,36 @@ echo "Claude Review cuts this PR's diff into ${pieces} piece(s); its reviews rea
   fi
 } >> "$summary"
 
+# Whether the PR has size:exception and the repository's owner added it: anyone who can label the PR could add it, so the label
+# alone isn't the owner's OK. On the labeled event that adds it, the event's sender added it; on any other event, the actor of the
+# PR timeline's latest labeled event for it, read with the job's read-only token. Who added it that can't be told (the API fails,
+# or no such event) is no owner, so it fails closed. A session posting with the owner's token counts as the owner (docs/PROCESS.md).
+excepted() {
+  [[ ${SIZE_LABEL:-false} == true ]] || return 1
+  local actor
+  if [[ ${EVENT_ACTION:-} == labeled && ${EVENT_LABEL:-} == size:exception ]]; then
+    actor=${SENDER:-}
+  elif ! actor=$(gh api --paginate "repos/${REPOSITORY:?}/issues/${PR_NUMBER:?}/timeline" \
+    --jq '.[] | select(.event == "labeled" and .label.name == "size:exception") | .actor.login' | tail -n 1); then
+    actor=""
+  fi
+  if [[ -z $actor ]]; then
+    echo "::warning::This PR has size:exception, but this check can't tell who added size:exception, so it doesn't count."
+    return 1
+  fi
+  if [[ $actor != "${OWNER:?}" ]]; then
+    echo "::warning::size:exception was added by ${actor}, not by ${OWNER}, the repository's owner, so it doesn't count."
+    return 1
+  fi
+}
+
 split="split it into related PRs in the same lane, merged in order, each green on its own (docs/PROCESS.md)"
 if ((pieces <= TARGET)); then
   echo "Within the target of ${TARGET} pieces."
 elif ((pieces <= CAP)); then
   echo "::warning::This PR's diff is ${pieces} Claude Review pieces, over the target of ${TARGET} (cap ${CAP}): say why in the PR" \
     "description, or ${split}."
-elif [[ ${SIZE_EXCEPTION:-false} == true ]]; then
+elif excepted; then
   echo "::warning::This PR's diff is ${pieces} Claude Review pieces, over the cap of ${CAP}; the size:exception label allows it." \
     "Claude Review reads only ${CAP}, so a person reviews the rest."
 else
