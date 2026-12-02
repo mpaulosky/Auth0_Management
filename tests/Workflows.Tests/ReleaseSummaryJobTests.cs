@@ -372,6 +372,65 @@ public partial class ReleaseSummaryJobTests
 		Assert.Contains("PR #42: claude exited 3.", log, StringComparison.Ordinal);
 	}
 
+	// A stand-in that streams a good answer, but for a prompt that says hang it streams its init event and half a result line, then
+	// hangs: past the call's timeout, or, for one that also says ignore, past the TERM too, until the kill.
+	static readonly string HangingClaude = $$"""
+		#!/bin/bash
+		prompt="$(cat)"
+		case "$prompt" in
+		  *ignore*) trap '' TERM ;;
+		esac
+		case "$prompt" in
+		  *hang*) printf '%s\n%s' '{{Init}}' '{{CutLine}}'; sleep 30; exit 0 ;;
+		esac
+		printf '%s\n' '{{Init}}' '{{Reply}}' '{{Result()}}'
+		""";
+
+	// #200: a call that times out, or is killed, mid-line. The claude step and then the check step, as the job runs them, with 1 s
+	// calls: the hung PR gets no summary, and the PRs before and after it keep theirs.
+	[Theory]
+	[InlineData("release.yml", "hang", 124)]
+	[InlineData("release.yml", "hang, ignore", 137)]
+	[InlineData("backfill-blog-posts.yml", "hang", 124)]
+	[InlineData("backfill-blog-posts.yml", "hang, ignore", 137)]
+	public void ClaudeStep_ACallKilledMidLine_CostsOnlyThatPrsSummary(string workflow, string prompt, int status)
+	{
+		using var temp = new TempFolder();
+		var prompts = temp.Folder("prompts");
+		File.WriteAllText(Path.Combine(prompts, "3.txt"), "summarize\n");
+		File.WriteAllText(Path.Combine(prompts, "42.txt"), prompt + "\n");
+		File.WriteAllText(Path.Combine(prompts, "99.txt"), "summarize\n");
+		var claude = Path.Combine(temp.Folder(Path.Combine("claude-cli", "package")), "claude");
+		File.WriteAllText(claude, HangingClaude.ReplaceLineEndings("\n") + "\n");
+		File.SetUnixFileMode(claude, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+		var step = WorkflowFiles.Step(workflow, "claude");
+		var run = step.Run;
+		foreach (var (name, seconds) in (ReadOnlySpan<(string, int)>)[("call", 1), ("kill", 1)])
+		{
+			Setting(run, name);
+			run = Regex.Replace(run, $@"^(\s*{name}=)\d+", $"${{1}}{seconds}", RegexOptions.Multiline);
+		}
+		var env = new Dictionary<string, string>(step.Env) { ["RUNNER_TEMP"] = temp.Path, ["ANTHROPIC_MODEL"] = "m" };
+		var result = Steps.RunStep(step with { Run = run }, env);
+		var events = Path.Combine(temp.Path, "events");
+
+		Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+		Assert.Equal($"{status}\n", File.ReadAllText(Path.Combine(events, "42.status")));
+		Assert.EndsWith(CutLine, File.ReadAllText(Path.Combine(events, "42.jsonl")), StringComparison.Ordinal);
+
+		var output = temp.File("output");
+		File.WriteAllText(output, "");
+		var check = WorkflowFiles.Step(workflow, "check");
+		var checkRun = Steps.RunStep(check, new Dictionary<string, string>(check.Env) { ["RUNNER_TEMP"] = temp.Path, ["GITHUB_OUTPUT"] = output });
+		var checkLog = checkRun.Stdout + checkRun.Stderr;
+
+		Assert.True(checkRun.ExitCode == 0, checkLog);
+		Assert.Equal(["3.md", "99.md"], Directory.EnumerateFiles(Path.Combine(temp.Path, "summaries")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+		Assert.Contains("summaries=2", File.ReadAllText(output), StringComparison.Ordinal);
+		Assert.Contains($"::warning::PR #42 gets no summary: a line jq can't read (claude exited {status}).", checkLog, StringComparison.Ordinal);
+	}
+
 	// ── The claude step's time budget (#199) ──
 	//
 	// The step calls Claude once per PR, one after another, and a regenerate backfill has dozens of PRs. If the job reached its
@@ -522,22 +581,32 @@ public partial class ReleaseSummaryJobTests
 		Assert.Contains("PR #42", run.Log, StringComparison.Ordinal);
 	}
 
+	const string ToolUse = """{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}}""";
+
+	// A line claude's stream was cut in: a call killed while it wrote its result.
+	const string CutLine = """{"type":"result","subtype":"succ""";
+
 	public static TheoryData<string, string> Failing => new()
 	{
-		{ "a tool_use block", Stream(Init, """{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}}""", Result()) },
+		{ "a tool_use block", Stream(Init, ToolUse, Result()) },
 		{ "a tool loaded", Stream("""{"type":"system","subtype":"init","tools":["Bash"],"mcp_servers":[]}""", Reply, Result()) },
 		{ "an MCP server loaded", Stream("""{"type":"system","subtype":"init","tools":[],"mcp_servers":[{"name":"x"}]}""", Reply, Result()) },
-		{ "no init event", Stream(Reply, Result()) },
+		{ "no init event, before a good result", Stream(Reply, Result()) },
+		{ "two init events", Stream(Init, Init, Reply, Result()) },
 		{ "a hook event", Stream(Init, """{"type":"system","subtype":"hook_started","hook_name":"x"}""", Reply, Result()) },
 		{ "two turns", Stream(Init, Reply, Result(turns: 2)) },
+		{ "two turns, in an error result", Stream(Init, Reply, Result(turns: 2, error: true)) },
 		{ "a permission denial", Stream(Init, Reply, Result(denials: """[{"tool_name":"Bash"}]""")) },
-		{ "a malformed line", Stream(Init, "{not json", Result()) },
+		{ "a permission denial, in a zero-turn error result", Stream(Init, Result(turns: 0, error: true, denials: """[{"tool_name":"Bash"}]""")) },
 		{ "an event that isn't an object", Stream(Init, "[1]", Result()) },
+		// A line jq can't read costs only its PR's summary, but never hides a sign of a tool on the lines it can.
+		{ "a tool_use block beside a malformed line", Stream(Init, "{not json", ToolUse, Result()) },
+		{ "a tool_use block before a cut line", Stream(Init, ToolUse) + CutLine },
 	};
 
 	[Theory]
 	[MemberData(nameof(Failing))]
-	public void Check_ASignOfATool_OrAStreamItCantRead_FailsTheJob_AndKeepsNoSummary(string why, string stream)
+	public void Check_ASignOfATool_FailsTheJob_AndKeepsNoSummary(string why, string stream)
 	{
 		foreach (var workflow in (string[])["release.yml", "backfill-blog-posts.yml"])
 		{
@@ -545,28 +614,51 @@ public partial class ReleaseSummaryJobTests
 
 			Assert.True(run.ExitCode != 0, $"{workflow}, {why}: {run.Log}");
 			Assert.Empty(run.Summaries);
+			Assert.Contains("summaries=0", run.Output, StringComparison.Ordinal);
+			Assert.Contains("::error::PR #42: ", run.Log, StringComparison.Ordinal);
 		}
 	}
 
-	public static TheoryData<string, string, int> Skipped => new()
+	// Every way one call can end without a summary (#200): only that PR goes without one. The PRs before and after it keep theirs, and
+	// the job passes with a warning that names the PR.
+	// Each row: the case, PR 42's stream and claude's exit status, and the warning's text after "gets no summary: ".
+	public static TheoryData<string, string, int, string> Skipped => new()
 	{
-		{ "no events", "", 1 },
-		{ "no result event", Stream(Init, Reply), 124 },
-		{ "an error result", Stream(Init, Reply, Result(error: true)), 1 },
-		{ "an empty result", Stream(Init, Reply, Result(" \n ")), 0 },
-		{ "a non-zero exit", Stream(Init, Reply, Result()), 1 },
+		{ "no events", "", 1, "no events (claude exited 1)." },
+		{ "only blank lines", "\n \n\t\n", 0, "no events (claude exited 0)." },
+		{ "no result event", Stream(Init, Reply), 124, "no result (claude exited 124)." },
+		{ "an error result", Stream(Init, Reply, Result(error: true)), 1, "an error result (claude exited 1)." },
+		// #200: an error with zero turns, as claude streams it when the call fails before Claude answers.
+		{ "a zero-turn error result", Stream(Init, Result(turns: 0, error: true)), 1, "an error result (claude exited 1)." },
+		{ "a zero-turn error result, exit 0", Stream(Init, Result(turns: 0, error: true)), 0, "an error result (claude exited 0)." },
+		{ "an error result alone, with no init event", Stream(Result(turns: 0, error: true)), 1, "an error result (claude exited 1)." },
+		{ "a zero-turn success", Stream(Init, Reply, Result(turns: 0)), 0, "a result that isn't one turn (claude exited 0)." },
+		{ "a result with no turn count", Stream(Init, Reply, Result().Replace("\"num_turns\":1,", "", StringComparison.Ordinal)), 0,
+			"a result that isn't one turn (claude exited 0)." },
+		{ "an empty result", Stream(Init, Reply, Result(" \n ")), 0, "an empty result (claude exited 0)." },
+		{ "a non-zero exit", Stream(Init, Reply, Result()), 1, "claude exited 1." },
+		{ "a timeout, the stream cut mid-line", Stream(Init, Reply) + CutLine, 124, "a line jq can't read (claude exited 124)." },
+		{ "a kill, the stream cut mid-line", Stream(Init, Reply) + CutLine, 137, "a line jq can't read (claude exited 137)." },
+		{ "a kill, the init line cut", """{"type":"sys""", 137, "a line jq can't read (claude exited 137)." },
+		{ "a malformed line", Stream(Init, "{not json", Result()), 0, "a line jq can't read (claude exited 0)." },
 	};
 
 	[Theory]
 	[MemberData(nameof(Skipped))]
-	public void Check_AFailedCall_DropsOnlyThatPrsSummary(string why, string stream, int status)
+	public void Check_AFailedCall_DropsOnlyThatPrsSummary(string why, string stream, int status, string reason)
 	{
-		var run = Check("release.yml", (7, Stream(Init, Reply, Result()), 0), (42, stream, status));
+		foreach (var workflow in (string[])["release.yml", "backfill-blog-posts.yml"])
+		{
+			var run = Check(workflow, (7, Stream(Init, Reply, Result("Seven.")), 0), (42, stream, status), (99, Stream(Init, Reply, Result("Ninety-nine.")), 0));
 
-		Assert.True(run.ExitCode == 0, $"{why}: {run.Log}");
-		Assert.Equal(["7.md"], run.Summaries.Keys);
-		Assert.Contains("summaries=1", run.Output, StringComparison.Ordinal);
-		Assert.Contains("::warning::", run.Log, StringComparison.Ordinal);
+			Assert.True(run.ExitCode == 0, $"{workflow}, {why}: {run.Log}");
+			Assert.Equal(["7.md", "99.md"], run.Summaries.Keys.Order(StringComparer.Ordinal));
+			Assert.Equal("Seven.", run.Summaries["7.md"]);
+			Assert.Equal("Ninety-nine.", run.Summaries["99.md"]);
+			Assert.Contains("summaries=2", run.Output, StringComparison.Ordinal);
+			Assert.Contains($"::warning::PR #42 gets no summary: {reason}\n", run.Log, StringComparison.Ordinal);
+			Assert.DoesNotContain("::error::", run.Log, StringComparison.Ordinal);
+		}
 	}
 
 	[Fact]
