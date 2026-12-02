@@ -105,6 +105,8 @@ public sealed partial class ReleasePostTests
 		Assert.Contains("feat(ui): Add theme tokens", post);
 		Assert.Contains("::warning::Removed 2 lines from PR #42's post: each names a term the config pins forbid.", log.ToString());
 		Assert.DoesNotContain(Term, log.ToString(), StringComparison.OrdinalIgnoreCase);
+		// The real pins' hit lists parse in full, so nothing is left unaccounted for.
+		Assert.DoesNotContain("no line could be found", log.ToString());
 	}
 
 	[Fact]
@@ -396,6 +398,7 @@ public sealed partial class ReleasePostTests
 		Assert.Contains("test: Add the parity fixture", post);
 		Assert.DoesNotContain(Term, post, StringComparison.OrdinalIgnoreCase);
 		Assert.Contains("::warning::Removed 1 line from PR #42's post: each names a term the config pins forbid.", log.ToString());
+		Assert.DoesNotContain("no line could be found", log.ToString());
 		Assert.Equal(0, CheckBlogPosts(tmp));
 	}
 
@@ -599,6 +602,66 @@ public sealed partial class ReleasePostTests
 
 		Assert.Equal($"# T\n\n{ReleasePost.RemovedLine}\n", ReleasePost.RedactTerms("# T\n\nNames it.\n", tmp, 42, log));
 		Assert.Equal("::warning::Removed 1 line from PR #42's post: each names a term the config pins forbid.\n", log.ToString());
+	}
+
+	// What RedactTerms logs when the pins failed but their hit lists don't account for every hit (Claude's review of #206 at 79acf8d).
+	const string MissWarning = "::warning::config-pins.test.sh --terms-only named a term in PR #42's post that no line could be found for, "
+			+ "so it was left in; check-blog-posts.sh still checks it.\n";
+
+	const string RemovedOne = "::warning::Removed 1 line from PR #42's post: each names a term the config pins forbid.\n";
+	const string RemovedTwo = "::warning::Removed 2 lines from PR #42's post: each names a term the config pins forbid.\n";
+
+	// Each way the pins' output can disagree with what TermLines parses. config-pins.test.sh prints a failing pin's hit list as
+	// "     named in: " or "     matched in: " and git grep -l's paths, joined by single spaces, on the line before its "FAIL - " line; the
+	// scratch repo holds only docs/blogs/<n>.md, so every path it prints is one of those. Nothing else is parsed: a FAIL with no hit list, a
+	// hit list with no path or with a path in another form, and fewer hit lists than FAIL lines each warn, without quoting any of the output,
+	// and the lines that did parse are still removed. A hit list that parses in full, in either order or either word, warns of nothing.
+	[Theory]
+	// No hit at all: no hit list, an empty one, or one whose path is in another form.
+	[InlineData("echo 'FAIL - a'", "# T\n\nNames it.\n", "", true)]
+	[InlineData("echo '     named in: '; echo 'FAIL - a'", "# T\n\nNames it.\n", "", true)]
+	[InlineData("echo '     named in: ./docs/blogs/2.md'; echo 'FAIL - a'", "# T\n\nNames it.\n", "", true)]
+	[InlineData("echo '     named in: docs/blogs/2.md,'; echo 'FAIL - a'", "# T\n\nNames it.\n", "", true)]
+	[InlineData("echo '     named in: docs/bl'; echo 'FAIL - a'", "# T\n\nNames it.\n", "", true)]
+	[InlineData("echo '     named in:docs/blogs/2.md'; echo 'FAIL - a'", "# T\n\nNames it.\n", "", true)]
+	[InlineData("echo '    named in: docs/blogs/2.md'; echo 'FAIL - a'", "# T\n\nNames it.\n", "", true)]
+	[InlineData("echo '     found in: docs/blogs/2.md'; echo 'FAIL - a'", "# T\n\nNames it.\n", "", true)]
+	// Some hits: the paths that parse go, and the rest warn.
+	[InlineData("echo '     named in: docs/blogs/0.md ./docs/blogs/2.md'; echo 'FAIL - a'", "# R\n\nNames it.\n", RemovedOne, true)]
+	[InlineData("echo '     named in: docs/blogs/0.md docs/blogs/2.md,'; echo 'FAIL - a'", "# R\n\nNames it.\n", RemovedOne, true)]
+	[InlineData("echo '     named in: docs/blogs/0.md docs/bl'; echo 'FAIL - a'", "# R\n\nNames it.\n", RemovedOne, true)]
+	// Several FAIL blocks: one with no hit list, one whose hit list won't parse, and two that parse in full.
+	[InlineData("echo '     named in: docs/blogs/2.md'; echo 'FAIL - a'; echo 'FAIL - b'", "# T\n\nR\n", RemovedOne, true)]
+	[InlineData("echo 'FAIL - a'; echo '     named in: docs/blogs/2.md'; echo 'FAIL - b'", "# T\n\nR\n", RemovedOne, true)]
+	[InlineData("echo '     named in: docs/blogs/2.md'; echo 'FAIL - a'; echo '     matched in: docs/2.md'; echo 'FAIL - b'", "# T\n\nR\n", RemovedOne, true)]
+	[InlineData("echo '     named in: docs/blogs/0.md'; echo 'FAIL - a'; echo '     matched in: docs/blogs/2.md'; echo 'FAIL - b'", "# R\n\nR\n", RemovedTwo, false)]
+	[InlineData("echo 'FAIL - a'; echo '     matched in: docs/blogs/0.md docs/blogs/2.md'", "# R\n\nR\n", RemovedTwo, false)]
+	// Only a line that starts with "FAIL - " is a FAIL line, as check-blog-posts.sh reads them; a pin that passes may name one in its text.
+	[InlineData("echo '     named in: docs/blogs/2.md'; echo 'FAIL - a'; echo 'ok   - b, not FAIL - c'", "# T\n\nR\n", RemovedOne, false)]
+	public void RedactTerms_AHitListThatDoesNotParse_WarnsAndRemovesTheLinesThatDo(string pins, string expected, string removedLog, bool missed)
+	{
+		Write(Path.Join(tmp, ReleasePost.EmailPinFile), $"{pins}\nexit 1\n");
+		StringWriter log = new();
+
+		var redacted = ReleasePost.RedactTerms("# T\n\nNames it.\n", tmp, 42, log);
+
+		Assert.Equal(expected.Replace("R", ReleasePost.RemovedLine, StringComparison.Ordinal), redacted);
+		Assert.Equal(removedLog + (missed ? MissWarning : ""), log.ToString());
+	}
+
+	// The same for the title: a FAIL with no hit list that parses means the title or its row names a term, so the neutral title is used.
+	[Fact]
+	public void WritePost_TheTitlesPinsFailWithNoHitThatParses_UsesANeutralTitle()
+	{
+		MakeRepo(tmp);
+		Write(Path.Join(tmp, ReleasePost.EmailPinFile), "echo 'FAIL - a'\nexit 1\n");
+		StringWriter log = new();
+
+		var (_, titleLine) = ReleasePost.WritePost(new TermGitHub(Term), 42, "v0.0.3", tmp, null, ReleasePost.DefaultModel, log);
+
+		Assert.Equal("PR #42", titleLine);
+		Assert.Contains("::warning::PR #42's title names a term the config pins forbid", log.ToString());
+		Assert.Contains(MissWarning, log.ToString());
 	}
 
 	// A scratch folder that can't be deleted after the pins ran (here the stub deletes it first, so the delete finds nothing) doesn't throw,

@@ -605,16 +605,21 @@ static class ReleasePost
 	// What a removed line becomes, after the markers that hold the post's structure. It names no term, holds no link and starts no block.
 	public const string RemovedLine = "(line removed: it names a term the config pins forbid)";
 
-	// A pin's hit list names one of the line files TermLines writes.
+	// A pin's hit list: config-pins.test.sh prints "     named in: " or "     matched in: " and git grep -l's paths, joined by single spaces, on the
+	// line before the pin's "FAIL - " line. The scratch repo holds only docs/blogs/<n>.md, so each path is one of the line files TermLines
+	// writes, and no other form is read as one.
 	static readonly Regex HitLine = R(@"^ {5}(?:named|matched) in: (.*)$", RegexOptions.Multiline);
-	static readonly Regex LineFile = R(@"(?<![^ ])docs/blogs/([0-9]+)\.md(?![^ ])");
+	static readonly Regex LineFile = Whole(@"docs/blogs/([0-9]+)\.md");
 
 	// The indexes of the lines that name a term the pins forbid, each line read as a post of its own in a scratch repo, as check-blog-posts.sh
 	// reads a post; config-pins' pins are git grep's, which match within a line, so a line holds a hit exactly when its post would. Null when
-	// the pins couldn't run: an exit other than 0, or 1 without a FAIL line, as check-blog-posts.sh reads them.
-	static HashSet<int>? TermLines(IReadOnlyList<string> lines, string pins, out int code)
+	// the pins couldn't run: an exit other than 0, or 1 without a FAIL line, as check-blog-posts.sh reads them. missed is true when the pins
+	// failed but their hit lists don't account for every hit: fewer hit lists than FAIL lines, or one with an entry that isn't a line file
+	// (an empty list's one entry included).
+	static HashSet<int>? TermLines(IReadOnlyList<string> lines, string pins, out int code, out bool missed)
 	{
 		code = -1;
+		missed = false;
 		string? scratch = null;
 		try
 		{
@@ -630,10 +635,14 @@ static class ReleasePost
 			var output = SurrogateEscape.Decode(ran.Stdout);
 			if (ran.Code == 0)
 				return [];
-			if (ran.Code != 1 || !output.Split('\n').Any(line => line.StartsWith("FAIL - ", StringComparison.Ordinal)))
+			var fails = output.Split('\n').Count(line => line.StartsWith("FAIL - ", StringComparison.Ordinal));
+			if (ran.Code != 1 || fails == 0)
 				return null;
+			var hitLists = HitLine.Matches(output).Select(hit => hit.Groups[1].Value.Split(' ')).ToList();
+			var files = hitLists.SelectMany(list => list).Select(path => Match(LineFile, path)).ToList();
+			missed = hitLists.Count < fails || files.Any(file => file is null);
 			// A number too big for an int names no line the post has, so it goes with the others past its end.
-			return [.. HitLine.Matches(output).SelectMany(hit => LineFile.Matches(hit.Groups[1].Value))
+			return [.. files.OfType<Match>()
 					.Select(file => int.TryParse(file.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var index) ? index : lines.Count)
 					.Where(index => index < lines.Count)];
 		}
@@ -684,25 +693,31 @@ static class ReleasePost
 
 	// The post with each line that names a term the pins forbid removed (RemoveLine), logging only how many. The pins are config-pins.test.sh's
 	// under root; with none there (a test's folder, a parity case's tree), the post is returned as it is, and when they can't run, after a
-	// warning: either way check-blog-posts.sh, which the docs job runs next, still checks it. Never throws.
+	// warning: either way check-blog-posts.sh, which the docs job runs next, still checks it. A hit the pins' hit lists don't name a line for
+	// (TermLines' missed) warns too, after the lines that were found are removed. Never throws.
 	public static string RedactTerms(string post, string root, long prNumber, TextWriter log)
 	{
 		var pins = Path.GetFullPath(Path.Combine(root, EmailPinFile));
 		if (!File.Exists(pins))
 			return post;
 		var lines = post.Split('\n');
-		var hits = TermLines(lines, pins, out var code);
+		var hits = TermLines(lines, pins, out var code, out var missed);
 		if (hits is null)
 		{
 			Log(log, $"::warning::config-pins.test.sh --terms-only couldn't run (exit {code}), so no line of PR #{prNumber}'s post was removed; check-blog-posts.sh still checks it.");
 			return post;
 		}
-		if (hits.Count == 0)
-			return post;
-		var frontEnd = lines[0] == "---" ? Array.IndexOf(lines, "---", 1) : -1;
-		foreach (var index in hits)
-			lines[index] = RemoveLine(lines[index], index > 0 && index < frontEnd);
-		Log(log, $"::warning::Removed {hits.Count} line{(hits.Count == 1 ? "" : "s")} from PR #{prNumber}'s post: each names a term the config pins forbid.");
+		if (hits.Count > 0)
+		{
+			var frontEnd = lines[0] == "---" ? Array.IndexOf(lines, "---", 1) : -1;
+			foreach (var index in hits)
+				lines[index] = RemoveLine(lines[index], index > 0 && index < frontEnd);
+			Log(log, $"::warning::Removed {hits.Count} line{(hits.Count == 1 ? "" : "s")} from PR #{prNumber}'s post: each names a term the config pins forbid.");
+		}
+		// The pins' output isn't quoted: it may name the term.
+		if (missed)
+			Log(log, $"::warning::config-pins.test.sh --terms-only named a term in PR #{prNumber}'s post that no line could be found for, "
+					+ "so it was left in; check-blog-posts.sh still checks it.");
 		return string.Join("\n", lines);
 	}
 
@@ -716,7 +731,9 @@ static class ReleasePost
 		if (!File.Exists(pins))
 			return false;
 		var postName = $"{mergedDate}-pr-{prNumber}-{Slugify(titleLine)}.md";
-		return TermLines([titleLine, BlogIndexRow(mergedDate, titleLine, postName)], pins, out _) is { Count: > 0 };
+		// A FAIL whose hit lists don't parse still means one of the two named a term, as nothing else is in the scratch repo.
+		return TermLines([titleLine, BlogIndexRow(mergedDate, titleLine, postName)], pins, out _, out var missed) is { } hits
+				&& (hits.Count > 0 || missed);
 	}
 
 	// Whether the AI summary, written as the post holds it (SummaryAsWritten), passes check-blog-posts.sh: its terms, links and ADR paths. It
