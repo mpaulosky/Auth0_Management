@@ -159,7 +159,8 @@ public partial class DiffParityTests
 			var first = Run(repo, head, extra: new Dictionary<string, string> { ["TMPDIR"] = readOnly, ["TEMP"] = writable });
 			var second = Run(repo, head, extra: new Dictionary<string, string>
 			{
-				["TEMP"] = Path.Combine(writable, "missing"), ["TMP"] = writable,
+				["TEMP"] = Path.Combine(writable, "missing"),
+				["TMP"] = writable,
 			});
 
 			foreach (var split in (DiffSplit[])[first, second])
