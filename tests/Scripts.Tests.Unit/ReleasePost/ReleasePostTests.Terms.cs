@@ -13,6 +13,9 @@ public sealed partial class ReleasePostTests
 {
 	static readonly string Term = "sand" + "castle";
 
+	// An ADR path that names no record, put together at run time, as AdrLinkTests reads this file too.
+	static readonly string NoRecord = "docs/adr/" + "9999-no-such-record.md";
+
 	// The repo's own config-pins.test.sh and check-blog-posts.sh, copied to where WritePost runs them under root.
 	static void CopyPostChecks(string root)
 	{
@@ -111,7 +114,7 @@ public sealed partial class ReleasePostTests
 		CopyPostChecks(tmp);
 		StringWriter log = new();
 
-		var post = WriteTermPost(tmp, "See docs/adr/9999-no-such-record.md for why.", log);
+		var post = WriteTermPost(tmp, $"See {NoRecord} for why.", log);
 
 		Assert.DoesNotContain("## Summary", post);
 		Assert.Contains("::warning::PR #42's AI summary fails check-blog-posts.sh once written", log.ToString());
@@ -156,7 +159,7 @@ public sealed partial class ReleasePostTests
 		CopyEmailPin(tmp);
 		StringWriter log = new();
 
-		var post = WriteTermPost(tmp, "See docs/adr/9999-no-such-record.md for why.", log);
+		var post = WriteTermPost(tmp, $"See {NoRecord} for why.", log);
 
 		Assert.Contains("## Summary", post);
 		Assert.DoesNotContain(Term, post, StringComparison.OrdinalIgnoreCase);
