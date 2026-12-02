@@ -75,32 +75,45 @@ the description: the repository's squash setting (`COMMIT_MESSAGES`) makes it th
 ### Review rounds
 
 Each PR's review history goes in a **Review rounds** section of its description, so it's in one place: what each
-review found and which commit fixed it. Before any review finds something, the section says `None yet.`, or is left
-out. After that it's a table with one row per finding:
+review found and which commit fixed it. Before any review is recorded, the section says `None yet.`, holds the table
+with no rows, or is left out. After that it's a table with a row per finding, and a row for a review that found
+nothing:
 
 ```markdown
 ## Review rounds
 
-| Round | Reviewer | Finding | Fix | Verdict |
+| Round | Reviewer | Finding | Fix commit | Re-review |
 | --- | --- | --- | --- | --- |
-| 1 | Claude | The loop dropped the description's last line | 1a2b3c4 | approved |
-| 1 | River | The log echoed the token | 89abcde | pending |
-| 2 | Simon | Rename the helper | none | approved |
+| 1 | Mal | REJECT at eb1de39: W6 (`backfill` after a failed `summarize`) untested | 57dff49 (Simon) | Approved at 57dff49 |
+| 1 | River (security) | REJECT at eb1de39: the body named the wrong `--setting-sources` | body edit (Simon) | Approved at 57dff49 |
+| 2 | Kaylee | Approved at 57dff49 (decision 565ad29b) | none | n/a |
+| Final | Mal | Approved at 57dff49 (decision 1943d50d) | none | n/a |
+| Claude Review | Claude | artifact uploads lack `overwrite: true` | a7bc908 | pending |
+| Claude Review (2) | Claude | an expired artifact fails a later re-run | 3edf7e4 | pending |
 ```
 
-- **Round** counts from 1, and every finding of one review shares its round.
-- **Reviewer** is who found it: a squad agent (River, Simon and so on), Claude, or Copilot where a ruleset still asks
-  for its review.
-- **Finding** is the finding in one line. Write a `|` in it as `\|`.
-- **Fix** is the commit that fixes it, by its short SHA (7 characters) or the full one, or `none` for a finding the
-  author declined.
-- **Verdict** is the re-review's: `pending` until it's re-reviewed, then `approved` or `rejected`. For a declined
-  finding, it says whether the reviewer accepted the decline.
+- **Round** is the review's: a number from 1 for the squad's rounds, `Final` for the final review, and `Claude Review`
+  for Claude Review's, with `(2)`, `(3)` and so on for its later runs. Every finding of one review shares its round.
+- **Reviewer** is who reviewed, in free text: a squad agent, with their lens if it helps (`River (security)`), or
+  Claude.
+- **Finding** is the finding in one line, in free text. A review that found nothing gets a row too, whose Finding says
+  so, as `Approved at <SHA> (decision <id>)`. Write a `|` in it as `\|`.
+- **Fix commit** is the commit that fixes it, by its short SHA (7 characters) or the full one, with who made it in
+  brackets if you like (`57dff49 (Simon)`); `body edit`, with or without a name, for a finding fixed by editing the
+  PR's description; or `none` for a review that found nothing, or a finding the author declined.
+- **Re-review** is the re-review's result: `pending` until it's re-reviewed, then `Approved at <SHA>` or
+  `Rejected at <SHA>`, where `<SHA>` is the head it judged; a rejection may say why after it. It's `n/a` for a row
+  with nothing to re-review. For a declined finding, it says whether the reviewer accepted the decline.
 
-The author updates the section with every fix push: a row for each new finding, and the verdict once the fix is
-re-reviewed. The required **PR description** check checks the section's shape on every PR that has one: a single
-`## Review rounds` heading, whose first block (up to a blank line) is `None yet.` alone or the table. Prose may follow
-after a blank line, as `Fixes #n` and a footer do, but a table row may not. Its failures name the row and the cell.
+The author updates the section with every fix push: a row for each new finding or review, and the re-review once the
+fix is re-reviewed. Every row for a completed review shows its result; only the row for the review being done right
+now may read `pending` (decision 57d45311).
+
+The required **PR description** check checks the section's shape on every PR that has one: a single `## Review rounds`
+heading, whose first block (up to a blank line) is `None yet.` alone or the table, with that header, its delimiter row
+and 5 cells a row, each in the form above. It checks the form of the Round, Fix commit and Re-review cells and that the
+Reviewer and Finding aren't empty, never what the free text says. Prose may follow after a blank line, as `Fixes #n`
+and a footer do, but a table row may not. Its failures name the row and the cell.
 
 The record stays in the merged PR's description, and the release blog post in `docs/blogs/` keeps a copy from when the
 PR merged. The squash commit doesn't hold it (its message is the commit messages, as above). `.squad/decisions.md`

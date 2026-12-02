@@ -25,12 +25,13 @@
 #     anywhere: ../adr/NNNN-*.md passes, adr/NNNN-*.md and ../docs/adr/NNNN-*.md fail.
 #   - Review rounds (#190): the description's "## Review rounds" section is optional, and checked on every PR, an
 #     exempt one too. If present, it's the only one, and its first block (up to a blank line) is "None yet." alone or
-#     the table | Round | Reviewer | Finding | Fix | Verdict | with its delimiter row and at least one row. Prose may
-#     follow the block (Fixes #n, a footer), but a table row may not. A
-#     row's Round is a number from 1, its Reviewer and Finding aren't empty, its Fix is a lowercase commit SHA (7 to 40
-#     hex characters, in backticks or not) or none, and its Verdict is pending, approved or rejected. A heading in a
-#     fence isn't the section; any other heading that reads "review rounds" must be "## Review rounds". A failure
-#     names the row and the cell, never the PR's text.
+#     the table | Round | Reviewer | Finding | Fix commit | Re-review | with its delimiter row and any number of rows,
+#     none too. Prose may follow the block (Fixes #n, a footer), but a table row may not. A row has 5 cells: its Round
+#     is a number from 1, Final, or Claude Review with an optional (n); its Reviewer and Finding are free text, not
+#     empty; its Fix commit is a lowercase commit SHA (7 to 40 hex characters, in backticks or not) or body edit, either
+#     with an optional (name), or none; its Re-review is Approved at <SHA>, Rejected at <SHA> with optional text after
+#     it, pending or n/a. A heading in a fence isn't the section; any other heading that reads "review rounds" must be
+#     "## Review rounds". A failure names the row and the cell, never the PR's text.
 #   - Exempt, with a notice: a PR by dependabot[bot] (PR_AUTHOR) or whose title holds [skip-release], matched
 #     case-sensitively, as ReleaseQueue.Owed matches them, since neither gets a post. Every other PR is checked, and the
 #     job has no if:, so the required check reports on every PR.
@@ -304,13 +305,39 @@ else
     "exit $STATUS, want 1, config-pins' exit 1, and no names a term or Reword"
 fi
 
-# Review rounds (#190): an optional "## Review rounds" section, "None yet." or a table of one row per finding, its
-# shape checked when it's there.
+# Review rounds (#190): an optional "## Review rounds" section, "None yet." or a table of a row per review or finding,
+# its shape checked when it's there. The columns and values are the ones the team's PRs use (#196's table).
 RR="## Review rounds"
-HEAD_ROW="| Round | Reviewer | Finding | Fix | Verdict |"
+HEAD_ROW="| Round | Reviewer | Finding | Fix commit | Re-review |"
 DELIM="| --- | --- | --- | --- | --- |"
-ROW1="| 1 | Claude | The loop dropped the last line | 1a2b3c4 | approved |"
-ROW2="| 2 | River | The log echoed the token | ${TICK}89abcde${TICK} | pending |"
+ROW1="| 1 | Claude | The loop dropped the last line | 1a2b3c4 | Approved at 1a2b3c4 |"
+ROW2="| 2 | River (security) | The log echoed the token | ${TICK}89abcde${TICK} (Simon) | pending |"
+OK="Approved at 1a2b3c4"
+# PR #196's table as it stood (2026-12-02), copied from its description.
+T196="$(
+  cat << 'EOF'
+| Round | Reviewer | Finding | Fix commit | Re-review |
+| --- | --- | --- | --- | --- |
+| 1 | Mal | REJECT at eb1de39: W6 (`backfill` after a failed `summarize`) and W1 (per-PR isolation in the `claude` step) untested | 57dff49 (Simon) | Approved at 57dff49 |
+| 1 | River (security) | REJECT at eb1de39: the body said `--setting-sources ""`; the code runs `--setting-sources user` | body edit (Simon) | Approved at 57dff49 |
+| 2 | Kaylee | Approved at 57dff49 (decision 565ad29b) | none | n/a |
+| Final | Mal | Approved at 57dff49 (decision 1943d50d) | none | n/a |
+| Final | River (security) | Approved at 57dff49 (decision 9d5202b8) | none | n/a |
+| Claude Review | Claude | artifact uploads lack `overwrite: true`; re-runs lose summaries | a7bc908 | pending |
+| Claude Review (2) | Claude | expired summaries artifact fails a later re-run of docs | 3edf7e4 | pending |
+| Claude Review (3) | Claude | fixed summarize timeout loses all summaries (#199) | 6f8cd6f | pending |
+EOF
+)"
+# PR #198's table (merged), copied from its description: its own header and values, which aren't the record's.
+T198="$(
+  cat << 'EOF'
+| Round | Reviewer | Finding | Fix | Status |
+| ----- | -------- | ------- | --- | ------ |
+| 1 | Mal | rejected fd1c2bd: hashed fixtures unreadable on mismatch | 181a8c6 (Simon) | approved on re-review at 181a8c6 |
+| 1 | Rai | trust-boundary review of the base-built job wiring | none | 🟢 green at fd1c2bd |
+| - | Claude Review | the size test ignores diff overhead | 02088d8 | pending |
+EOF
+)"
 # rounds <line>...: a description with Why, then a Review rounds section of those lines, then Verification.
 rounds() {
   printf '## Why\n\nIt was broken.\n\n%s\n\n' "$RR"
@@ -328,11 +355,39 @@ expect_pass "a Review rounds section at the end of the description passes" \
 expect_pass "a Review rounds table in CRLF lines, as GitHub's editor saves them, passes" \
   "$TITLE" "$(table "$ROW1" "$ROW2" | sed 's/$/\r/')" ""
 expect_fail "a malformed Review rounds table in CRLF lines still fails" \
-  "$TITLE" "$(table "| 1 | Claude | A thing | 1a2b3c4 | ok |" | sed 's/$/\r/')" "" "$SHAPE" "row 1" "Verdict"
-expect_pass "a Review rounds row with a full SHA, a none fix, a rejected verdict and an escaped pipe passes" "$TITLE" \
-  "$(table "| 1 | Copilot | A \\| in a cell | none | rejected |" "| 3 | Mal | Wrong exit | 0123456789abcdef0123456789abcdef01234567 | approved |")" ""
+  "$TITLE" "$(table "| 1 | Claude | A thing | 1a2b3c4 | ok |" | sed 's/$/\r/')" "" "$SHAPE" "row 1" "Re-review"
+expect_pass "a Review rounds row with a full SHA, a none fix, a rejected re-review and an escaped pipe passes" "$TITLE" \
+  "$(table "| 1 | Mal | A \\| in a cell | none | Rejected at 1a2b3c4 |" "| 3 | Mal | Wrong exit | 0123456789abcdef0123456789abcdef01234567 | $OK |")" ""
 expect_pass "a Review rounds table with aligned delimiter cells and no padding passes" \
-  "$TITLE" "$(rounds "|Round|Reviewer|Finding|Fix|Verdict|" "|:-|:-:|-|--:|---|" "|1|Claude|A thing|1a2b3c4|pending|")" ""
+  "$TITLE" "$(rounds "|Round|Reviewer|Finding|Fix commit|Re-review|" "|:-|:-:|-|--:|---|" "|1|Claude|A thing|1a2b3c4|pending|")" ""
+expect_pass "PR #196's table, as the team writes the record, passes" "$TITLE" "$(rounds "$T196")" ""
+expect_pass "PR #196's table in CRLF lines passes" "$TITLE" "$(rounds "$T196" | sed 's/$/\r/')" ""
+expect_pass "an empty table, its header and delimiter rows only, passes" "$TITLE" "$(table)" ""
+expect_pass "an empty table with prose after a blank line passes" \
+  "$TITLE" "$(printf '%s\n\n%s\n%s\n\nFixes #12\n' "$RR" "$HEAD_ROW" "$DELIM")" ""
+expect_pass "a clean review's row, with no finding to fix, passes" \
+  "$TITLE" "$(table "| 2 | Kaylee | Approved at 57dff49 (decision 565ad29b) | none | n/a |")" ""
+expect_pass "Final rows pass, a finding's and a clean review's" "$TITLE" \
+  "$(table "| Final | Mal | body: stale round 2 row | body edit (Mal) | pending |" "| Final | River (security) | Approved at 1a2b3c4 | none | n/a |")" ""
+expect_pass "a body-edit fix passes, with or without a name" "$TITLE" \
+  "$(table "| 1 | Simon | body: stale rows | body edit | $OK |" "| 1 | River | body: wrong flag | body edit (Simon) | $OK |")" ""
+expect_pass "PR #198's rows, written in the record's form, pass" "$TITLE" "$(table \
+  "| 1 | Mal | REJECT at fd1c2bd: hashed fixtures unreadable on mismatch | 181a8c6 (Simon) | Approved at 181a8c6 |" \
+  "| 1 | Rai | trust-boundary review of the base-built job wiring | none | n/a |" \
+  "| Final | Mal | Approved at 181a8c6 (decision 1c45facf) | none | n/a |" \
+  "| Claude Review | Claude | the size test ignores diff overhead | 02088d8 | pending |" \
+  "| Claude Review (2) | Claude | lone-surrogate escape crashes warn and notes | e69ea54 | pending |")" ""
+for round in 1 12 Final "Claude Review" "Claude Review (2)" "Claude Review (10)"; do
+  expect_pass "a Round of \"$round\" passes" "$TITLE" "$(table "| $round | Claude | A thing | 1a2b3c4 | pending |")" ""
+done
+for fix in 1a2b3c4 "${TICK}1a2b3c4${TICK}" "1a2b3c4 (Simon)" "${TICK}1a2b3c4${TICK} (Simon)" "body edit" "body edit (Kaylee)" none; do
+  expect_pass "a Fix commit of \"$fix\" passes" "$TITLE" "$(table "| 1 | Claude | A thing | $fix | pending |")" ""
+done
+for verdict in pending n/a "Approved at 1a2b3c4" "Approved at ${TICK}1a2b3c4${TICK}" \
+  "Approved at 0123456789abcdef0123456789abcdef01234567" "Rejected at 1a2b3c4" "Rejected at 1a2b3c4: still drops the line" \
+  "Rejected at 1a2b3c4 (decision 1943d50d)"; do
+  expect_pass "a Re-review of \"$verdict\" passes" "$TITLE" "$(table "| 1 | Claude | A thing | 1a2b3c4 | $verdict |")" ""
+done
 expect_pass "a Review rounds heading in a fence is an example, not the section" \
   "$TITLE" "$(printf 'Example:\n\n%s\n%s\nanything\n%s\n\n~~~\n%s\nanything\n~~~\n' "$FENCE" "$RR" "$FENCE" "$RR")" ""
 expect_pass "the words review rounds outside a heading pass" "$TITLE" "Two review rounds found nothing." ""
@@ -345,32 +400,41 @@ expect_fail "an empty Review rounds section fails" "$TITLE" "$(rounds)" "" "$SHA
 expect_fail "a Review rounds section with a prose line fails" "$TITLE" "$(rounds "Claude found nothing.")" "" "$SHAPE" "line 1"
 expect_fail "None yet. with a table fails" "$TITLE" "$(rounds "None yet." "$HEAD_ROW" "$DELIM" "$ROW1")" "" "$SHAPE"
 expect_fail "a table after a prose line fails" "$TITLE" "$(rounds "Rounds:" "$HEAD_ROW" "$DELIM" "$ROW1")" "" "$SHAPE"
-expect_fail "a header row missing the Verdict column fails" \
-  "$TITLE" "$(rounds "| Round | Reviewer | Finding | Fix |" "| --- | --- | --- | --- |" "| 1 | Claude | A thing | 1a2b3c4 |")" "" \
+expect_fail "a header row missing the Re-review column fails" \
+  "$TITLE" "$(rounds "| Round | Reviewer | Finding | Fix commit |" "| --- | --- | --- | --- |" "| 1 | Claude | A thing | 1a2b3c4 |")" "" \
   "$SHAPE" "header row"
 expect_fail "a header row with its columns out of order fails" \
-  "$TITLE" "$(rounds "| Reviewer | Round | Finding | Fix | Verdict |" "$DELIM" "$ROW1")" "" "$SHAPE" "header row"
-expect_fail "a header row naming its last column Status fails" \
-  "$TITLE" "$(rounds "| Round | Reviewer | Finding | Fix | Status |" "$DELIM" "$ROW1")" "" "$SHAPE" "header row"
+  "$TITLE" "$(rounds "| Reviewer | Round | Finding | Fix commit | Re-review |" "$DELIM" "$ROW1")" "" "$SHAPE" "header row"
+expect_fail "the header row #190's first draft used, Fix and Verdict, fails" \
+  "$TITLE" "$(rounds "| Round | Reviewer | Finding | Fix | Verdict |" "$DELIM" "$ROW1")" "" "$SHAPE" "header row"
+expect_fail "PR #198's table, with its Fix and Status header, fails on the header row" \
+  "$TITLE" "$(rounds "$T198")" "" "$SHAPE" "header row" "| Fix commit | Re-review |"
 expect_fail "a table with no delimiter row fails" "$TITLE" "$(rounds "$HEAD_ROW" "$ROW1")" "" "$SHAPE" "delimiter row"
-expect_fail "a table with no rows fails" "$TITLE" "$(table)" "" "$SHAPE" "no rows"
 expect_fail "a row with four cells fails, naming the row" \
   "$TITLE" "$(table "$ROW1" "| 2 | Claude | A thing | 1a2b3c4 |")" "" "$SHAPE" "row 2" "5 cells"
-expect_fail "a row with six cells fails" "$TITLE" "$(table "| 1 | Claude | A | thing | 1a2b3c4 | approved |")" "" "$SHAPE" "5 cells"
+expect_fail "a row with six cells fails" "$TITLE" "$(table "| 1 | Claude | A | thing | 1a2b3c4 | $OK |")" "" "$SHAPE" "5 cells"
 expect_fail "a row with no closing pipe fails" \
-  "$TITLE" "$(table "| 1 | Claude | A thing | 1a2b3c4 | approved")" "" "$SHAPE" "row 1" "starts and ends with |"
-for round in 0 01 one "" "1.5"; do
-  expect_fail "a Round of \"$round\" fails" "$TITLE" "$(table "| $round | Claude | A thing | 1a2b3c4 | approved |")" "" \
+  "$TITLE" "$(table "| 1 | Claude | A thing | 1a2b3c4 | $OK")" "" "$SHAPE" "row 1" "starts and ends with |"
+for round in 0 01 one "" "1.5" final FINAL "Final (2)" "Claude Review (0)" "Claude Review (01)" "Claude Review 2" \
+  "Claude Review ()" "Claude review" Claude - "Claude Review (2) re-review"; do
+  expect_fail "a Round of \"$round\" fails" "$TITLE" "$(table "| $round | Claude | A thing | 1a2b3c4 | $OK |")" "" \
     "$SHAPE" "row 1" "Round"
 done
-expect_fail "an empty Reviewer fails" "$TITLE" "$(table "| 1 |  | A thing | 1a2b3c4 | approved |")" "" "$SHAPE" "Reviewer"
-expect_fail "an empty Finding fails" "$TITLE" "$(table "| 1 | Claude |   | 1a2b3c4 | approved |")" "" "$SHAPE" "Finding"
-for fix in "" 1a2b3c 1A2B3C4 1a2b3cz "${TICK}1a2b3c4" "0123456789abcdef0123456789abcdef012345678" "abc def" "None"; do
-  expect_fail "a Fix of \"$fix\" fails" "$TITLE" "$(table "| 1 | Claude | A thing | $fix | approved |")" "" "$SHAPE" "row 1" "Fix"
+expect_fail "an empty Reviewer fails" "$TITLE" "$(table "| 1 |  | A thing | 1a2b3c4 | $OK |")" "" "$SHAPE" "Reviewer"
+expect_fail "an empty Finding fails" "$TITLE" "$(table "| 1 | Claude |   | 1a2b3c4 | $OK |")" "" "$SHAPE" "Finding"
+for fix in "" 1a2b3c 1A2B3C4 1a2b3cz "${TICK}1a2b3c4" "0123456789abcdef0123456789abcdef012345678" "abc def" "None" \
+  "Body edit" "body-edit" "body edit ()" "body edit (Simon" "1a2b3c4(Simon)" "1a2b3c4 (Simon) (Mal)" "none (Simon)" \
+  "(Simon)" "1a2b3c4 Simon"; do
+  expect_fail "a Fix commit of \"$fix\" fails" "$TITLE" "$(table "| 1 | Claude | A thing | $fix | $OK |")" "" \
+    "$SHAPE" "row 1" "Fix commit"
 done
-for verdict in "" ok Approved "approved." clean; do
-  expect_fail "a Verdict of \"$verdict\" fails" "$TITLE" "$(table "| 1 | Claude | A thing | 1a2b3c4 | $verdict |")" "" \
-    "$SHAPE" "row 1" "Verdict"
+# A Re-review outside the set fails: the old verdict words (approved, rejected) too, which would pass if the set were
+# widened to them, and Approved at or Rejected at with no SHA or a bad one.
+for verdict in "" ok approved rejected Approved Rejected Pending N/A "n/a." na clean "approved." "approved at 1a2b3c4" \
+  "Approved at" "Approved at 1a2b3c" "Approved at 1A2B3C4" "Approved at 1a2b3c4 (decision 1943d50d)" "Approved 1a2b3c4" \
+  "Rejected at" "Rejected at 1a2b3c4z" "Rejected at 1a2b3c" "Rejected at none" "Mal approved (1a2b3c4)"; do
+  expect_fail "a Re-review of \"$verdict\" fails" "$TITLE" "$(table "| 1 | Claude | A thing | 1a2b3c4 | $verdict |")" "" \
+    "$SHAPE" "row 1" "Re-review"
 done
 expect_fail "a second Review rounds section fails" \
   "$TITLE" "$(printf '%s\n\n%s\n\nNone yet.\n' "$(table "$ROW1")" "$RR")" "" "$SHAPE" "more than one"
@@ -414,11 +478,11 @@ else
   fail "a malformed Review rounds row is reported without its text" "exit $STATUS, want 1 and no cell text in the output"
 fi
 # Each failure is reported, not only the first.
-run "$TITLE" "$(table "| 0 | Claude | A thing | 1a2b3c4 | approved |" "| 2 | Claude | A thing | 1a2b3c4 | ok |")" ""
-if [[ $STATUS -eq 1 && "$OUTPUT" == *"row 1"*Round* && "$OUTPUT" == *"row 2"*Verdict* ]]; then
+run "$TITLE" "$(table "| 0 | Claude | A thing | 1a2b3c4 | $OK |" "| 2 | Claude | A thing | 1a2b3c4 | ok |")" ""
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"row 1"*Round* && "$OUTPUT" == *"row 2"*Re-review* ]]; then
   pass "every malformed Review rounds row is reported"
 else
-  fail "every malformed Review rounds row is reported" "exit $STATUS, want 1 naming row 1's Round and row 2's Verdict"
+  fail "every malformed Review rounds row is reported" "exit $STATUS, want 1 naming row 1's Round and row 2's Re-review"
 fi
 # An awk that fails fails the check as a tool failure, rather than reading as a well-formed or a malformed section:
 # exit 2 (a run-time error) and exit 1 (gawk's for a program it can't parse) alike.

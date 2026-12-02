@@ -25,10 +25,12 @@ if [[ ! "$NUMBER" =~ ^[0-9]+$ ]]; then
 fi
 
 # The Review rounds record (#190, docs/PROCESS.md): an optional "## Review rounds" section of the description, whose
-# first block (up to a blank line) is "None yet." alone or the table | Round | Reviewer | Finding | Fix | Verdict |, its
-# delimiter row and a row per finding. Prose may follow the block (Fixes #n, a footer), but no table row may.
-# Every PR's record is checked, one that gets no post too. A failure names the row and the cell, never the text, which
-# is untrusted where the log runs workflow commands. A heading in a fence isn't one; the description may be CRLF.
+# first block (up to a blank line) is "None yet." alone or the table | Round | Reviewer | Finding | Fix commit |
+# Re-review |, its delimiter row and a row per review or finding, none yet too. Prose may follow the block (Fixes #n, a
+# footer), but no table row may. The check is the record's shape: the header, 5 cells a row and each cell's form, never
+# what the prose in it says. Every PR's record is checked, one that gets no post too. A failure names the row and the
+# cell, never the text, which is untrusted where the log runs workflow commands. A heading in a fence isn't one; the
+# description may be CRLF.
 # shellcheck disable=SC2016 # awk's own fields and regexes, not shell expansions
 rounds_script='
   function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
@@ -46,6 +48,24 @@ rounds_script='
     if (s ~ /^`.*`$/) s = substr(s, 2, length(s) - 2)
     return s ~ /^[0-9a-f]+$/ && length(s) >= 7 && length(s) <= 40
   }
+  # round(s): a number from 1, Final, or Claude Review with an optional (n).
+  function round(s) { return s ~ /^[1-9][0-9]*$/ || s == "Final" || s ~ /^Claude Review( \([1-9][0-9]*\))?$/ }
+  # fix(s): none, or a SHA or body edit, either with an optional (name) after a space.
+  function fix(s) {
+    if (s == "none") return 1
+    if (match(s, / \([^()]*[^() \t][^()]*\)$/)) s = substr(s, 1, RSTART - 1)
+    return s == "body edit" || sha(s)
+  }
+  # rereview(s): pending, n/a, Approved at <SHA>, or Rejected at <SHA> with optional text after it (a space or one of
+  # :;,. first), which may say why.
+  function rereview(s,    rest) {
+    if (s == "pending" || s == "n/a") return 1
+    if (s ~ /^Approved at /) return sha(substr(s, 13))
+    if (s !~ /^Rejected at /) return 0
+    rest = substr(s, 13)
+    if (!match(rest, /^`?[0-9a-f]+`?/)) return 0
+    return sha(substr(rest, 1, RLENGTH)) && substr(rest, RLENGTH + 1) ~ /^[:;,.]?([ \t].*)?$/
+  }
   # check(): the section held in L[1..count], its non-blank lines.
   function check(    i, n, row) {
     if (count == 0) { bad(": the section is empty; write None yet. or the table"); return }
@@ -53,25 +73,25 @@ rounds_script='
       if (count > 1) bad(" line 2: None yet. stands alone in the section")
       return
     }
-    if (cells(L[1]) != 5 || C[1] != "Round" || C[2] != "Reviewer" || C[3] != "Finding" || C[4] != "Fix" || C[5] != "Verdict") {
+    n = cells(L[1])
+    if (n != 5 || C[1] != "Round" || C[2] != "Reviewer" || C[3] != "Finding" || C[4] != "Fix commit" || C[5] != "Re-review") {
       if (L[1] !~ /^[ \t]*\|/) bad(" line 1: is neither None yet. nor the table header row")
-      else bad(": the header row must be | Round | Reviewer | Finding | Fix | Verdict |")
+      else bad(": the header row must be | Round | Reviewer | Finding | Fix commit | Re-review |")
       return
     }
     n = count >= 2 ? cells(L[2]) : 0
     for (i = 1; i <= n; i++) if (C[i] !~ /^:?-+:?$/) n = 0
     if (n != 5) { bad(": the table has no delimiter row under its header row"); return }
-    if (count == 2) { bad(": the table has no rows; write None yet. until a review finds something"); return }
     for (i = 3; i <= count; i++) {
       row = " row " (i - 2) ": "
       n = cells(L[i])
       if (n < 0) { bad(row "is not a table row that starts and ends with |"); continue }
       if (n != 5) { bad(row "has " n " cells, not 5 cells"); continue }
-      if (C[1] !~ /^[1-9][0-9]*$/) bad(row "the Round is not a number from 1")
+      if (!round(C[1])) bad(row "the Round is not a number from 1, Final, or Claude Review with an optional (n)")
       if (C[2] == "") bad(row "the Reviewer is empty")
       if (C[3] == "") bad(row "the Finding is empty")
-      if (C[4] != "none" && !sha(C[4])) bad(row "the Fix is not a lowercase commit SHA (7 to 40 hex characters) or none")
-      if (C[5] !~ /^(pending|approved|rejected)$/) bad(row "the Verdict is not pending, approved or rejected")
+      if (!fix(C[4])) bad(row "the Fix commit is not a lowercase commit SHA (7 to 40 hex characters) or body edit, either with an optional (name), or none")
+      if (!rereview(C[5])) bad(row "the Re-review is not Approved at <SHA>, Rejected at <SHA>, pending or n/a")
     }
   }
   # take(): a non-blank line of the section, numbered in it. The record is the first block: a line after it is free
@@ -117,7 +137,7 @@ case $? in
     ;;
 esac
 rounds_error() {
-  echo "::error::The description's Review rounds section fails the checks above. Write it as docs/PROCESS.md shows: None yet., or the table with a row per finding."
+  echo "::error::The description's Review rounds section fails the checks above. Write it as docs/PROCESS.md shows: None yet., or the table with a row per review or finding."
 }
 
 # ReleaseQueue.Dependabot and ReleaseQueue.SkipMarker, which release.yml's [skip-release] check matches too.
