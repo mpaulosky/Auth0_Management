@@ -17,11 +17,10 @@
 // (copied to docs/README.md with its relative links rebased), and in the GitHub Pages site docs/index.html the RELEASES_HTML releases table
 // and the BLOGS_HTML blog post cards.
 //
-// GitHub data comes from the gh CLI (GH_TOKEN). The repository is --repo, else REPOSITORY, else GITHUB_REPOSITORY. When ANTHROPIC_API_KEY
-// is set, the post opens with a short summary written by Claude (model from ANTHROPIC_MODEL); a key or model of only blanks counts as
-// unset. Any API failure only drops the summary; it never fails the release. Every email address in the summary that
-// .github/ci/tests/config-pins.test.sh's pin_email would fail becomes "[email address removed]", with only the count logged; when that pattern
-// can't be read from the work tree, the summary is dropped. The title, description and commit subjects are written as they are.
+// GitHub data comes from the gh CLI (GH_TOKEN). The repository is --repo, else REPOSITORY, else GITHUB_REPOSITORY. A post written here has
+// no AI summary: the summaries come from the workflows' summarize job (#52), which only backfill_blog_posts.cs's --summaries-dir reads. Its
+// front matter names ANTHROPIC_MODEL's model (a model of only blanks counts as unset). The title, description and commit subjects are
+// written as they are.
 //
 // Exit 0 with what it wrote logged on stdout; 1 when a gh call or a file write fails (the exception on stderr); 2 on a usage error
 // (argparse's: --pr and --tag are required, --pr must be an int, an option may be given by a unique prefix of its

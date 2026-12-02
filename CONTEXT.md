@@ -120,7 +120,7 @@ _Avoid_: Version, build, deploy
 
 **Blog post**:
 The release-notes post `release.yml`'s docs job writes for each Release, as `docs/blogs/<date>-pr-<n>-<slug>.md`, from the merged PR's
-title, description and commits (with an AI summary when `ANTHROPIC_API_KEY` is set). One blog PR holds every post not yet on `main`, and
+title, description and commits (with an AI summary the summarize job writes with Claude Code). One blog PR holds every post not yet on `main`, and
 the posts are listed in `docs/blogs/README.md`, `docs/index.html` and the root README's Releases table.
 _Avoid_: Changelog, release notes (those are the GitHub Release's text), article
 

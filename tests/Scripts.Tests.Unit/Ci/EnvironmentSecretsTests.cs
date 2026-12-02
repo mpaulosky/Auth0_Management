@@ -22,49 +22,11 @@ public partial class EnvironmentSecretsTests
 		["security-audit"] = new(["SECURITY_AUDIT_TOKEN"], StringComparer.OrdinalIgnoreCase),
 	};
 
-	// The reads no environment holds a secret for, each a stated exception (#52). ANTHROPIC_API_KEY isn't set anywhere: the blog posts still
-	// read it until #52's PR B moves the summary to CLAUDE_CODE_OAUTH_TOKEN, deletes these reads and this list's rows.
-	static readonly (string Workflow, string Job, string Secret)[] Exceptions =
-	[
-		("release.yml", "docs", "ANTHROPIC_API_KEY"),
-		("backfill-blog-posts.yml", "backfill", "ANTHROPIC_API_KEY"),
-	];
-
-	public static TheoryData<string, string, string> Excepted => [.. Exceptions];
-
-	static bool IsException(string workflow, string job, string secret) =>
-			Exceptions.Contains((workflow, job, secret.ToUpperInvariant()));
-
-	// An exception is for a secret the job still reads and its environment doesn't hold, so once PR B deletes the read, its row has to go too.
-	[Theory]
-	[MemberData(nameof(Excepted))]
-	public void Exception_IsReadByItsJob_AndHeldByNoEnvironment(string workflow, string job, string secret)
-	{
-		var body = Assert.Single(Jobs(workflow), each => each.Id == job).Body;
-
-		Assert.Contains(secret, Secrets(body));
-		Assert.DoesNotContain(Environments, environment => environment.Value.Contains(secret));
-	}
-
-	// docs/SECRETS.md's table is the owner's copy of the map, and the exceptions are stated there too.
+	// docs/SECRETS.md's table is the owner's copy of the map.
 	[Fact]
-	public void SecretsDoc_TableAndExceptions_MatchTheTests() => Assert.Empty(DocFailures(File.ReadAllText(Repo.Path("docs", "SECRETS.md"))));
+	public void SecretsDoc_Table_MatchesTheTests() => Assert.Empty(DocFailures(File.ReadAllText(Repo.Path("docs", "SECRETS.md"))));
 
-	// The doc with its exception paragraph changed: each change must fail, though the readers list above it still names the same jobs.
-	[Theory]
-	[InlineData(" and backfill-blog-posts.yml's `backfill` job still read", " job still reads")]
-	[InlineData("release.yml's `docs` job and ", "")]
-	[InlineData("still read `ANTHROPIC_API_KEY`.", "still read the key.")]
-	public void DocFailures_ExceptionParagraphMissingAnException_Fails(string stated, string replacement)
-	{
-		var doc = File.ReadAllText(Repo.Path("docs", "SECRETS.md"));
-		var changed = doc.Replace(stated, replacement, StringComparison.Ordinal);
-
-		Assert.NotEqual(doc, changed);
-		Assert.NotEmpty(DocFailures(changed));
-	}
-
-	// How the doc differs from the tests: a table row that doesn't match the map, or an exception the doc's exception paragraph doesn't state.
+	// How the doc's table differs from the map: an environment it lacks or adds, or one whose secrets differ.
 	static List<string> DocFailures(string doc)
 	{
 		var rows = doc.Split('\n').Where(line => line.StartsWith("| `", StringComparison.Ordinal)).Select(line => line.Split('|'))
@@ -74,21 +36,7 @@ public partial class EnvironmentSecretsTests
 			failures.Add($"environments: {string.Join(", ", rows.Keys.Order())}");
 		failures.AddRange(Environments.Where(environment => !rows.TryGetValue(environment.Key, out var named) || !environment.Value.Order().SequenceEqual(named))
 				.Select(environment => $"{environment.Key}'s secrets"));
-		var stated = ExceptionParagraph(doc);
-		failures.AddRange(Exceptions.Where(exception => !stated.Contains($"{exception.Workflow}'s `{exception.Job}` job", StringComparison.Ordinal)
-				|| !stated.Contains($"`{exception.Secret}`", StringComparison.Ordinal)).Select(exception => $"{exception.Workflow} {exception.Job}: {exception.Secret}"));
 		return failures;
-	}
-
-	// The doc's paragraph that starts "**The one exception:**", up to the blank line or heading after it. Empty when there's none.
-	static string ExceptionParagraph(string doc)
-	{
-		const string Marker = "**The one exception:**";
-		var start = doc.IndexOf(Marker, StringComparison.Ordinal);
-		if (start < 0)
-			return "";
-		var lines = doc[start..].Split('\n');
-		return string.Join("\n", lines.TakeWhile((line, index) => index == 0 || (line.Trim().Length > 0 && !line.StartsWith('#'))));
 	}
 
 	[GeneratedRegex("`(?<text>[^`]+)`")]
@@ -175,7 +123,7 @@ public partial class EnvironmentSecretsTests
 				yield return $"{workflow} {id}: reads {string.Join(", ", secrets)} in environment '{environment ?? "(none)"}'";
 				continue;
 			}
-			foreach (var secret in secrets.Where(secret => !held.Contains(secret) && !IsException(workflow, id, secret)))
+			foreach (var secret in secrets.Where(secret => !held.Contains(secret)))
 				yield return $"{workflow} {id}: {environment} doesn't hold {secret}";
 		}
 	}
@@ -272,7 +220,10 @@ public partial class EnvironmentSecretsTests
 	[
 		("release.yml", "release", "release"),
 		("release.yml", "docs", "release"),
+		// #52's PR B: the blog summary's CLAUDE_CODE_OAUTH_TOKEN, in a job of its own.
+		("release.yml", "summarize", "release"),
 		("backfill-blog-posts.yml", "backfill", "release"),
+		("backfill-blog-posts.yml", "summarize", "release"),
 		// Every event but pull_request_target (#83): judge-pr-event, which holds no secret, takes that one.
 		("pr-automerge.yml", "merge-when-ready", "release"),
 		("code-metrics.yml", "publish", "release"),

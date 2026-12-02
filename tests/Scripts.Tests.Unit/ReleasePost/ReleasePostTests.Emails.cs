@@ -28,9 +28,6 @@ public sealed partial class ReleasePostTests
 		return line["EMAIL_OUTSIDE_ALLOWLIST='".Length..^1];
 	}
 
-	static UrlOpen SummaryOf(string text) => (_, _) =>
-			FakeResponse(new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }) }.ToJsonString());
-
 	// The post's ## Summary section, up to the PR description.
 	static string SummarySection(string post) => post[Index(post, "## Summary")..Index(post, "## PR description")];
 
@@ -68,7 +65,7 @@ public sealed partial class ReleasePostTests
 		MakeRepo(tmp);
 		CopyEmailPin(tmp);
 
-		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf($"Mail {Outside} or {OtherOutside} for access."));
+		var output = Run(tmp, summary: ($"Mail {Outside} or {OtherOutside} for access."));
 		var summary = SummarySection(PostText(tmp));
 
 		Assert.DoesNotMatch(new Regex(PinEmailPattern()), PostText(tmp));
@@ -91,7 +88,7 @@ public sealed partial class ReleasePostTests
 		MakeRepo(tmp);
 		CopyEmailPin(tmp);
 
-		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf($"Mail {Outside}{letters} for access."));
+		var output = Run(tmp, summary: ($"Mail {Outside}{letters} for access."));
 		var post = PostText(tmp);
 		var index = Read(Path.Join(tmp, "docs", "index.html"));
 
@@ -109,7 +106,7 @@ public sealed partial class ReleasePostTests
 		CopyEmailPin(tmp);
 		const string Text = "Thanks to 12345+someone@users.noreply.github.com, noreply@anthropic.com and dev@example.com.";
 
-		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf(Text));
+		var output = Run(tmp, summary: (Text));
 
 		Assert.Contains(Text, SummarySection(PostText(tmp)));
 		Assert.DoesNotContain("email address", output);
@@ -123,7 +120,7 @@ public sealed partial class ReleasePostTests
 		FakeGitHub gh = new();
 		gh.Pulls[42]["body"] = $"Ask {Outside} for access.";
 
-		Run(tmp, gh: gh, apiKey: "sk-test", urlopen: SummaryOf($"Ask {Outside}."));
+		Run(tmp, gh: gh, summary: ($"Ask {Outside}."));
 		var post = PostText(tmp);
 
 		Assert.Contains($"Ask {Outside} for access.", post);
@@ -136,7 +133,7 @@ public sealed partial class ReleasePostTests
 		MakeRepo(tmp);
 		CopyEmailPin(tmp);
 
-		Run(tmp, apiKey: "sk-test", urlopen: SummaryOf("Mail someone&#64;mail.example.co.uk or a.b&commat;example.co.uk."));
+		Run(tmp, summary: ("Mail someone&#64;mail.example.co.uk or a.b&commat;example.co.uk."));
 
 		Assert.DoesNotMatch(new Regex(PinEmailPattern()), PostText(tmp));
 	}
@@ -172,7 +169,7 @@ public sealed partial class ReleasePostTests
 				.Replace("REST", string.Join(dot, rest), StringComparison.Ordinal)
 				.Replace("LOCAL", "someone", StringComparison.Ordinal);
 
-		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf($"Mail {summary} for access."));
+		var output = Run(tmp, summary: ($"Mail {summary} for access."));
 		var post = PostText(tmp);
 		var index = Read(Path.Join(tmp, "docs", "index.html"));
 
@@ -192,7 +189,7 @@ public sealed partial class ReleasePostTests
 		CopyEmailPin(tmp);
 		var address = "`someone@`mail" + "." + "example.co.uk";
 
-		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf($"> A note on `x\n\n{address} for access."));
+		var output = Run(tmp, summary: ($"> A note on `x\n\n{address} for access."));
 
 		Assert.DoesNotMatch(new Regex(PinEmailPattern()), Read(Path.Join(tmp, "docs", "index.html")));
 		Assert.DoesNotContain("## Summary", PostText(tmp));
@@ -218,7 +215,7 @@ public sealed partial class ReleasePostTests
 		Assert.DoesNotMatch(pattern, summary);
 		Assert.Matches(pattern, ReleasePost.Shorten(summary));
 
-		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf(summary));
+		var output = Run(tmp, summary: (summary));
 
 		Assert.DoesNotMatch(pattern, Read(Path.Join(tmp, "docs", "index.html")));
 		Assert.DoesNotContain("## Summary", PostText(tmp));
@@ -238,7 +235,7 @@ public sealed partial class ReleasePostTests
 		CopyEmailPin(tmp);
 		var pattern = new Regex(PinEmailPattern());
 
-		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf(summary));
+		var output = Run(tmp, summary: (summary));
 
 		Assert.DoesNotMatch(pattern, Read(Path.Join(tmp, "docs", "index.html")));
 		Assert.DoesNotMatch(pattern, PostText(tmp));
@@ -328,7 +325,7 @@ public sealed partial class ReleasePostTests
 		CopyEmailPin(tmp);
 		var pattern = PinEmailPattern();
 
-		Run(tmp, apiKey: "sk-test", urlopen: SummaryOf(template.Replace("ADDR", Personal, StringComparison.Ordinal)));
+		Run(tmp, summary: (template.Replace("ADDR", Personal, StringComparison.Ordinal)));
 		var scan = Path.Join(tmp, "scan");
 		Directory.CreateDirectory(scan);
 		File.WriteAllText(Path.Join(scan, "post.md"), PostText(tmp));
@@ -419,7 +416,7 @@ public sealed partial class ReleasePostTests
 		CopyEmailPin(tmp);
 		Write(Path.Join(tmp, "src", "A.cs"), "class A;\n");
 
-		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf("See [the code](src/A.cs) and [c].\n\n[c]:\nsrc/A.cs"));
+		var output = Run(tmp, summary: ("See [the code](src/A.cs) and [c].\n\n[c]:\nsrc/A.cs"));
 		var summary = SummarySection(PostText(tmp));
 
 		Assert.DoesNotContain("::warning::", output);
@@ -453,7 +450,7 @@ public sealed partial class ReleasePostTests
 		var gh = new FakeGitHub();
 		gh.Pulls[42]["html_url"] = $"https://github.com/{Outside}/r/pull/42";
 
-		var output = Run(tmp, gh, apiKey: "sk-test", urlopen: SummaryOf("See [the code](src/A.cs)."));
+		var output = Run(tmp, gh, summary: ("See [the code](src/A.cs)."));
 
 		Assert.Contains("::warning::The AI summary still holds an email address once sanitized; writing the post without it.", output);
 		Assert.DoesNotContain("## Summary", PostText(tmp));
@@ -465,7 +462,7 @@ public sealed partial class ReleasePostTests
 		MakeRepo(tmp);
 		CopyEmailPin(tmp);
 
-		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf("Adds a **dark** `theme` &amp; [docs](x), for dev@example.com."));
+		var output = Run(tmp, summary: ("Adds a **dark** `theme` &amp; [docs](x), for dev@example.com."));
 
 		Assert.Contains("## Summary", PostText(tmp));
 		Assert.Contains("<p class=\"post-excerpt\">Adds a dark theme &amp; docs, for dev@example.com.</p>", Read(Path.Join(tmp, "docs", "index.html")));
@@ -477,7 +474,7 @@ public sealed partial class ReleasePostTests
 	{
 		MakeRepo(tmp);
 
-		var output = Run(tmp, apiKey: "sk-test", urlopen: SummaryOf("This release adds a dark theme."));
+		var output = Run(tmp, summary: ("This release adds a dark theme."));
 		var post = PostText(tmp);
 
 		Assert.DoesNotContain("## Summary", post);

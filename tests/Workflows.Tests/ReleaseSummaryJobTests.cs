@@ -1,0 +1,365 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+using Workflows.Tests.Support;
+
+namespace Workflows.Tests;
+
+// #52's PR B: the release blog's AI summary comes from Claude Code with CLAUDE_CODE_OAUTH_TOKEN, not from the Messages API with
+// ANTHROPIC_API_KEY. In release.yml and backfill-blog-posts.yml alike, three jobs share the work:
+//
+// - prompts, in no environment and with read-only scopes, checks out main, builds backfill_blog_posts.cs and writes one prompt per PR
+//   whose post the run will write. It uploads them as an artifact and names those PRs in its prs output.
+// - summarize, in the release environment, which holds the token, runs no checkout, no build and no action but the artifact ones. Its
+//   one step that names the token runs the pinned CLI with every tool, MCP server and settings file off, from fresh folders under
+//   RUNNER_TEMP. A step with no secret checks Claude's events, fails the job on any sign of a tool, and keeps each good summary as
+//   <n>.md, which the job's last step uploads.
+// - docs (release.yml) and backfill (backfill-blog-posts.yml) download the summaries only when summarize kept some, and hand the
+//   folder and prompts' list to the script, which reads them as untrusted data.
+//
+// The check step runs here against planted event streams, as the workflow runs it.
+public partial class ReleaseSummaryJobTests
+{
+	const string Token = "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}";
+
+	// Each workflow and the job in it that writes the posts.
+	public static TheoryData<string, string> Workflows => new()
+	{
+		{ "release.yml", "docs" },
+		{ "backfill-blog-posts.yml", "backfill" },
+	};
+
+	public static TheoryData<string> WorkflowNames => ["release.yml", "backfill-blog-posts.yml"];
+
+	static JsonObject Jobs(string workflow) => WorkflowFiles.Json(workflow)["jobs"]!.AsObject();
+
+	static JsonObject Job(string workflow, string job) => Jobs(workflow)[job] as JsonObject ?? throw new InvalidDataException($"{workflow} has no {job} job");
+
+	static List<JsonObject> StepsOf(string workflow, string job) => [.. (Job(workflow, job)["steps"] as JsonArray ?? []).OfType<JsonObject>()];
+
+	static string Text(JsonNode? node) => WorkflowFiles.Text(node);
+
+	static JsonObject StepNamed(string workflow, string job, string name) =>
+		Assert.Single(StepsOf(workflow, job), step => Text(step["name"]) == name || Text(step["id"]) == name);
+
+	// Every scalar under node, keys and values.
+	static IEnumerable<string> Scalars(JsonNode? node) => node switch
+	{
+		JsonObject map => map.SelectMany(pair => Scalars(pair.Value).Prepend(pair.Key)),
+		JsonArray list => list.SelectMany(Scalars),
+		null => [],
+		_ => [Text(node)],
+	};
+
+	static string Uses(JsonObject step) => Text(step["uses"]);
+
+	// ── The prompts job ──
+
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void Prompts_RunsInNoEnvironment_WithReadOnlyScopes(string workflow)
+	{
+		var job = Job(workflow, "prompts");
+
+		Assert.Null(job["environment"]);
+		Assert.True(JsonNode.DeepEquals(job["permissions"], new JsonObject { ["contents"] = "read", ["pull-requests"] = "read" }), job["permissions"]?.ToJsonString());
+		Assert.DoesNotContain(Scalars(job), value => Regex.IsMatch(value, @"secrets\.(?!GITHUB_TOKEN\b)", RegexOptions.IgnoreCase));
+	}
+
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void Prompts_ChecksOutWithoutACredential_AndWritesPromptsUnderRunnerTemp(string workflow)
+	{
+		var steps = StepsOf(workflow, "prompts");
+		var checkout = Assert.Single(steps, step => Uses(step).StartsWith("actions/checkout@", StringComparison.Ordinal));
+		var write = StepNamed(workflow, "prompts", "prompts");
+		var upload = steps[^1];
+
+		Assert.Equal("false", Text(checkout["with"]?["persist-credentials"]));
+		Assert.Contains("--prompts-dir \"$RUNNER_TEMP/prompts\"", Text(write["run"]), StringComparison.Ordinal);
+		Assert.StartsWith("actions/upload-artifact@", Uses(upload), StringComparison.Ordinal);
+		Assert.Equal("release-prompts", Text(upload["with"]?["name"]));
+		Assert.Equal("${{ runner.temp }}/prompts", Text(upload["with"]?["path"]));
+		Assert.Equal("${{ steps.prompts.outputs.prs }}", Text(Job(workflow, "prompts")["outputs"]?["prs"]));
+	}
+
+	// ── The summarize job ──
+
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void Summarize_RunsInTheReleaseEnvironment_OnAGitHubHostedRunner_WithNoScopes(string workflow)
+	{
+		var job = Job(workflow, "summarize");
+
+		Assert.Equal("release", Text(job["environment"]));
+		Assert.Equal("ubuntu-latest", Text(job["runs-on"]));
+		Assert.True(JsonNode.DeepEquals(job["permissions"], new JsonObject()), job["permissions"]?.ToJsonString());
+		Assert.Equal("prompts", Text(job["needs"]));
+		Assert.Contains("needs.prompts.outputs.prs != ''", Text(job["if"]), StringComparison.Ordinal);
+		Assert.Null(job["env"]);
+	}
+
+	// No checkout, no build and no action but the artifact ones: nothing that runs before the token's step can write GITHUB_ENV or
+	// GITHUB_PATH and catch it.
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void Summarize_RunsNoCheckoutNoBuild_AndNoActionButTheArtifactOnes(string workflow)
+	{
+		var steps = StepsOf(workflow, "summarize");
+
+		Assert.All(steps.Where(step => step["uses"] is not null), step =>
+			Assert.Matches(@"\Aactions/(upload|download)-artifact@[0-9a-f]{40}\z", Uses(step)));
+		Assert.All(steps, step => Assert.DoesNotMatch(@"\b(dotnet|npm (install|ci|exec)|npx|pip|setup-)\b", Text(step["run"])));
+	}
+
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void OAuthToken_IsNamedOnce_InTheClaudeStepsEnv(string workflow)
+	{
+		var text = File.ReadAllText(Repo.Path(".github", "workflows", workflow));
+		var claude = StepNamed(workflow, "summarize", "claude");
+
+		Assert.Single(Regex.Matches(text, "CLAUDE_CODE_OAUTH_TOKEN", RegexOptions.IgnoreCase), match => text[..match.Index].EndsWith("secrets.", StringComparison.OrdinalIgnoreCase));
+		Assert.Equal(Token, Text(claude["env"]?["CLAUDE_CODE_OAUTH_TOKEN"]));
+	}
+
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void ClaudeStep_GetsNoOtherEnv_AndNoGitHubToken(string workflow)
+	{
+		var claude = StepNamed(workflow, "summarize", "claude");
+
+		Assert.Equal(["CLAUDE_CODE_OAUTH_TOKEN"], claude["env"]!.AsObject().Select(pair => pair.Key));
+		Assert.DoesNotMatch(@"GH_TOKEN|GITHUB_TOKEN", Text(claude["run"]));
+	}
+
+	// The CLAUDE.md lookup walks up from the working directory, and the user settings come from HOME: both start empty, outside the
+	// checkout's folder, before claude runs.
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void ClaudeStep_RunsFromFreshFoldersUnderRunnerTemp(string workflow)
+	{
+		var run = Text(StepNamed(workflow, "summarize", "claude")["run"]);
+		var call = run.IndexOf("\"$claude\" -p", StringComparison.Ordinal);
+
+		Assert.True(call > 0, run);
+		foreach (var line in (string[])["unset CLAUDE_CONFIG_DIR", "work=\"$(mktemp -d \"$RUNNER_TEMP/claude-cwd.XXXXXX\")\"",
+			"home=\"$(mktemp -d \"$RUNNER_TEMP/claude-home.XXXXXX\")\"", "cd \"$work\"", "export HOME=\"$home\""])
+		{
+			var at = run.IndexOf(line, StringComparison.Ordinal);
+			Assert.True(at >= 0 && at < call, $"'{line}' doesn't come before claude runs: {run}");
+		}
+	}
+
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void ClaudeCommand_TurnsOffEveryToolServerAndSetting_AndStreamsItsEvents(string workflow)
+	{
+		var run = Text(StepNamed(workflow, "summarize", "claude")["run"]);
+		var command = Regex.Match(run, @"""\$claude"" -p(?:[^\n]*\\\n)*[^\n]*").Value;
+
+		foreach (var flag in (string[])["--tools \"\"", "--strict-mcp-config", "--setting-sources user", "--disable-slash-commands", "--no-session-persistence",
+			"--include-hook-events", "--output-format stream-json", "--verbose", "< \"$prompt\"", "2> \"$events/$n.stderr\""])
+		{
+			Assert.Contains(flag, command, StringComparison.Ordinal);
+		}
+		foreach (var flag in (string[])["--bare", "--allowedTools", "--allowed-tools", "--mcp-config", "--settings", "--dangerously", "--add-dir"])
+			Assert.DoesNotContain(flag, run, StringComparison.Ordinal);
+	}
+
+	// The CLI is the platform package at a pinned version, checked against its registry integrity, never run through npm's install scripts,
+	// and it has to list each flag the claude step relies on.
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void InstallStep_PinsTheCliAndItsIntegrity_AndChecksItsFlags(string workflow)
+	{
+		var install = StepNamed(workflow, "summarize", "Install Claude Code");
+		var run = Text(install["run"]);
+
+		Assert.Matches(@"\A[0-9]+\.[0-9]+\.[0-9]+\z", Text(install["env"]?["CLAUDE_CODE_VERSION"]));
+		Assert.Matches(@"\Asha512-[A-Za-z0-9+/]{86}==\z", Text(install["env"]?["CLAUDE_CODE_INTEGRITY"]));
+		Assert.Contains("npm pack", run, StringComparison.Ordinal);
+		Assert.Contains("\"$CLAUDE_CODE_INTEGRITY\"", run, StringComparison.Ordinal);
+		foreach (var flag in (string[])["--tools", "--strict-mcp-config", "--setting-sources", "--disable-slash-commands", "--no-session-persistence", "--include-hook-events"])
+			Assert.Contains(flag, run, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void Summarize_ChecksTheEventsBeforeItUploads_AndUploadsLast(string workflow)
+	{
+		var steps = StepsOf(workflow, "summarize");
+		var names = steps.Select(step => Text(step["id"]) is { Length: > 0 } id ? id : Text(step["name"])).ToList();
+		var upload = steps[^1];
+
+		Assert.Equal(["Download the prompts", "Install Claude Code", "claude", "check", "Upload the summaries"], names);
+		Assert.StartsWith("actions/upload-artifact@", Uses(upload), StringComparison.Ordinal);
+		Assert.Equal("release-summaries", Text(upload["with"]?["name"]));
+		Assert.Equal("${{ runner.temp }}/summaries", Text(upload["with"]?["path"]));
+		Assert.Equal(1, upload["with"]?["retention-days"]?.GetValue<long>());
+		Assert.Equal("steps.check.outputs.summaries != '0'", Text(upload["if"]));
+		Assert.Equal("${{ steps.check.outputs.summaries }}", Text(Job(workflow, "summarize")["outputs"]?["summaries"]));
+		Assert.Null(StepNamed(workflow, "summarize", "Download the prompts")["with"]?["run-id"]);
+	}
+
+	// One copy of the job in both workflows, so a fix to one can't miss the other.
+	[Fact]
+	public void Summarize_IsTheSameJob_InBothWorkflows() =>
+		Assert.True(JsonNode.DeepEquals(Job("release.yml", "summarize"), Job("backfill-blog-posts.yml", "summarize")),
+			"release.yml's and backfill-blog-posts.yml's summarize jobs differ");
+
+	// ── The job that writes the posts ──
+
+	[Theory]
+	[MemberData(nameof(Workflows))]
+	public void PostsJob_DownloadsThisRunsSummaries_OnlyWhenSummarizeKeptSome(string workflow, string job)
+	{
+		var body = Job(workflow, job);
+		var download = StepNamed(workflow, job, "Download the summaries");
+		var with = download["with"]!.AsObject();
+
+		Assert.Contains("summarize", (body["needs"] as JsonArray ?? []).Select(Text));
+		Assert.Contains("prompts", (body["needs"] as JsonArray ?? []).Select(Text));
+		Assert.StartsWith("actions/download-artifact@", Uses(download), StringComparison.Ordinal);
+		Assert.Equal(["name", "path"], with.Select(pair => pair.Key).Order(StringComparer.Ordinal));
+		Assert.Equal("release-summaries", Text(with["name"]));
+		Assert.Equal("${{ runner.temp }}/summaries", Text(with["path"]));
+		Assert.Equal("needs.summarize.result == 'success' && needs.summarize.outputs.summaries != '0' && needs.summarize.outputs.summaries != ''",
+			Text(download["if"]));
+	}
+
+	[Theory]
+	[MemberData(nameof(Workflows))]
+	public void PostsJob_HandsTheScriptTheSummariesAndPromptsList(string workflow, string job)
+	{
+		var write = StepNamed(workflow, job, "docs");
+
+		Assert.Contains("--summaries-dir \"$RUNNER_TEMP/summaries\" --summary-prs \"$SUMMARY_PRS\"", Text(write["run"]), StringComparison.Ordinal);
+		Assert.Equal("${{ needs.prompts.outputs.prs }}", Text(write["env"]?["SUMMARY_PRS"]));
+	}
+
+	[Theory]
+	[MemberData(nameof(Workflows))]
+	public void PostsJob_HoldsNeitherClaudeSecret(string workflow, string job) =>
+		Assert.DoesNotContain(Scalars(Job(workflow, job)), value => Regex.IsMatch(value, "CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY", RegexOptions.IgnoreCase));
+
+	// ── No ANTHROPIC_API_KEY anywhere ──
+
+	[Fact]
+	public void NoWorkflowOrScript_ReadsAnthropicApiKey()
+	{
+		var files = Directory.EnumerateFiles(Repo.Path(".github", "workflows"))
+			.Concat(Directory.EnumerateFiles(Repo.Path(".github", "scripts"), "*.cs"))
+			.Concat(Directory.EnumerateFiles(Repo.Path(".github", "ci"), "*.sh"));
+
+		Assert.Empty(files.Where(file => File.ReadAllText(file).Contains("ANTHROPIC_API_KEY", StringComparison.OrdinalIgnoreCase)).Select(Path.GetFileName));
+	}
+
+	// ── The check step, run ──
+
+	const string Init = """{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"model":"m"}""";
+	const string Reply = """{"type":"assistant","message":{"content":[{"type":"text","text":"Adds a thing."}]}}""";
+
+	static string Result(string text = "Adds a thing.\nIt matters.", int turns = 1, bool error = false, string denials = "[]") =>
+		$$"""{"type":"result","subtype":"{{(error ? "error_during_execution" : "success")}}","is_error":{{(error ? "true" : "false")}},"num_turns":{{turns}},"permission_denials":{{denials}},"result":{{JsonValue.Create(text).ToJsonString()}}}""";
+
+	static string Stream(params string[] events) => string.Concat(events.Select(line => line + "\n"));
+
+	sealed record CheckRun(int ExitCode, string Log, Dictionary<string, string> Summaries, string Output);
+
+	// Runs the check step over the planted streams, each PR's events and claude's exit status, as the claude step leaves them.
+	static CheckRun Check(string workflow, params (int Pr, string Events, int Status)[] prs)
+	{
+		using var temp = new TempFolder();
+		var events = temp.Folder("events");
+		foreach (var (pr, stream, status) in prs)
+		{
+			File.WriteAllText(Path.Combine(events, $"{pr}.jsonl"), stream);
+			File.WriteAllText(Path.Combine(events, $"{pr}.status"), $"{status}\n");
+		}
+		var output = temp.File("output");
+		File.WriteAllText(output, "");
+
+		var step = WorkflowFiles.Step(workflow, "check");
+		var result = Steps.RunStep(step, new Dictionary<string, string>(step.Env)
+		{
+			["RUNNER_TEMP"] = temp.Path,
+			["GITHUB_OUTPUT"] = output,
+		});
+		var folder = Path.Combine(temp.Path, "summaries");
+		var summaries = Directory.Exists(folder)
+			? Directory.EnumerateFiles(folder).ToDictionary(file => Path.GetFileName(file), File.ReadAllText)
+			: [];
+		return new CheckRun(result.ExitCode, result.Stdout + result.Stderr, summaries, File.ReadAllText(output));
+	}
+
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void Check_AGoodStream_KeepsTheResultTextAsIs_AndLogsOnlyItsSize(string workflow)
+	{
+		var run = Check(workflow, (42, Stream(Init, Reply, Result("Adds a thing.\n::warning::not a command")), 0));
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Equal("Adds a thing.\n::warning::not a command", Assert.Single(run.Summaries, pair => pair.Key == "42.md").Value);
+		Assert.Contains("summaries=1", run.Output, StringComparison.Ordinal);
+		Assert.DoesNotContain("Adds a thing", run.Log, StringComparison.Ordinal);
+		Assert.Contains("PR #42", run.Log, StringComparison.Ordinal);
+	}
+
+	public static TheoryData<string, string> Failing => new()
+	{
+		{ "a tool_use block", Stream(Init, """{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}}""", Result()) },
+		{ "a tool loaded", Stream("""{"type":"system","subtype":"init","tools":["Bash"],"mcp_servers":[]}""", Reply, Result()) },
+		{ "an MCP server loaded", Stream("""{"type":"system","subtype":"init","tools":[],"mcp_servers":[{"name":"x"}]}""", Reply, Result()) },
+		{ "no init event", Stream(Reply, Result()) },
+		{ "a hook event", Stream(Init, """{"type":"system","subtype":"hook_started","hook_name":"x"}""", Reply, Result()) },
+		{ "two turns", Stream(Init, Reply, Result(turns: 2)) },
+		{ "a permission denial", Stream(Init, Reply, Result(denials: """[{"tool_name":"Bash"}]""")) },
+		{ "a malformed line", Stream(Init, "{not json", Result()) },
+		{ "an event that isn't an object", Stream(Init, "[1]", Result()) },
+	};
+
+	[Theory]
+	[MemberData(nameof(Failing))]
+	public void Check_ASignOfATool_OrAStreamItCantRead_FailsTheJob_AndKeepsNoSummary(string why, string stream)
+	{
+		foreach (var workflow in (string[])["release.yml", "backfill-blog-posts.yml"])
+		{
+			var run = Check(workflow, (7, Stream(Init, Reply, Result()), 0), (42, stream, 0));
+
+			Assert.True(run.ExitCode != 0, $"{workflow}, {why}: {run.Log}");
+			Assert.Empty(run.Summaries);
+		}
+	}
+
+	public static TheoryData<string, string, int> Skipped => new()
+	{
+		{ "no events", "", 1 },
+		{ "no result event", Stream(Init, Reply), 124 },
+		{ "an error result", Stream(Init, Reply, Result(error: true)), 1 },
+		{ "an empty result", Stream(Init, Reply, Result(" \n ")), 0 },
+		{ "a non-zero exit", Stream(Init, Reply, Result()), 1 },
+	};
+
+	[Theory]
+	[MemberData(nameof(Skipped))]
+	public void Check_AFailedCall_DropsOnlyThatPrsSummary(string why, string stream, int status)
+	{
+		var run = Check("release.yml", (7, Stream(Init, Reply, Result()), 0), (42, stream, status));
+
+		Assert.True(run.ExitCode == 0, $"{why}: {run.Log}");
+		Assert.Equal(["7.md"], run.Summaries.Keys);
+		Assert.Contains("summaries=1", run.Output, StringComparison.Ordinal);
+		Assert.Contains("::warning::", run.Log, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Check_NoGoodSummary_SaysSoInItsOutput()
+	{
+		var run = Check("release.yml", (42, "", 1));
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Empty(run.Summaries);
+		Assert.Contains("summaries=0", run.Output, StringComparison.Ordinal);
+	}
+}
