@@ -19,7 +19,7 @@ namespace Workflows.Tests.Support;
 /// </para>
 /// <para>
 /// A step's recording is Recorded/&lt;step&gt;.jsonl under tests/Workflows.Tests/ClaudeReview: one JSON line per run, sorted by test (its
-/// display name) and run (the test's runs of the step, from 1), each with the run's code, stdout, stderr and files: each file the run
+/// display name, without the Workflows.Tests. namespace) and run (the test's runs of the step, from 1), each with the run's code, stdout, stderr and files: each file the run
 /// created or changed, by path, as its text, or {"base64": ...} when it isn't UTF-8, and null for each it removed. The files looked at are
 /// those under the working directory (work), and each env value that is an absolute path outside the checkout (named for its variable);
 /// a .git folder is left out. Two things differ from run to run, so both are written with them replaced, by order of first appearance:
@@ -85,13 +85,21 @@ internal sealed partial class StepRecordings
 	internal static string? StepName(WorkflowStep step) =>
 		step.Workflow == "claude-review.yml" && (step.Id ?? step.Name) is { } key && Recorded.TryGetValue(key, out var name) ? name : null;
 
+	// The namespace every test's display name starts with, which a recording leaves out of each line's test: on every line, it would
+	// only add bytes to the recording's diff piece.
+	const string Namespace = "Workflows.Tests.";
+
+	/// <summary>A test's name in a recording: its display name, without <see cref="Namespace"/>.</summary>
+	internal static string TestName(string displayName) =>
+		displayName.StartsWith(Namespace, StringComparison.Ordinal) ? displayName[Namespace.Length..] : displayName;
+
 	/// <summary>The recording of this run of step, or null for a step that isn't recorded.</summary>
 	public static StepRecordings? For(WorkflowStep step)
 	{
 		if (StepName(step) is not { } name)
 			return null;
-		var test = TestContext.Current.Test?.TestDisplayName
-			?? throw new InvalidOperationException($"a run of claude-review.yml's {name} step is recorded, so it must run in a test");
+		var test = TestName(TestContext.Current.Test?.TestDisplayName
+			?? throw new InvalidOperationException($"a run of claude-review.yml's {name} step is recorded, so it must run in a test"));
 		var id = TestContext.Current.Test!.UniqueID;
 		if (TestsByName.GetOrAdd(test, id) != id)
 			throw new InvalidOperationException($"two tests are named {test}, so their runs can't be told apart in the recordings");

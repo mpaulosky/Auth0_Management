@@ -21,6 +21,15 @@ public class StepRecordingsTests
 	public void StepName_TheWarnStep_IsRecordedByItsName() =>
 		Assert.Equal("warn", StepRecordings.StepName(Step("claude-review.yml", null, "Warn when Claude didn't review")));
 
+	[Fact]
+	public void TestName_LeavesOutOnlyTheLeadingWorkflowsTestsNamespace() =>
+		Assert.Equal("ClaudeReview.WarnStepTests.Warn_X(a: \"Workflows.Tests.\")",
+			StepRecordings.TestName("Workflows.Tests.ClaudeReview.WarnStepTests.Warn_X(a: \"Workflows.Tests.\")"));
+
+	[Fact]
+	public void TestName_ANameInAnotherNamespace_IsKeptWhole() =>
+		Assert.Equal("Other.Tests.Warn_X", StepRecordings.TestName("Other.Tests.Warn_X"));
+
 	// The steps a later part of #7 ports are recorded in that part.
 	[Theory]
 	[InlineData("claude-review.yml", "check", null)]
@@ -252,19 +261,23 @@ public class StepRecordingsTests
 			StepRecordings.Differences(recorded, run));
 	}
 
-	// A recording is one of Claude Review's diff pieces at most (MAX_PIECE_BYTES in its diff step), so the PR that records a step stays
-	// within the size check's target (#192) rather than spend pieces on bytes a hash pins as well.
+	// A recording is one of Claude Review's diff pieces at most, so the PR that records a step stays within the size check's target (#192)
+	// rather than spend pieces on bytes a hash pins as well. The piece is what the diff step itself cuts from the recording added as a new
+	// file: its bytes with a "+" on each line, the file's diff header and its hunk header, within MAX_PIECE_BYTES and MAX_PIECE_LINES. A
+	// file that doesn't fit is split, and INDEX lists each of its parts as "path (part n of m)".
 	[Fact]
 	public void Recordings_EachFitsInOneOfClaudeReviewsDiffPieces()
 	{
-		var workflow = File.ReadAllText(Repo.Path(".github", "workflows", "claude-review.yml"));
-		var limit = int.Parse(System.Text.RegularExpressions.Regex.Match(workflow, @"\bMAX_PIECE_BYTES = ([0-9_]+)").Groups[1].Value.Replace("_", "", StringComparison.Ordinal),
-			System.Globalization.CultureInfo.InvariantCulture);
-		var recordings = Directory.GetFiles(StepRecordings.Folder, "*.jsonl");
-
+		var recordings = Directory.GetFiles(StepRecordings.Folder, "*.jsonl")
+			.Select(file => Path.GetRelativePath(Repo.Root, file).Replace('\\', '/')).Order(StringComparer.Ordinal).ToList();
 		Assert.NotEmpty(recordings);
-		Assert.All(recordings, file => Assert.True(new FileInfo(file).Length <= limit,
-			$"{Path.GetFileName(file)} is {new FileInfo(file).Length} bytes, over a diff piece's {limit}"));
+		using var repo = new ClaudeReview.DiffRepo();
+		var head = repo.Commit(recordings.ToDictionary(path => path, path => (object?)File.ReadAllBytes(Repo.Path(path))));
+
+		var split = repo.Split(repo.Base, head);
+
+		var listed = ClaudeReview.DiffStep.Index(split.Folder).Values.SelectMany(piece => piece.Files).Select(file => file.Path);
+		Assert.Equal(recordings, listed.Order(StringComparer.Ordinal));
 	}
 
 	[Fact]
