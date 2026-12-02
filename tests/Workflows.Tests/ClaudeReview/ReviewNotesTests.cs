@@ -481,6 +481,50 @@ public partial class ReviewNotesTests
 		Assert.Contains(expected, NotesOf(null, pull: pull), StringComparison.Ordinal);
 	}
 
+	// An honoured section that holds a lone surrogate can't be encoded: Python's section.encode() raises UnicodeEncodeError and the C#'s
+	// strict UTF-8 throws, so each fails the step with nothing on stdout and no output written. Their stderr differs (a Python traceback
+	// against a .NET message), which part A exempts only for a Python traceback, so the run isn't recorded: this test holds both to the
+	// exit code, stdout and files itself (#7).
+	[Fact]
+	public void NotesStep_ALoneSurrogateInTheSection_FailsInBothWithNothingWritten()
+	{
+		using var folder = new TempFolder();
+		var output = folder.File("output");
+		var calls = folder.File("calls");
+		File.WriteAllText(calls, "");
+		var pullFile = folder.File("pull.json");
+		File.WriteAllText(pullFile,
+			$"{{\"body\": \"{Start}\\n- R3: kept \\ud800\\n{End}\", \"author_association\": \"OWNER\", \"head\": {{\"repo\": {{\"full_name\": \"o/r\"}}}}}}");
+		var env = new Dictionary<string, string>
+		{
+			["PATH"] = Fakes.OnPath("PullDescription"),
+			["GITHUB_OUTPUT"] = output,
+			["GH_TOKEN"] = "x",
+			["REPOSITORY"] = "o/r",
+			["PR_NUMBER"] = "7",
+			["FAKE_PULL_FILE"] = pullFile,
+			["FAKE_CALLS"] = calls,
+		};
+		var ran = new List<string>();
+
+		Steps.RunEach(Step, env, (which, result) =>
+		{
+			ran.Add(which);
+			Assert.True(result.ExitCode == 1, $"{which}: exit {result.ExitCode}\n{result.Stderr}");
+			Assert.True(result.Stdout.Length == 0, $"{which}'s stdout: {result.Stdout}");
+			Assert.False(File.Exists(output), $"{which} wrote GITHUB_OUTPUT");
+			Assert.Equal(["calls", "pull.json"], Directory.GetFileSystemEntries(folder.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+			Assert.Equal([["api", "repos/o/r/pulls/7"]], File.ReadAllLines(calls).Select(line => JsonSerializer.Deserialize<List<string>>(line)!));
+			if (which == "Python")
+			{
+				Assert.StartsWith("Traceback (most recent call last):", result.Stderr, StringComparison.Ordinal);
+				Assert.Contains("UnicodeEncodeError", result.Stderr, StringComparison.Ordinal);
+			}
+		});
+
+		Assert.Equal(["Python", "C#"], ran);
+	}
+
 	[Fact]
 	public void NotesStep_AGhThatHangs_IsCutOffWithAWarning()
 	{

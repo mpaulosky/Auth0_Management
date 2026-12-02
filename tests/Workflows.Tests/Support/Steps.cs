@@ -80,7 +80,23 @@ internal static partial class Steps
 	/// </para>
 	/// </summary>
 	public static ProcessResult RunStep(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin = null,
-		string? workingDirectory = null, TimeSpan? deadline = null)
+		string? workingDirectory = null, TimeSpan? deadline = null) =>
+		Execute(step, env, stdin, workingDirectory, deadline, check: null);
+
+	/// <summary>
+	/// Runs a step #7 ports, its Python and then the C#, as <see cref="RunStep"/> does, but holds neither to the recording: check sees
+	/// each run ("Python", then "C#") before the next, with its files as the run left them. For a run the recordings can't hold, such as one
+	/// whose stderr is a Python traceback, so a test holds both to the rest (exit code, stdout and files) itself.
+	/// </summary>
+	public static void RunEach(WorkflowStep step, IReadOnlyDictionary<string, string> env, Action<string, ProcessResult> check,
+		string? stdin = null, string? workingDirectory = null, TimeSpan? deadline = null)
+	{
+		ArgumentNullException.ThrowIfNull(check);
+		Execute(step, env, stdin, workingDirectory, deadline, check);
+	}
+
+	static ProcessResult Execute(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin, string? workingDirectory,
+		TimeSpan? deadline, Action<string, ProcessResult>? check)
 	{
 		ArgumentNullException.ThrowIfNull(step);
 		ArgumentNullException.ThrowIfNull(env);
@@ -104,11 +120,14 @@ internal static partial class Steps
 			? Processes.Run("python3", ["-I", "-"], environment, heredoc.Groups["body"].Value, folder, deadline)
 			: Processes.Run("bash", ["-e", "-o", "pipefail", "-c", step.Run], environment, stdin ?? "", folder, deadline);
 
-		if (StepRecordings.For(step) is not { } recording)
+		if (check is not null && StepRecordings.StepName(step) is null)
+			throw new ArgumentException($"{step.Workflow}'s \"{step.Id ?? step.Name}\" isn't a step #7 ports, so it has no C# to run", nameof(step));
+		var recording = check is null ? StepRecordings.For(step) : null;
+		if (check is null && recording is null)
 			return Run();
 
 		// A ported step: its Python, with no build in RUNNER_TEMP, then the C#, with the checkout's build where the base's would be,
-		// each from the same files and each held to the step's recording.
+		// each from the same files and each held to the step's recording, or handed to check.
 		var recorded = new Dictionary<string, string>(env);
 		if (!recorded.TryGetValue("RUNNER_TEMP", out var runnerTemp))
 			recorded["RUNNER_TEMP"] = environment["RUNNER_TEMP"] = runnerTemp = scratch.Folder("runner-temp");
@@ -117,14 +136,21 @@ internal static partial class Steps
 			throw new ArgumentException($"RUNNER_TEMP already has claude-review-steps: a ported step's test leaves the build to RunStep", nameof(env));
 
 		var before = StepRecordings.Take(recorded, stdin, folder);
-		recording.Python(before, Run());
+		var python = Run();
+		if (recording is not null)
+			recording.Python(before, python);
+		else
+			check!("Python", python);
 		before.Restore();
 		ReviewStepsBuild.Into(runnerTemp);
 		try
 		{
 			before = StepRecordings.Take(recorded, stdin, folder);
 			var result = Run();
-			recording.CSharp(before, result);
+			if (recording is not null)
+				recording.CSharp(before, result);
+			else
+				check!("C#", result);
 			return result;
 		}
 		finally
