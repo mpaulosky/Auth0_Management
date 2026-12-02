@@ -170,6 +170,7 @@ public sealed partial class PrSizeTests
 		Assert.Equal(count, run.Count);
 		Assert.Contains($"::warning::This PR's diff is {count} Claude Review pieces, over the target of 8", run.Log, StringComparison.Ordinal);
 		Assert.Contains("say why in the PR description", run.Log, StringComparison.Ordinal);
+		Assert.DoesNotContain("a person reviews", run.Log, StringComparison.Ordinal);
 		Assert.False(run.Errs, run.Log);
 	}
 
@@ -498,6 +499,25 @@ public sealed partial class PrSizeTests
 		Assert.Contains("Claude Review reads 28 of them, so a person reviews the other 5.", run.Log, StringComparison.Ordinal);
 		Assert.DoesNotContain("reads only 32", run.Log, StringComparison.Ordinal);
 		Assert.True(run.ExitCode == (excepted ? 0 : 1), run.Log);
+	}
+
+	// Within the cap the byte limit can still leave pieces unread: 32 such pieces, 28 read, so the 9-32 warning names the other 4.
+	[Fact]
+	public void SizeCheck_WithinTheCapButPastTheByteLimit_WarnsHowManyPiecesAreUnread()
+	{
+		using var repo = SizeRepo();
+		var line = new string('x', 46) + "\n";
+		var files = Enumerable.Range(0, 32).ToDictionary(i => $"docs/b{i:D2}.md", i => (object?)string.Concat(Enumerable.Repeat(line, 800)));
+		var head = repo.Commit(files);
+
+		var run = Check(repo, head);
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Equal(32, run.Count);
+		Assert.Equal(4, run.Unread.Count);
+		Assert.Matches(@"::warning::This PR's diff is 32 Claude Review pieces, over the target of 8 .*"
+			+ @"Claude Review reads 28 of them, so a person reviews the other 4\.", run.Log);
+		Assert.False(run.Errs, run.Log);
 	}
 
 	[Fact]

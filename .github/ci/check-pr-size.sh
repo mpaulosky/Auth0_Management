@@ -178,7 +178,7 @@ excepted() {
   local actor
   if [[ ${EVENT_ACTION:-} == labeled && ${EVENT_LABEL:-} == size:exception ]]; then
     actor=${SENDER:-}
-  elif ! actor=$(gh api --paginate "repos/${REPOSITORY:?}/issues/${PR_NUMBER:?}/timeline" \
+  elif ! actor=$(GH_REPO="${REPOSITORY:?}" gh api --paginate "repos/${REPOSITORY:?}/issues/${PR_NUMBER:?}/timeline" \
     --jq '.[] | select(.event == "labeled" and .label.name == "size:exception") | .actor.login' | tail -n 1); then
     actor=""
   fi
@@ -199,7 +199,7 @@ if ((pieces <= TARGET)); then
   echo "Within the target of ${TARGET} pieces."
 elif ((pieces <= CAP)); then
   echo "::warning::This PR's diff is ${pieces} Claude Review pieces, over the target of ${TARGET} (cap ${CAP}): say why in the PR" \
-    "description, or ${split}."
+    "description, or ${split}.$( ((unread == 0)) || echo " ${read_note}")"
 elif excepted; then
   echo "::warning::This PR's diff is ${pieces} Claude Review pieces, over the cap of ${CAP}; the size:exception label allows it." \
     "${read_note}"
