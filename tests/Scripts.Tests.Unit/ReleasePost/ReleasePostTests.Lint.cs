@@ -188,6 +188,25 @@ public sealed partial class ReleasePostTests
 	}
 
 	[Theory]
+	// The first kept line loses up to 3 leading spaces when it isn't indented code, as main's strip did: 1-3 spaces don't make code, and
+	// a heading they're left on fails MD023.
+	[InlineData(" a", "a\n\n")]
+	[InlineData("   # H", "### H\n\n")]
+	[InlineData("\n \n   # H", "### H\n\n")]
+	[InlineData("  - item", "- item\n\n")]
+	// Code is 4 or more columns of indentation, a tab reaching the next multiple-of-4 tab stop, and keeps its line whole.
+	[InlineData("    code", "```text\ncode\n```\n\n")]
+	[InlineData("\tcode", "```text\ncode\n```\n\n")]
+	[InlineData(" \tcode", "```text\ncode\n```\n\n")]
+	[InlineData("  \tcode", "```text\ncode\n```\n\n")]
+	[InlineData("   \tcode", "```text\ncode\n```\n\n")]
+	public void RenderPost_DescriptionFirstLineIndentation_IsDroppedUnlessItIsCode(string body, string expected)
+	{
+		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = body }, "T", "v1.2.3", "2026-09-26", [], [], null, "m");
+		Assert.Equal(expected, DescriptionSection(post));
+	}
+
+	[Theory]
 	// The end is stripped as before: the last line's trailing whitespace goes, along with the blank lines after it.
 	[InlineData("Some text.  ", "Some text.\n\n")]
 	[InlineData("Some text. \n\t\n ", "Some text.\n\n")]

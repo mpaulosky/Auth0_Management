@@ -2072,7 +2072,9 @@ static class ReleasePost
 	}
 
 	// The text without its blank lines at the start and its whitespace at the end, its lines joined with "\n". The first line that isn't
-	// blank is kept whole: its indentation is what makes it indented code (#69), so stripping the whole text would turn it into a paragraph.
+	// blank keeps its indentation when that makes it indented code (#69), 4 or more columns with a tab reaching the next multiple-of-4 tab
+	// stop, so " \tx" is code as CommonMark has it; otherwise it loses its 1-3 leading spaces as the whole-text strip took them, so
+	// "   # H" stays a heading at the line start (MD023).
 	// A blank line holds only spaces and tabs, as CommonMark has it: a line of NBSP or \f opens a paragraph, and the indented line after it
 	// continues that paragraph rather than starting code. The end trim strips all whitespace, so an all-whitespace text still comes back empty.
 	static string TrimBlankLines(string text)
@@ -2081,6 +2083,23 @@ static class ReleasePost
 		var start = 0;
 		while (start < lines.Length && lines[start].Trim(' ', '\t').Length == 0)
 			start++;
+		if (start < lines.Length)
+		{
+			var first = lines[start];
+			var column = 0;
+			for (var i = 0; i < first.Length && column < 4; i++)
+			{
+				if (first[i] == ' ')
+					column++;
+				else if (first[i] == '\t')
+					column += 4 - column % 4;
+				else
+					break;
+			}
+			// Under 4 columns there's no tab in the indentation (a tab reaches column 4), so this drops at most 3 spaces.
+			if (column < 4)
+				lines[start] = first.TrimStart(' ');
+		}
 		var kept = string.Join("\n", lines[start..]);
 		var end = kept.Length;
 		while (end > 0 && Py.IsSpace(kept[end - 1]))
