@@ -260,13 +260,6 @@ has .yamllint.yml '  .squad/' '  .github/workflows/squad-heartbeat.yml' '  .gith
 result "D11: yamllint ignores .squad/ and the Squad workflows" $?
 grep -q '^\[{\.squad/\*\*,' "$ROOT/.editorconfig"
 result "D11: .editorconfig leaves the files Squad writes alone" $?
-# 78-pytest's venv holds third-party Markdown and YAML, and the hook's clean-tree guard needs it ignored.
-has .gitignore .venv-tests/
-result ".gitignore ignores 78-pytest's .venv-tests/" $?
-has .markdownlint-cli2.jsonc '    ".venv-tests/**",'
-result "markdownlint leaves 78-pytest's .venv-tests/ alone" $?
-has .yamllint.yml '  .venv-tests/'
-result "yamllint leaves 78-pytest's .venv-tests/ alone" $?
 # L2 (#10): key, certificate and local-secret files are ignored wherever they are, so one left in the work tree isn't
 # swept into a commit by git add -A. --no-index asks .gitignore, not the index, so a tracked file can't hide a gap.
 for path in server.pem certs/tls.key id_rsa id_rsa.pub .ssh/id_rsa_work secrets.json src/UI/secrets.json \
@@ -280,10 +273,31 @@ gone scripts/gate.sh .github/ci/gate-checks.sh .github/ci/tests/gate-checks.test
 result "no scripts/gate.sh or gate-checks.sh: .github/hooks/pre-push runs the local checks" $?
 gone .github/workflows/owned-files.yml .github/scripts/check_owned_files.py .github/scripts/tests/test_check_owned_files.py
 result "no Owned-files check: the repo owns every file it has" $?
-gone .github/scripts/release_queue.py .github/scripts/draft_release.py .github/scripts/release_post.py \
-  .github/scripts/backfill_blog_posts.py .github/scripts/post_claude_review.py .github/scripts/tests/test_post_claude_review.py \
-  .github/scripts/check_gh_repo.py .github/scripts/tests/test_check_gh_repo.py .github/scripts/tests/test_ci_gh_repo_job.py
-result "no Python copies of the C# scripts" $?
+# no_py_files: true when git tracks no *.py file, anywhere in the tree. The scripts and their tests are C# and xUnit (#2), so a
+# tracked .py is a Python script or test coming back. A git ls-files that fails fails the pin too.
+no_py_files() {
+  local tracked
+  tracked="$(git -C "$ROOT" ls-files -- '*.py')" || {
+    echo "     git ls-files failed, so the pin can't tell which .py files are tracked"
+    return 2
+  }
+  [[ -z "$tracked" ]] || {
+    echo "     tracked: ${tracked//$'\n'/ }"
+    return 1
+  }
+}
+no_py_files
+result "no tracked *.py file: git ls-files '*.py' is empty" $?
+# pytest and ruff went with the last Python test (#6): no pins, hook steps, CI job, Dependabot entry or ignore rules for them.
+gone .github/scripts/requirements-tests.txt .github/hooks/pre-push.d/76-ruff.sh .github/hooks/pre-push.d/78-pytest.sh \
+  .github/hooks/tests/fakes/python3.sh .github/hooks/tests/fakes/venv-python.sh
+result "no requirements-tests.txt, 76-ruff or 78-pytest step, or the steps' fake pythons" $?
+! grep -qE '^  python-tests:' "$ROOT/.github/workflows/ci.yml"
+result "ci.yml has no python-tests job" $?
+! grep -qF 'package-ecosystem: "pip"' "$ROOT/.github/dependabot.yml"
+result "dependabot.yml has no pip entry" $?
+! grep -qE 'venv-tests|pytest_cache' "$ROOT/.gitignore" "$ROOT/.markdownlint-cli2.jsonc" "$ROOT/.yamllint.yml"
+result ".gitignore, .markdownlint-cli2.jsonc and .yamllint.yml name no .venv-tests/ or .pytest_cache/" $?
 gone .security
 result "no .security/: the repo has no review script to keep a record of findings" $?
 ! grep -qF .security "$ROOT/.gitignore"
