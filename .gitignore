@@ -405,15 +405,11 @@ build-output.txt
 build-log.txt
 test-output.txt
 
-# Local Claude Code settings, worktrees and session lock, and Python test caches
+# Local Claude Code settings, worktrees and session lock
 .claude/settings.local.json
 .claude/worktrees/
 .claude/scheduled_tasks.lock
-.pytest_cache/
 .directory
-
-# The pre-push hook's 78-pytest step builds the Python tests' venv here, one per worktree
-.venv-tests/
 
 # Aspire CLI local settings; the shared settings live in aspire.config.json
 .aspire/

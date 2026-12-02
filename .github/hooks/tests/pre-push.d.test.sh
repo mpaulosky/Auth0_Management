@@ -7,7 +7,7 @@
 # only stub tools and a sandbox of system utilities (bash, git, jq, coreutils and the like), so a tool that isn't stubbed
 # isn't there at all.
 #
-# The stubs (dotnet, pnpm, yamllint, actionlint, zizmor, shellcheck, shfmt, ruff, node) log each call's argv and working folder to $STUB_LOG and exit 1
+# The stubs (dotnet, pnpm, yamllint, actionlint, zizmor, shellcheck, shfmt, node) log each call's argv and working folder to $STUB_LOG and exit 1
 # when "<tool> <args>" matches one of the newline-separated globs in STUB_FAIL. The dotnet stub also plays the parts the
 # steps lean on: `dotnet run ... discover_tests.cs ... --list` prints the projects in $STUB_TEST_LIST, `dotnet test` writes
 # its TRX and Cobertura files where the switches say, and `dotnet tool run reportgenerator` expands -reports: and writes a
@@ -31,17 +31,8 @@
 #   72-shellcheck  shellcheck over the tracked files Lint Actions' shellcheck job picks (*.sh, scripts/<no extension>,
 #                  the git hooks); none at all skips (exit 78)
 #   74-shfmt       shfmt -d over the same files but those under .squad/, whose style .editorconfig leaves to Squad
-#   76-ruff        ruff check --isolated --no-cache --select F,B --target-version py312 -- .github/scripts, as the
-#                  python-tests job runs it
 #   77-node-tests  node --test over every .github/scripts/tests/*.test.mjs, sorted, as CI's Auto-merge tests job runs
 #                  them; none at all skips (exit 78); a missing node exits 1 with a hint
-#   78-pytest      .venv-tests/bin/python -m pytest .github/scripts/tests -q -p no:cacheprovider, in a git-ignored venv
-#                  built with CI's pip install from .github/scripts/requirements-tests.txt and rebuilt only when the
-#                  stamp written in the venv last (the file's sha256 and python3's cache_tag and hexversion) changes, is
-#                  in an older format, or the venv's python doesn't start (-c pass); skips (78) unless the changes since the merge-base
-#                  with origin/main touch .github/scripts/, .github/workflows/ or .github/ci/, and runs when that base
-#                  can't be found; off (78) with prepush.pytest=false or PREPUSH_PYTEST=0, the variable winning; a missing
-#                  python3, or one without venv/ensurepip, exits 1 with a hint; never calls pip, uv or uvx itself
 #   80-yamllint    yamllint -c .yamllint.yml .
 #   85-actionlint, 86-zizmor (zizmor --offline --min-severity medium)  off by default (exit 78 with a reason), on with prepush.actionlint /
 #                  prepush.zizmor = true or PREPUSH_ACTIONLINT=1 / PREPUSH_ZIZMOR=1; on but missing fails with a hint
@@ -109,7 +100,7 @@ SYS="$WORK/sys"
 mkdir -p "$SYS"
 for util in bash sh env cat ls find sort uniq grep egrep sed awk gawk tr head tail cut wc mkdir rmdir rm cp mv ln \
   dirname basename realpath readlink mktemp printf echo test '[' true false git jq xargs date tee uname id touch chmod \
-  stat diff cmp seq sleep timeout nproc tput expr comm paste od sha256sum shasum; do
+  stat diff cmp seq sleep timeout nproc tput expr comm paste od; do
   path="$(type -P "$util" 2> /dev/null)" || continue
   ln -s "$path" "$SYS/$util"
 done
@@ -223,7 +214,7 @@ exit 99'
 
 printf '%s\n%s\n' "$STUB_HEAD" "$DOTNET_BODY" > "$STUBS/dotnet"
 printf '%s\n%s\n' "$STUB_HEAD" "$PNPM_BODY" > "$STUBS/pnpm"
-for tool in yamllint actionlint zizmor shellcheck shfmt ruff node; do
+for tool in yamllint actionlint zizmor shellcheck shfmt node; do
   printf '%s\nexit 0\n' "$STUB_HEAD" > "$STUBS/$tool"
 done
 for tool in npx npm uvx uv pipx pip pip3 docker curl wget corepack; do
@@ -231,8 +222,6 @@ for tool in npx npm uvx uv pipx pip pip3 docker curl wget corepack; do
   printf '#!/usr/bin/env bash\ntool="$(basename "$0")"\n%s\n' "$FORBIDDEN_BODY" > "$STUBS/$tool"
 done
 chmod +x "$STUBS"/*
-# python3 is a checked-in fake: it makes venvs whose bin/python is the fake venv-python.sh.
-ln -s "$HERE/fakes/python3.sh" "$STUBS/python3"
 
 # ── The fixture repo ───────────────────────────────────────────────────────
 BASE="$WORK/base"
@@ -269,10 +258,6 @@ chmod +x "$BASE/.github/ci/tests/alpha.test.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'printf "repo-test\t%s\thelper\n" "$PWD" >> "$STUB_LOG"' > "$BASE/.github/ci/tests/helper.sh"
 : > "$BASE/.github/scripts/discover_tests.cs"
 printf 'extends: default\n' > "$BASE/.yamllint.yml"
-printf 'pytest==9.0.1 --hash=sha256:00\n' > "$BASE/.github/scripts/requirements-tests.txt"
-mkdir -p "$BASE/.github/scripts/tests"
-printf 'def test_ok():\n    pass\n' > "$BASE/.github/scripts/tests/test_ok.py"
-printf '.venv-tests/\n' > "$BASE/.gitignore"
 # The shell files Lint Actions' shellcheck job picks, a Squad one among them, and files it doesn't: a .py, a dotted
 # scripts/ file, a nested script without .sh, and a hook folder's README.
 mkdir -p "$BASE/scripts/lib" "$BASE/.squad/templates" "$BASE/tools"
@@ -301,7 +286,7 @@ git -C "$BASE" -c user.name=test -c user.email=test@example.com commit -q -m fix
 
 # ── Running a step ─────────────────────────────────────────────────────────
 STEP_FILES=(10-repo-tests.sh 12-central-pins.sh 14-copilot-sync.sh 20-prepare.sh 30-format.sh 40-build.sh 50-test.sh
-  60-coverage.sh 70-markdownlint.sh 72-shellcheck.sh 74-shfmt.sh 76-ruff.sh 77-node-tests.sh 78-pytest.sh 80-yamllint.sh 85-actionlint.sh 86-zizmor.sh)
+  60-coverage.sh 70-markdownlint.sh 72-shellcheck.sh 74-shfmt.sh 77-node-tests.sh 80-yamllint.sh 85-actionlint.sh 86-zizmor.sh)
 
 # step_file <NN>: the step's file name.
 step_file() {
@@ -491,6 +476,22 @@ for file in "${STEP_FILES[@]}"; do
   OUTPUT=""
   check "pre-push.d has $file" test -f "$STEPS_SRC/$file"
 done
+# only_listed_steps: true when every NN-*.sh in pre-push.d is one STEP_FILES lists, so a step can't run untested, and one
+# that was removed (76 and 78 went with the Python test tooling, #6) can't come back. Prints each step it doesn't list.
+only_listed_steps() {
+  local path name extra=()
+  for path in "$STEPS_SRC"/[0-9][0-9]-*.sh; do
+    [[ -e "$path" ]] || continue
+    name="${path##*/}"
+    [[ " ${STEP_FILES[*]} " == *" $name "* ]] || extra+=("$name")
+  done
+  [[ ${#extra[@]} -eq 0 ]] || {
+    echo "pre-push.d has steps this suite doesn't list: ${extra[*]}"
+    return 1
+  }
+}
+OUTPUT=""
+check "pre-push.d has no step but the ones listed here: no 76 or 78" only_listed_steps
 
 # ── 10-repo-tests ──────────────────────────────────────────────────────────
 run_steps 10
@@ -736,7 +737,7 @@ run_steps 70
 expect_status "70-markdownlint exits 1 when markdownlint-cli2 isn't installed" 1 \
   && check "with the hint to run pnpm install" say 'pnpm install'
 
-# ── 72-shellcheck, 74-shfmt, 76-ruff ───────────────────────────────────────
+# ── 72-shellcheck, 74-shfmt ────────────────────────────────────────────────
 # given <tool> <file>: the tool's one call got the file as an argument, once.
 given() {
   [[ "$(calls "$1" | grep -c .)" -eq 1 && "$(calls "$1" | tr '\t' '\n' | grep -cxF -- "$2")" -eq 1 ]]
@@ -791,19 +792,6 @@ PREP=no_shell_files
 run_steps 74
 expect_status "74-shfmt with no shell files skips (exit 78)" 78 && check "it doesn't run shfmt then" no_calls shfmt
 
-run_steps 76
-expect_status "76-ruff passes when ruff passes" 0 \
-  && check "76-ruff runs CI's ruff check over .github/scripts" \
-    test "$(calls ruff)" = $'check\t--isolated\t--no-cache\t--select\tF,B\t--target-version\tpy312\t--\t.github/scripts'
-
-CASE_ENV=(STUB_FAIL='ruff*')
-run_steps 76
-expect_status "76-ruff fails when ruff finds problems" nonzero
-
-MISSING=ruff
-run_steps 76
-expect_status "76-ruff without ruff exits 1" 1 && check "with an install hint naming ruff" say 'install.*ruff|ruff.*install'
-
 # ── 77-node-tests ──────────────────────────────────────────────────────────
 run_steps 77
 expect_status "77-node-tests passes when the Node suites pass" 0 \
@@ -827,266 +815,6 @@ expect_status "77-node-tests with no Node suites skips (exit 78)" 78 && check "i
 OUTPUT=""
 check "CI's Auto-merge tests job runs node --test over every .github/scripts/tests/*.test.mjs, as 77-node-tests does" \
   grep -qxF '        run: node --test .github/scripts/tests/*.test.mjs' "$REPO_ROOT/.github/workflows/ci.yml"
-
-# ── 78-pytest ──────────────────────────────────────────────────────────────
-REQ=.github/scripts/requirements-tests.txt
-VENV=.venv-tests
-STAMP="$VENV/.requirements.sha256"
-# commit_in <repo> <path>: commit a change to the path.
-commit_in() {
-  mkdir -p "$1/$(dirname "$2")"
-  echo "change" >> "$1/$2"
-  git -C "$1" add -A
-  git -C "$1" -c user.name=test -c user.email=test@example.com commit -q -m change
-}
-# A branch off origin/main, with one commit touching $GATE_PATH (none when it's empty).
-branch_touching() {
-  git -C "$1" update-ref refs/remotes/origin/main HEAD
-  [[ -z "$GATE_PATH" ]] || commit_in "$1" "$GATE_PATH"
-}
-# sha_of <repo> <file>
-sha_of() {
-  (cd "$1" && sha256sum "$2" | cut -d' ' -f1)
-}
-# The fake python3's identity (sys.implementation.cache_tag and hexversion) unless STUB_PYTHON_ID says otherwise.
-PY_ID="cpython-312 30c00f0"
-# stamp_text <repo> [<python3 identity>]: the stamp 78-pytest writes for the repo's requirements file.
-stamp_text() {
-  printf 'requirements-sha256 %s\npython %s' "$(sha_of "$1" "$REQ")" "${2:-$PY_ID}"
-}
-# A venv as 78-pytest leaves one, stamped for the requirements file and the fake python3.
-built_venv() {
-  mkdir -p "$1/$VENV/bin"
-  ln -s "$HERE/fakes/venv-python.sh" "$1/$VENV/bin/python"
-  printf '%s\n' "$(stamp_text "$1")" > "$1/$STAMP"
-}
-pytest_ran() {
-  has_call venv-python 2 -m pytest .github/scripts/tests -q -p no:cacheprovider
-}
-pip_installed_like_ci() {
-  has_call venv-python 3 -m pip install --require-hashes --no-deps --only-binary=:all: -r "$REQ"
-}
-venv_made() {
-  test "$(count_calls python3 $'^-m\tvenv\t')" -eq 1
-}
-# stamp_is_current [<python3 identity>]
-stamp_is_current() {
-  [[ -f "$FIX/$STAMP" && "$(cat "$FIX/$STAMP")" == "$(stamp_text "$FIX" "${1:-$PY_ID}")" ]]
-}
-
-# The path gate: each path the python-tests job covers runs it; anything else skips.
-for GATE_PATH in .github/scripts/x.py .github/workflows/ci.yml .github/ci/tests/alpha.test.sh "$REQ"; do
-  PREP=branch_touching
-  run_steps 78
-  expect_status "78-pytest runs when the branch changes $GATE_PATH" 0 && check "it runs pytest then" pytest_ran
-done
-GATE_PATH=docs/doc.md
-PREP=branch_touching
-run_steps 78
-expect_status "78-pytest skips (exit 78) when the branch changes only docs/doc.md" 78 && {
-  check "it says why" say 'origin/main'
-  check "it runs no python then" test "$(grep -cE $'^(python3|venv-python)\t' "$LOG")" -eq 0
-}
-GATE_PATH=""
-PREP=branch_touching
-run_steps 78
-expect_status "78-pytest skips (exit 78) when the branch has no changes past origin/main" 78
-# Once every suite is ported to xUnit, pytest would collect nothing and fail (exit 5), so the step skips.
-no_python_tests() {
-  git -C "$1" rm -q .github/scripts/tests/test_ok.py
-  git -C "$1" -c user.name=test -c user.email=test@example.com commit -q -m "port the last suite"
-}
-PREP=no_python_tests
-run_steps 78
-expect_status "78-pytest skips (exit 78) when .github/scripts/tests has no test file left" 78 && {
-  check "it says why" say 'no Python test files'
-  check "it runs no python then" test "$(grep -cE $'^(python3|venv-python)\t' "$LOG")" -eq 0
-}
-# A change still in the working tree counts too.
-uncommitted_script_change() {
-  git -C "$1" update-ref refs/remotes/origin/main HEAD
-  echo "change" >> "$1/.github/scripts/x.py"
-}
-PREP=uncommitted_script_change
-run_steps 78
-expect_status "78-pytest runs for an uncommitted change under .github/scripts/" 0 && check "it runs pytest then" pytest_ran
-
-# Fail closed: without a base to compare with, it runs.
-run_steps 78
-expect_status "78-pytest runs when there is no origin/main" 0 && {
-  check "it runs pytest then" pytest_ran
-  check "it says it couldn't find the base" say 'origin/main'
-}
-unrelated_main() {
-  local tree commit
-  tree="$(git -C "$1" hash-object -t tree /dev/null)"
-  commit="$(git -C "$1" -c user.name=test -c user.email=test@example.com commit-tree "$tree" -m unrelated)"
-  git -C "$1" update-ref refs/remotes/origin/main "$commit"
-}
-PREP=unrelated_main
-run_steps 78
-expect_status "78-pytest runs when the branch has no merge-base with origin/main" 0 && check "it runs pytest then" pytest_ran
-
-# The opt-out, and its precedence: the variable wins over git config.
-CASE_ENV=(PREPUSH_PYTEST=0)
-run_steps 78
-expect_status "78-pytest with PREPUSH_PYTEST=0 skips (exit 78)" 78 && {
-  check "it says how to turn it back on" say 'prepush\.pytest|PREPUSH_PYTEST=1'
-  check "it runs no python then" test "$(grep -cE $'^(python3|venv-python)\t' "$LOG")" -eq 0
-}
-pytest_off() { git -C "$1" config --local prepush.pytest false; }
-PREP=pytest_off
-run_steps 78
-expect_status "78-pytest with prepush.pytest=false skips (exit 78)" 78 && check "it says how to turn it back on" say 'prepush\.pytest'
-PREP=pytest_off
-CASE_ENV=(PREPUSH_PYTEST=1)
-run_steps 78
-expect_status "78-pytest with PREPUSH_PYTEST=1 runs over prepush.pytest=false" 0 && check "it runs pytest then" pytest_ran
-pytest_on() { git -C "$1" config --local prepush.pytest true; }
-PREP=pytest_on
-CASE_ENV=(PREPUSH_PYTEST=0)
-run_steps 78
-expect_status "78-pytest with PREPUSH_PYTEST=0 skips over prepush.pytest=true" 78
-CASE_ENV=(PREPUSH_PYTEST=maybe)
-run_steps 78
-expect_status "78-pytest with PREPUSH_PYTEST=maybe exits 1" 1
-
-# The venv: built on a miss, with CI's install, stamped; reused on a hit.
-run_steps 78
-if expect_status "78-pytest with no venv builds one and passes" 0; then
-  check "it makes the venv with python3 -m venv $VENV" has_call python3 3 -m venv "$VENV"
-  check "it installs with CI's pip switches, from the venv's python" pip_installed_like_ci
-  check "it stamps the venv with the requirements file's sha256 and python3's identity" stamp_is_current
-  check "it runs pytest -q -p no:cacheprovider from the venv" pytest_ran
-fi
-PREP=built_venv
-run_steps 78
-if expect_status "78-pytest with a current stamp passes" 0; then
-  check "a current stamp makes no venv" test "$(count_calls python3 $'^-m\tvenv')" -eq 0
-  check "a current stamp installs nothing" test "$(count_calls venv-python $'^-m\tpip')" -eq 0
-  check "a current stamp still runs pytest" pytest_ran
-  check "a current stamp first checks the venv's python starts (-c pass)" has_call venv-python 2 -c pass
-  check "it says it reuses the venv" say 'Reusing'
-fi
-stale_stamp() {
-  built_venv "$1"
-  echo 0000 > "$1/$STAMP"
-}
-PREP=stale_stamp
-run_steps 78
-expect_status "78-pytest with a stale stamp rebuilds the venv and passes" 0 \
-  && check "it makes the venv again" venv_made && check "it installs again" pip_installed_like_ci \
-  && check "it stamps the new hash" stamp_is_current
-requirements_changed() {
-  built_venv "$1"
-  echo 'pyyaml==6.0.3 --hash=sha256:11' >> "$1/$REQ"
-  git -C "$1" -c user.name=test -c user.email=test@example.com commit -q -am bump
-}
-PREP=requirements_changed
-run_steps 78
-expect_status "78-pytest rebuilds the venv after requirements-tests.txt changes" 0 \
-  && check "it makes the venv again" venv_made && check "it installs again" pip_installed_like_ci \
-  && check "it stamps the new hash" stamp_is_current
-venv_without_python() {
-  built_venv "$1"
-  rm "$1/$VENV/bin/python"
-}
-PREP=venv_without_python
-run_steps 78
-expect_status "78-pytest rebuilds a stamped venv that has no bin/python" 0 && check "it makes the venv again" venv_made
-
-# The interpreter: a python3 upgrade leaves bin/python resolving and the requirements unchanged, so the stamp names
-# python3 too, and a venv whose python doesn't start is rebuilt.
-NEW_PY_ID="cpython-313 30d00f0"
-built_venv_with_leftover() {
-  built_venv "$1"
-  : > "$1/$VENV/leftover"
-}
-PREP=built_venv_with_leftover
-CASE_ENV=(STUB_PYTHON_ID="$NEW_PY_ID")
-run_steps 78
-if expect_status "78-pytest rebuilds the venv after python3 changes version" 0; then
-  check "it says python3 changed" say 'python3'
-  check "it deletes the old venv first" test ! -e "$FIX/$VENV/leftover"
-  check "it makes the venv again" venv_made
-  check "it installs again" pip_installed_like_ci
-  check "it stamps the new python3" stamp_is_current "$NEW_PY_ID"
-  check "it runs pytest" pytest_ran
-fi
-old_format_stamp() {
-  built_venv "$1"
-  sha_of "$1" "$REQ" > "$1/$STAMP"
-}
-PREP=old_format_stamp
-run_steps 78
-expect_status "78-pytest rebuilds a venv whose stamp is the old format (the requirements sha256 alone)" 0 \
-  && check "it makes the venv again" venv_made && check "it installs again" pip_installed_like_ci \
-  && check "it stamps the new format" stamp_is_current
-broken_venv_python() {
-  built_venv "$1"
-  rm "$1/$VENV/bin/python"
-  ln -s "$(type -P false)" "$1/$VENV/bin/python"
-}
-PREP=broken_venv_python
-run_steps 78
-if expect_status "78-pytest rebuilds a stamped venv whose python doesn't start" 0; then
-  check "it says the venv's python didn't start" say "start"
-  check "it makes the venv again" venv_made
-  check "it installs again" pip_installed_like_ci
-  check "it stamps the venv" stamp_is_current
-  check "it runs pytest from the new venv" pytest_ran
-fi
-CASE_ENV=(STUB_FAIL='python3 -c*')
-PREP=built_venv
-run_steps 78
-expect_status "78-pytest fails when python3 can't report its version" 1 && {
-  check "it says python3 couldn't report its version" say 'python3.*version'
-  check "it leaves the venv alone" test -L "$FIX/$VENV/bin/python"
-  check "it doesn't run pytest then" test "$(count_calls venv-python $'^-m\tpytest')" -eq 0
-}
-
-# A failed install leaves no stamp, so the next run rebuilds.
-CASE_ENV=(STUB_PIP_PARTIAL=1)
-run_steps 78
-expect_status "78-pytest fails when pip's install fails partway" 1 && {
-  check "it shows pip's output" say 'DO NOT MATCH THE HASHES'
-  check "a partial install leaves no stamp" test ! -e "$FIX/$STAMP"
-  check "it doesn't run pytest then" test "$(count_calls venv-python $'^-m\tpytest')" -eq 0
-}
-PREP=stale_stamp
-CASE_ENV=(STUB_PIP_PARTIAL=1)
-run_steps 78
-expect_status "78-pytest fails when the rebuild's install fails" 1 \
-  && check "the old stamp doesn't survive the failed rebuild" test ! -e "$FIX/$STAMP"
-PREP=built_venv
-CASE_ENV=(STUB_PYTHON_ID="$NEW_PY_ID" STUB_PIP_PARTIAL=1)
-run_steps 78
-expect_status "78-pytest fails when the rebuild after a python3 change fails" 1 \
-  && check "it leaves no stamp, so the next run rebuilds" test ! -e "$FIX/$STAMP"
-PREP=broken_venv_python
-CASE_ENV=(STUB_PIP_PARTIAL=1)
-run_steps 78
-expect_status "78-pytest fails when the rebuild of a venv whose python doesn't start fails" 1 \
-  && check "it leaves no stamp, so the next run rebuilds" test ! -e "$FIX/$STAMP"
-
-# Missing tools.
-MISSING=python3
-run_steps 78
-expect_status "78-pytest without python3 exits 1" 1 && check "with an install hint naming python3" say 'install.*python3|python3.*install'
-CASE_ENV=(STUB_NO_VENV=1)
-run_steps 78
-expect_status "78-pytest with a python3 that has no venv or ensurepip exits 1" 1 && {
-  check "with a hint naming python3-venv" say 'python3-venv'
-  check "it leaves no stamp" test ! -e "$FIX/$STAMP"
-}
-CASE_ENV=(STUB_FAIL='python3 -m venv*')
-run_steps 78
-expect_status "78-pytest fails when python3 -m venv fails" 1 && check "it leaves no stamp" test ! -e "$FIX/$STAMP"
-
-# pytest failing fails the step.
-CASE_ENV=(STUB_FAIL='venv-python -m pytest*')
-run_steps 78
-expect_status "78-pytest fails when pytest fails" 1 && check "the venv stays stamped, so the next run reuses it" stamp_is_current
 
 # ── 80-yamllint ────────────────────────────────────────────────────────────
 run_steps 80
