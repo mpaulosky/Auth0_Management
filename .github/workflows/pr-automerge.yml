@@ -218,10 +218,9 @@ name: PR Auto-Merge
   # last thing a PR waits on, so without it the PR waits for the sweep. Claude
   # Review posts with GITHUB_TOKEN, which starts no workflows, so its own
   # completion is the signal instead. Every workflow that runs on
-  # pull_request for more than closed is listed, Copilot Review Sync among
-  # them, since it may be the last to finish (PrAutomergeTriggersTests in
-  # tests/Workflows.Tests checks it, and that every name here is a workflow
-  # the repo has).
+  # pull_request for more than closed is listed, since any of them may be
+  # the last to finish (PrAutomergeTriggersTests in tests/Workflows.Tests
+  # checks it, and that every name here is a workflow the repo has).
   workflow_run:
     workflows:
       - "Build and Test Suite"
@@ -233,7 +232,6 @@ name: PR Auto-Merge
       - "PR Size"
       - "PR Review Submitted"
       - "Claude Review"
-      - "Copilot Review Sync"
     types: [completed]
   # Resolving a review thread has no Actions trigger, so a PR whose last
   # blocker was an open thread is picked up by this sweep. Off the round

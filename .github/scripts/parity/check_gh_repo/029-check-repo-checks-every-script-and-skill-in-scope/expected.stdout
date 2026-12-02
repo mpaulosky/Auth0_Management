@@ -4,10 +4,8 @@ scripts/check-pr-title.sh:1: gh pr view 1
 scripts/cleanup.sh:1: gh pr view 1
 scripts/lint-edited-file.sh:1: gh pr view 1
 scripts/other.sh:1: gh pr view 1
-scripts/sync-copilot-review.sh:1: gh pr view 1
 scripts/tests/check-branch-name.test.sh:1: gh pr view 1
 scripts/tests/other.test.sh:1: gh pr view 1
-scripts/tests/sync-copilot-review.test.sh:1: gh pr view 1
 scripts/watch-pr.sh:1: gh pr view 1
 scripts/work-issue.sh:1: gh pr view 1
 .claude/skills/README.md:1: `gh pr view 1`

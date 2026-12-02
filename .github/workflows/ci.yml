@@ -358,7 +358,7 @@ jobs:
   # and step runner) with fake steps, for the steps in .github/hooks/pre-push.d/
   # with stubbed tools (the suite needs jq, which ubuntu-latest has), for
   # every .github/ci script with a .github/ci/tests suite, and for scripts/check-branch-name.sh, check-pr-title.sh,
-  # sync-copilot-review.sh, work-issue.sh, lint-edited-file.sh and check-git-hooks.sh. Also not a required status check.
+  # work-issue.sh, lint-edited-file.sh and check-git-hooks.sh. Also not a required status check.
   # cleanup.sh's and watch-pr.sh's suites, the slowest, run in their own jobs below, in parallel with this one: in a row
   # they took this job to about 4 minutes of its 5, and a slow runner cancelled it with no test failing (#45). Each of the
   # three now has about twice its slowest run as headroom, and tests/Workflows.Tests/CiHookTestsLayoutTests.cs pins the layout.
@@ -407,9 +407,6 @@ jobs:
 
       - name: Run PR-title script tests
         run: bash scripts/tests/check-pr-title.test.sh
-
-      - name: Run Copilot review sync script tests
-        run: bash scripts/tests/sync-copilot-review.test.sh
 
       - name: Run work-issue script tests
         run: bash scripts/tests/work-issue.test.sh
