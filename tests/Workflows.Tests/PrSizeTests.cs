@@ -365,6 +365,31 @@ public sealed partial class PrSizeTests
 		AssertToolFailure(run, "Claude Review's diff step failed");
 	}
 
+	// The failed step's log is shown, but no line of it may read as a workflow command (#165's NotALogCommand and ForLog rule): the
+	// runner trims a line's leading blanks before it reads ::, so such a line gets ./ in front, and ##[ is escaped anywhere.
+	[Fact]
+	public void SizeCheck_AFailedDiffStepsLog_HasNoWorkflowCommandOfItsOwn()
+	{
+		using var repo = SizeRepo(new()
+		{
+			[ClaudeReview] = ReviewWithDiffStep(@"printf '  ::error::x\n##[group]x\n::warning::y\nnote ##[endgroup] z ##[group]w\n'", "exit 3"),
+			[Script] = File.ReadAllText(Repo.Path(Script)),
+		});
+		var head = repo.Commit(Pieces(1));
+
+		var run = Check(repo, head);
+
+		AssertToolFailure(run, "Claude Review's diff step failed");
+		var lines = run.Log.Split('\n');
+		Assert.Contains("./  ::error::x", lines);
+		Assert.Contains(@"#\x23[group]x", lines);
+		Assert.Contains("./::warning::y", lines);
+		Assert.Contains(@"note #\x23[endgroup] z #\x23[group]w", lines);
+		Assert.Equal(["::error::Claude Review's diff step failed, so the PR's pieces can't be counted."],
+			lines.Where(line => line.TrimStart().StartsWith("::", StringComparison.Ordinal)));
+		Assert.DoesNotContain("##[", run.Log, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void SizeCheck_ADiffStepThatWritesNoIndex_FailsAsAToolFailure()
 	{

@@ -78,10 +78,12 @@ diff_step "$work/claude-review.yml" > "$work/diff-step.sh" \
 
 mkdir "$work/runner"
 : > "$work/output"
-# Its log holds only counts and its own ::warning:: lines about the review, which would read as this check's, so it's shown on failure only.
+# Its log holds only counts and its own ::warning:: lines about the review, which would read as this check's, so it's shown on failure only,
+# and then as no workflow command (#165's NotALogCommand and ForLog): the runner trims a line's leading blanks before it reads ::, so
+# such a line gets ./ in front, and the legacy ##[ form is escaped anywhere in a line.
 if ! env -u GITHUB_STEP_SUMMARY RUNNER_TEMP="$work/runner" GITHUB_OUTPUT="$work/output" BASE_SHA="$BASE_SHA" HEAD_SHA="$HEAD_SHA" \
   bash --noprofile --norc -e -o pipefail "$work/diff-step.sh" > "$work/step.log" 2>&1; then
-  sed 's/^::/: :/' "$work/step.log"
+  sed -e 's/##\[/#\\x23[/g' -e 's|^[[:space:]]*::|./&|' "$work/step.log"
   tool_failure "Claude Review's diff step failed, so the PR's pieces can't be counted."
 fi
 index="$work/runner/claude-review/diff/INDEX"
