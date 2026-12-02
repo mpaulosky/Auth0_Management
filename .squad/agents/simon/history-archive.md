@@ -6,7 +6,6 @@
 - 2026-11-28 (pre-push runner + check-coverage red, cf9d594/ba0e08e on chore/standardize-baseline): write red shell tests so that "fail" cases assert an exact exit 1, not just a non-zero one. Otherwise a missing script (exit 127) makes every refusal case pass by accident. For runner tests, use one generic fake step that takes its name from its file name, logs one line per run (pwd, PREPUSH_OUT, env leaks), exits as STEP_EXIT says, and always ends with `exit` and `cd /`. That one step then catches sourcing, a wrong cwd and leaked exports all at once. Check new test suites against a throwaway reference implementation in /tmp, then restore or remove it before committing.
 - 2026-11-28 (pre-push steps, chore/standardize-baseline): To test shell steps that call outside tools, run each step with `env -i` and a PATH made of only stub tools plus a sandbox of symlinked system utilities. Then "tool missing" means really missing, and a download tool (npx, uvx, docker, curl) can be a stub that logs FORBIDDEN. Compare switches as sorted groups (a switch with its value is one group), so order doesn't matter but values do. Check hygiene on every run: never exit 127, no FORBIDDEN or install calls, tools ran from the repo root, `git status` unchanged. Prove the suite with throwaway implementations plus one-line mutants. Agent history is runtime state: append it through squad_state_append and never commit .squad/agents/*/history.md in a worktree.
 
-
 ## 2026-11-28: Ported the Factory's script tests (chore/port-script-tests)
 
 - Unit: tests/Scripts.Tests.Unit links .github/scripts/*.cs (not the 8 entry files) with BASELINE_TESTS. Integration: tests/Scripts.Tests.Integration runs the 384 parity cases as processes (build once, `dotnet run --no-build`, fake gh on PATH).
@@ -34,7 +33,6 @@
 - 2026-11-29: Re-reviewed #15 at 0209260 (Mal's one-word fix, phase 6a → phase 6, rebased onto 08faff3) and approved it. After a rebase, `git range-diff old^..old new^..new` showing `=` proves the content survived, so only the new commit needs reading. A cross-reference ("see D12 and phase 6a") is fine as long as the section it points to states the facts correctly. Only a direct claim has to name the right phase.
 
 - 2026-11-29: Post-merge review of #24 (Aspire 17, 9588144): REJECT. 17 of 18 mutants were caught. The survivor was `root="$candidate"` in expose-dnx.sh, which drops the `pwd -P` resolution. The suite tested a link outside the checkout that points in, but not a link inside that points out. Lesson: when a script checks a resolved path but writes another value, test that the value written is the one checked, in both link directions. AddDotnetProject has a ProjectResourceOptions overload (ExcludeLaunchProfile, LaunchProfileName), which gives cheap launch-profile mutants. AppHost.Tests.Integration runs in about 15s with DOTNET_LAUNCH_PROFILE=http. Note: ci.yml runs only check-coverage.test.sh from .github/ci/tests. The rest run only through pre-push 10-repo-tests.
-
 
 ## 2026-11-29 — Red tests: pr-automerge Dependabot hold (chore/automerge-hold-dependabot, d8e5846)
 - `evaluate()`'s fake sorts GITHUB_TOKEN createComment calls by marker: exhaustion goes to exhaustionPosts and everything else goes to `asked`, the Copilot-ask record. A new token-posted comment type needs its own branch and its own result array, or it pollutes `asked`. I added `holdPosts` for DEPENDABOT_HOLD_MARKER.
@@ -64,7 +62,6 @@
 - Tooling: `gh api graphql --paginate` needs the variable named `$endCursor`, or it loops on page 1 forever. The state backend
   refuses the key `scratch/...`; `.scratch/...` works. `rm` here is aliased to a trash command that fails under /tmp.
 
-
 ## 2026-11-30: #74, pin_email drops evil.com (PR #97, draft)
 
 - The branch standard (.github/hooks pre-push) takes feature|fix|hotfix/<issue>-<slug> or chore/<slug>, and chore/ with a number is refused. squad/ is retired. #74 went out on fix/74-reserved-example-domain.
@@ -93,12 +90,10 @@
 - Guard a single test's mktemp so a failure records a FAIL (M14 is TMPDIR=/nonexistent). The gaps in the other mktemp -d calls are tracked as #102.
 - When the pre-push hook refuses a branch that is behind origin/main, merge origin/main in. Don't rebase. Then count everything again at the merge commit: the merge can add tests (#55 added check-pr-description and more ReleasePost tests).
 
-
 ## 2026-11-30: #102, config-pins scratch mktemp records a FAIL (PR #104, draft)
 
 - To test a suite's own failure path, have it run itself once under the failing condition (TMPDIR=/nonexistent), with an env guard (CONFIG_PINS_SCRATCH_RUN) so the inner run doesn't start another. Assert a non-zero exit and one named FAIL line per site, so reverting any one site fails the test. The inner run costs under a second, because the groups stop early.
 - Eleven other suites assign `X="$(mktemp -d)"` at the top level with no guard. That's a different shape from the `|| return` one; I reported it for a follow-up.
-
 
 ## 2026-11-30: #104 round 1 and #105 (PR #106, draft, expose-dnx first)
 
@@ -106,7 +101,6 @@
 - shellcheck SC2030/SC2031 fire when globals are assigned directly inside a $( ) subshell. A small helper function (zero_counts) does the same thing without the warnings.
 - bash 5.2 (ubuntu-24.04, the runner's version): `cd ""` succeeds, but `cd -P -- ""` fails. Local docker images ubuntu:24.04 (5.2), bash:5.1 and bash:3.2 are available for version-specific repros. Run them on a copy of the files, never by mounting the work tree.
 - A separate suite (.github/ci/tests/scratch-dirs.test.sh) runs other suites from a sentinel folder with an impossible TMPDIR. No suite has to recurse into itself, and the hook picks it up through the glob.
-
 
 ## 2026-11-30: #106 rounds 1-2, ten-suite branch for #105
 
@@ -119,7 +113,6 @@
 - When reusing someone's sed line-number mutant runner on my own file, shift the numbers and print the target lines first to verify.
 - Unguarded `X="$(mktemp -d)"` suites with mktemp failing run every case with X empty: 21-409 misleading FAILs, no cause given.
 
-
 ## 2026-11-30: #3 (PR #115), tests/Workflows.Tests
 
 - Branch names: only feature|fix|hotfix/<n>-<slug> or chore/<slug> pass scripts/check-branch-name.sh; test/<n>-... is refused.
@@ -130,5 +123,3 @@
   --collect-only -q; diff the map's first column against it.
 - Mutation runs on workflow files: commit green first, then mutate and restore with git checkout, so uncommitted edits aren't lost.
 - claude-review.yml's diff step runs `git --attr-source=... diff`, not a literal "git diff".
-
-

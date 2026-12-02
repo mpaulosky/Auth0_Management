@@ -132,7 +132,6 @@
   - Shorten can turn an allowed address into a pin_email match ("x@users.norep…") when a paragraph opens with a token of 199 or more characters.
   - To probe the fail-closed paths, write a broken pin file into the run root: an unparsable pattern, two definitions, a double-quoted assignment, bad UTF-8, an empty file, a directory.
 
-
 - 2026-11-30: #52 PR B plan (Kaylee) APPROVE (0c50b621). Learnings:
   - The claude CLI 2.1.332 has `--safe-mode`, which turns off CLAUDE.md, hooks, plugins, MCP and skills and keeps OAuth. That's a stronger alternative to `--bare` when the auth is an OAuth token. `--restricted` and `--include-hook-events` exist too.
   - Managed settings apply whatever `--setting-sources` says. On a hosted runner that's acceptable, and the structure test should pin runs-on to hosted.

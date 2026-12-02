@@ -134,5 +134,3 @@
 - Finding: `.markdownlint-cli2.jsonc` ignores `docs/blogs/**`, so a post can't fail markdownlint today. The step guards the README.md and docs/README.md tables. Linting posts would need that ignore removed, a policy call left to the user.
 - Mistake, fixed: `git worktree add ... <path to refs/remotes/origin/main>` fails when refs are packed. The `cd` that followed then failed, and `git branch --unset-upstream` ran in the main checkout and unset main's upstream. I restored it with `git branch --set-upstream-to=origin/main main`. Always pass `origin/main` as the ref, and chain the `cd` and the commands after it with `&&`.
 - Learning: when a sibling PR merges, its worktree and that worktree's .venv-tests go away. Use the current worktree's own .venv-tests, which the hook builds.
-
-

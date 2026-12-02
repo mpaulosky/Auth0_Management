@@ -165,4 +165,3 @@ Advisory: a tool-use event on a line jq can't parse now skips the PR instead of 
 **What:** PR #203 round 5 re-review at 3ef43f7: APPROVE
 **References:** PR #203, #7
 **Why:** Wash APPROVES PR #203 (#7 part B) at 3ef43f7. The path test now holds U+2028 and U+2029, and the recording matches Python repr output (m n o). Mutants dropping LineSeparator, ParagraphSeparator, SpaceSeparator and OtherNotAssigned each fail 1 test; unmutated run is 64/64. Diff since dc98518 is only the test and its recording. Body Review rounds table is in team format; both main's and #202's check-pr-description.sh pass on it. CI on 3ef43f7 complete after waiting: 35 pass, 6 skipping, 0 fail, 0 pending, PR size included.
-
