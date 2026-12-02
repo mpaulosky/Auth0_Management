@@ -14,7 +14,7 @@ public partial class RequiredChecksDocsTests
 	static readonly string[] RequiredChecks =
 	[
 		"Branch name", "Build Solution", "Cleanup script tests", "Hook tests", "PR title", "PR watcher script tests", "Test Suite",
-		"actionlint", "markdownlint", "shellcheck", "yamllint", "zizmor", "Auto-merge tests", "PR size",
+		"actionlint", "markdownlint", "shellcheck", "yamllint", "zizmor", "Auto-merge tests", "PR size", "PR description",
 	];
 
 	[GeneratedRegex(@"^- \*\*Required checks:\*\* (?<names>[^.]*)\.", RegexOptions.Multiline)]
