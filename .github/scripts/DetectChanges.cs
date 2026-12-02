@@ -6,8 +6,12 @@ static class DetectChanges
 	// The usage line, in argparse's form, the options in its order.
 	const string Usage = "[-h] --base BASE [--head HEAD] --output OUTPUT [--author AUTHOR] [--head-ref HEAD_REF]";
 
-	// Whether a changed path is documentation the build and tests don't read.
-	public static bool IsDoc(string path) => path.StartsWith("docs/", StringComparison.Ordinal) || path.EndsWith(".md", StringComparison.Ordinal);
+	// Whether a changed path is one the build and tests don't read: documentation (under docs/ or a .md name), or Squad's team state under
+	// .squad/ (#219), which no project builds or tests. Hook tests' config pins check .squad/ files, and that job runs on every PR.
+	public static bool IsDoc(string path) =>
+			path.StartsWith("docs/", StringComparison.Ordinal)
+			|| path.EndsWith(".md", StringComparison.Ordinal)
+			|| path.StartsWith(".squad/", StringComparison.Ordinal);
 
 	// Every path that differs between base and head, a rename under both its paths, in git's order. Read as bytes and decoded as Python's
 	// surrogateescape decodes them, so a "\r" in a name stays one and a name that isn't UTF-8 is printed back as its own bytes.
