@@ -4,7 +4,8 @@
 # it (ETXTBSY, "Text file busy").
 #
 # FAKE_PULL_FILE names the file whose bytes it prints, as they are (gh prints raw UTF-8). FAKE_FAIL, when set, fails as a 502
-# does; FAKE_SLEEP, when set, waits that many seconds first. Each call's arguments go to FAKE_CALLS as a JSON list, one per line.
+# does; FAKE_SLEEP, when set, waits that many seconds first; FAKE_ORPHAN, when set, leaves a process behind that holds this fake's
+# stdout and stderr open for that many seconds after it exits (#201). Each call's arguments go to FAKE_CALLS as a JSON list, one per line.
 set -uo pipefail
 
 jq -cn '$ARGS.positional' --args -- "$@" >> "$FAKE_CALLS"
@@ -15,5 +16,8 @@ fi
 if [[ -n ${FAKE_SLEEP:-} ]]; then
   # Not holding this fake's output open, so a timeout that kills the fake leaves no reader waiting on the sleep.
   sleep "$FAKE_SLEEP" > /dev/null 2>&1
+fi
+if [[ -n ${FAKE_ORPHAN:-} ]]; then
+  sleep "$FAKE_ORPHAN" &
 fi
 cat -- "$FAKE_PULL_FILE"

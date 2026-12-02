@@ -81,7 +81,20 @@ internal static partial class Steps
 	/// </summary>
 	public static ProcessResult RunStep(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin = null,
 		string? workingDirectory = null, TimeSpan? deadline = null) =>
-		Execute(step, env, stdin, workingDirectory, deadline, check: null);
+		Execute(step, env, stdin, workingDirectory, deadline, check: null, exceptStderr: false);
+
+	/// <summary>
+	/// Runs a step #7 ports as <see cref="RunStep"/> does, for a run whose Python fails with a traceback: the Python's run is held to the
+	/// whole recording (its traceback as its first and last lines), and the C#'s to its exit code, stdout and files, not its stderr. That's
+	/// team decision Q31 a; the recorded stderr must be a traceback and nothing else (StepRecordings.ExemptStderr), or the run fails.
+	/// </summary>
+	public static ProcessResult RunStepWithATraceback(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin = null,
+		string? workingDirectory = null, TimeSpan? deadline = null)
+	{
+		if (StepRecordings.StepName(step) is null)
+			throw new ArgumentException($"{step?.Workflow}'s \"{step?.Id ?? step?.Name}\" isn't a step #7 ports, so it has no C# to run", nameof(step));
+		return Execute(step, env, stdin, workingDirectory, deadline, check: null, exceptStderr: true);
+	}
 
 	/// <summary>
 	/// Runs a step #7 ports, its Python and then the C#, as <see cref="RunStep"/> does, but holds neither to the recording: check sees
@@ -92,11 +105,11 @@ internal static partial class Steps
 		string? stdin = null, string? workingDirectory = null, TimeSpan? deadline = null)
 	{
 		ArgumentNullException.ThrowIfNull(check);
-		Execute(step, env, stdin, workingDirectory, deadline, check);
+		Execute(step, env, stdin, workingDirectory, deadline, check, exceptStderr: false);
 	}
 
-	static ProcessResult Execute(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin, string? workingDirectory,
-		TimeSpan? deadline, Action<string, ProcessResult>? check)
+	static ProcessResult Execute(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin,
+		string? workingDirectory, TimeSpan? deadline, Action<string, ProcessResult>? check, bool exceptStderr)
 	{
 		ArgumentNullException.ThrowIfNull(step);
 		ArgumentNullException.ThrowIfNull(env);
@@ -148,7 +161,7 @@ internal static partial class Steps
 			before = StepRecordings.Take(recorded, stdin, folder);
 			var result = Run();
 			if (recording is not null)
-				recording.CSharp(before, result);
+				recording.CSharp(before, result, exceptStderr);
 			else
 				check!("C#", result);
 			return result;

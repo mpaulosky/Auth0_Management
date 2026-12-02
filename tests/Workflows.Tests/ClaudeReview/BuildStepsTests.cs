@@ -192,17 +192,61 @@ public class BuildStepsTests
 		Assert.Equal(PostJobSetupDotnet(), ReviewStepsTests.Get(setup, "uses"));
 	}
 
+	// The merge-from-main job runs the check from the base's build too (#7 part B), so it builds it with the review job's three steps.
+	static readonly string[] BuildSteps = ["Take the base's SDK pin", "Setup .NET", "Build the base's review steps"];
+
+	[Fact]
+	public void MergeFromMain_BuildsTheBasesScriptWithTheReviewJobsSteps_EachCarryingOnPastAnError()
+	{
+		var mergeFromMain = ReviewStepsTests.JobSteps("merge-from-main");
+		foreach (var name in BuildSteps)
+		{
+			var mine = mergeFromMain.Single(step => ReviewStepsTests.Get(step, "name") == name);
+			var review = Job[IndexOf(name)];
+			// The same step, but for the review job's secret condition, which this job has no step for, and this job's way with errors.
+			foreach (var key in (string[])["id", "run", "uses"])
+				Assert.Equal(ReviewStepsTests.Get(review, key), ReviewStepsTests.Get(mine, key));
+			foreach (var key in (string[])["env", "with"])
+				Assert.Equal(ReviewStepsTests.Map(review, key) is { } map ? ReviewStepsTests.AsJson(map)?.ToJsonString() : null,
+					ReviewStepsTests.Map(mine, key) is { } own ? ReviewStepsTests.AsJson(own)?.ToJsonString() : null);
+			Assert.Equal(name == "Setup .NET" ? "steps.sdk.outputs.needed == 'true'" : null, ReviewStepsTests.Get(mine, "if"));
+			Assert.Equal("true", ReviewStepsTests.Get(mine, "continue-on-error"));
+			Assert.NotNull(ReviewStepsTests.Get(mine, "timeout-minutes"));
+		}
+	}
+
+	[Fact]
+	public void MergeFromMain_BuildsAfterTheCheckout_AndBeforeTheCheckReadsThePr()
+	{
+		var names = ReviewStepsTests.JobSteps("merge-from-main").Select(step => ReviewStepsTests.Get(step, "id") ?? ReviewStepsTests.Get(step, "name")).ToList();
+
+		Assert.Equal(["Checkout the PR head", "sdk", .. BuildSteps[1..], "check"], names);
+	}
+
+	[Fact]
+	public void MergeFromMain_EveryStepsLimit_FitsInTheJobs()
+	{
+		var job = ReviewStepsTests.Job("merge-from-main");
+		var steps = ReviewStepsTests.JobSteps("merge-from-main");
+
+		Assert.All(steps, step => Assert.Equal("true", ReviewStepsTests.Get(step, "continue-on-error")));
+		var total = steps.Sum(step => int.Parse(ReviewStepsTests.Get(step, "timeout-minutes")!, System.Globalization.CultureInfo.InvariantCulture));
+		Assert.True(total < int.Parse(ReviewStepsTests.Get(job, "timeout-minutes")!, System.Globalization.CultureInfo.InvariantCulture), $"{total}");
+	}
+
 	static string? PostJobSetupDotnet() =>
 		ReviewStepsTests.JobSteps("post").Select(step => ReviewStepsTests.Get(step, "uses")).Single(uses => uses?.StartsWith("actions/setup-dotnet@", StringComparison.Ordinal) == true);
 
 	// Each ported step runs the base's build when it has the step, and its Python otherwise: a base with no build (this part's PR), or
 	// one built before the step was ported (a later part's PR), until #7's last part removes the Python.
 	[Theory]
-	[InlineData("notes", "notes")]
-	[InlineData("Warn when Claude didn't review", "warn")]
-	public void StepsThatRunIt_RunTheBuildWhenItHasTheStep_AndThePythonOtherwise(string name, string command)
+	[InlineData("merge-from-main", "check", "check")]
+	[InlineData("review", "resolved", "resolved")]
+	[InlineData("review", "notes", "notes")]
+	[InlineData("review", "Warn when Claude didn't review", "warn")]
+	public void StepsThatRunIt_RunTheBuildWhenItHasTheStep_AndThePythonOtherwise(string job, string name, string command)
 	{
-		var run = WorkflowFiles.Step("claude-review.yml", "review", name).Run;
+		var run = WorkflowFiles.Step("claude-review.yml", job, name).Run;
 
 		Assert.Contains($$"""
 			steps="${RUNNER_TEMP}/claude-review-steps/out/claude_review_steps.dll"
@@ -216,9 +260,12 @@ public class BuildStepsTests
 	}
 
 	[Theory]
+	[InlineData("check", 0)]
+	[InlineData("resolved", 0)]
 	[InlineData("notes", 0)]
 	[InlineData("warn", 0)]
-	[InlineData("resolved", 1)]
+	[InlineData("diff", 1)]
+	[InlineData("answer", 1)]
 	[InlineData("Notes", 1)]
 	public void Has_SaysWhetherTheBuildHasAStep(string step, int code)
 	{

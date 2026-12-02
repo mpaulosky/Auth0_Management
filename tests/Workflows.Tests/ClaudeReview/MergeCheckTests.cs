@@ -67,6 +67,8 @@ public partial class MergeCheckTests
 		{
 			Path = folder.Folder("repo");
 			env = GitEnvironment.Isolated(folder.Folder("home"));
+			// One date for every commit, so each commit's hash, which the step prints, is the same on every run (its recording, #7).
+			env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = "2026-01-01T00:00:00Z";
 			Git("init", "-q", "-b", "main");
 			Base = Commit(new()
 			{
@@ -114,6 +116,30 @@ public partial class MergeCheckTests
 			return Git("rev-parse", "HEAD");
 		}
 
+		/// <summary>
+		/// Commits on main a file whose name holds a byte that isn't UTF-8 (0xFF), which .NET can't write by name, then checks feature
+		/// out again: git's ls-tree of main, and of any merge of it, then isn't UTF-8.
+		/// </summary>
+		public string OnMainWithARawPath()
+		{
+			Git("checkout", "-q", "main");
+			var made = Processes.Run("sh", ["-c", "printf 'raw\\n' > \"$(printf 'raw\\377')\" && git add -A && git commit -q -m raw"], env,
+				workingDirectory: Path);
+			Assert.True(made.ExitCode == 0, made.Stderr);
+			Git("checkout", "-q", "feature");
+			return Git("rev-parse", "main");
+		}
+
+		/// <summary>
+		/// Removes from the checkout every file whose name isn't UTF-8 (commits keep them), so the step's recording, which looks at
+		/// the checkout's files, reads none.
+		/// </summary>
+		public void RemoveRawPaths()
+		{
+			var removed = Processes.Run("sh", ["-c", "rm -f -- \"$(printf 'raw\\377')\""], env, workingDirectory: Path);
+			Assert.True(removed.ExitCode == 0, removed.Stderr);
+		}
+
 		/// <summary>Commits files on main, then checks feature out again.</summary>
 		public string OnMain(Dictionary<string, string?> files, string message)
 		{
@@ -139,11 +165,12 @@ public partial class MergeCheckTests
 
 		/// <summary>
 		/// Runs the step for a pull_request synchronize event at head. reviewed: commits Claude Review reviewed; reviews: any other reviews; current: the PR's head by now (head when not given);
-		/// runs: how the check job went in each Claude Review run for current; action: the event's action.
+		/// runs: how the check job went in each Claude Review run for current; action: the event's action. traceback: the run fails
+		/// with a Python traceback, so the C#'s stderr isn't held to the recording (Q31 a, Steps.RunStepWithATraceback).
 		/// </summary>
 		public Checked Check(string head, IEnumerable<string>? reviewed = null, string? current = null, IEnumerable<string>? runs = null,
 			IEnumerable<JsonObject>? reviews = null, string action = "synchronize",
-			IEnumerable<string>? failing = null)
+			IEnumerable<string>? failing = null, bool traceback = false)
 		{
 			Git("update-ref", "refs/remotes/origin/main", "main");
 			var all = new JsonArray([
@@ -203,7 +230,14 @@ public partial class MergeCheckTests
 				["FAKE_GH_LOG"] = log,
 			};
 
-			var result = Steps.RunStep(WorkflowFiles.Step("claude-review.yml", "check"), stepEnv, workingDirectory: Path);
+			var step = WorkflowFiles.Step("claude-review.yml", "check");
+			ProcessResult result;
+			if (traceback)
+			{
+				result = Steps.RunStepWithATraceback(step, stepEnv, workingDirectory: Path);
+			}
+			else
+				result = Steps.RunStep(step, stepEnv, workingDirectory: Path);
 
 			var outputs = StepOutputs.Read(output);
 			var listed = runner.File("reviewed.txt");
@@ -274,6 +308,18 @@ public partial class MergeCheckTests
 		var head = repo.Merge("main", edit: new() { ["app"] = "app 2\n" });
 
 		AssertSkip("false", repo.Check(head, [repo.Rev]));
+	}
+
+	// The Python read git's output in text mode, so a \r in a path read as \n: "x\r" and "x\n" are one path to it, the later one's
+	// entry (git lists "x\r" after "x\n"). A merge that adds "x\n" as "x\r" already is then clean to it, and the C# reads it the same.
+	[Fact]
+	public void Check_APathWithACarriageReturn_IsReadAsThePythonsTextModeReadIt()
+	{
+		using var repo = new History();
+		var reviewed = repo.Commit(new() { ["x\r"] = "same\n" }, "x");
+		var head = repo.Merge("main", edit: new() { ["x\n"] = "same\n" });
+
+		AssertSkip("true", repo.Check(head, [reviewed]));
 	}
 
 	[Fact]
@@ -357,9 +403,25 @@ public partial class MergeCheckTests
 	{
 		using var repo = new History();
 
-		var check = repo.Check(Unfetched, [repo.Rev]);
+		var check = repo.Check(Unfetched, [repo.Rev], traceback: true);
 
 		Assert.NotEqual(0, check.ExitCode);
+		Assert.Null(check.SkipOutput);
+	}
+
+	// The Python read git's output as strict UTF-8, so a path that isn't UTF-8 in the merge chain's ls-tree is a UnicodeDecodeError: a
+	// traceback, exit 1 and no skip output, so the review runs. Only a CalledProcessError is caught, and only for a stale head (below).
+	[Fact]
+	public void Check_APathThatIsntUtf8InTheMergeChain_FailsWithoutASkip()
+	{
+		using var repo = new History();
+		repo.OnMainWithARawPath();
+		var head = repo.Merge("main");
+		repo.RemoveRawPaths();
+
+		var check = repo.Check(head, [repo.Rev], traceback: true);
+
+		Assert.Equal(1, check.ExitCode);
 		Assert.Null(check.SkipOutput);
 	}
 
@@ -596,6 +658,22 @@ public partial class MergeCheckTests
 
 		AssertSkip("true", check);
 		Assert.Contains("that push's run reviews it instead", check.Stdout, StringComparison.Ordinal);
+	}
+
+	// For a stale head the Python caught only CalledProcessError (a newer head git can't read). A path that isn't UTF-8 under the
+	// newer head is a UnicodeDecodeError, which it didn't catch: a traceback, exit 1 and no skip output, not a skip.
+	[Fact]
+	public void Check_AStaleHeadUnderAPathThatIsntUtf8_FailsWithoutASkip()
+	{
+		using var repo = new History();
+		repo.OnMainWithARawPath();
+		var newer = repo.Merge("main");
+		repo.RemoveRawPaths();
+
+		var check = repo.Check(repo.Rev, [], current: newer, traceback: true);
+
+		Assert.Equal(1, check.ExitCode);
+		Assert.Null(check.SkipOutput);
 	}
 
 	[Fact]
