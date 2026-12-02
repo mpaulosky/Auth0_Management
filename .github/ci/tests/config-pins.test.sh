@@ -422,6 +422,32 @@ no_py_files() {
 }
 no_py_files
 result "no tracked *.py file: git ls-files '*.py' is empty" $?
+# no_stray_pnpm_files: true when git tracks no pnpm-lock.yaml or pnpm-workspace.yaml but the root ones. pnpm runs as a
+# workspace from the root (#214), so one below it is a stray that a pnpm install inside src/UI/ wrote. A git ls-files
+# that fails fails the pin too.
+no_stray_pnpm_files() {
+  local tracked strays
+  tracked="$(git -C "$ROOT" ls-files -- ':(glob)**/pnpm-lock.yaml' ':(glob)**/pnpm-workspace.yaml')" || {
+    echo "     git ls-files failed, so the pin can't tell which pnpm files are tracked"
+    return 2
+  }
+  strays="$(grep -vxE 'pnpm-(lock|workspace)\.yaml' <<< "$tracked")"
+  [[ -z "$strays" ]] || {
+    echo "     tracked: ${strays//$'\n'/ }"
+    return 1
+  }
+}
+no_stray_pnpm_files
+result "#214: git tracks no pnpm-lock.yaml or pnpm-workspace.yaml but the root ones" $?
+# #214: .gitignore ignores a stray below the root, but never the root ones. --no-index asks .gitignore, not the index.
+for path in src/UI/pnpm-lock.yaml src/UI/pnpm-workspace.yaml src/Other/pnpm-lock.yaml src/Other/pnpm-workspace.yaml; do
+  git -C "$ROOT" check-ignore -q --no-index -- "$path"
+  result "#214: .gitignore ignores $path" $?
+done
+for path in pnpm-lock.yaml pnpm-workspace.yaml; do
+  ! git -C "$ROOT" check-ignore -q --no-index -- "$path"
+  result "#214: .gitignore doesn't ignore the root $path" $?
+done
 # pytest and ruff went with the last Python test (#6): no pins, hook steps, CI job, Dependabot entry or ignore rules for them.
 gone .github/scripts/requirements-tests.txt .github/hooks/pre-push.d/76-ruff.sh .github/hooks/pre-push.d/78-pytest.sh \
   .github/hooks/tests/fakes/python3.sh .github/hooks/tests/fakes/venv-python.sh

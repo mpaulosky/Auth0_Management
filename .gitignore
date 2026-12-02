@@ -431,6 +431,14 @@ Thumbs.db
 # some sandboxes
 .pnpm-store/
 
+# pnpm runs as a workspace from the repository root, whose pnpm-lock.yaml and
+# pnpm-workspace.yaml are tracked. A pnpm install run in a subdirectory such as
+# src/UI/ writes stray copies there; keep them out of commits (#214).
+pnpm-lock.yaml
+pnpm-workspace.yaml
+!/pnpm-lock.yaml
+!/pnpm-workspace.yaml
+
 # Local dotCover reports
 docs/coverage/
 
