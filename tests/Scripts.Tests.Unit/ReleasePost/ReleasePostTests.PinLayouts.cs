@@ -28,8 +28,9 @@ public sealed partial class ReleasePostTests
 			.Replace("{/l}", "<!-- BLOG_END -->", StringComparison.Ordinal);
 
 	// The pin's own pattern, read from config-pins.test.sh's one *_SYNC_PATTERN line, so this file holds none of it, not even the
-	// variable's name, which the pin forbids too.
-	static readonly Regex SyncPinPattern = new(
+	// variable's name, which the pin forbids too. A method, not a static field: if the line can't be read, only the tests that use it
+	// fail, rather than the type initializer and with it every test in this partial class.
+	static Regex SyncPinPattern() => new(
 			Regex.Matches(File.ReadAllText(Path.Join(global::Repo.Root, ".github", "ci", "tests", "config-pins.test.sh")),
 					"^[A-Z]+_SYNC_PATTERN='([^']+)'$", RegexOptions.Multiline).Single().Groups[1].Value,
 			RegexOptions.CultureInvariant);
@@ -132,7 +133,8 @@ public sealed partial class ReleasePostTests
 	static bool Release(string root)
 	{
 		ReleasePost.UpdateTables(Repo, new FakeGitHub(), root, log: new StringWriter());
+		var pattern = SyncPinPattern();
 		return new[] { "README.md", "docs/README.md", "docs/index.html" }
-				.Any(name => File.Exists(Path.Join(root, name)) && SyncPinPattern.IsMatch(ReleasePost.ReadText(Path.Join(root, name))));
+				.Any(name => File.Exists(Path.Join(root, name)) && pattern.IsMatch(ReleasePost.ReadText(Path.Join(root, name))));
 	}
 }

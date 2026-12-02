@@ -127,18 +127,29 @@ released() {
 }
 # unmatched_but_releases <perl-regex> <file>...: unmatched, for a pin that exempts docs/blogs. A release repeats its post's text in the
 # blocks above, so they're exempt too: README.md, docs/README.md and docs/index.html are read as released prints them, by the same git
-# grep -P, and the rest of each is still read. A git grep, mktemp or perl that fails fails the pin with exit 2, as unmatched does.
+# grep -P, and the rest of each is still read. A git grep or ls-files, mktemp, mkdir or perl that fails fails the pin with exit 2, as unmatched does.
 unmatched_but_releases() {
-  local regex="$1" scratch file hits status=0 code=0
+  local regex="$1" scratch file tracked hits status=0 code=0
   shift
   unmatched "$regex" "$@" "${RELEASE_FILES[@]}" || status=$?
   scratch="$(mktemp -d)" || {
     echo "config-pins: mktemp couldn't make the scratch folder for ${RELEASE_FILES[*]}, so its pin can't read them" >&2
     return 2
   }
-  mkdir -p "$scratch/docs"
+  mkdir -p "$scratch/docs" || {
+    echo "config-pins: mkdir couldn't make $scratch/docs, so the pin can't read ${RELEASE_FILES[*]}" >&2
+    rm -rf "$scratch"
+    return 2
+  }
   for file in "${RELEASE_FILES[@]}"; do
-    [[ -n "$(git -C "$ROOT" ls-files -- ":(literal)$file")" ]] || continue
+    # A git ls-files that fails can't say the file is untracked, so it fails the pin, as a git grep that fails does.
+    tracked="$(git -C "$ROOT" ls-files -- ":(literal)$file")" || {
+      echo "config-pins: git ls-files failed (exit $?) looking for $file, so its pin can't tell whether a release wrote it" >&2
+      GREP_FAILED=$((GREP_FAILED + 1))
+      rm -rf "$scratch"
+      return 2
+    }
+    [[ -n "$tracked" ]] || continue
     released "$file" > "$scratch/$file" || {
       rm -rf "$scratch"
       return 2
@@ -521,6 +532,20 @@ grep_failures() {
   code=$? ok=0
   [[ $code == 2 && "$err" == *"git grep --no-index"*"failed (exit 128)"*Sandcastle* ]] || ok=1
   result "unmatched_but_releases fails with exit 2 and names the grep when only its --no-index git grep exits 128" "$ok"
+  # It asks git ls-files whether each release file is tracked: when that fails, the pin fails and counts it in GREP_FAILED, rather
+  # than skip the file and pass.
+  shim="$scratch/shim-ls-files"
+  mkdir "$shim"
+  # shellcheck disable=SC2016 # the shim's own $3 and $@, written as they are
+  printf '#!%s\n[[ "${3:-}" == ls-files ]] && exit 128\nexec %q "$@"\n' "$(type -P bash)" "$(type -P git)" > "$shim/git"
+  chmod +x "$shim/git"
+  err="$({
+    ROOT="$scratch/repo" PATH="$shim:$PATH" unmatched_but_releases Sandcastle > /dev/null
+    echo "exit $?, GREP_FAILED $GREP_FAILED" >&2
+  } 2>&1)"
+  ok=0
+  [[ "$err" == *"config-pins: git ls-files failed (exit 128)"*README.md*"exit 2, GREP_FAILED $((GREP_FAILED + 1))" ]] || ok=1
+  result "unmatched_but_releases fails with exit 2 and counts it when git ls-files exits 128" "$ok"
   out="$(PATH="$scratch/shim-128:$PATH" bash "${BASH_SOURCE[0]}" --terms-only "$scratch/repo" 2> "$scratch/err")"
   code=$? ok=0
   # Every pin that ran a grep fails and says so on stderr, and the run exits 2, not 1, the exit for a term hit.
@@ -647,10 +672,12 @@ widened
 # released_case <scratch> <pass|fail> <path> <text>: one case, its text written with printf %b.
 released_case() {
   local repo="$1/$2-${3//\//-}-$((++RELEASED_CASES))" code
-  mkdir -p "$repo/$(dirname "$3")"
-  git -C "$repo" init -q
-  printf '%b' "$4" > "$repo/$3"
-  git -C "$repo" -c core.autocrlf=false add -A
+  # A case whose file isn't written and tracked would pass on nothing, so a setup step that fails fails the case.
+  if ! { mkdir -p "$repo/$(dirname "$3")" && git -C "$repo" init -q && printf '%b' "$4" > "$repo/$3" \
+    && git -C "$repo" -c core.autocrlf=false add -A; }; then
+    result "released_case could not set up its repo for $3: ${4//\\n/ }" 1
+    return 1
+  fi
   (ROOT="$repo" && pin_copilot_sync > /dev/null)
   code=$?
   # 1 is a hit and 2 a failed grep, so a case that expects a hit scores $code != 1 (#94).
