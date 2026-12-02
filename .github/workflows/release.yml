@@ -429,8 +429,9 @@ jobs:
   prompts:
     name: Build the summary prompts
     needs: [plan, release]
-    # As the docs job: also after a failed or skipped release job.
-    if: always() && needs.plan.result == 'success'
+    # As the docs job: also after a failed or skipped release job, not after a
+    # cancel.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read # to check out main and list the Releases
@@ -493,7 +494,9 @@ jobs:
   summarize:
     name: Summarize the PRs
     needs: prompts
-    if: always() && needs.prompts.result == 'success' && needs.prompts.outputs.prs != ''
+    # After a failed or skipped release job too, since it needs only prompts.
+    # Not after a cancel: a cancel means stop, not spend the token.
+    if: ${{ !cancelled() && needs.prompts.result == 'success' && needs.prompts.outputs.prs != '' }}
     runs-on: ubuntu-latest
     environment: release
     permissions: {}
@@ -690,8 +693,10 @@ jobs:
     # Also after a failed or skipped release job: the Releases that did go out
     # still get their posts, and a manual run re-delivers a missing one. And
     # after a failed or skipped summarize job: the posts go out without their
-    # AI summaries.
-    if: always() && needs.plan.result == 'success'
+    # AI summaries. Not after a cancel, which means stop: a Release that went
+    # out before it gets its post from the next run, or from a dispatch of
+    # this workflow or backfill-blog-posts.yml.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     # For RELEASE_PR_PAT, as the release job.
     environment: release

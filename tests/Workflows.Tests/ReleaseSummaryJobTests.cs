@@ -285,6 +285,10 @@ public partial class ReleaseSummaryJobTests
 	// A job's if: with no status function gets success() added, so it's skipped when any job it needs failed or was skipped. The jobs
 	// that write the posts, and release.yml's prompts job, have to run anyway: a failed summarize (or release) job costs the summaries,
 	// never the posts.
+	//
+	// A cancel means stop, so each of those jobs uses !cancelled(), never always(): always() also holds after a cancel, and would
+	// spend CLAUDE_CODE_OAUTH_TOKEN and hold the release-main group after a maintainer stopped the run. No job has to run after a
+	// cancel for correctness: the next release run, or a dispatch of either workflow, writes the post for any Release main has none for.
 
 	// The if: without its ${{ }} wrapper, if it has one.
 	static string Condition(string workflow, string job) =>
@@ -297,8 +301,21 @@ public partial class ReleaseSummaryJobTests
 	[Theory]
 	[InlineData("docs")]
 	[InlineData("prompts")]
-	public void ReleaseJobs_RunAfterAFailedOrSkippedNeed_WhenThePlanSucceeded(string job) =>
-		Assert.Equal("always() && needs.plan.result == 'success'", Condition("release.yml", job));
+	public void ReleaseJobs_RunAfterAFailedOrSkippedNeed_WhenThePlanSucceeded_UnlessTheRunIsCancelled(string job) =>
+		Assert.Equal("!cancelled() && needs.plan.result == 'success'", Condition("release.yml", job));
+
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void Summarize_RunsAfterAFailedOrSkippedRelease_UnlessTheRunIsCancelled(string workflow) =>
+		Assert.Equal("!cancelled() && needs.prompts.result == 'success' && needs.prompts.outputs.prs != ''", Condition(workflow, "summarize"));
+
+	// Every job in both workflows, so a job added later can't bring always() back: its if: holds after a cancel too.
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void NoJob_RunsAfterACancel(string workflow) =>
+		Assert.All(
+			Jobs(workflow),
+			job => Assert.DoesNotContain("always()", job.Value?["if"] is { } condition ? Text(condition) : "", StringComparison.Ordinal));
 
 	// ── No ANTHROPIC_API_KEY anywhere ──
 

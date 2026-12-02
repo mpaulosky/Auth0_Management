@@ -100,7 +100,8 @@ jobs:
   summarize:
     name: Summarize the PRs
     needs: prompts
-    if: always() && needs.prompts.result == 'success' && needs.prompts.outputs.prs != ''
+    # Not after a cancel: a cancel means stop, not spend the token.
+    if: ${{ !cancelled() && needs.prompts.result == 'success' && needs.prompts.outputs.prs != '' }}
     runs-on: ubuntu-latest
     environment: release
     permissions: {}
