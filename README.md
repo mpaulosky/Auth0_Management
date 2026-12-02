@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.84](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.84) | 2026-12-02 | chore: Keep stray pnpm lockfiles and workspace files out of commits (#214) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-231-chore-keep-stray-pnpm-lockfiles-and-workspace-files-out-of-commits-214.md) |
 | [v0.0.83](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.83) | 2026-12-02 | chore(ci): Skip the build and tests on a PR that changes only docs or .squad/ | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-228-chore-ci-skip-the-build-and-tests-on-a-pr-that-changes-only-docs-or-squad.md) |
 | [v0.0.82](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.82) | 2026-12-02 | fix(ci): Encode Q38 home paths in a release post's code spans | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-225-fix-ci-encode-q38-home-paths-in-a-release-post-s-code-spans.md) |
 | [v0.0.81](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.81) | 2026-12-02 | chore(ci): Record the diff step's parity suite from the unchanged Python (#7 part C1) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-210-chore-ci-record-the-diff-step-s-parity-suite-from-the-unchanged-python-7-part-c1.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.77](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.77) | 2026-12-02 | fix(ci): Keep other PRs' summaries when one Claude call ends without one | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-212-fix-ci-keep-other-prs-summaries-when-one-claude-call-ends-without-one.md) |
 | [v0.0.76](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.76) | 2026-12-02 | fix(ci): Remove a release post's lines that name a forbidden term (#204) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-206-fix-ci-remove-a-release-post-s-lines-that-name-a-forbidden-term-204.md) |
 | [v0.0.75](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.75) | 2026-12-02 | docs: Keep a Review rounds record in each PR body (#190) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-202-docs-keep-a-review-rounds-record-in-each-pr-body-190.md) |
-| [v0.0.74](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.74) | 2026-12-02 | chore(ci): Port claude-review.yml's resolved-threads and merge-from-main steps to the base-built C# script (#7 part B) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-203-chore-ci-port-claude-review-yml-s-resolved-threads-and-merge-from-main-steps-to-the-base-built-c-script-7-part-b.md) |
 
 <!-- RELEASES_END -->
 
