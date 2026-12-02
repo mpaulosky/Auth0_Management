@@ -116,6 +116,30 @@ public partial class MergeCheckTests
 			return Git("rev-parse", "HEAD");
 		}
 
+		/// <summary>
+		/// Commits on main a file whose name holds a byte that isn't UTF-8 (0xFF), which .NET can't write by name, then checks feature
+		/// out again: git's ls-tree of main, and of any merge of it, then isn't UTF-8.
+		/// </summary>
+		public string OnMainWithARawPath()
+		{
+			Git("checkout", "-q", "main");
+			var made = Processes.Run("sh", ["-c", "printf 'raw\\n' > \"$(printf 'raw\\377')\" && git add -A && git commit -q -m raw"], env,
+				workingDirectory: Path);
+			Assert.True(made.ExitCode == 0, made.Stderr);
+			Git("checkout", "-q", "feature");
+			return Git("rev-parse", "main");
+		}
+
+		/// <summary>
+		/// Removes from the checkout every file whose name isn't UTF-8 (commits keep them), so the step's recording, which looks at
+		/// the checkout's files, reads none.
+		/// </summary>
+		public void RemoveRawPaths()
+		{
+			var removed = Processes.Run("sh", ["-c", "rm -f -- \"$(printf 'raw\\377')\""], env, workingDirectory: Path);
+			Assert.True(removed.ExitCode == 0, removed.Stderr);
+		}
+
 		/// <summary>Commits files on main, then checks feature out again.</summary>
 		public string OnMain(Dictionary<string, string?> files, string message)
 		{
@@ -385,6 +409,22 @@ public partial class MergeCheckTests
 		Assert.Null(check.SkipOutput);
 	}
 
+	// The Python read git's output as strict UTF-8, so a path that isn't UTF-8 in the merge chain's ls-tree is a UnicodeDecodeError: a
+	// traceback, exit 1 and no skip output, so the review runs. Only a CalledProcessError is caught, and only for a stale head (below).
+	[Fact]
+	public void Check_APathThatIsntUtf8InTheMergeChain_FailsWithoutASkip()
+	{
+		using var repo = new History();
+		repo.OnMainWithARawPath();
+		var head = repo.Merge("main");
+		repo.RemoveRawPaths();
+
+		var check = repo.Check(head, [repo.Rev], traceback: true);
+
+		Assert.Equal(1, check.ExitCode);
+		Assert.Null(check.SkipOutput);
+	}
+
 	// ── Only a PR Auto-Merge on main with reviewCovering and the review loop honours the skip ──
 
 	[Fact]
@@ -618,6 +658,22 @@ public partial class MergeCheckTests
 
 		AssertSkip("true", check);
 		Assert.Contains("that push's run reviews it instead", check.Stdout, StringComparison.Ordinal);
+	}
+
+	// For a stale head the Python caught only CalledProcessError (a newer head git can't read). A path that isn't UTF-8 under the
+	// newer head is a UnicodeDecodeError, which it didn't catch: a traceback, exit 1 and no skip output, not a skip.
+	[Fact]
+	public void Check_AStaleHeadUnderAPathThatIsntUtf8_FailsWithoutASkip()
+	{
+		using var repo = new History();
+		repo.OnMainWithARawPath();
+		var newer = repo.Merge("main");
+		repo.RemoveRawPaths();
+
+		var check = repo.Check(repo.Rev, [], current: newer, traceback: true);
+
+		Assert.Equal(1, check.ExitCode);
+		Assert.Null(check.SkipOutput);
 	}
 
 	[Fact]
