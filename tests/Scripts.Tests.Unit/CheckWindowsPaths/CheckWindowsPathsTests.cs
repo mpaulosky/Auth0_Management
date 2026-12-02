@@ -1,4 +1,13 @@
-using System.Diagnostics;
+using System.Collections;
+using System.Diagnostics.CodeAnalysis;
+
+using Workflows.Tests.Support;
+
+// RequiredTools, linked from Workflows.Tests for Processes.Run, reads a file's Unix mode. Workflows.Tests is marked Linux and macOS
+// only, as Processes.Run is (python3's setsid, libc's kill); this assembly isn't, so the warning is suppressed on that one type.
+[assembly: SuppressMessage("Interoperability", "CA1416:Validate platform compatibility",
+	Scope = "type", Target = "~T:Workflows.Tests.Support.RequiredTools",
+	Justification = "Linked from Workflows.Tests, which runs on Linux and macOS only.")]
 
 namespace Baseline.Tests;
 
@@ -17,30 +26,16 @@ public sealed class CheckWindowsPathsTests : IDisposable
 
 	public void Dispose() => isolated.Dispose();
 
-	// Runs git in repo and returns its stdout; a failure fails the test with git's stderr.
-	static string Git(string repo, string[] args, string? stdin = null)
+	// Runs git in repo and returns its stdout; a failure fails the test with git's stderr. It runs through Workflows.Tests'
+	// Processes.Run, in this process's environment (IsolatedGit's), so one deadline (Processes.DefaultDeadline unless one is given)
+	// covers its stdin, both its outputs and its exit; past it, git and every process under it are killed and the test fails.
+	static string Git(string repo, string[] args, string? stdin = null, TimeSpan? deadline = null)
 	{
-		var start = new ProcessStartInfo("git")
-		{
-			WorkingDirectory = repo,
-			RedirectStandardInput = stdin is not null,
-			RedirectStandardOutput = true,
-			RedirectStandardError = true,
-			UseShellExecute = false,
-		};
-		foreach (var arg in new[] { "-c", "user.name=Test", "-c", "user.email=test@example.test" }.Concat(args))
-			start.ArgumentList.Add(arg);
-		using var run = Process.Start(start)!;
-		if (stdin is not null)
-		{
-			run.StandardInput.Write(stdin);
-			run.StandardInput.Close();
-		}
-		var err = run.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-		var output = run.StandardOutput.ReadToEnd();
-		run.WaitForExit();
-		Assert.True(run.ExitCode == 0, $"git {string.Join(" ", args)}: {err.Result}");
-		return output;
+		var env = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
+				.ToDictionary(variable => (string)variable.Key, variable => (string?)variable.Value ?? "", StringComparer.Ordinal);
+		var run = Processes.Run("git", ["-c", "user.name=Test", "-c", "user.email=test@example.test", .. args], env, stdin, repo, deadline);
+		Assert.True(run.ExitCode == 0, $"git {string.Join(" ", args)}: {run.Stderr}");
+		return run.Stdout;
 	}
 
 	// A repo holding a source file and a doc, with the paths given added to its index only. The paths never touch the disk: on a
@@ -75,6 +70,18 @@ public sealed class CheckWindowsPathsTests : IDisposable
 		using StringWriter stdout = new(), stderr = new();
 		var code = CheckWindowsPaths.Run(args, stdout, stderr);
 		return (code, stdout.ToString(), stderr.ToString());
+	}
+
+	// The fixture's git runs under a deadline: one that hangs fails the test when the deadline passes, rather than holding the run.
+	[Fact]
+	public async Task Git_PastItsDeadline_FailsTheTest()
+	{
+		using var repo = new Repo();
+
+		var hang = Task.Run(() => Git(repo.Path, ["-c", "alias.hang=!sleep 60", "hang"], deadline: TimeSpan.FromSeconds(1)));
+
+		var failure = await Assert.ThrowsAsync<Xunit.Sdk.FailException>(() => hang.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+		Assert.Contains("deadline", failure.Message, StringComparison.Ordinal);
 	}
 
 	[Fact]
