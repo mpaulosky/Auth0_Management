@@ -419,16 +419,24 @@ else
     expect "run by hand from a terminal on a feature branch, the hook runs the steps" allowed steps-ran
   fi
 fi
+# Quote a word for sh in single quotes, each embedded ' written as '\''.
+sh_quote() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
 # The BSD branch, run here by a stub script first on PATH: it fails --version, as the BSD one does, takes only the BSD form
 # (script -q <file> <command...>), logs it, and runs the command through util-linux's script -c, each word quoted. So the branch's
 # argument order, the paths it passes in the environment and its status file are all used, as they would be on macOS.
+# The stub and its log sit under a directory with an apostrophe in its name, so the paths written into the stub are quoted
+# as a TMPDIR like that would need (#195).
 if ! script --version > /dev/null 2>&1; then
   skip "the BSD script(1) branch, run through a stub" "the stub needs util-linux's script, and this one is the BSD one"
 else
-  BSD_BIN="$WORK/bsd-script"
+  BSD_DIR="$WORK/owner's"
+  BSD_BIN="$BSD_DIR/bsd-script"
+  BSD_LOG="$BSD_DIR/bsd-script.log"
   mkdir -p "$BSD_BIN"
   {
-    printf '#!/bin/sh\nreal=%s\nlog=%s\n' "'$(command -v script)'" "'$WORK/bsd-script.log'"
+    printf '#!/bin/sh\nreal=%s\nlog=%s\n' "$(sh_quote "$(command -v script)")" "$(sh_quote "$BSD_LOG")"
     cat << 'STUB'
 [ "$1" = --version ] && exit 1
 if [ "$1" != -q ] || [ $# -lt 3 ]; then
@@ -447,10 +455,10 @@ STUB
   } > "$BSD_BIN/script"
   chmod +x "$BSD_BIN/script"
   for branch in main feature/1-x; do
-    : > "$WORK/bsd-script.log"
+    : > "$BSD_LOG"
     PATH="$BSD_BIN:$PATH" run_hook_on_tty "$branch"
-    if [[ "$(cat "$WORK/bsd-script.log")" != "script -q /dev/null /bin/sh -c "* ]]; then
-      fail "the BSD script(1) branch runs the hook on $branch" "the stub wasn't run in the BSD form: '$(cat "$WORK/bsd-script.log")'"
+    if [[ "$(cat "$BSD_LOG")" != "script -q /dev/null /bin/sh -c "* ]]; then
+      fail "the BSD script(1) branch runs the hook on $branch" "the stub wasn't run in the BSD form: '$(cat "$BSD_LOG")'"
     elif [[ $STATUS -eq 124 ]]; then
       fail "the BSD script(1) branch runs the hook on $branch" "it was still waiting after 30 seconds"
     elif [[ "$branch" == main ]]; then
@@ -460,7 +468,7 @@ STUB
       expect "through the BSD script(1) branch, a terminal run on a feature branch runs the steps" allowed steps-ran
     fi
   done
-  rm -r "$BSD_BIN" "$WORK/bsd-script.log"
+  rm -r "$BSD_DIR"
 fi
 switch_to feature/1-x
 
