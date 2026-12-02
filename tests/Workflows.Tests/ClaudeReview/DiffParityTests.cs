@@ -797,6 +797,13 @@ public partial class DiffParityTests
 			["lib/cafe\u0301.py"] = "c = 1\n",
 			["tests/q.\u00f1\u00b2"] = "q = 1\n",
 			["lib/u.\u212at"] = "k = 1\n",
+			// Kinds of raw paths (core.quotePath=false), on the path as Python lowers it: the Kelvin sign makes hooks/, so the file is
+			// followed; \u0130 lowers to i and a combining dot, so .g\u0130thub/ isn't .github/ and .sw\u0130ft isn't code.
+			["hoo\u212as/run.dat"] = "r = 1\n",
+			[".g\u0130thub/x.dat"] = "g = 1\n",
+			["lib/x.sw\u0130ft"] = "s = 1\n",
+			// Names both stems below: credited to the changed file git lists first.
+			["lib/cred_user.py"] = "\ufffdcred1 \u00e9cred2\n",
 			// A stem of 3 characters but 5 UTF-16 units, too short to look for.
 			["lib/emoji_user.py"] = "import a\U0001F600\U0001F600\n",
 			// A user of a changed script's stem and a changed source file's: credited to the script, which comes first by kind.
@@ -809,13 +816,21 @@ public partial class DiffParityTests
 		foreach (var n in Enumerable.Range(0, 9))
 			unchanged[$"crowd/c{n}.py"] = "import crowded_name\n";
 		repo.Base = repo.Commit(unchanged);
+		// Not UTF-8, so its stem reads as \ufffdcred1: git lists it by its byte 0x80, before \u00e9, though U+FFFD comes after \u00e9.
+		repo.Bash("printf 'c = 1\\n' > \"src/$(printf '\\200cred1.py')\"");
 		var head = repo.Commit(new()
 		{
 			["src/app.py"] = "# uses ./scripts/a.sh ../lib/b.py /c/d.py helper.py util.py x/util.py *.py config/settings.json docs/guide.md src/app.py "
-				+ "nothere/x.py .github and x.py ./../src/helper.py twin.py lib/cafe\u0301.py tests/q.\u00f1\u00b2 lib/u.\u212at\n",
+				+ "nothere/x.py .github and x.py ./../src/helper.py twin.py lib/cafe\u0301.py tests/q.\u00f1\u00b2 lib/u.\u212at\n"
+				+ "# and hoo\u212as/run.dat .g\u0130thub/x.dat lib/x.sw\u0130ft\n",
+			["src/\u00e9cred2.py"] = "c = 2\n",
 			["src/a\U0001F600\U0001F600.py"] = "e = 1\n",
 			["src/widget.py"] = "w = 1\n",
 			["tools/zbuild.sh"] = "echo z\n",
+			// A script only with the Kelvin sign lowered to k, and a source file only with \u0130 lowered to i and a combining dot: each after
+			// src/app.py in git's order, so the first comes before it and the second after it.
+			["tools/Ma\u212aefile"] = "all:\n",
+			["tools/Makef\u0130le"] = "all:\n",
 			["src/module_one.py"] = "x = 1\n",
 			["src/abc.py"] = "a = 1\n",
 			["src/common_name.py"] = "common_name = 1\n",
@@ -845,6 +860,12 @@ public partial class DiffParityTests
 		Assert.Contains("lib/u.\u212at (named by src/app.py)", headers);
 		Assert.Contains("lib/order_user.py (names tools/zbuild.sh)", headers);
 		Assert.DoesNotContain(headers, header => header.StartsWith("lib/cafe", StringComparison.Ordinal) || header.StartsWith("lib/emoji_user", StringComparison.Ordinal));
+		var app = headers.IndexOf("src/app.py (changed in this PR)");
+		Assert.InRange(headers.IndexOf("tools/MaKefile (changed in this PR)"), 0, app - 1);
+		Assert.True(headers.IndexOf("tools/Makefİle (changed in this PR)") > app, string.Join("\n", headers));
+		Assert.Contains("hooKs/run.dat (named by src/app.py)", headers);
+		Assert.DoesNotContain(headers, header => header.StartsWith(".gİthub/", StringComparison.Ordinal) || header.StartsWith("lib/x.sw", StringComparison.Ordinal));
+		Assert.Contains("lib/cred_user.py (names src/�cred1.py)", headers);
 	}
 
 	[Fact]
