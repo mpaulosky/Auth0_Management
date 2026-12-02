@@ -1877,7 +1877,8 @@ jobs:
             // Anything else (no record, None yet., a malformed row, a table
             // row in the section after the record's block, more than one
             // section, a Final row pending or rejected) is null, so the PR
-            // waits: the gate fails closed.
+            // waits: the gate fails closed. Otherwise { sha, river }: river
+            // lists the SHAs River's Final rows approve (riverHolds).
             function finalApproval(pr) {
               let sections = 0;
               let inSection = false;
@@ -1950,7 +1951,7 @@ jobs:
                 return Boolean(at) && sha(at[0]) && /^[:;,.]?([ \t].*)?$/.test(rest.slice(at[0].length));
               };
               let approved = null;
-              let river = false;
+              const river = [];
               for (const line of block.slice(2)) {
                 const row = cells(line);
                 if (row?.length !== 5 || !round(row[0]) || row[1] === "" || row[2] === "" || !fix(row[3]) || !reReview(row[4])) {
@@ -1964,7 +1965,9 @@ jobs:
                   if (!approved) {
                     return null;
                   }
-                  river ||= RIVER_REVIEWER.test(row[1]);
+                  if (RIVER_REVIEWER.test(row[1])) {
+                    river.push(approved);
+                  }
                 }
               }
               return approved ? { sha: approved, river } : null;
@@ -1986,17 +1989,27 @@ jobs:
             // Whether the PR still needs River's final review (#223, decision
             // Q80 b): it changes a file under .github/workflows/ or
             // .github/ci/ (a renamed file's old path too), and no Final row of
-            // its record, all of which approve, is River's: a Reviewer cell
+            // its record, all of which approve, is River's and covers the
+            // head as approvalCovers reads the last row (reviewCovering, a
+            // short SHA matching as a prefix). River's row can sit anywhere
+            // among the Final rows, but River's approval of another commit
+            // doesn't count (decision cb7c6694). River's is a Reviewer cell
             // that starts with River, bold or not ("River (security)" too).
             // False with no record (approvalCovers holds that). A record with
-            // River's row reads no files; a list that can't be read throws, so
-            // the caller fails closed.
+            // River's row covering the head reads no files; a merge check or a
+            // list that can't be read throws, so the caller fails closed.
             const RIVER_REVIEWER = /^[*_\s]*River\b/i;
             const RIVER_PATHS = /^\.github\/(workflows|ci)\//;
             async function riverHolds(pullNumber, pr) {
               const approval = finalApproval(pr);
-              if (!approval || approval.river) {
+              if (!approval) {
                 return false;
+              }
+              for (const approved of approval.river) {
+                const riverCommits = { has: (sha) => typeof sha === "string" && sha.startsWith(approved) };
+                if (await reviewCovering(pr.headRefOid, riverCommits, pr.baseRefName)) {
+                  return false;
+                }
               }
               return (await changedFiles(pullNumber)).some((file) =>
                 [file.filename, file.previous_filename].some((path) => typeof path === "string" && RIVER_PATHS.test(path)));

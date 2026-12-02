@@ -7406,6 +7406,14 @@ test("#223 (Q80 b): River's row that covers the head lets a workflow change merg
     prFiles: workflow, commits: graph({ [full]: { parents: [REV], files: { app: "app2", lib: "lib0" } } })
   });
   assert.equal(first.merges.length, 1, first.logs.join("\n"));
+  // River's two rows, one of another commit: the one at the head counts, first or second.
+  for (const rows of [
+    [["River", "Approved at 1234567"], ["River", `Approved at ${HEAD}`], ["Mal", `Approved at ${HEAD}`]],
+    [["River", `Approved at ${HEAD}`], ["River", "Approved at 1234567"], ["Mal", `Approved at ${HEAD}`]]
+  ]) {
+    const twice = await evaluate(readyPr({ body: finalRows(...rows) }), [], { prFiles: workflow });
+    assert.equal(twice.merges.length, 1, `${rows.map(([, at]) => at).join(", ")}\n${twice.logs.join("\n")}`);
+  }
   // River approved a commit that only a clean merge from main follows, and Mal the merge itself.
   const approved = "fedcba9";
   const commits = graph({

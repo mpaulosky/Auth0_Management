@@ -240,7 +240,9 @@ in order, the next started from `main` once the one before it merges. Say in eac
   raw `<pre>`, `<script>`, `<style>` or `<textarea>` block or in an HTML comment is no record, and a row indented 4
   columns or more holds the merge. A PR that changes a file under `.github/workflows/` or `.github/ci/` (a renamed file's old path
   included) also needs River's final review (decision Q80 b): one of its approving `Final` rows has a Reviewer that
-  starts with River (`River (security)` counts). Without River's row, a change list that can't be read holds the PR too.
+  starts with River (`River (security)` counts) and approves the head, under the same rule as the last row. River's row
+  can sit anywhere among the `Final` rows, but River's approval of another commit doesn't count. Without such a row, a
+  change list that can't be read holds the PR too.
   The release-notes and blog-backfill docs PRs and Dependabot's PRs need no final approval. The PR
   body is editable by anyone with write access, so this is a process gate, not a security one.
 - **A ready PR is kept up to date.** When `main` moves on, PR Auto-Merge merges `main` into a PR that is otherwise ready
