@@ -3,11 +3,15 @@
 # by -f) and answers it as SHIM_MODE says: pass (run it), fail (exit 2) or hang. Every other git command runs as is, with
 # REAL_GIT. It's run from this checked-in file and never written by a test, so no test can hold it open for writing while
 # another runs it (ETXTBSY, "Text file busy"). The records go to SHIM_DIR: grep.N holds the Nth grep's arguments, one per
-# line, and stems.N a copy of its -f file.
+# line, and stems.N a copy of its -f file. SHIM_MODE fail-ls-tree fails git ls-tree instead (exit 2), and runs every grep.
 args=("$@")
 i=0
 while [ "${args[$i]:-}" = "-c" ]; do i=$((i + 2)); done
-if [ "${args[$i]:-}" != "grep" ]; then
+if [ "$SHIM_MODE" = "fail-ls-tree" ] && [ "${args[$i]:-}" = "ls-tree" ]; then
+  echo "fatal: boom" >&2
+  exit 2
+fi
+if [ "${args[$i]:-}" != "grep" ] || [ "$SHIM_MODE" = "fail-ls-tree" ]; then
   exec "$REAL_GIT" "$@"
 fi
 n=$(find "$SHIM_DIR" -name 'grep.*' | wc -l)

@@ -280,6 +280,8 @@ internal sealed class DiffRepo : IDisposable
 	{
 		Path = scratch.Folder("repo");
 		env = GitEnvironment.Isolated(scratch.Folder("home"));
+		// One date for every commit, so each commit's hash, which a GitShim log holds, is the same on every run (its recording, #7).
+		env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = "2026-01-01T00:00:00Z";
 		Git("init", "-q", "-b", "main");
 		Base = Commit(new() { ["README.md"] = "readme\n" });
 	}
@@ -302,6 +304,13 @@ internal sealed class DiffRepo : IDisposable
 	}
 
 	public string Head => Git("rev-parse", "HEAD").Trim();
+
+	/// <summary>Runs a bash script in the repo, with its git environment: for what an argument string can't hold, such as a path that isn't UTF-8.</summary>
+	public void Bash(string script)
+	{
+		var result = Processes.Run("bash", ["-e", "-c", script], env, workingDirectory: Path);
+		Assert.True(result.ExitCode == 0, $"bash: {result.Stderr}");
+	}
 
 	/// <summary>Writes files (a string as UTF-8, bytes as they are, null deletes one) and commits everything.</summary>
 	public string Commit(Dictionary<string, object?> files)
@@ -355,9 +364,16 @@ internal sealed class DiffRepo : IDisposable
 		return root;
 	}
 
-	/// <summary>Runs the step for base...head. extra adds to its environment (a PATH, say); step replaces the workflow's own.</summary>
-	public DiffSplit Split(string @base, string head, IReadOnlyDictionary<string, string>? extra = null, WorkflowStep? step = null)
+	/// <summary>
+	/// Runs the step for base...head. extra adds to its environment (a PATH, say); step replaces the workflow's own. Only a recorded run
+	/// (DiffParityTests) is held to the diff step's recordings; any other runs as a step with no id or name, which nothing records.
+	/// </summary>
+	public DiffSplit Split(string @base, string head, IReadOnlyDictionary<string, string>? extra = null, WorkflowStep? step = null,
+		bool recorded = false)
 	{
+		step ??= DiffStep.Step;
+		if (!recorded)
+			step = step with { Id = null, Name = null };
 		var runnerTemp = scratch.Folder($"run{++runs}");
 		var output = System.IO.Path.Combine(runnerTemp, "output");
 		File.WriteAllText(output, "");
@@ -373,7 +389,7 @@ internal sealed class DiffRepo : IDisposable
 		foreach (var (name, value) in extra ?? new Dictionary<string, string>())
 			stepEnv[name] = value;
 
-		var result = Steps.RunStep(step ?? DiffStep.Step, stepEnv, workingDirectory: Path);
+		var result = Steps.RunStep(step, stepEnv, workingDirectory: Path);
 
 		Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
 		var outputs = StepOutputs.Read(output);
