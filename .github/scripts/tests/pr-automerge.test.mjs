@@ -320,6 +320,11 @@ async function evaluate(pr, events = [], options = {}) {
     prEvent = false,
     // The PR event's action (payload.action), when prEvent is set.
     action,
+    // MERGE_STATE_RETRY_MS, as the workflow's env sets it. "0" unless a test needs a delay to tell apart.
+    mergeStateRetryMs = "0",
+    // An array that, when given, records each wait the script makes ({ ms, readsBefore }: its delay, and how many PR
+    // reads came before it) through a setTimeout stub that fires at once, so the test proves the wait without sleeping.
+    waits,
     removeLabelError,
     addLabelError,
     eventsError,
@@ -893,14 +898,23 @@ async function evaluate(pr, events = [], options = {}) {
     process.env.HAS_RELEASE_PR_PAT = pat ? "true" : "false";
     process.env.PAT_TOKEN = PAT_TOKEN;
   }
-  process.env.MERGE_STATE_RETRY_MS = "0";
+  process.env.MERGE_STATE_RETRY_MS = mergeStateRetryMs;
   process.env.EXHAUSTION_REREAD_MS = "0";
+  const realSetTimeout = globalThis.setTimeout;
+  if (waits) {
+    globalThis.setTimeout = (callback, ms, ...args) => {
+      waits.push({ ms, readsBefore: queries.length });
+      return realSetTimeout(callback, 0, ...args);
+    };
+  }
   try {
     await run(github, context, core, getOctokit);
   } catch (error) {
     // What the run did before it threw, for tests of a run that ends early.
     error.observed = { updates, reads, logs, order, requests };
     throw error;
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
   }
   return {
     merges, updates, posted, logs, eventRequests, queries, patTokens, calls, graphqlRequests, rulesRequests, removedLabels,
@@ -6584,19 +6598,28 @@ test("#182: PR Review Submitted's header names a person's review as the last blo
 
 test("#182: on auto_merge_enabled, a PR read as unarmed is read once more after a delay, and its auto-merge turned off", async () => {
   const unarmed = readyPr({ claudeReviews: claudeReviewsOf() });
-  const late = await onDisarmEvent("auto_merge_enabled", [unarmed, personArmed()]);
+  // A delay no other wait uses, recorded by a setTimeout stub that fires at once: the one wait is
+  // MERGE_STATE_RETRY_MS long and comes after the first read and before the second, without the suite sleeping.
+  const timed = (snapshots, action = "auto_merge_enabled") => {
+    const waits = [];
+    return onDisarmEvent(action, snapshots, { mergeStateRetryMs: "1234", waits }).then((result) => ({ ...result, waits }));
+  };
+  const late = await timed([unarmed, personArmed()]);
   assert.equal(late.queries.length, 2, late.logs.join("\n"));
+  assert.deepEqual(late.waits, [{ ms: 1234, readsBefore: 1 }], late.logs.join("\n"));
   assert.deepEqual(disarms(late), [DISABLE_AUTO_MERGE], late.logs.join("\n"));
   assert.equal(late.disarmPosts.length, 1, late.logs.join("\n"));
 
-  // Still unarmed on the second read: left alone, with no third.
-  const off = await onDisarmEvent("auto_merge_enabled", [unarmed, unarmed, personArmed()]);
+  // Still unarmed on the second read: left alone, with no third read and no second wait.
+  const off = await timed([unarmed, unarmed, personArmed()]);
   assert.equal(off.queries.length, 2, off.logs.join("\n"));
+  assert.deepEqual(off.waits, [{ ms: 1234, readsBefore: 1 }], off.logs.join("\n"));
   assert.deepEqual(disarms(off), [], off.logs.join("\n"));
 
-  // synchronize on an unarmed PR is the usual push: no re-read.
-  const pushed = await onDisarmEvent("synchronize", [unarmed, personArmed()]);
+  // synchronize on an unarmed PR is the usual push: no wait and no re-read.
+  const pushed = await timed([unarmed, personArmed()], "synchronize");
   assert.equal(pushed.queries.length, 1, pushed.logs.join("\n"));
+  assert.deepEqual(pushed.waits, [], pushed.logs.join("\n"));
   assert.deepEqual(disarms(pushed), [], pushed.logs.join("\n"));
 });
 
