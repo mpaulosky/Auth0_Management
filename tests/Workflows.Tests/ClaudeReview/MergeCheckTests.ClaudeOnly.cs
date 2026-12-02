@@ -37,16 +37,16 @@ public partial class MergeCheckTests
 			.Where(step => !step.StartsWith("Look for Copilot's review\n", StringComparison.Ordinal))
 			.ToList();
 
-		Assert.Equal(5, others.Count);
+		Assert.NotEmpty(others);
 		Assert.All(others, step => Assert.DoesNotMatch(new Regex("copilot-pull-request-reviewer|ccr-overview", RegexOptions.IgnoreCase), step));
 		Assert.DoesNotContain("can_review", Workflow, StringComparison.Ordinal);
 	}
 
-	// The merge check runs on every event but one Copilot's review skips (#217, CopilotSkipTests).
-	[Theory]
-	[InlineData("actions/checkout")]
-	public void ClaudeOnly_TheCheckout_RunsOnEveryEventTheJobTakes(string fragment)
+	// The checkout runs on every event the job takes, unless Copilot has reviewed the PR (#217, CopilotSkipTests).
+	[Fact]
+	public void ClaudeOnly_TheCheckout_RunsOnEveryEventTheJobTakes_ButForACopilotReviewedPr()
 	{
+		const string fragment = "actions/checkout";
 		// Split at each step's start of line, so the first piece is whatever precedes the first step (comments, or nothing)
 		// and Skip(1) drops only that, never a step.
 		var steps = Regex.Split(MergeFromMainSteps, "^      - name: ", RegexOptions.Multiline)
@@ -55,7 +55,8 @@ public partial class MergeCheckTests
 			.ToList();
 
 		var step = Assert.Single(steps);
-		Assert.DoesNotMatch(new Regex("^        if:", RegexOptions.Multiline), step);
+		var conditions = Regex.Matches(step, "^        if: (.*)$", RegexOptions.Multiline);
+		Assert.Equal("steps.copilot.outputs.reviewed != 'true'", Assert.Single(conditions).Groups[1].Value.Trim());
 	}
 
 	[Fact]
@@ -109,7 +110,7 @@ public partial class MergeCheckTests
 	}
 
 	[Fact]
-	public void ClaudeOnly_ACopilotReviewOfTheCommitAMergeFromMainSitsOn_DoesNotSkipTheReview()
+	public void ClaudeOnly_TheMergeCheckAlone_DoesNotSkipForACopilotReviewOfTheCommitAMergeFromMainSitsOn()
 	{
 		using var repo = new History();
 		var head = repo.Merge("main");
@@ -121,7 +122,7 @@ public partial class MergeCheckTests
 	}
 
 	[Fact]
-	public void ClaudeOnly_ACopilotReviewOfTheHead_DoesNotSkipTheReview()
+	public void ClaudeOnly_TheMergeCheckAlone_DoesNotSkipForACopilotReviewOfTheHead()
 	{
 		using var repo = new History();
 

@@ -12,10 +12,10 @@ name: PR Auto-Merge
 # github-actions[bot] with a body that starts with CLAUDE_MARKER, and the run
 # calls Claude in for it. A Copilot quota note counts for nothing, and this
 # run never asks Copilot for a review. The team's final approval (decision Q54
-# a) is the last Final row of the description's Review rounds record reading
-# Approved at the head, or at a commit a chain of clean merges from main sits
-# on, so a PR marked ready early doesn't merge before the team's reviews are
-# done. Merging on green alone would land a PR before its reviews arrive. Each trigger below is a
+# a) is the description's Review rounds record with every Final row approving,
+# the last one at the head, or at a commit a chain of clean merges from main
+# sits on, so a PR marked ready early doesn't merge before the team's reviews
+# are done; the run reads it again just before the merge. Merging on green alone would land a PR before its reviews arrive. Each trigger below is a
 # moment one of those conditions can become true; each run re-checks all of
 # them. A PR event's run makes none of RELEASE_PR_PAT's calls (see jobs:).
 #
@@ -97,8 +97,9 @@ name: PR Auto-Merge
 # This run never adds the label while the comment is the newest word on the PR.
 #
 # review:claude starts Claude Review's review of the head, whoever adds it, the
-# owner included: nothing gates it on Copilot. The run never takes it off for
-# that, and never asks Copilot for a review. Instead it
+# owner included, unless Copilot has reviewed the PR (#217): claude-review.yml
+# then skips it. The run never takes it off for that, and never asks Copilot
+# for a review. Instead it
 # adds review:claude itself to a ready PR whose head no Claude review covers, so a review starts
 # without anyone acting (a PR marked ready too: its ready_for_review event
 # leaves the add to the PAT's job, which PR Title's run starts), on these
@@ -141,8 +142,9 @@ name: PR Auto-Merge
 #
 # main-rules requires a branch to be up to date before it merges, and every
 # merge to main (a release-blog PR's included) leaves the other open PRs
-# BEHIND. A PR that is otherwise ready (checks green, its head reviewed, and
-# either its threads resolved or the review loop exhausted), or that
+# BEHIND. A PR that is otherwise ready (checks green, its head reviewed, the
+# team's final approval covering the head (#217), and either its threads
+# resolved or the review loop exhausted), or that
 # has native auto-merge armed (and kept on, below) and green checks, is
 # brought up to date here: update-branch
 # pinned to its head, with RELEASE_PR_PAT, since a GITHUB_TOKEN push starts no
@@ -1613,8 +1615,7 @@ jobs:
                 return review.author?.__typename === "Bot" &&
                   review.author.login === COPILOT_LOGIN &&
                   typeof review.body === "string" &&
-                  review.body.startsWith(COPILOT_MARKER) &&
-                  Boolean(review.commit?.oid);
+                  review.body.startsWith(COPILOT_MARKER);
               });
             }
 
@@ -2617,7 +2618,8 @@ jobs:
               if (!approved) {
                 return {
                   log: `the team's final approval of ${head} isn't recorded`,
-                  sentence: `The team's final approval of the head ${short} isn't recorded (the last Final row of the Review rounds record), and the PR merges only once it is.`
+                  sentence: `The team's final approval of the head ${short} isn't recorded ` +
+                    "(every Final row of the Review rounds record approves, the last one the head), and the PR merges only once it is."
                 };
               }
               if (unresolved) {
@@ -2705,8 +2707,8 @@ jobs:
                     issue_number: pullNumber,
                     body:
                       `**PR Auto-Merge turned auto-merge off.** ${hold.sentence} ` +
-                      "PR Auto-Merge merges it once Claude's review covers its head, with no thread unresolved and no " +
-                      "finding outside the diff, so there's no need to " +
+                      "PR Auto-Merge merges it once Claude's review covers its head or Copilot has reviewed it, the team's " +
+                      "final approval is recorded, no thread is unresolved and no finding is outside the diff, so there's no need to " +
                       `arm auto-merge again: until then it's turned off each time.\n\n${marker}`
                   });
                 } catch (error) {
@@ -2760,9 +2762,9 @@ jobs:
               // Before any check that can end this run: a draft or a red PR
               // is still reviewed on every push while the label is on.
               if (labelTried === null && isOpenSameRepoPrIntoMain(pr) && pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL)) {
-                // The label stands whoever added it (#175), and a Copilot
-                // review takes it off for nothing (claude-review.yml skips a
-                // PR Copilot reviewed, #217). An exhausted loop, Claude's review cap (#100),
+                // The label stands whoever added it (#175). A Copilot review
+                // doesn't take it off: claude-review.yml skips each run on a PR
+                // Copilot reviewed (#217). An exhausted loop, Claude's review cap (#100),
                 // and a clean review of the head each take it off; only
                 // exhaustion changes what merges. A loop whose state can't be
                 // read keeps the label: the next run decides.
@@ -3054,22 +3056,28 @@ jobs:
               // The team's final approval (decision Q54 a, #217): the AI review
               // runs alongside the team's first review round, so a PR can be
               // ready and AI-reviewed before the team is done. It merges only
-              // once the last Final row of its Review rounds record approves
-              // the head (finalApproval, approvalCovers), and isn't brought up
-              // to date before then. The bot docs PRs need none (isBotDocsPr);
-              // Dependabot's returned above. A failed check waits.
-              let approvedHead;
-              try {
-                approvedHead = await approvalCovers(pr) || await isBotDocsPr(pullNumber, pr);
-              } catch (error) {
-                core.warning(`Couldn't tell whether the team's final approval covers ${pr.headRefOid}: ${error.message}`);
-                approvedHead = false;
-              }
-              if (!approvedHead) {
-                core.info(
-                  `Waiting on PR #${pullNumber}: the team's final approval of ${pr.headRefOid} isn't recorded ` +
-                  "(the last Final row of the description's Review rounds record: Approved at the head)."
-                );
+              // once every Final row of its Review rounds record approves and
+              // the last one's commit covers the head (finalApproval,
+              // approvalCovers), and isn't brought up to date before then. The
+              // bot docs PRs need none (isBotDocsPr); Dependabot's returned
+              // above. A failed check waits. The merge reads it again (below).
+              const approvalHolds = async (snapshot) => {
+                let approvedHead;
+                try {
+                  approvedHead = await approvalCovers(snapshot) || await isBotDocsPr(pullNumber, snapshot);
+                } catch (error) {
+                  core.warning(`Couldn't tell whether the team's final approval covers ${snapshot.headRefOid}: ${error.message}`);
+                  approvedHead = false;
+                }
+                if (!approvedHead) {
+                  core.info(
+                    `Waiting on PR #${pullNumber}: the team's final approval of ${snapshot.headRefOid} isn't recorded ` +
+                    "(every Final row of the description's Review rounds record approves, the last one the head)."
+                  );
+                }
+                return approvedHead;
+              };
+              if (!await approvalHolds(pr)) {
                 return;
               }
 
@@ -3116,6 +3124,19 @@ jobs:
                 core.warning(
                   "RELEASE_PR_PAT is not set, so this merge uses GITHUB_TOKEN and release.yml will not run for it."
                 );
+              }
+
+              // The final approval is in the description, which a person can
+              // edit while this run works, and the sha below pins only the
+              // head: read the description again just before the merge, so an
+              // approval withdrawn meanwhile holds it (#217). A failed read
+              // waits.
+              const latest = await getPullRequestStatus(pullNumber).catch(() => null);
+              if (!latest || !await approvalHolds({ ...latest, headRefOid: pr.headRefOid })) {
+                if (!latest) {
+                  core.info(`Waiting on PR #${pullNumber}: couldn't read its description again before the merge.`);
+                }
+                return;
               }
 
               try {

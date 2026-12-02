@@ -33,14 +33,18 @@ public class CopilotSkipTests
 	sealed record Looked(int ExitCode, string Output, string? Reviewed, List<List<string>> Calls);
 
 	// Runs a job's copilot step against the fake gh, whose reviews route serves reviews, or fails when reviews is null.
-	static Looked Look(string job, JsonArray? reviews)
+	static Looked Look(string job, JsonArray? reviews) =>
+		LookAt(job, reviews is null
+			? new JsonObject { ["__error__"] = "HTTP 502: Bad Gateway" }
+			: new JsonObject { ["payload"] = reviews });
+
+	// Runs a job's copilot step against the fake gh, whose reviews route is route.
+	static Looked LookAt(string job, JsonObject route)
 	{
 		using var runner = new TempFolder();
 		var routes = new JsonObject
 		{
-			["pulls/7/reviews"] = reviews is null
-				? new JsonObject { ["__error__"] = "HTTP 502: Bad Gateway" }
-				: new JsonObject { ["payload"] = reviews },
+			["pulls/7/reviews"] = route,
 		};
 		var routesFile = runner.File("routes.json");
 		File.WriteAllText(routesFile, routes.ToJsonString());
@@ -120,6 +124,17 @@ public class CopilotSkipTests
 		Assert.Contains("::warning::", looked.Output, StringComparison.Ordinal);
 	}
 
+	// gh can succeed and print nothing (an interrupted page, a proxy's empty answer): no review was read, so Claude reviews.
+	[Theory]
+	[MemberData(nameof(Jobs))]
+	public void CopilotStep_AnEmptyAnswer_LeavesTheReviewToClaude(string job)
+	{
+		var looked = LookAt(job, new JsonObject { ["__raw__"] = "" });
+
+		Assert.True(looked.ExitCode == 0, looked.Output);
+		Assert.Null(looked.Reviewed);
+	}
+
 	[Fact]
 	public void CopilotStep_IsTheSameInBothJobs()
 	{
@@ -137,7 +152,7 @@ public class CopilotSkipTests
 	static JsonObject[] StepsOf(string job) => [.. Job(job)["steps"]!.AsArray().Select(step => step!.AsObject())];
 
 	[Fact]
-	public void MergeFromMain_LooksFirst_SkipsOnIt_AndRunsNoMergeCheckForACopilotReviewedPr()
+	public void MergeFromMain_LooksFirst_SkipsOnIt_AndChecksOutBuildsAndChecksNothingForACopilotReviewedPr()
 	{
 		var job = Job("merge-from-main");
 		var steps = StepsOf("merge-from-main");
@@ -146,6 +161,9 @@ public class CopilotSkipTests
 		Assert.True(WorkflowFiles.Truthy(steps[0]["continue-on-error"]));
 		Assert.Equal($"${{{{ {Reviewed} == 'true' || steps.check.outputs.skip == 'true' }}}}", WorkflowFiles.Text(job["outputs"]!["skip"]));
 		Assert.Equal($"{Reviewed} != 'true'", WorkflowFiles.Text(steps.Single(step => WorkflowFiles.Text(step["id"]) == "check")["if"]));
+		// Nor checks out or builds anything for it: every step after the look but Setup .NET (which follows the SDK step) is gated on it.
+		foreach (var step in steps.Skip(1).Where(step => WorkflowFiles.Text(step["name"]) != "Setup .NET"))
+			Assert.Equal($"{Reviewed} != 'true'", WorkflowFiles.Text(step["if"]));
 		// The review job runs only on the skip output.
 		Assert.Equal("needs.merge-from-main.outputs.skip != 'true'", WorkflowFiles.Text(Job("review")["if"]));
 	}
@@ -157,7 +175,8 @@ public class CopilotSkipTests
 		var look = Array.FindIndex(steps, step => WorkflowFiles.Text(step["id"]) == "copilot");
 		var post = Array.FindIndex(steps, step => WorkflowFiles.Text(step["name"]) == "Post the review on the head commit");
 
-		Assert.InRange(look, 0, post - 1);
+		// Just before it, so the answer is as fresh as it can be when Claude's review would be posted.
+		Assert.Equal(post - 1, look);
 		Assert.Equal($"${{{{ {Reviewed} }}}}", WorkflowFiles.Text(steps[post]["env"]!["COPILOT_REVIEWED"]));
 		Assert.True(WorkflowFiles.Truthy(steps[look]["continue-on-error"]));
 	}

@@ -165,12 +165,13 @@ jobs:
         run: |
           reviews="${RUNNER_TEMP}/copilot-reviews.json"
           if ! gh api --paginate --slurp "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews" > "$reviews" ||
-            ! count="$(jq '[.[][] | select(.user.login == "copilot-pull-request-reviewer[bot]" and .user.type == "Bot"
-                and ((.body // "") | startswith("<!-- ccr-overview-")))] | length' "$reviews")"; then
+            ! reviewed="$(jq 'any(.[][]; .user.login == "copilot-pull-request-reviewer[bot]" and .user.type == "Bot"
+                and ((.body // "") | startswith("<!-- ccr-overview-")))' "$reviews")"; then
             echo "::warning::Couldn't read the PR's reviews, so Claude reviews it whether Copilot has or not."
             exit 0
           fi
-          if [ "$count" != 0 ]; then
+          # Only an answer of true skips: an empty one (gh printed nothing) reviews.
+          if [ "$reviewed" = true ]; then
             echo "::notice::Copilot has reviewed this PR, so Claude Review doesn't (#217). Fix, reply to and resolve" \
               "Copilot's threads; PR Auto-Merge merges once they're resolved and the team's final approval is recorded."
             echo "reviewed=true" >> "$GITHUB_OUTPUT"
@@ -179,8 +180,10 @@ jobs:
       # Only a push can be a merge from main; a label or a reopen asks for a
       # review, unless the PR has moved on to a newer head (see the check).
       # Every step carries on past an error or a timeout, which then reviews:
-      # a failed job would be a failed check.
+      # a failed job would be a failed check. A PR Copilot reviewed needs none
+      # of the steps below, so none runs for it.
       - name: Checkout the PR head
+        if: steps.copilot.outputs.reviewed != 'true'
         continue-on-error: true
         timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -198,6 +201,7 @@ jobs:
       # and the review job's own build then fails, which holds the merge.
       - name: Take the base's SDK pin
         id: sdk
+        if: steps.copilot.outputs.reviewed != 'true'
         continue-on-error: true
         timeout-minutes: 1
         env:
@@ -219,6 +223,7 @@ jobs:
           global-json-file: ${{ runner.temp }}/base-sdk/global.json
 
       - name: Build the base's review steps
+        if: steps.copilot.outputs.reviewed != 'true'
         continue-on-error: true
         timeout-minutes: 5
         env:
@@ -1538,7 +1543,7 @@ jobs:
 
 
           def reviewer_of(comment):
-              """Claude Review when it wrote comment, else None: Claude is the only AI reviewer (#175)."""
+              """Claude Review when it wrote comment, else None: only Claude Review's own threads are its decisions (#175)."""
               if kind(comment) != "Bot":
                   return None
               review = (comment.get("pullRequestReview") or {}).get("body") or ""
@@ -2702,33 +2707,6 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      # The merge-from-main job's copilot step, word for word (a test keeps
-      # them equal), read again just before the post (#217): Copilot reviews a
-      # PR as it opens or is marked ready, so its review can land while
-      # Claude's runs. Claude's review is then not posted (the Post step,
-      # COPILOT_REVIEWED), so the PR is reviewed once.
-      - name: Look for Copilot's review
-        id: copilot
-        continue-on-error: true
-        timeout-minutes: 2
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          reviews="${RUNNER_TEMP}/copilot-reviews.json"
-          if ! gh api --paginate --slurp "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews" > "$reviews" ||
-            ! count="$(jq '[.[][] | select(.user.login == "copilot-pull-request-reviewer[bot]" and .user.type == "Bot"
-                and ((.body // "") | startswith("<!-- ccr-overview-")))] | length' "$reviews")"; then
-            echo "::warning::Couldn't read the PR's reviews, so Claude reviews it whether Copilot has or not."
-            exit 0
-          fi
-          if [ "$count" != 0 ]; then
-            echo "::notice::Copilot has reviewed this PR, so Claude Review doesn't (#217). Fix, reply to and resolve" \
-              "Copilot's threads; PR Auto-Merge merges once they're resolved and the team's final approval is recorded."
-            echo "reviewed=true" >> "$GITHUB_OUTPUT"
-          fi
-
       # The base's script, not the PR's: this job holds a token that can post
       # a review under the marker, and a push without the workflow permission
       # can still change .github/scripts. Taken from the merge commit's first
@@ -2760,6 +2738,34 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: ${{ runner.temp }}/base-sdk/global.json
+
+      # The merge-from-main job's copilot step, word for word (a test keeps
+      # them equal), read again just before the post (#217): Copilot reviews a
+      # PR as it opens or is marked ready, so its review can land while
+      # Claude's runs. Claude's review is then not posted (the Post step,
+      # COPILOT_REVIEWED), so the PR is reviewed once.
+      - name: Look for Copilot's review
+        id: copilot
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          reviews="${RUNNER_TEMP}/copilot-reviews.json"
+          if ! gh api --paginate --slurp "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews" > "$reviews" ||
+            ! reviewed="$(jq 'any(.[][]; .user.login == "copilot-pull-request-reviewer[bot]" and .user.type == "Bot"
+                and ((.body // "") | startswith("<!-- ccr-overview-")))' "$reviews")"; then
+            echo "::warning::Couldn't read the PR's reviews, so Claude reviews it whether Copilot has or not."
+            exit 0
+          fi
+          # Only an answer of true skips: an empty one (gh printed nothing) reviews.
+          if [ "$reviewed" = true ]; then
+            echo "::notice::Copilot has reviewed this PR, so Claude Review doesn't (#217). Fix, reply to and resolve" \
+              "Copilot's threads; PR Auto-Merge merges once they're resolved and the team's final approval is recorded."
+            echo "reviewed=true" >> "$GITHUB_OUTPUT"
+          fi
 
       # A review posted with GITHUB_TOKEN starts no workflows, so PR Auto-Merge
       # follows this workflow's completion instead (its workflow_run trigger).

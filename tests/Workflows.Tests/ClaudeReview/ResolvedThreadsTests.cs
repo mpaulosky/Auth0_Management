@@ -148,7 +148,7 @@ public partial class ResolvedThreadsTests
 	[Fact]
 	public void ResolvedStep_ACopilotThread_IsNoDecisionClaudeIsGiven()
 	{
-		// #175: Claude is the only AI reviewer, so a resolved Copilot thread is no decision Claude's review defers to.
+		// #175: a resolved Copilot thread is no decision Claude's review defers to (a PR Copilot reviewed gets no Claude review, #217).
 		var ran = Run(Pages(Page(false, Thread([Comment("Missing null check.", login: "copilot-pull-request-reviewer", kind: "Bot", review: "Copilot")]))));
 
 		Assert.Equal(0, ran.ExitCode);
