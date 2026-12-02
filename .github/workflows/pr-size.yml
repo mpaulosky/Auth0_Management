@@ -1,0 +1,73 @@
+---
+name: PR Size
+
+# Checks a PR's size against what Claude Review reads (#189, decision
+# f33e9792). Claude Review cuts the diff into pieces and one review reads at
+# most 8 of them, in at most 4 reviews, so a piece past the 32nd is never
+# read. A PR targets 8 pieces at most; 9 to 32 passes with a warning, and its
+# description says why; over 32 fails unless the owner adds size:exception.
+# docs/PROCESS.md has the rule and how to split a bigger change.
+#
+# The count is Claude Review's own: .github/ci/check-pr-size.sh runs
+# claude-review.yml's "Write the PR's diff" step whole and reads its INDEX.
+# Both come from the base, never the PR: this step takes the base's
+# check-pr-size.sh with git show, and that takes the base's claude-review.yml,
+# so a PR can't change its own limit. A base without the script (before #189)
+# has nothing to check against and passes.
+#
+# On pull_request with a read-only token and no secrets: it reads the PR's
+# commits and labels only. labeled and unlabeled rerun it when size:exception
+# comes or goes; the job has no if:, so another label's event reruns it too,
+# and no skipped run can stand in for a failed one.
+"on":
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  size:
+    name: PR size
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # The head and the whole history, as Claude Review checks it out, so
+      # the diff is taken from the merge base.
+      - name: Checkout the PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the PR's size
+        id: size
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SIZE_EXCEPTION: ${{ contains(github.event.pull_request.labels.*.name, 'size:exception') }}
+        run: |
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2> /dev/null; then
+            echo "::error::can't read the base commit ${BASE_SHA} of ${BASE_REF}, so the PR's size can't be checked."
+            exit 1
+          fi
+          if ! listed=$(git ls-tree --name-only "$BASE_SHA" -- .github/ci/check-pr-size.sh); then
+            echo "::error::can't read the tree of ${BASE_REF}'s commit ${BASE_SHA}, so the PR's size can't be checked."
+            exit 1
+          fi
+          if ! grep -qxF .github/ci/check-pr-size.sh <<< "$listed"; then
+            echo "${BASE_REF} has no .github/ci/check-pr-size.sh: nothing to check against."
+            exit 0
+          fi
+          git show "${BASE_SHA}:.github/ci/check-pr-size.sh" > "$tmp/check-pr-size.sh"
+          bash "$tmp/check-pr-size.sh"

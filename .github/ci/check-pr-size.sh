@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# Checks a PR's size against what Claude Review reads (#189, decision f33e9792): one review reads at most 8 diff pieces (MAX_READ_PIECES)
+# and at most 4 reviews run (MAX_BATCHES), so a piece past the 32nd is never read.
+#
+#   - Up to TARGET (8) pieces: passes.
+#   - TARGET+1 to CAP (9 to 32): passes with a warning; the PR description must say why it's over the target.
+#   - Over CAP (32): fails, unless SIZE_EXCEPTION is true (the PR has the owner's size:exception label), when it warns.
+#
+# The pieces are Claude Review's own: this takes .github/workflows/claude-review.yml from BASE_SHA, cuts out its "Write the PR's diff"
+# step (id: diff), and runs that step whole as the runner does, with bash -e -o pipefail, its own RUNNER_TEMP and GITHUB_OUTPUT, and
+# BASE_SHA and HEAD_SHA. So the count is the review's for the same diff: the same piece limits, read order and Copilot exclusion list,
+# with nothing copied that could drift. It then reads the step's diff/INDEX: one row per piece (its name, lines and which batch reads
+# it), each file's diff in it, and the files Copilot code review excludes, which are in no piece and don't count.
+#
+# pr-size.yml runs the base's copy of this file, never the PR's, and this file runs the base's diff step, so a PR can't change its limit.
+#
+# Usage, in the checkout, with BASE_SHA and HEAD_SHA in it and the event's values in the environment:
+#   BASE_SHA=... HEAD_SHA=... [SIZE_EXCEPTION=true] [GITHUB_STEP_SUMMARY=file] bash check-pr-size.sh
+#   bash check-pr-size.sh --diff-step <claude-review.yml>   # prints the diff step's run: text, as the check runs it
+# It prints "Claude Review cuts this PR's diff into N piece(s)", writes the count and each batch's files to GITHUB_STEP_SUMMARY, and
+# exits 0 (within the cap, or excepted), 1 (over the cap) or 2 (the diff step can't be found or fails).
+set -euo pipefail
+
+TARGET=8
+CAP=32
+
+# The run: | block of the one step whose id is diff, as YAML reads a literal block scalar with clip chomping: each line without the
+# block's indent (its first non-blank line's), the block ending at the first non-blank line indented no deeper than the run: key, and
+# trailing blank lines dropped but for the last line's newline. The step's id comes before its run:, as claude-review.yml writes it.
+# Prints nothing when there's no such step, or more than one.
+diff_step() {
+  awk '
+    function indent(line) { match(line, /^ */); return RLENGTH }
+    /^ *(- )?id: diff *$/ {
+      if (++steps > 1 || state != 0) next
+      key = indent($0) + ($0 ~ /^ *- / ? 2 : 0)
+      state = 1
+      next
+    }
+    state == 1 {
+      if ($0 ~ /[^ ]/ && indent($0) < key) { state = 0; next }
+      if (indent($0) == key && $0 ~ /^ *run: \|[ ]*$/) { state = 2; found = 1; block = -1; count = 0 }
+      next
+    }
+    state == 2 {
+      if ($0 ~ /[^ ]/ && indent($0) <= key) { state = 3; next }
+      if ($0 ~ /[^ ]/ && block < 0) block = indent($0)
+      lines[++count] = $0
+    }
+    END {
+      if (steps != 1 || !found || block < 0) exit 1
+      while (count > 0 && lines[count] !~ /[^ ]/) count--
+      for (i = 1; i <= count; i++) print (length(lines[i]) > block ? substr(lines[i], block + 1) : "")
+    }
+  ' "$1"
+}
+
+if [[ ${1:-} == --diff-step ]]; then
+  diff_step "$2"
+  exit
+fi
+
+: "${BASE_SHA:?BASE_SHA must be set}" "${HEAD_SHA:?HEAD_SHA must be set}"
+summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+tool_failure() {
+  echo "::error::$1"
+  exit 2
+}
+
+git show "${BASE_SHA}:.github/workflows/claude-review.yml" > "$work/claude-review.yml" 2> /dev/null \
+  || tool_failure "can't read .github/workflows/claude-review.yml at the base, ${BASE_SHA}, so there's no diff step to count pieces with."
+diff_step "$work/claude-review.yml" > "$work/diff-step.sh" \
+  || tool_failure "the base's claude-review.yml has no diff step (one step with id: diff and a run: | block) to count pieces with."
+
+mkdir "$work/runner"
+: > "$work/output"
+# Its log holds only counts and its own ::warning:: lines about the review, which would read as this check's, so it's shown on failure only.
+if ! env -u GITHUB_STEP_SUMMARY RUNNER_TEMP="$work/runner" GITHUB_OUTPUT="$work/output" BASE_SHA="$BASE_SHA" HEAD_SHA="$HEAD_SHA" \
+  bash --noprofile --norc -e -o pipefail "$work/diff-step.sh" > "$work/step.log" 2>&1; then
+  sed 's/^::/: :/' "$work/step.log"
+  tool_failure "Claude Review's diff step failed, so the PR's pieces can't be counted."
+fi
+index="$work/runner/claude-review/diff/INDEX"
+[[ -f $index ]] || tool_failure "Claude Review's diff step wrote no diff/INDEX to count pieces from."
+
+# INDEX's piece rows ("001.diff<TAB>N lines<TAB>read in batch 2 of 3") and their file rows ("<TAB>kind<TAB>path"), up to the
+# excluded and held sections, as "batch<TAB>piece<TAB>kind<TAB>path" with batch 0 for a piece no review reads; then
+# "excluded<TAB>path" for each file in no piece. Paths are HTML-escaped for the summary's <pre> blocks.
+awk -F '\t' '
+  function html(text) { gsub(/&/, "\\&amp;", text); gsub(/</, "\\&lt;", text); gsub(/>/, "\\&gt;", text); return text }
+  NR == 1 { next }
+  /^excluded \(/ { section = "excluded"; next }
+  /^held\t/ { section = "held"; next }
+  section == "excluded" && /^\t/ { print "excluded\t" html($3); next }
+  section != "" { next }
+  /^[0-9]+\.diff\t/ {
+    piece = $1
+    # "read" (the one batch), "read in batch N of M", or "not read" (0).
+    batch = $3 == "read" ? 1 : $3 ~ /^read in batch [0-9]+ of / ? substr($3, 15) + 0 : 0
+    print "piece\t" batch "\t" piece
+    next
+  }
+  /^\t/ { print "file\t" batch "\t" piece "\t" $2 "\t" html($3) }
+' "$index" > "$work/rows"
+
+pieces=$(grep -c $'^piece\t' "$work/rows" || true)
+unread=$(grep -c $'^piece\t0\t' "$work/rows" || true)
+echo "Claude Review cuts this PR's diff into ${pieces} piece(s); its reviews read $((pieces - unread)) of them."
+
+{
+  echo "## PR size: ${pieces} piece(s)"
+  echo
+  echo "Claude Review cuts this PR's diff into ${pieces} piece(s). The target is ${TARGET} (one review), and the cap is ${CAP}" \
+    "(what its reviews read); see docs/PROCESS.md."
+  while read -r batch; do
+    printf '\n### Batch %s\n\n<pre>\n' "$batch"
+    awk -F '\t' -v batch="$batch" '$1 == "file" && $2 == batch { print $3 "\t" $4 "\t" $5 }' "$work/rows"
+    printf '</pre>\n'
+  done < <(awk -F '\t' '$1 == "piece" && $2 > 0 { print $2 }' "$work/rows" | sort -nu)
+  if ((unread > 0)); then
+    printf '\n### Not read by Claude Review\n\n<pre>\n'
+    awk -F '\t' '$1 == "file" && $2 == 0 { print $3 "\t" $4 "\t" $5 }' "$work/rows"
+    printf '</pre>\n'
+  fi
+  if grep -q $'^excluded\t' "$work/rows"; then
+    printf '\n### Left out (files Copilot code review excludes)\n\n<pre>\n'
+    awk -F '\t' '$1 == "excluded" { print $2 }' "$work/rows"
+    printf '</pre>\n'
+  fi
+} >> "$summary"
+
+split="split it into related PRs in the same lane, merged in order, each green on its own (docs/PROCESS.md)"
+if ((pieces <= TARGET)); then
+  echo "Within the target of ${TARGET} pieces."
+elif ((pieces <= CAP)); then
+  echo "::warning::This PR's diff is ${pieces} Claude Review pieces, over the target of ${TARGET} (cap ${CAP}): say why in the PR" \
+    "description, or ${split}."
+elif [[ ${SIZE_EXCEPTION:-false} == true ]]; then
+  echo "::warning::This PR's diff is ${pieces} Claude Review pieces, over the cap of ${CAP}; the size:exception label allows it." \
+    "Claude Review reads only ${CAP}, so a person reviews the rest."
+else
+  echo "::error::This PR's diff is ${pieces} Claude Review pieces, over the cap of ${CAP}, past what Claude Review reads: ${split}." \
+    "Only the owner's size:exception label lets it through."
+  exit 1
+fi

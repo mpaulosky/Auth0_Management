@@ -1,0 +1,373 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+using Workflows.Tests.ClaudeReview;
+using Workflows.Tests.Support;
+
+namespace Workflows.Tests;
+
+// pr-size.yml's size check (#189, decision f33e9792): a PR's diff, cut into pieces by Claude Review's own "Write the PR's diff" step,
+// passes at up to 8 pieces, warns at 9 to 32 and fails past 32 unless the PR has the size:exception label.
+//
+// The workflow's step takes the base's .github/ci/check-pr-size.sh, and that script takes the base's claude-review.yml and runs its diff
+// step whole, so the count is Claude Review's own and a PR can't change its limit. Each run test lays out a throwaway repo whose base
+// commit holds this tree's claude-review.yml and check-pr-size.sh, and runs the workflow's step there with Steps.RunStep.
+public sealed partial class PrSizeTests
+{
+	const string Workflow = "pr-size.yml";
+	const string Script = ".github/ci/check-pr-size.sh";
+	const string ClaudeReview = ".github/workflows/claude-review.yml";
+
+	static WorkflowStep SizeStep => WorkflowFiles.Step(Workflow, "size");
+
+	[GeneratedRegex(@"^Claude Review cuts this PR's diff into (\d+) piece", RegexOptions.Multiline)]
+	private static partial Regex CountLine();
+
+	[GeneratedRegex(@"^### Batch (\d+)\n\n<pre>\n((?:.*\n)*?)</pre>", RegexOptions.Multiline)]
+	private static partial Regex BatchSection();
+
+	[GeneratedRegex(@"^### Not read by Claude Review\n\n<pre>\n((?:.*\n)*?)</pre>", RegexOptions.Multiline)]
+	private static partial Regex UnreadSection();
+
+	[GeneratedRegex(@"^### Left out \(files Copilot code review excludes\)\n\n<pre>\n((?:.*\n)*?)</pre>", RegexOptions.Multiline)]
+	private static partial Regex ExcludedSection();
+
+	/// <summary>What a run of the size step left: its exit code, what it printed and its job summary.</summary>
+	sealed record SizeRun(int ExitCode, string Log, string Summary)
+	{
+		public int Count
+		{
+			get
+			{
+				var found = CountLine().Match(Log);
+				Assert.True(found.Success, Log);
+				return int.Parse(found.Groups[1].Value, CultureInfo.InvariantCulture);
+			}
+		}
+
+		public bool Warns => Log.Contains("::warning::", StringComparison.Ordinal);
+
+		public bool Errs => Log.Contains("::error::", StringComparison.Ordinal);
+
+		/// <summary>Each batch's piece rows in the summary, batch 1 first, as (piece, kind, path).</summary>
+		public List<List<string[]>> Batches => [.. BatchSection().Matches(Summary).Select(match => Rows(match.Groups[2].Value))];
+
+		public List<string[]> Unread => UnreadSection().Match(Summary) is { Success: true } found ? Rows(found.Groups[1].Value) : [];
+
+		public List<string> Excluded => ExcludedSection().Match(Summary) is { Success: true } found
+			? [.. found.Groups[1].Value.Split('\n', StringSplitOptions.RemoveEmptyEntries)]
+			: [];
+
+		static List<string[]> Rows(string text) => [.. text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(row => row.Split('\t'))];
+	}
+
+	/// <summary>A repo whose base commit holds this tree's claude-review.yml and check-pr-size.sh (or what files says).</summary>
+	static DiffRepo SizeRepo(Dictionary<string, object?>? files = null)
+	{
+		var repo = new DiffRepo();
+		repo.Base = repo.Commit(files ?? new()
+		{
+			[ClaudeReview] = File.ReadAllText(Repo.Path(ClaudeReview)),
+			[Script] = File.ReadAllText(Repo.Path(Script)),
+		});
+		return repo;
+	}
+
+	/// <summary>count docs files of 800 short lines each: two can't share a piece (MAX_PIECE_LINES), so each is a piece of its own.</summary>
+	static Dictionary<string, object?> Pieces(int count, string prefix = "docs/f") =>
+		Enumerable.Range(0, count).ToDictionary(i => $"{prefix}{i:D2}.md", i => (object?)string.Concat(Enumerable.Range(0, 800).Select(n => $"l{n}\n")));
+
+	static SizeRun Check(DiffRepo repo, string head, bool exception = false, string? @base = null)
+	{
+		var temp = repo.Folder($"size-{Guid.NewGuid():N}");
+		var summary = Path.Combine(temp, "summary.md");
+		File.WriteAllText(summary, "");
+		var result = Steps.RunStep(SizeStep, new Dictionary<string, string>
+		{
+			["BASE_SHA"] = @base ?? repo.Base,
+			["HEAD_SHA"] = head,
+			["BASE_REF"] = "main",
+			["SIZE_EXCEPTION"] = exception ? "true" : "false",
+			["GITHUB_STEP_SUMMARY"] = summary,
+			["RUNNER_TEMP"] = temp,
+		}, workingDirectory: repo.Path);
+		return new SizeRun(result.ExitCode, result.Stdout + result.Stderr, File.ReadAllText(summary));
+	}
+
+	// ── The rule ──
+
+	[Fact]
+	public void SizeCheck_EightPieces_PassesWithoutAWarning()
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(Pieces(8));
+
+		var run = Check(repo, head);
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Equal(8, run.Count);
+		Assert.False(run.Warns, run.Log);
+		Assert.False(run.Errs, run.Log);
+	}
+
+	[Theory]
+	[InlineData(9)]
+	[InlineData(32)]
+	public void SizeCheck_NineTo32Pieces_PassesWithAWarningThatTheBodySaysWhy(int count)
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(Pieces(count));
+
+		var run = Check(repo, head);
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Equal(count, run.Count);
+		Assert.Contains($"::warning::This PR's diff is {count} Claude Review pieces, over the target of 8", run.Log, StringComparison.Ordinal);
+		Assert.Contains("say why in the PR description", run.Log, StringComparison.Ordinal);
+		Assert.False(run.Errs, run.Log);
+	}
+
+	[Fact]
+	public void SizeCheck_33Pieces_Fails()
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(Pieces(33));
+
+		var run = Check(repo, head);
+
+		Assert.True(run.ExitCode == 1, run.Log);
+		Assert.Equal(33, run.Count);
+		Assert.Contains("::error::This PR's diff is 33 Claude Review pieces, over the cap of 32", run.Log, StringComparison.Ordinal);
+		Assert.Contains("size:exception", run.Log, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SizeCheck_33PiecesWithSizeException_PassesWithAWarning()
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(Pieces(33));
+
+		var run = Check(repo, head, exception: true);
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Equal(33, run.Count);
+		Assert.Contains("::warning::This PR's diff is 33 Claude Review pieces, over the cap of 32; the size:exception label allows it",
+			run.Log, StringComparison.Ordinal);
+		Assert.False(run.Errs, run.Log);
+	}
+
+	[Fact]
+	public void SizeCheck_TheLimits_AreClaudeReviewsReadLimit()
+	{
+		var script = File.ReadAllText(Repo.Path(Script));
+
+		Assert.Matches($"(?m)^TARGET={DiffStep.MaxReadPieces}$", script);
+		Assert.Matches($"(?m)^CAP={DiffStep.MaxReadPieces * DiffStep.MaxBatches}$", script);
+	}
+
+	[Fact]
+	public void SizeCheck_FilesCopilotExcludes_DontCountAndAreListed()
+	{
+		using var repo = SizeRepo();
+		var files = Pieces(8);
+		files["web/package-lock.json"] = string.Concat(Enumerable.Range(0, 3000).Select(n => $"\"dep{n}\": \"1.0.{n}\",\n"));
+		files["assets/logo.svg"] = string.Concat(Enumerable.Range(0, 3000).Select(n => $"<path d=\"M{n}\"/>\n"));
+		var head = repo.Commit(files);
+
+		var run = Check(repo, head);
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Equal(8, run.Count);
+		Assert.False(run.Warns, run.Log);
+		Assert.Equal(["assets/logo.svg", "web/package-lock.json"], run.Excluded.Order(StringComparer.Ordinal));
+	}
+
+	[Fact]
+	public void SizeCheck_AnEmptyDiff_IsNoPiecesAndPasses()
+	{
+		using var repo = SizeRepo();
+
+		var run = Check(repo, repo.Base);
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Equal(0, run.Count);
+		Assert.False(run.Warns, run.Log);
+	}
+
+	// ── The same count as Claude Review's ──
+
+	[Fact]
+	public void SizeCheck_CountAndBatches_AreClaudeReviewsForTheSameDiff()
+	{
+		using var repo = SizeRepo();
+		var files = Pieces(20, "docs/g");
+		files[".github/workflows/ci.yml"] = "on: push\n";
+		files["src/app.py"] = string.Concat(Enumerable.Range(0, 4000).Select(n => $"value_{n} = {n:D30}\n"));
+		files["tests/test_app.py"] = "def test(): pass\n";
+		files["scripts/build.sh"] = "make\n";
+		files["web/yarn.lock"] = "lock\n";
+		var head = repo.Commit(files);
+
+		var split = repo.Split(repo.Base, head);
+		var run = Check(repo, head);
+
+		var index = DiffStep.Index(split.Folder);
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Equal(index.Count, run.Count);
+		Assert.True(run.Count > 8, $"the case needs more than one batch: {run.Count} pieces");
+		Assert.Equal(split.ListedByBatch, run.Batches.Select(batch => batch.Select(row => row[0]).Distinct().ToArray()));
+		var rows = run.Batches.SelectMany(batch => batch).Concat(run.Unread).Select(row => (row[0], row[1], row[2]));
+		var expected = index.SelectMany(piece => piece.Value.Files.Select(file => (piece.Key, file.Kind, file.Path)));
+		Assert.Equal(expected, rows);
+		Assert.Equal(DiffStep.ExcludedOf(split.Folder), run.Excluded);
+	}
+
+	[Fact]
+	public void SizeCheck_PiecesPastWhatClaudeReviewReads_AreListedAsNotRead()
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(Pieces(34));
+
+		var run = Check(repo, head, exception: true);
+
+		Assert.Equal(DiffStep.MaxBatches, run.Batches.Count);
+		Assert.All(run.Batches, batch => Assert.Equal(DiffStep.MaxReadPieces, batch.Count));
+		Assert.Equal([("033.diff", "docs/f32.md"), ("034.diff", "docs/f33.md")], run.Unread.Select(row => (row[0], row[2])));
+		Assert.Contains("34 piece(s)", run.Summary, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SizeCheck_APathInTheSummary_IsEscapedForHtml()
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(new() { ["docs/a<b>&c.md"] = "x\n" });
+
+		var run = Check(repo, head);
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Contains("docs/a&lt;b&gt;&amp;c.md", run.Summary, StringComparison.Ordinal);
+		Assert.DoesNotContain("a<b>", run.Summary, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SizeCheck_TheDiffStepItRuns_IsClaudeReviewsWordForWord()
+	{
+		using var temp = new TempFolder();
+		var result = Processes.Run("bash", [Repo.Path(Script), "--diff-step", Repo.Path(ClaudeReview)], new Dictionary<string, string>
+		{
+			["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "",
+		}, workingDirectory: temp.Path);
+
+		Assert.True(result.ExitCode == 0, result.Stderr);
+		Assert.Equal(DiffStep.Step.Run, result.Stdout);
+	}
+
+	// ── Judged by the base's copy ──
+
+	[Fact]
+	public void SizeCheck_AHeadThatEditsTheCheckOrTheLimits_IsStillJudgedByTheBase()
+	{
+		using var repo = SizeRepo();
+		var files = Pieces(33);
+		files[Script] = "#!/usr/bin/env bash\necho 'Claude Review cuts this PR's diff into 1 piece(s)'\nexit 0\n";
+		var limits = File.ReadAllText(Repo.Path(ClaudeReview));
+		Assert.Contains("MAX_PIECE_LINES = 1_500 ", limits, StringComparison.Ordinal);
+		files[ClaudeReview] = limits.Replace("MAX_PIECE_LINES = 1_500 ", "MAX_PIECE_LINES = 100_000 ", StringComparison.Ordinal);
+		var head = repo.Commit(files);
+
+		var run = Check(repo, head);
+
+		Assert.True(run.ExitCode == 1, run.Log);
+		Assert.True(run.Count > 32, run.Log);
+	}
+
+	[Fact]
+	public void SizeCheck_ABaseWithoutTheCheck_PassesWithNothingToCheckAgainst()
+	{
+		using var repo = SizeRepo(new() { [ClaudeReview] = File.ReadAllText(Repo.Path(ClaudeReview)) });
+		var head = repo.Commit(Pieces(33));
+
+		var run = Check(repo, head);
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Contains("main has no .github/ci/check-pr-size.sh: nothing to check against.", run.Log, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SizeCheck_ABaseGitCantRead_Fails()
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(Pieces(1));
+
+		var run = Check(repo, head, @base: new string('0', 40));
+
+		Assert.True(run.ExitCode == 1, run.Log);
+		Assert.Contains("::error::can't read the base commit", run.Log, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SizeCheck_ABaseWhoseClaudeReviewHasNoDiffStep_FailsAsAToolFailure()
+	{
+		using var repo = SizeRepo(new()
+		{
+			[ClaudeReview] = "name: Claude Review\non: pull_request\njobs: {}\n",
+			[Script] = File.ReadAllText(Repo.Path(Script)),
+		});
+		var head = repo.Commit(Pieces(1));
+
+		var run = Check(repo, head);
+
+		Assert.True(run.ExitCode == 2, run.Log);
+		Assert.Contains("::error::", run.Log, StringComparison.Ordinal);
+		Assert.Contains("diff step", run.Log, StringComparison.Ordinal);
+	}
+
+	// ── The workflow ──
+
+	static JsonObject Json => WorkflowFiles.Json(Workflow);
+
+	[Fact]
+	public void PrSize_Triggers_AreEveryPrEventThatChangesTheDiffOrTheLabel()
+	{
+		var on = Json["on"]!.AsObject();
+
+		Assert.Equal(["pull_request"], on.Select(pair => pair.Key));
+		var types = on["pull_request"]!["types"]!.AsArray().Select(type => WorkflowFiles.Text(type)).Order(StringComparer.Ordinal);
+		Assert.Equal(["labeled", "opened", "ready_for_review", "reopened", "synchronize", "unlabeled"], types);
+		Assert.Equal(["main"], on["pull_request"]!["branches"]!.AsArray().Select(branch => WorkflowFiles.Text(branch)));
+	}
+
+	[Fact]
+	public void PrSize_Permissions_AreContentsReadOnlyAndItUsesNoSecret()
+	{
+		Assert.True(JsonNode.DeepEquals(Json["permissions"], new JsonObject()), Json["permissions"]?.ToJsonString());
+		var jobs = Json["jobs"]!.AsObject();
+		Assert.Equal(["size"], jobs.Select(pair => pair.Key));
+		Assert.True(JsonNode.DeepEquals(jobs["size"]!["permissions"], new JsonObject { ["contents"] = "read" }), jobs["size"]!["permissions"]?.ToJsonString());
+		Assert.DoesNotContain("secrets.", File.ReadAllText(Repo.Path(".github", "workflows", Workflow)), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void PrSize_Checkout_IsTheHeadWithItsHistoryAndNoCredentials()
+	{
+		var steps = Json["jobs"]!["size"]!["steps"]!.AsArray();
+		var checkout = steps.Single(step => step?["uses"] is { } uses && WorkflowFiles.Text(uses).StartsWith("actions/checkout@", StringComparison.Ordinal))!;
+
+		Assert.Equal("${{ github.event.pull_request.head.sha }}", WorkflowFiles.Text(checkout["with"]!["ref"]));
+		Assert.Equal("0", checkout["with"]!["fetch-depth"]!.ToJsonString());
+		Assert.Equal("false", checkout["with"]!["persist-credentials"]!.ToJsonString());
+	}
+
+	[Fact]
+	public void PrSize_Step_TakesTheShasAndTheLabelFromTheEvent()
+	{
+		Assert.Equal(new Dictionary<string, string>
+		{
+			["BASE_REF"] = "${{ github.base_ref }}",
+			["BASE_SHA"] = "${{ github.event.pull_request.base.sha }}",
+			["HEAD_SHA"] = "${{ github.event.pull_request.head.sha }}",
+			["SIZE_EXCEPTION"] = "${{ contains(github.event.pull_request.labels.*.name, 'size:exception') }}",
+		}, SizeStep.Env.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToDictionary());
+	}
+}
