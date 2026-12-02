@@ -361,11 +361,11 @@ public partial class ResolvedThreadsTests
 	[Fact]
 	public void ResolvedStep_APathWithCharactersPythonWontPrint_IsEscapedAsItsReprEscapesThem()
 	{
-		const string path = "a\tb\u0085c d­e​f‮g　hi͸j\U000E0001k\U0010FFFFl\U0001F600m";
+		const string path = "a\tb\u0085c d­e​f‮g　hi͸j\U000E0001k\U0010FFFFl\U0001F600m\u2028n\u2029o";
 
 		var ran = Run(Pages(Page(false, Thread([Comment("Finding.")], path: path))));
 
-		Assert.Equal("- a\\tb\\x85c\\xa0d\\xade\\u200bf\\u202eg\\u3000h\\ue000i\\u0378j\\U000e0001k\\U0010ffffl\U0001F600m:12, raised by Claude Review,"
+		Assert.Equal("- a\\tb\\x85c\\xa0d\\xade\\u200bf\\u202eg\\u3000h\\ue000i\\u0378j\\U000e0001k\\U0010ffffl\U0001F600m\\u2028n\\u2029o:12, raised by Claude Review,"
 			+ " resolved by owner:", Body(ran.Threads)[0]);
 	}
 
