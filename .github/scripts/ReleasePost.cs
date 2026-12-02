@@ -744,7 +744,7 @@ static class ReleasePost
 	// The card in docs/index.html reads the summary as plain text, which drops emphasis, code spans, escapes and links and decodes entities,
 	// so a term the written summary holds only in pieces, with markup between them, can be put together there, and the term pins scan
 	// docs/index.html as they scan every tracked file. So the card, as docs/index.html writes it (PostExcerpt, which SummaryAsWritten gives
-	// the same card as the post, and Html.Escape), is checked too, as a post of its own beside the summary's, under a heading so a card that
+	// the same card as the post, and CardHtml), is checked too, as a post of its own beside the summary's, under a heading so a card that
 	// is only "---" opens no front matter, and the summary is dropped when either fails (Claude's review of #206). The post and the card are
 	// the only files that publish the summary: its front matter, the blog index row and the README tables hold none of it. RedactSummary
 	// reads more (SummaryReadings, every paragraph as plain text among them); this reads only what is published, so markup that joins a term
@@ -784,7 +784,7 @@ static class ReleasePost
 			}
 			var written = SummaryAsWritten(summary, root, repoUrl);
 			WriteScratchPost("ai-summary-check.md", written);
-			WriteScratchPost("ai-summary-check-card.md", $"# Card\n\n{Html.Escape(PostExcerpt(written))}\n");
+			WriteScratchPost("ai-summary-check-card.md", $"# Card\n\n{CardHtml(PostExcerpt(written))}\n");
 			passes = Script.Capture(["bash", check, scratch]).Code == 0;
 		}
 		catch (Exception error) when (ScratchFailure(error))
@@ -808,8 +808,8 @@ static class ReleasePost
 	// check-blog-posts.sh reads only the post, so nothing else would catch it. Last, the card's excerpt itself: PostExcerpt of a post holding
 	// only this section (SummaryAsWritten), which writes the summary through the same SummarySection and WriteBody that RenderPost does; a test
 	// checks the two give the same section and card. Shorten can cut mid-word, and an allowed address
-	// cut inside its domain can read as one pin_email fails. Html.Escape, which the card adds, writes only entities that start with "&" and end
-	// with ";", and pin_email's pattern takes neither as part of an address, so escaping can't put one together. Each reading that holds a long
+	// cut inside its domain can read as one pin_email fails. CardHtml, which the card adds (Html.Escape, and a home path's slashes as &#47;),
+	// writes only entities that start with "&" and end with ";", and pin_email's pattern takes neither as part of an address, so escaping can't put one together. Each reading that holds a long
 	// s (U+017F) is read again with it as an "s": pin_email's pattern is ASCII and folds no case, but a caseless copy of it, as the Template's
 	// may still be, would read it that way in git grep under a UTF-8 locale, and .NET wouldn't.
 	static IEnumerable<string> SummaryReadings(string post)
@@ -1329,9 +1329,23 @@ static class ReleasePost
 	static readonly Regex CodeSpanRisk = R(@"[<{\]]");
 	// Q38's pattern, home_path_files' in config-pins.test.sh (ReleasePostTests pins the two together): a /home/<name> path but CI's runner or a
 	// placeholder, which no tracked file may name, posts included (#222). A code span it matches is written as <code>, which renders the same
-	// text with no path in the file. .NET's \w is Unicode, so this matches wherever the pin's does, and on a few more names, which is safe.
+	// text with no path in the file.
 	public const string HomePathPattern = @"/home/(?!(?:runner|user|username|u)(?![\w.-]))[\w.-]";
-	static readonly Regex HomePath = R(HomePathPattern);
+	// What the generator matches: the pin's pattern with each [\w.-] widened to [\w\p{N}\p{Cs}\p{Cn}.-] (a test pins this to the shell's line).
+	// git grep -P under CI's UTF-8 locale reads \w as Unicode letters, numbers and _, by code point and from its own Unicode tables. .NET's \w
+	// leaves out the numbers that aren't decimal digits (², Ⅷ), \p{N}; reads a character past U+FFFF as two surrogates, neither a word
+	// character, \p{Cs}; and knows no character newer than its tables, \p{Cn}. Widened in the path and in the placeholder lookahead alike, it
+	// finds every path the pin finds (a test compares the two over every code point) and some the pin doesn't, such as /home/ before an
+	// emoji. That only means encoding more than the pin needs, which renders the same.
+	public static readonly string HomePathSuperset = HomePathPattern.Replace(@"[\w.-]", @"[\w\p{N}\p{Cs}\p{Cn}.-]", StringComparison.Ordinal);
+	static readonly Regex HomePath = R(HomePathSuperset);
+
+	public static bool NamesAHomePath(string text) => HomePath.IsMatch(text);
+
+	// A card's excerpt as docs/index.html writes it: Html.Escape, then each home path's slashes as entities. The excerpt is plain text, so a
+	// code span that the post writes as <code> comes back out as its path here; this renders the same text and leaves the pin nothing to find.
+	public static string CardHtml(string excerpt) =>
+			HomePath.Replace(Html.Escape(excerpt), match => match.Value.Replace("/", "&#47;", StringComparison.Ordinal));
 	// The space a link may hold between its parts: spaces and tabs, and at most one line ending (LF or CRLF, which the README's lines keep),
 	// after which the next line's quote markers and indentation are skipped too.
 	static readonly Regex LinkSpace = At(@"[ \t]*(?:\r?\n[ \t>]*)?");
@@ -2809,7 +2823,7 @@ static class ReleasePost
 				$"      <h3 class=\"post-title\">{Link(PostUrl(repository, p.File), p.Title)}</h3>",
 			]);
 			if (p.Excerpt.Length > 0)
-				lines.Add($"      <p class=\"post-excerpt\">{Html.Escape(p.Excerpt)}</p>");
+				lines.Add($"      <p class=\"post-excerpt\">{CardHtml(p.Excerpt)}</p>");
 			var prLink = Link($"https://github.com/{repository}/pull/{p.Pr}", $"PR #{p.Pr}");
 			lines.AddRange([$"      <p class=\"post-source\">{prLink}</p>", "    </article>", "  </li>"]);
 		}
