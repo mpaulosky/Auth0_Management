@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-02 | [chore(ci): Skip the build and tests on a PR that changes only docs or .squad/](2026-12-02-pr-228-chore-ci-skip-the-build-and-tests-on-a-pr-that-changes-only-docs-or-squad.md) | release,automation |
 | 2026-12-02 | [fix(ci): Encode Q38 home paths in a release post's code spans](2026-12-02-pr-225-fix-ci-encode-q38-home-paths-in-a-release-post-s-code-spans.md) | release,automation |
 | 2026-12-02 | [chore(ci): Record the diff step's parity suite from the unchanged Python (#7 part C1)](2026-12-02-pr-210-chore-ci-record-the-diff-step-s-parity-suite-from-the-unchanged-python-7-part-c1.md) | release,automation |
 | 2026-12-02 | [fix(ci): Keep a release post's card and tables from failing a pin that exempts docs/blogs](2026-12-02-pr-215-fix-ci-keep-a-release-post-s-card-and-tables-from-failing-a-pin-that-exempts-docs-blogs.md) | release,automation |
