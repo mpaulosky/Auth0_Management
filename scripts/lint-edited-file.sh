@@ -53,8 +53,8 @@
 # person is told which config and why, and the gate and CI still lint the file (see unvetted_config). For the same reason the hook
 # cleans PATH before it runs anything (clean_path): every relative or empty entry goes, and every entry inside the project's
 # checkouts (the file's repository, the project directory and every worktree it lists, a node_modules/.bin among them), so no
-# linter and no helper a linter looks up (node, python3, bash) comes from there, and a linter whose real file is a symlink into
-# one is passed over for the next on PATH (path_bin). Install the linters outside the project, on an absolute PATH entry.
+# linter and no helper a linter looks up (node, bash, a Python interpreter) comes from there, and a linter whose real file is a
+# symlink into one is passed over for the next on PATH (path_bin). Install the linters outside the project, on an absolute PATH entry.
 #
 # Exit 0: the file is clean, is missing, is not Markdown, YAML or shell, is not in the project, is Markdown under a markdownlint config the
 # hook won't run (above), a linter for it is not installed or is found only where the hook runs nothing from (above), shfmt
@@ -64,10 +64,10 @@
 # to the person. A violation wins: when a linter reports one, the hook exits 2 with the report alone, and a note about a linter that was not run comes with the
 # next edit of the file that finds none. Exit 2: a linter reported a violation; its output goes to stderr, which Claude Code feeds
 # back to the agent. Exit 1: the hook could not run (CLAUDE_PROJECT_DIR unset, or a git file of the project's checkouts longer than any
-# that names a folder, both for any edit, since they are checked before the input is read; python3 missing or found only where the
-# hook runs nothing from, bad JSON, or, for a Markdown, YAML or shell file, git missing, found only where the hook runs nothing from, or
-# older than 2.36); Claude Code shows that to the
-# person and carries on. A linter that is installed but crashes counts as a violation, not as clean.
+# that names a folder, both for any edit, since they are checked before the input is read; node missing, found only where the
+# hook runs nothing from, or older than 12, bad JSON, or, for a Markdown, YAML or shell file, git missing, found only where the hook
+# runs nothing from, or older than 2.36); Claude Code shows that to the person and carries on. A linter that is installed but crashes
+# counts as a violation, not as clean.
 set -uo pipefail
 
 # Started from a git hook these point at another repository, and CDPATH makes cd print a path.
@@ -75,18 +75,107 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR CDPATH
 # ShellCheck reads its options from this too, and --check-sourced there would quote the lines of a file a source line names.
 unset SHELLCHECK_OPTS
 
+# node_run <javascript>: runs the JavaScript with node, after the helpers below; the caller gives it its input on stdin. Every path and
+# text goes in on stdin and out on stdout as bytes, never as an argument or an environment variable, which node reads as UTF-8 and so
+# would turn a byte that isn't UTF-8 into U+FFFD. NODE_OPTIONS is cleared (it could --require a module), and the helpers load only
+# node's own fs module (node:fs), so nothing in the working directory runs. The helpers:
+#   readAll(fd) and writeAll(bytes): all of a file descriptor's bytes, and all of the bytes to stdout, waiting out EAGAIN.
+#   decode(bytes): the text, each byte of a sequence that isn't UTF-8 read as the lone surrogate U+DC80..U+DCFF, as Python's
+#     surrogateescape reads it (and so one per byte: an overlong form, a surrogate, a code point over U+10FFFF, a cut-short sequence).
+#   encode(text): back to bytes: a surrogate pair its four-byte character, a lone U+DC80..U+DCFF the byte it stands for, any other lone
+#     surrogate its three-byte form (Python's surrogatepass).
+#   pyJson(value): JSON as Python's json.dumps writes it: ", " and ": " between items, and every character outside printable ASCII
+#     as a backslash-u escape of four lower-case hex digits (\n, \r, \t, \b and \f as those). Numbers are written as node writes
+#     them, which can differ from Python's in form, never in a letter of a word.
+# UTF8 decodes strictly and keeps a byte-order mark, as Python's utf-8 codec does; HIDDEN is the categories emit_message hides. Both are
+# built first, so a node too old for them (before node 12) fails every call, and the hook stops at its first one (exit 1).
+node_run() {
+  NODE_OPTIONS='' node -e '"use strict";
+  const fs = require("node:fs");
+  const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
+  const own = (o, k) => o !== null && typeof o === "object" && !Array.isArray(o) && Object.prototype.hasOwnProperty.call(o, k);
+  const pause = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+  function readAll(fd) {
+    const parts = [], chunk = Buffer.alloc(65536);
+    for (;;) {
+      let n;
+      try { n = fs.readSync(fd, chunk, 0, chunk.length, null); } catch (e) { if (e.code === "EAGAIN") { pause(); continue; } throw e; }
+      if (n === 0) return Buffer.concat(parts);
+      parts.push(Buffer.from(chunk.subarray(0, n)));
+    }
+  }
+  function writeAll(bytes) {
+    for (let at = 0; at < bytes.length; ) {
+      try { at += fs.writeSync(1, bytes, at, bytes.length - at); } catch (e) { if (e.code === "EAGAIN") { pause(); continue; } throw e; }
+    }
+  }
+  function decode(b) {
+    try { return UTF8.decode(b); } catch (e) { /* not all UTF-8: read byte by byte below */ }
+    const units = [];
+    for (let i = 0; i < b.length; ) {
+      const c = b[i];
+      if (c < 0x80) { units.push(c); i++; continue; }
+      const n = c >= 0xc2 && c <= 0xdf ? 1 : c >= 0xe0 && c <= 0xef ? 2 : c >= 0xf0 && c <= 0xf4 ? 3 : 0;
+      let cp = c & [0, 0x1f, 0x0f, 0x07][n], ok = n > 0 && i + n < b.length;
+      for (let k = 1; ok && k <= n; k++) { ok = (b[i + k] & 0xc0) === 0x80; cp = (cp << 6) | (b[i + k] & 0x3f); }
+      if (ok && cp >= [0, 0x80, 0x800, 0x10000][n] && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff)) {
+        if (cp < 0x10000) units.push(cp); else units.push(0xd800 + ((cp - 0x10000) >> 10), 0xdc00 + ((cp - 0x10000) & 0x3ff));
+        i += n + 1;
+      } else {
+        units.push(0xdc00 + c);
+        i++;
+      }
+    }
+    let text = "";
+    for (let i = 0; i < units.length; i += 8192) text += String.fromCharCode.apply(null, units.slice(i, i + 8192));
+    return text;
+  }
+  function encode(s) {
+    const out = [];
+    for (let i = 0; i < s.length; i++) {
+      let c = s.charCodeAt(i);
+      const d = i + 1 < s.length ? s.charCodeAt(i + 1) : 0;
+      if (c >= 0xd800 && c <= 0xdbff && d >= 0xdc00 && d <= 0xdfff) { c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00); i++; }
+      if (c < 0x80) out.push(c);
+      else if (c >= 0xdc80 && c <= 0xdcff) out.push(c - 0xdc00);
+      else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+      else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+      else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+    }
+    return Buffer.from(out);
+  }
+  const SHORT = { 0x22: "\\\"", 0x5c: "\\\\", 0x0a: "\\n", 0x0d: "\\r", 0x09: "\\t", 0x08: "\\b", 0x0c: "\\f" };
+  function pyString(s) {
+    let out = "\"";
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      out += SHORT[c] || (c < 0x20 || c > 0x7e ? "\\u" + c.toString(16).padStart(4, "0") : s[i]);
+    }
+    return out + "\"";
+  }
+  function pyJson(v) {
+    if (typeof v === "string") return pyString(v);
+    if (Array.isArray(v)) return "[" + v.map(pyJson).join(", ") + "]";
+    if (v !== null && typeof v === "object") return "{" + Object.keys(v).map((k) => pyString(k) + ": " + pyJson(v[k])).join(", ") + "}";
+    return JSON.stringify(v);
+  }
+  '"$1"
+}
+
 # emit_message <text>: the systemMessage Claude Code shows the person, as JSON on stdout. The text quotes paths and config text an agent
 # chose, so every character that isn't plain text becomes ?: a control character but a tab (C0, DEL, C1: an escape sequence), a format
 # character (a bidi override or isolate, a zero-width one, a BOM: text that changes how a name reads), a line or paragraph separator, and a
-# byte that isn't valid UTF-8 (-X utf8 reads the arguments as UTF-8 whatever the locale, each such byte as a lone surrogate).
+# byte that isn't valid UTF-8 (read as a lone surrogate, whatever the locale, one ? per byte). The JSON is ASCII, as Python's
+# json.dumps wrote it (pyJson).
 emit_message() {
-  python3 -I -X utf8 -c 'import json, sys, unicodedata
-hidden = ("Cc", "Cf", "Cs", "Zl", "Zp")
-text = "".join("?" if c != "\t" and unicodedata.category(c) in hidden else c for c in sys.argv[1])
-print(json.dumps({"systemMessage": text}))' "$1"
+  printf '%s' "$1" | node_run '
+  let text = "";
+  for (const c of decode(readAll(0))) text += c !== "\t" && HIDDEN.test(c) ? "?" : c;
+  writeAll(Buffer.from("{" + pyString("systemMessage") + ": " + pyString(text) + "}\n"));'
 }
 
-# plain_path <path>: the path with every byte but printable ASCII as ?, for a message on stderr that goes to the person before python3
+# plain_path <path>: the path with every byte but printable ASCII as ?, for a message on stderr that goes to the person before node
 # is known to run: a folder an agent named carries no escape sequence there either.
 plain_path() {
   local LC_ALL=C path
@@ -112,7 +201,7 @@ canon() {
 # runs in, the repository included once run_linter has changed into it), every one that isn't a directory, and every one whose
 # canonical path is inside a <root>; the entries kept are written canonical. An agent can write any file in the project's checkouts
 # with no Bash prompt and this hook runs right after a write, so nothing it runs, a linter or a helper a linter looks up on PATH
-# (node, python3, bash, shellcheck), may come from there. ORIG_PATH keeps the PATH the hook was given, to tell "found only where the
+# (node, bash, a Python interpreter, shellcheck), may come from there. ORIG_PATH keeps the PATH the hook was given, to tell "found only where the
 # hook runs nothing from" apart from "not installed".
 ORIG_PATH="$PATH"
 clean_path() {
@@ -138,7 +227,7 @@ clean_path() {
 
 # checkout_roots <dir>: adds to CHECKOUTS the canonical root of the git checkout <dir> is in and of every worktree its repository
 # lists, read from git's own files (.git, gitdir, commondir, worktrees/*/gitdir) by bash alone, before any command is looked up on
-# PATH: the first clean_path pass drops all of them, so python3 and git can't come from a checkout of the project either. git's
+# PATH: the first clean_path pass drops all of them, so node and git can't come from a checkout of the project either. git's
 # own list, read by in_project once git is safe to run, is the second pass's.
 CHECKOUTS=()
 # read_git_file <file> <var> [all]: sets <var> to the whole of a git file as git reads it: its trailing CRs and LFs dropped (a last line
@@ -201,7 +290,7 @@ if [[ -z "${CLAUDE_PROJECT_DIR:-}" ]]; then
   echo "lint-edited-file.sh: CLAUDE_PROJECT_DIR is not set, so the edited file was not linted." >&2
   exit 1
 fi
-# First pass, before python3 and git are looked up: the project directory and every checkout of its repository, read from git's
+# First pass, before node and git are looked up: the project directory and every checkout of its repository, read from git's
 # files (checkout_roots). The second pass, with git's own worktree list and the edited file's repository, is after in_project.
 project_canon=''
 if canon "$CLAUDE_PROJECT_DIR" project_canon; then
@@ -220,34 +309,38 @@ missing() {
   fi
 }
 
-if ! command -v python3 > /dev/null 2>&1; then
-  echo "lint-edited-file.sh: $(missing python3), so the edited file was not linted." >&2
+if ! command -v node > /dev/null 2>&1; then
+  echo "lint-edited-file.sh: $(missing node), so the edited file was not linted." >&2
   exit 1
 fi
 
-# The file the tool wrote. Edit, Write and MultiEdit all name it file_path. A JSON error is an error, not "nothing to lint".
-# JSON can hold a lone surrogate (U+D800..U+DFFF), which UTF-8 cannot encode. U+DC80..U+DCFF become the raw bytes 0x80..0xFF
-# (Python's surrogateescape); any other lone surrogate becomes its three-byte UTF-8 form (surrogatepass). So every path is
-# written; one that names no file is not linted (exit 0), as for any missing file.
+# The file the tool wrote. Edit, Write and MultiEdit all name it file_path. A JSON error is an error, not "nothing to lint": input
+# that isn't UTF-8, starts with a byte-order mark or doesn't parse (node's JSON.parse, which unlike Python's json takes no NaN or
+# Infinity) exits 3. JSON can hold a lone surrogate (U+D800..U+DFFF), which UTF-8 cannot encode: encode writes U+DC80..U+DCFF as the
+# raw bytes 0x80..0xFF and any other as its three-byte form. So every path is written; one that names no file is not linted (exit 0),
+# as for any missing file. Any other exit is node failing to run the helpers at all (a node before 12).
 # The sentinel x keeps a trailing newline in the name: "a.md<newline>" is not "a.md".
-if ! file="$(
-  python3 -I -c '
-import codecs, json, sys
-def lone_surrogate(err):
-    chars = err.object[err.start:err.end]
-    out = b"".join(bytes([ord(c) - 0xDC00]) if 0xDC80 <= ord(c) <= 0xDCFF else c.encode("utf-8", "surrogatepass") for c in chars)
-    return out, err.end
-codecs.register_error("lone_surrogate", lone_surrogate)
-data = json.load(sys.stdin)
-tool_input = data.get("tool_input") if isinstance(data, dict) else None
-path = tool_input.get("file_path") if isinstance(tool_input, dict) else None
-sys.stdout.buffer.write(path.encode("utf-8", "lone_surrogate") if isinstance(path, str) else b"")
-'
+file="$(
+  node_run '
+  let path;
+  try {
+    const data = JSON.parse(UTF8.decode(readAll(0)));
+    const input = own(data, "tool_input") ? data.tool_input : undefined;
+    path = own(input, "file_path") ? input.file_path : undefined;
+  } catch (e) {
+    process.exit(3);
+  }
+  writeAll(typeof path === "string" ? encode(path) : Buffer.alloc(0));'
   rc=$?
   printf x
   exit "$rc"
-)"; then
+)"
+rc=$?
+if ((rc == 3)); then
   echo "lint-edited-file.sh: could not read the edited file path from the hook input, so the file was not linted." >&2
+  exit 1
+elif ((rc != 0)); then
+  echo "lint-edited-file.sh: node (exit $rc) could not run the hook's helpers, which need node 12 or later, so the edited file was not linted." >&2
   exit 1
 fi
 
@@ -438,8 +531,10 @@ path_bin() {
   printf -v "$2" '%s' ""
   while IFS= read -r found; do
     [[ "$found" == /*/* ]] || continue
-    # Bytes, not text: a folder named with bytes that aren't valid UTF-8 would make Python's strict stdout fail.
-    real="$(python3 -I -c 'import os, sys; sys.stdout.buffer.write(os.fsencode(os.path.realpath(sys.argv[1])))' "$found" 2> /dev/null && printf x)" || continue
+    # Bytes, not text, both ways: a folder named with bytes that aren't valid UTF-8 is still the same folder. realpathSync.native, as
+    # the JavaScript realpathSync reads a path as text. It fails for a path that names nothing, which then is no linter either.
+    real="$(printf '%s' "$found" | node_run 'writeAll(fs.realpathSync.native(readAll(0), { encoding: "buffer" }));' 2> /dev/null \
+      && printf x)" || continue
     real="${real%x}"
     [[ "$real" == /* && -f "$real" && -x "$real" && -x "$found" ]] || continue
     for trusted in "$root" ${PROJECT_ROOTS[@]+"${PROJECT_ROOTS[@]}"}; do
@@ -479,14 +574,17 @@ unvetted_config() {
       fi
       raw=1
       if [[ "$name" == package.json ]]; then
-        # The "markdownlint-cli2" key as JSON, "-" when there is none, or nothing when the file doesn't parse (then all of it counts).
-        text="$(python3 -I -c 'import json, sys
-try:
-    data = json.load(open(sys.argv[1], encoding="utf-8"))
-except Exception:
-    sys.exit(0)
-key = data.get("markdownlint-cli2") if isinstance(data, dict) else None
-print("-" if key is None else json.dumps(key))' "$path" 2> /dev/null || true)"
+        # The "markdownlint-cli2" key as JSON (pyJson), "-" when there is none or it is null, or nothing when the file doesn't parse
+        # (then all of it counts): one that isn't UTF-8 or starts with a byte-order mark doesn't.
+        text="$(printf '%s' "$path" | node_run '
+  let key;
+  try {
+    const data = JSON.parse(UTF8.decode(fs.readFileSync(readAll(0))));
+    key = own(data, "markdownlint-cli2") ? data["markdownlint-cli2"] : null;
+  } catch (e) {
+    process.exit(0);
+  }
+  writeAll(Buffer.from((key === null ? "-" : pyJson(key)) + "\n"));' 2> /dev/null || true)"
         [[ "$text" != "-" ]] || continue
         if [[ -n "$text" ]]; then raw=0; else text="$(cat -- "$path")"; fi
       else
@@ -497,7 +595,11 @@ print("-" if key is None else json.dumps(key))' "$path" 2> /dev/null || true)"
       # status, so none runs a core.fsmonitor command or a clean filter from the repository's own config.
       if ! head_blob="$(git -C "$root" rev-parse --verify --quiet "HEAD:$relp" 2> /dev/null)" \
         || { [[ "$(git -C "$root" hash-object --no-filters -- "$path" 2> /dev/null)" != "$head_blob" ]] \
-          && [[ "$(python3 -I -c 'import sys; sys.stdout.buffer.write(open(sys.argv[1], "rb").read().replace(b"\r\n", b"\n"))' "$path" 2> /dev/null \
+          && [[ "$(printf '%s' "$path" | node_run '
+  const b = fs.readFileSync(readAll(0)), out = Buffer.alloc(b.length);
+  let n = 0;
+  for (let i = 0; i < b.length; i++) if (b[i] !== 0x0d || b[i + 1] !== 0x0a) out[n++] = b[i];
+  writeAll(out.subarray(0, n));' 2> /dev/null \
             | git -C "$root" hash-object --no-filters --stdin 2> /dev/null)" != "$head_blob" ]]; }; then
         unvetted_path="$relp" unvetted_why="isn't committed as it is"
         return 0

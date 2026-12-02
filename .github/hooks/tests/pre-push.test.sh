@@ -44,8 +44,9 @@
 #   - PREPUSH_E2E is not a run-by-hand setting: a real push with PREPUSH_E2E=0
 #     is allowed, and the steps get it.
 #
-# The case run by hand from a terminal needs python3 (its pty module), and is
-# skipped, saying so, without it.
+# The case run by hand from a terminal needs script(1) (util-linux's or the
+# BSD one macOS has) for its pseudo-terminal, and is skipped, saying so,
+# without it.
 # Usage: bash .github/hooks/tests/pre-push.test.sh
 set -uo pipefail
 
@@ -358,36 +359,50 @@ run_hook_without_stdin feature/1-x
 expect "without stdin, a feature checkout runs the steps" allowed steps-ran
 
 # Run by hand from a terminal, the hook reads no refs: stdin is the terminal, and reading it would wait for Ctrl-D. Run on a
-# pseudo-terminal, with a 30-second deadline (kept by python3 itself: macOS has no timeout(1)) after which the hook is killed and the
-# run exits 124, so a hook that waits fails the case instead of hanging the suite.
+# pseudo-terminal made by script(1), with a 30-second deadline kept by polling (macOS has no timeout(1)), after which script is
+# killed and STATUS is 124, so a hook that waits fails the case instead of hanging the suite.
+#   - util-linux's script takes the command as one string (-c), run by $SHELL, so SHELL is /bin/sh and the paths go in as
+#     environment variables, never quoted into the string. The BSD script (macOS, FreeBSD) takes the command after the typescript
+#     file. util-linux's answers --version; the BSD one doesn't have it.
+#   - The hook's exit status is written to a file by the shell script runs, since the BSD script's own status isn't the command's
+#     on every release.
+#   - script's stdin is a FIFO held open for reading and writing (fd 9), so it never reaches end of file: util-linux's script would
+#     pass that on to the terminal as Ctrl-D, which would end the very read this case is there to catch.
 # run_hook_on_tty <checked-out branch>
 run_hook_on_tty() {
   switch_to "$1"
   : > "$STEP_LOG"
-  OUTPUT="$(cd "$REPO" && python3 -I -c 'import os, pty, signal, sys
-pid, fd = pty.fork()
-if pid == 0:
-    os.execvp(sys.argv[1], sys.argv[1:])
-def expired(*_):
-    os.kill(pid, signal.SIGKILL)
-    sys.exit(124)
-signal.signal(signal.SIGALRM, expired)
-signal.alarm(30)
-while True:
-    try:
-        data = os.read(fd, 4096)
-    except OSError:  # the pty is closed once the hook exits (EIO on Linux)
-        break
-    if not data:
-        break
-    os.write(1, data)
-signal.alarm(0)
-_, status = os.waitpid(pid, 0)
-sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)' bash "$HOOK" < /dev/null 2>&1)"
-  STATUS=$?
+  local fifo="$WORK/tty-in" pid waited=0
+  # shellcheck disable=SC2016 # expanded by the shell script runs
+  local run='bash "$PTY_HOOK"; echo $? > "$PTY_STATUS"'
+  rm -f "$fifo" "$WORK/tty-status"
+  mkfifo "$fifo"
+  exec 9<> "$fifo"
+  if script --version > /dev/null 2>&1; then
+    (cd "$REPO" && PTY_HOOK="$HOOK" PTY_STATUS="$WORK/tty-status" SHELL=/bin/sh exec script -q -c "$run" /dev/null) <&9 > "$WORK/tty-out" 2>&1 &
+  else
+    (cd "$REPO" && PTY_HOOK="$HOOK" PTY_STATUS="$WORK/tty-status" exec script -q /dev/null /bin/sh -c "$run") <&9 > "$WORK/tty-out" 2>&1 &
+  fi
+  pid=$!
+  while kill -0 "$pid" 2> /dev/null && ((waited < 300)); do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  if kill -0 "$pid" 2> /dev/null; then
+    kill -KILL "$pid" 2> /dev/null
+    wait "$pid" 2> /dev/null
+    STATUS=124
+  else
+    wait "$pid"
+    # No status file: the hook never finished (script failed to start it, or it was killed), which no case counts as a pass.
+    STATUS="$(cat "$WORK/tty-status" 2> /dev/null || echo 1)"
+  fi
+  exec 9>&-
+  rm -f "$fifo"
+  OUTPUT="$(cat "$WORK/tty-out")"
 }
-if ! command -v python3 &> /dev/null; then
-  skip "run by hand from a terminal, the hook checks HEAD" "python3 isn't installed"
+if ! command -v script &> /dev/null; then
+  skip "run by hand from a terminal, the hook checks HEAD" "script(1) isn't installed"
 else
   run_hook_on_tty main
   if [[ $STATUS -eq 124 ]]; then
