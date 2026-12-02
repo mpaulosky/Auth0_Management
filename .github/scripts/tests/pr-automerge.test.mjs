@@ -7706,3 +7706,109 @@ test("#223: indented code after the record isn't a stray row, but an indented li
     assert.equal(result.merges.length, merges, `${name}\n${result.logs.join("\n")}`);
   }
 });
+
+// ── #223 round 4 (Copilot's 48XC, decision Q79 a): only a new empty file clears without a patch ──
+test("#223 (48XC): a zero-size head blob with no patch clears only for a new file; a modification, rename, copy or mode change waits", async () => {
+  const empty = { sha: "e", size: 0 };
+  const cases = {
+    "a binary emptied": [{ filename: "tools/x.dll", status: "modified" }, "binary"],
+    "a binary renamed and emptied": [{ filename: "tools/y.dll", previous_filename: "tools/x.dll", status: "renamed" }, "binary"],
+    "an empty file renamed": [{ filename: "src/.keep2", previous_filename: "src/.keep", status: "renamed" }, "binary"],
+    "an empty file copied": [{ filename: "src/.keep2", previous_filename: "src/.keep", status: "copied" }, "binary"],
+    "an empty file's mode changed": [{ filename: "run.sh", status: "changed" }, "binary"],
+    "a new empty file": [{ filename: "src/.keep", status: "added" }, null]
+  };
+  for (const [name, [file, reason]] of Object.entries(cases)) {
+    const result = await evaluate(copilotOnly(), [], { prFiles: [file], commits: headWith({ [file.filename]: empty }) });
+    const why = `${name}\n${result.logs.join("\n")}`;
+    if (reason === null) {
+      assert.equal(result.merges.length, 1, why);
+    } else {
+      assert.deepEqual(result.merges, [], why);
+      assert.ok(result.logs.some((line) => line.includes(HELD_WAIT) && line.includes(`${reason}: 1`)), why);
+    }
+  }
+});
+
+// ── #223 round 4 (Copilot's 48Y1): a pointer's version line far down a file costs nothing ──
+test("#223 (48Y1): a version line near line 1,000,000, or past 2^32, is classified at once, without an array of its line number", async () => {
+  const version = "version https://git-lfs.github.com/spec/v1";
+  for (const at of [1_000_000, 2 ** 32 + 1]) {
+    const patch = `@@ -${at - 1},0 +${at},1 @@\n+${version}`;
+    const started = performance.now();
+    const result = await evaluate(copilotOnly(), [], { prFiles: [{ filename: "notes", status: "modified", patch }], commits: headWith({ notes: "n" }) });
+    const elapsed = performance.now() - started;
+    assert.equal(result.merges.length, 1, `${at}\n${result.logs.join("\n")}`);
+    assert.ok(elapsed < 250, `${at}: took ${Math.round(elapsed)} ms`);
+  }
+  // The rule itself stands: a version line after only blank lines is a pointer's; after a line of text, or a line
+  // the patch doesn't show, it isn't.
+  const cases = [
+    ["@@ -0,0 +1,3 @@\n+\n+ \n+" + version, "lfs"],
+    ["@@ -0,0 +1,1 @@\n+" + version, "lfs"],
+    ["@@ -0,0 +1,3 @@\n+\n+x\n+" + version, null],
+    ["@@ -1,0 +2,2 @@\n+\n+" + version, null],
+    ["@@ -0,0 +1,1 @@\n+\n@@ -2,0 +3,1 @@\n+" + version, null]
+  ];
+  for (const [patch, reason] of cases) {
+    const result = await evaluate(copilotOnly(), [], { prFiles: [{ filename: "notes", status: "modified", patch }], commits: headWith({ notes: "n" }) });
+    const held = result.logs.some((line) => line.includes(HELD_WAIT) && line.includes("lfs: 1"));
+    assert.equal(held ? "lfs" : null, reason, `${JSON.stringify(patch)}\n${result.logs.join("\n")}`);
+    assert.equal(result.merges.length, reason === null ? 1 : 0, `${JSON.stringify(patch)}\n${result.logs.join("\n")}`);
+  }
+});
+
+// ── #223 round 4 (Copilot's 48YK, decision Q65 a): an exhaustion record that can't be read holds a Copilot-only head ──
+// Three dirty rounds, a late clean round of an earlier commit, and an exhaustion comment scrolled off the last 100
+// comments that a failed read can't find: whether the loop's exhaustion is still the newest word is unknown.
+test("#223 (48YK): a capped loop whose comments can't be read in full holds a Copilot-only head on both paths", async () => {
+  const scrolled = { claudeReviews: claudeRounds("d d d c"), comments: { totalCount: 150, nodes: [] } };
+  const failed = { allCommentsError: Object.assign(new Error("Server Error"), { status: 500 }) };
+
+  const merged = await evaluate(copilotOnly(scrolled), [], failed);
+  assert.deepEqual(merged.merges, [], merged.logs.join("\n"));
+  assert.ok(merged.logs.some((line) => line.includes("waits for a person")), merged.logs.join("\n"));
+
+  for (const action of ["synchronize", "auto_merge_enabled"]) {
+    const armed = await evaluate(personArmed({ ...scrolled, copilotReviews: { nodes: [copilotReview(HEAD)] } }), [], { ...failed, prEvent: true, action });
+    assert.deepEqual(disarms(armed), [DISABLE_AUTO_MERGE], `${action}\n${armed.logs.join("\n")}`);
+  }
+
+  // Below the cap there's no exhaustion to document, so comments that can't be read hold nothing.
+  const uncapped = await evaluate(copilotOnly({ ...scrolled, claudeReviews: claudeRounds("d c") }), [], failed);
+  assert.equal(uncapped.merges.length, 1, uncapped.logs.join("\n"));
+
+  // Read in full and holding no exhaustion comment, the capped loop leaves Copilot's review standing in.
+  const filler = Array.from({ length: 150 }, (_, i) => ({ user: { login: "stranger" }, body: `comment ${i}` }));
+  const read = await evaluate(copilotOnly(scrolled), [], { comments: filler });
+  assert.equal(read.merges.length, 1, read.logs.join("\n"));
+  const readArmed = await evaluate(personArmed({ ...scrolled, copilotReviews: { nodes: [copilotReview(HEAD)] } }), [], { comments: filler, prEvent: true, action: "synchronize" });
+  assert.deepEqual(disarms(readArmed), [], readArmed.logs.join("\n"));
+});
+
+// ── #223 round 4 (Copilot's 48Xj, owner decision Q84 c): an HTML block the pre-pass doesn't handle holds the record ──
+// A <div>, <table> or <details> line (CommonMark's HTML block 6) right before the heading, or inside the record, makes
+// what follows raw HTML up to the next blank line. The pre-pass handles only blocks 1 and 2, so the PR waits.
+for (const tag of ["div", "table", "details"]) {
+  test(`#223 (48Xj): a <${tag}> line against the heading or inside the record holds the PR; after a blank line it doesn't`, async () => {
+    const [heading, rest] = [RECORD.slice(0, RECORD.indexOf("\n")), RECORD.slice(RECORD.indexOf("\n"))];
+    const held = {
+      "right before the heading": `<${tag}>\n${RECORD}`,
+      "a closing tag right before the heading": `</${tag}>\n${RECORD}`,
+      "inside the record": RECORD.replace("\n| Final", `\n<${tag}>\n| Final`),
+      "right after the record's last row": RECORD.replace("|\n\nCloses", `|\n<${tag}>\n\nCloses`)
+    };
+    for (const [name, record] of Object.entries(held)) {
+      const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${record}` }));
+      assert.deepEqual(result.merges, [], `${name}\n${result.logs.join("\n")}`);
+    }
+    const apart = {
+      "a blank line between it and the heading": `<${tag}>\n\n${heading}${rest}`,
+      "a blank line between the record and it": `${RECORD}\n<${tag}>\n`
+    };
+    for (const [name, record] of Object.entries(apart)) {
+      const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${record}` }));
+      assert.equal(result.merges.length, 1, `${name}\n${result.logs.join("\n")}`);
+    }
+  });
+}
