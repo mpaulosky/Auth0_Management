@@ -4,6 +4,25 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-02 | [fix(ci): Encode Q38 home paths in a release post's code spans](2026-12-02-pr-225-fix-ci-encode-q38-home-paths-in-a-release-post-s-code-spans.md) | release,automation |
+| 2026-12-02 | [chore(ci): Record the diff step's parity suite from the unchanged Python (#7 part C1)](2026-12-02-pr-210-chore-ci-record-the-diff-step-s-parity-suite-from-the-unchanged-python-7-part-c1.md) | release,automation |
+| 2026-12-02 | [fix(ci): Keep a release post's card and tables from failing a pin that exempts docs/blogs](2026-12-02-pr-215-fix-ci-keep-a-release-post-s-card-and-tables-from-failing-a-pin-that-exempts-docs-blogs.md) | release,automation |
+| 2026-12-02 | [chore(squad): Commit the decisions archive that squad nap wrote](2026-12-02-pr-216-chore-squad-commit-the-decisions-archive-that-squad-nap-wrote.md) | release,automation |
+| 2026-12-02 | [chore(squad): Commit the team's local state and ignore .squad/backend/](2026-12-02-pr-208-chore-squad-commit-the-team-s-local-state-and-ignore-squad-backend.md) | release,automation |
+| 2026-12-02 | [fix(ci): Keep other PRs' summaries when one Claude call ends without one](2026-12-02-pr-212-fix-ci-keep-other-prs-summaries-when-one-claude-call-ends-without-one.md) | release,automation |
+| 2026-12-02 | [fix(ci): Remove a release post's lines that name a forbidden term (#204)](2026-12-02-pr-206-fix-ci-remove-a-release-post-s-lines-that-name-a-forbidden-term-204.md) | release,automation |
+| 2026-12-02 | [docs: Keep a Review rounds record in each PR body (#190)](2026-12-02-pr-202-docs-keep-a-review-rounds-record-in-each-pr-body-190.md) | release,automation |
+| 2026-12-02 | [chore(ci): Port claude-review.yml's resolved-threads and merge-from-main steps to the base-built C# script (#7 part B)](2026-12-02-pr-203-chore-ci-port-claude-review-yml-s-resolved-threads-and-merge-from-main-steps-to-the-base-built-c-script-7-part-b.md) | release,automation |
+| 2026-12-02 | [chore(ci): Remove the Copilot review instruction-sync tooling (#197)](2026-12-02-pr-205-chore-ci-remove-the-copilot-review-instruction-sync-tooling-197.md) | release,automation |
+| 2026-12-02 | [chore(ci): Write the release blog summary with CLAUDE_CODE_OAUTH_TOKEN (#52)](2026-12-02-pr-196-chore-ci-write-the-release-blog-summary-with-claude-code-oauth-token-52.md) | release,automation |
+| 2026-12-02 | [chore(ci): Port claude-review.yml's notes and warn steps to a base-built C# script, with a Python fallback (#7 part A)](2026-12-02-pr-198-chore-ci-port-claude-review-yml-s-notes-and-warn-steps-to-a-base-built-c-script-with-a-python-fallback-7-part-a.md) | release,automation |
+| 2026-12-02 | [chore(hooks): Remove python3 from the hooks and their tests (#8)](2026-12-02-pr-195-chore-hooks-remove-python3-from-the-hooks-and-their-tests-8.md) | release,automation |
+| 2026-12-02 | [ci: Check a PR's size against Claude Review's read limit](2026-12-02-pr-192-ci-check-a-pr-s-size-against-claude-review-s-read-limit.md) | release,automation |
+| 2026-12-02 | [chore(ci): Remove pytest, ruff and the Python test tooling (#6)](2026-12-02-pr-191-chore-ci-remove-pytest-ruff-and-the-python-test-tooling-6.md) | release,automation |
+| 2026-12-02 | [fix(ci): Keep a release post's indented code on the description's first line](2026-12-02-pr-188-fix-ci-keep-a-release-post-s-indented-code-on-the-description-s-first-line.md) | release,automation |
+| 2026-12-02 | [fix(ci): Fix #176's stale Copilot comment and its follow-ups (#182)](2026-12-02-pr-187-fix-ci-fix-176-s-stale-copilot-comment-and-its-follow-ups-182.md) | release,automation |
+| 2026-12-02 | [docs: Add the agent skills setup for issues, triage labels and domain docs](2026-12-02-pr-186-docs-add-the-agent-skills-setup-for-issues-triage-labels-and-domain-docs.md) | release,automation |
+| 2026-12-02 | [chore(check-gh-repo): Port check_gh_repo to C# and judge PRs by the base's build of it (#5)](2026-12-02-pr-165-chore-check-gh-repo-port-check-gh-repo-to-c-and-judge-prs-by-the-base-s-build-of-it-5.md) | release,automation |
 | 2026-12-01 | [docs(adr): Add ADR 0017, fixes made here are not ported to the Template](2026-12-01-pr-184-docs-adr-add-adr-0017-fixes-made-here-are-not-ported-to-the-template.md) | release,automation |
 | 2026-12-01 | [fix(ci): Keep this repository's blog-post branch PRs out of the release queue (#92)](2026-12-01-pr-173-fix-ci-keep-this-repository-s-blog-post-branch-prs-out-of-the-release-queue-92.md) | release,automation |
 | 2026-12-01 | [chore(ci): Make Claude the only AI reviewer in Claude Review and PR Auto-Merge (#175)](2026-12-01-pr-176-chore-ci-make-claude-the-only-ai-reviewer-in-claude-review-and-pr-auto-merge-175.md) | release,automation |
