@@ -84,6 +84,56 @@ unmatched() {
   }
 }
 readonly -f unmatched
+# The files a release writes from its posts besides docs/blogs (#213). ReleasePost's UpdateReadme rewrites every RELEASES_START/END block in
+# README.md, a table of each release's PR title, and docs/README.md is a copy of README.md. Its UpdateIndexHtml rewrites the first
+# RELEASES_HTML_START/END block in docs/index.html, those titles again, and the first BLOGS_HTML one, each post's card: its title and the
+# start of its text. There a START marker starts a line, after its indent, and the block runs to the next END marker.
+RELEASE_FILES=(README.md docs/README.md docs/index.html)
+# released <file>: the file's text without those blocks, each replaced by a line break, so the text either side of one can't join into a
+# hit. Only the blocks ReleasePost writes go: a second BLOGS_HTML block in docs/index.html, a START marker after other text on its line
+# there, a START with no END, a block of another file's name or one in any other file is read as written. Exit 3 when perl can't read it.
+released() {
+  perl -e '
+    my ($name, $path) = @ARGV;
+    open(my $in, "<", $path) or do { warn "config-pins: perl could not read $name: $!\n"; exit 3 };
+    my $text = do { local $/; <$in> };
+    defined $text or do { warn "config-pins: perl could not read $name\n"; exit 3 };
+    if ($name eq "docs/index.html") {
+      $text =~ s/^[ \t]*<!-- \Q$_\E_START -->.*?<!-- \Q$_\E_END -->/\n/ms for "RELEASES_HTML", "BLOGS_HTML";
+    } else {
+      $text =~ s/<!-- RELEASES_START -->.*?<!-- RELEASES_END -->/\n/gs;
+    }
+    print $text or exit 3;
+  ' -- "$1" "$ROOT/$1"
+}
+# unmatched_but_releases <perl-regex> <file>...: unmatched, for a pin that exempts docs/blogs. A release repeats its post's text in the
+# blocks above, so they're exempt too: README.md, docs/README.md and docs/index.html are read as released prints them, by the same git
+# grep -P, and the rest of each is still read. A git grep, mktemp or perl that fails fails the pin with exit 2, as unmatched does.
+unmatched_but_releases() {
+  local regex="$1" scratch file hits status=0 code=0
+  shift
+  unmatched "$regex" "$@" "${RELEASE_FILES[@]}" || status=$?
+  scratch="$(mktemp -d)" || {
+    echo "config-pins: mktemp couldn't make the scratch folder for ${RELEASE_FILES[*]}, so its pin can't read them" >&2
+    return 2
+  }
+  mkdir -p "$scratch/docs"
+  for file in "${RELEASE_FILES[@]}"; do
+    [[ -n "$(git -C "$ROOT" ls-files -- ":(literal)$file")" ]] || continue
+    released "$file" > "$scratch/$file" || {
+      rm -rf "$scratch"
+      return 2
+    }
+  done
+  hits="$(git -C "$scratch" grep --no-index -lIP -- "$regex")" || grep_failed $? "--no-index -lIP" "$regex" || code=$?
+  rm -rf "$scratch"
+  ((code == 0)) || return "$code"
+  [[ -z "$hits" ]] || {
+    echo "     matched in: ${hits//$'\n'/ }"
+    status=$((status > 1 ? status : 1))
+  }
+  return "$status"
+}
 
 # The two suites that check a Sandcastle label or marker now means nothing are the only ones left to name it.
 # The ADRs and the integration plan record superseded or settled decisions by name, so this pin and the
@@ -276,7 +326,8 @@ result "no Owned-files check: the repo owns every file it has" $?
 # Copilot review is never used here (Q29 a, #197), so the tooling that only kept its instructions in step with a review skill
 # stays gone: no workflow, pre-push step, script, test or instructions file, and nothing that runs, lists or ignores one. The
 # exempt files are Squad's (it writes them), the release posts and the parity record, and the ADR and plan that record them.
-# This isn't a term pin: the release post for a PR that touches one of these names it.
+# This isn't a term pin: the release post for a PR that touches one of these names it. So do the card and release tables the release writes
+# from that post, so the pin reads README.md, docs/README.md and docs/index.html without them (unmatched_but_releases, #213).
 COPILOT_SYNC_EXEMPT=(
   .github/ci/tests/config-pins.test.sh
   .github/agents/squad.agent.md
@@ -286,11 +337,12 @@ COPILOT_SYNC_EXEMPT=(
   docs/adr/0016-fixes-to-template-owned-files-are-tracked-for-the-port.md
   docs/plans/2026-11-28-auth0-management-integration-plan.md
 )
+COPILOT_SYNC_PATTERN='(?i)sync-copilot-review|copilot[- _]?review[- _]?sync|copilot[- _]?sync|copilot[- _](review[- _])?instructions'
+pin_copilot_sync() { unmatched_but_releases "$COPILOT_SYNC_PATTERN" "${COPILOT_SYNC_EXEMPT[@]}"; }
 gone .github/workflows/copilot-review-sync.yml .github/hooks/pre-push.d/14-copilot-sync.sh scripts/sync-copilot-review.sh \
   scripts/tests/sync-copilot-review.test.sh .github/copilot-instructions.md
 result "#197: no Copilot review sync workflow, pre-push step, script, test or copilot-instructions.md" $?
-unmatched '(?i)sync-copilot-review|copilot[- _]?review[- _]?sync|copilot[- _]?sync|copilot[- _](review[- _])?instructions' \
-  "${COPILOT_SYNC_EXEMPT[@]}"
+pin_copilot_sync
 result "#197: nothing tracked but the files COPILOT_SYNC_EXEMPT lists names the Copilot review sync tooling" $?
 # no_py_files: true when git tracks no *.py file, anywhere in the tree. The scripts and their tests are C# and xUnit (#2), so a
 # tracked .py is a Python script or test coming back. A git ls-files that fails fails the pin too.
@@ -412,7 +464,7 @@ grep_failures() {
     printf '#!%s\n[[ "${3:-}" == grep ]] && exit %d\nexec %q "$@"\n' "$(type -P bash)" "$status" "$(type -P git)" \
       > "$shim/git"
     chmod +x "$shim/git"
-    for helper in unnamed unnamed_i unmatched; do
+    for helper in unnamed unnamed_i unmatched unmatched_but_releases; do
       # The assignments hold only for the call, and the substitution's subshell keeps any change from this shell.
       err="$({ ROOT="$scratch/repo" PATH="$shim:$PATH" "$helper" Sandcastle > /dev/null; } 2>&1)"
       code=$? ok=0
@@ -425,6 +477,18 @@ grep_failures() {
       fi
     done
   done
+  # unmatched_but_releases runs a second git grep, --no-index over the release files without their blocks: when only that one
+  # fails, the pin fails too (#213).
+  shim="$scratch/shim-no-index"
+  mkdir "$shim"
+  # shellcheck disable=SC2016 # the shim's own $3, $4 and $@, written as they are
+  printf '#!%s\n[[ "${3:-}" == grep && "${4:-}" == --no-index ]] && exit 128\nexec %q "$@"\n' "$(type -P bash)" "$(type -P git)" \
+    > "$shim/git"
+  chmod +x "$shim/git"
+  err="$({ ROOT="$scratch/repo" PATH="$shim:$PATH" unmatched_but_releases Sandcastle > /dev/null; } 2>&1)"
+  code=$? ok=0
+  [[ $code == 2 && "$err" == *"git grep --no-index"*"failed (exit 128)"*Sandcastle* ]] || ok=1
+  result "unmatched_but_releases fails with exit 2 and names the grep when only its --no-index git grep exits 128" "$ok"
   out="$(PATH="$scratch/shim-128:$PATH" bash "${BASH_SOURCE[0]}" --terms-only "$scratch/repo" 2> "$scratch/err")"
   code=$? ok=0
   # Every pin that ran a grep fails and says so on stderr, and the run exits 2, not 1, the exit for a term hit.
@@ -546,6 +610,54 @@ widened() {
 }
 widened
 
+# The #197 pin reads only the blocks a release writes without it (#213). Each case is a scratch repo holding one file, which names
+# the instructions file in or around those blocks: pin_copilot_sync passes when ReleasePost wrote the mention and fails otherwise.
+# released_case <scratch> <pass|fail> <path> <text>: one case, its text written with printf %b.
+released_case() {
+  local repo="$1/$2-${3//\//-}-$((++RELEASED_CASES))" code
+  mkdir -p "$repo/$(dirname "$3")"
+  git -C "$repo" init -q
+  printf '%b' "$4" > "$repo/$3"
+  git -C "$repo" add -A
+  (ROOT="$repo" && pin_copilot_sync > /dev/null)
+  code=$?
+  # 1 is a hit and 2 a failed grep, so a case that expects a hit scores $code != 1 (#94).
+  if [[ $2 == pass ]]; then
+    result "pin_copilot_sync passes on $3 naming the instructions file: ${4//\\n/ }" "$code"
+  else
+    result "pin_copilot_sync still fails on $3 naming the instructions file: ${4//\\n/ }" "$((code != 1))"
+  fi
+}
+RELEASED_CASES=0
+released_blocks() {
+  local scratch p=.github/copilot-instructions.md r='<!-- RELEASES_START -->' re='<!-- RELEASES_END -->'
+  local h='        <!-- RELEASES_HTML_START -->' he='        <!-- RELEASES_HTML_END -->'
+  local b='        <!-- BLOGS_HTML_START -->' be='        <!-- BLOGS_HTML_END -->'
+  scratch="$(mktemp -d)" || {
+    result "released_blocks could not make its scratch directory" 1
+    return 1
+  }
+  # What a release writes: a README table row in either of two blocks, docs/README.md's copy, and the docs/index.html table and card.
+  released_case "$scratch" pass README.md "# A\n$r\n| v1 | Remove $p |\n$re\n"
+  released_case "$scratch" pass README.md "# A\n$r\nx\n$re\nmid\n$r\n| v1 | Remove $p |\n$re\n"
+  released_case "$scratch" pass docs/README.md "# A\n$r\n| v1 | Remove $p |\n$re\n"
+  released_case "$scratch" pass docs/index.html "<main>\n$h\n<td>Remove $p</td>\n$he\n$b\n<p>Removes $p.</p>\n$be\n</main>\n"
+  # A block takes a line break's place, so the text either side of one doesn't join into a name.
+  released_case "$scratch" pass README.md "copilot$r\nx\n${re}-sync\n"
+  # Anything else: the text outside the blocks, between two of them, in docs/index.html's second BLOGS_HTML block, after a START
+  # marker that isn't the first thing on its line, after a START with no END, in a block of the other file's name, or another file.
+  released_case "$scratch" fail README.md "# A\nRemove $p\n$r\nx\n$re\n"
+  released_case "$scratch" fail README.md "$r\nx\n$re\nRemove $p\n$r\nx\n$re\n"
+  released_case "$scratch" fail docs/index.html "$b\nx\n$be\n$b\n<p>Removes $p.</p>\n$be\n"
+  released_case "$scratch" fail docs/index.html "<p>See <!-- BLOGS_HTML_START --> $p <!-- BLOGS_HTML_END --></p>\n"
+  released_case "$scratch" fail README.md "$r\n| v1 | Remove $p |\n"
+  released_case "$scratch" fail docs/index.html "$r\n| v1 | Remove $p |\n$re\n"
+  released_case "$scratch" fail README.md "$h\n<td>Remove $p</td>\n$he\n"
+  released_case "$scratch" fail docs/notes.md "$r\n| v1 | Remove $p |\n$re\n"
+  rm -rf "$scratch"
+}
+released_blocks
+
 # listed compares paths as strings: a glob character in one is not a pattern (River's A3, #10).
 listed "docs/adr/README.md" "docs/adr/*.md"
 result "listed doesn't match a path against an exemption holding *" "$((! $?))"
@@ -621,7 +733,7 @@ grep_failed_groups() {
   # shellcheck disable=SC2016 # the shim's own $3 and $@, written as they are
   printf '#!%s\n[[ "${3:-}" == grep ]] && exit 128\nexec %q "$@"\n' "$(type -P bash)" "$(type -P git)" > "$scratch/shim/git"
   chmod +x "$scratch/shim/git"
-  for group in exemptions widened emails; do
+  for group in exemptions widened emails released_blocks; do
     out="$(
       PASSED=0 FAILED=0
       PATH="$scratch/shim:$PATH" "$group" > /dev/null 2>&1
@@ -770,7 +882,7 @@ zero_counts() {
 }
 scratch_failures() {
   local group out status line check
-  for group in grep_failures grep_failed_groups exemptions widened emails pin_email_definition; do
+  for group in grep_failures grep_failed_groups exemptions widened emails released_blocks pin_email_definition; do
     out="$(
       zero_counts
       TMPDIR="${BASH_SOURCE[0]}/no-such-dir" "$group" 2>&1
