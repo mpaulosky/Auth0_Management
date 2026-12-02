@@ -1141,6 +1141,35 @@ done
 out="$(em $'a\xffb' C)"
 [[ "$(system_message "$out")" == "a?b" ]] || p+=("in a C locale, a byte that isn't UTF-8 gave $out")
 check "emit_message shows each character that isn't plain text as ?, and keeps a tab and the rest" ${p[@]+"${p[@]}"}
+# Pinned across the switch from python3 to node (#8). What is hidden is the whole of each category, not a list: more format characters
+# (a soft hyphen, the Arabic letter and number marks, the Mongolian vowel separator, a word joiner, an interlinear annotation mark, a
+# language tag, a musical beam control, outside the BMP too), while a full-width space, a private-use character and the last code point
+# (a noncharacter) stay. A byte sequence that isn't UTF-8 is one ? per byte, as Python's surrogateescape gives: an overlong form, a
+# surrogate, a code point over U+10FFFF, a lead byte that can't start one, a lone continuation byte, a sequence cut short (before a
+# plain character and before another sequence, which is still read).
+p=()
+for case in $'\xc2\xad|?' $'\xd8\x80|?' $'\xd8\x9c|?' $'\xe1\xa0\x8e|?' $'\xe2\x81\xa0|?' $'\xef\xbf\xb9|?' $'\xf3\xa0\x80\x81|?' \
+  $'\xf0\x9d\x85\xb3|?' $'\xe3\x80\x80|\xe3\x80\x80' $'\xee\x80\x80|\xee\x80\x80' $'\xf4\x8f\xbf\xbf|\xf4\x8f\xbf\xbf' \
+  $'\xc0\x80|??' $'\xc1\xbf|??' $'\xe0\x80\x80|???' $'\xe0\x9f\xbf|???' $'\xf0\x8f\xbf\xbf|????' $'\xed\xb0\x80|???' \
+  $'\xed\xbf\xbf|???' $'\xf4\x90\x80\x80|????' $'\xf5\x80\x80\x80|????' $'\xfe|?' $'\x80|?' $'\xbf\x80|??' $'\xe2\x82x|??x' \
+  $'\xf0\x9f\x98x|???x' $'\xe2\x82\xe2\x82\xac|??\xe2\x82\xac' $'\xf0\x9f\x98\xf0\x9f\x98\x80|???\xf0\x9f\x98\x80'; do
+  for loc in C.UTF-8 C; do
+    out="$(em "[${case%%|*}]" "$loc")"
+    [[ "$(system_message "$out")" == "[${case#*|}]" ]] || p+=("[$loc] $(printf '%q' "${case%%|*}") gave $out, want [$(printf '%q' "${case#*|}")]")
+  done
+done
+check "emit_message hides every format character and shows each byte of a sequence that isn't UTF-8 as one ?" ${p[@]+"${p[@]}"}
+# The JSON itself, byte for byte: a space after the colon, a quote, a backslash and a tab escaped as JSON escapes them, and every
+# character outside printable ASCII as \u and four lower-case hex digits (a surrogate pair outside the BMP), so the note reaches Claude
+# Code as plain ASCII.
+p=()
+out="$(em $'a"\\\tb\xc3\xa9\xf0\x9f\x98\x80\xef\xbf\xbd\xee\x80\x80\xf4\x8f\xbf\xbf~ \xe3\x80\x80')"
+# shellcheck disable=SC2059 # the format is the JSON, with a \u escape's four hex digits as its arguments
+want="$(printf '{"systemMessage": "a\\"\\\\\\tb\\u%s\\u%s\\u%s\\u%s\\u%s\\u%s\\u%s~ \\u%s"}' 00e9 d83d de00 fffd e000 dbff dfff 3000)"
+[[ "$out" == "$want" ]] || p+=("got  $out" "want $want")
+out="$(em '')"
+[[ "$out" == '{"systemMessage": ""}' ]] || p+=("empty: got $out")
+check "emit_message writes its JSON byte for byte: ASCII only, escapes as Python's json.dumps writes them" ${p[@]+"${p[@]}"}
 # In a single-byte locale python3 would read \xff as the letter ÿ: -X utf8 reads the arguments as UTF-8 there too. Tried where one is
 # installed.
 latin1="$(locale -a 2> /dev/null | grep -iE '\.(iso88591|iso-8859-1)$' | head -n 1 || true)"
@@ -1814,6 +1843,39 @@ else
   echo "skip - no C.UTF-8 or en_US.UTF-8 locale here, so the invalid-UTF-8-byte case isn't tried in a UTF-8 locale"
 fi
 drop_vet docs/.markdownlint-cli2.jsonc
+# How a package.json is parsed (#8 pins these across the switch from python3 to node): a byte-order mark or a byte that isn't valid
+# UTF-8 makes it a file that doesn't parse, read whole as text, so its backslash refuses it; a null key is no key, so the file isn't a
+# config even uncommitted; a false key is a key, so an uncommitted one is refused.
+for case in $'BOM|\xef\xbb\xbf{ "markdownlint-cli2": { "config": {} }, "x": "a\\\\b" }|holds a backslash' \
+  $'byte that is not UTF-8|{ "markdownlint-cli2": { "config": {} }, "x": "\xff \\\\u0041" }|holds a backslash'; do
+  label="${case%%|*}" rest="${case#*|}"
+  printf '%s\n' "${rest%|*}" > "$vet/package.json"
+  commit_vet package.json
+  vetted_case "a committed package.json whose key is harmless, with a $label: read whole, not linted" package.json "${rest##*|}"
+done
+printf '{ "markdownlint-cli2": null, "x": "\\u0041" }\n' > "$vet/package.json"
+vetted_case "an uncommitted package.json whose markdownlint-cli2 key is null: no config, linted" ""
+printf '{ "markdownlint-cli2": false }\n' > "$vet/package.json"
+vetted_case "an uncommitted package.json whose markdownlint-cli2 key is false: a config, not linted" package.json
+printf '[{ "markdownlint-cli2": { "customRules": ["./x.js"] } }]\n' > "$vet/package.json"
+vetted_case "an uncommitted package.json that is an array: no config, linted" ""
+# The key is read as Python's json.dumps writes it, every character outside ASCII as a \u escape: U+00FE before "xtends" is written
+# as the escape for 00fe, whose last letter and "xtends" spell "extends", so this harmless key is refused too, as it was under python3.
+printf '{ "markdownlint-cli2": { "config": { "MD044": { "names": ["\xc3\xbextends"] } } } }\n' > "$vet/package.json"
+commit_vet package.json
+vetted_case "a package.json key whose text, written ASCII-only, spells extends: not linted" package.json "$loads"
+printf '{ "name": "x" }\n' > "$vet/package.json"
+commit_vet package.json
+# Only each CRLF is made LF, left to right: a committed config ending in CR LF, checked out with CR CR LF, is committed as it is; one
+# whose CRs all went, or that a second pass made LF alone, would not be.
+printf '{ "config": {} }\r\n' > "$vet/docs/.markdownlint.json"
+commit_vet docs/.markdownlint.json
+printf '{ "config": {} }\r\r\n' > "$vet/docs/.markdownlint.json"
+vetted_case "a committed config ending CR LF, checked out as CR CR LF: linted" ""
+printf '{ "config": {} }\n' > "$vet/docs/.markdownlint.json"
+vetted_case "a committed config ending CR LF, now ending LF alone: not linted" docs/.markdownlint.json
+git -C "$vet" checkout --quiet -- docs/.markdownlint.json
+drop_vet docs/.markdownlint.json
 # A tab in a folder on the path is part of the config's name, not a separator.
 mkdir -p "$vet/docs/deep"
 tabdir="$vet/docs/t"$'\t'"x"
@@ -2064,6 +2126,36 @@ for json in 'not json' ''; do
   [[ "$STDERR" == *"could not read the edited file path"* && -z "$STDOUT" ]] || p+=("no message on stderr")
   check "input '$json' exits 1 with a message on stderr, not 0" ${p[@]+"${p[@]}"}
 done
+# #8 pins these across the switch from python3 to node: JSON is UTF-8 with no byte-order mark, so input that starts with one, or holds
+# a byte that isn't UTF-8, is not JSON. (python3 read such a byte as that byte in the path where the locale was C, POSIX or C.UTF-8,
+# and so only in a locale such as en_US.UTF-8 was it not JSON.)
+en_utf8="$(locale -a 2> /dev/null | grep -ixE 'en_US\.utf-?8' | head -n 1 || true)"
+printf '# T\n\nBAD\n' > "$repo/docs/raw-"$'\xff'".md"
+for loc in ${en_utf8:+"$en_utf8"}; do
+  RUN_ENV=("LC_ALL=$loc")
+  for json in $'\xef\xbb\xbf{"tool_input": {"file_path": "'"$repo"$'/docs/bad.md"}}' \
+    '{"tool_input": {"file_path": "'"$repo"$'/docs/raw-\xff.md"}}'; do
+    run_hook "$json"
+    p=()
+    [[ $STATUS -eq 1 && "$STDERR" == *"could not read the edited file path"* && -z "$STDOUT" ]] || p+=("exit $STATUS, want 1")
+    log_empty || p+=("a linter ran: $(cat "$LOG")")
+    check "[$loc] input $(printf '%q' "${json:0:4}")... that isn't UTF-8 JSON exits 1 with a message on stderr" ${p[@]+"${p[@]}"}
+  done
+done
+[[ -n "$en_utf8" ]] || echo "skip - no en_US.UTF-8 locale here, so input that isn't UTF-8 JSON isn't tried"
+RUN_ENV=(RUN_ENV_UNUSED=1)
+rm "$repo/docs/raw-"*
+# A surrogate pair is one character outside the BMP, its four-byte UTF-8 form, never a raw byte: the pair D800 DC80 is U+10080, not
+# U+D800 and the byte 0x80.
+printf '# T\n\nBAD\n' > "$repo/docs/pair-"$'\xf0\x90\x82\x80'".md"
+printf '# T\n\nBAD\n' > "$repo/docs/pair-"$'\xf0\x9f\x98\x80'".md"
+for esc in "$(printf '\\u%s\\u%s' d800 dc80)" "$(printf '\\u%s\\u%s' d83d de00)"; do
+  run_hook '{"tool_input": {"file_path": "'"$repo"'/docs/pair-'"$esc"'.md"}}'
+  p=()
+  [[ $STATUS -eq 2 && "$(ran markdownlint-cli2)" == 1 ]] || p+=("exit $STATUS, want 2: the file the pair names was not linted")
+  check "a path with the surrogate pair $esc names its four-byte character, which is linted" ${p[@]+"${p[@]}"}
+done
+rm "$repo/docs/pair-"*
 
 # A lone surrogate is valid JSON but no UTF-8: the path is still read (exit 0 when it names no file), not the hook's failure.
 for json in '{"tool_input": {"file_path": "a\ud800.md"}}' '{"tool_input": {"file_path": "a\udc00.md"}}'; do
@@ -2097,7 +2189,7 @@ with f:
 # Each edge of the raw-byte range (U+DC7F, U+DC80, U+DCFF, U+DD00), the ends of the high surrogates, and runs of two lone surrogates,
 # which Python hands the handler as one range.
 lone_case=0
-for escs in d800 dbff dc00 dc7f dc80 dcff dd00 "dc80 dc81" "d800 d800" "dc7f dc80"; do
+for escs in d800 dbff dc00 dc7f dc80 dcff dd00 "dc80 dc81" "d800 d800" "dc7f dc80" "dc80 d800" "dfff dbff"; do
   lone_case=$((lone_case + 1))
   # shellcheck disable=SC2086 # one code point per word
   json_escs="$(printf '\\u%s' $escs)"
