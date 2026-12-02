@@ -11,13 +11,13 @@ namespace Baseline.Tests;
 // summary that fails check-blog-posts.sh. The term is put together at run time, so this file holds none for the pins to find.
 public sealed partial class ReleasePostTests
 {
-	static readonly string Term = "sand" + "castle";
+	internal static readonly string Term = "sand" + "castle";
 
 	// An ADR path that names no record, put together at run time, as AdrLinkTests reads this file too.
 	static readonly string NoRecord = "docs/adr/" + "9999-no-such-record.md";
 
 	// The repo's own config-pins.test.sh and check-blog-posts.sh, copied to where WritePost runs them under root.
-	static void CopyPostChecks(string root)
+	internal static void CopyPostChecks(string root)
 	{
 		foreach (var file in new[] { ReleasePost.EmailPinFile, ReleasePost.BlogCheckFile })
 		{
@@ -60,7 +60,14 @@ public sealed partial class ReleasePostTests
 		public List<JsonNode?> Releases() => inner.Releases();
 	}
 
-	static string WriteTermPost(string root, string? summary, StringWriter log)
+	// A repo under root that WritePost writes posts into, with the post checks it runs.
+	internal static void MakeTermRepo(string root)
+	{
+		MakeRepo(root);
+		CopyPostChecks(root);
+	}
+
+	internal static string WriteTermPost(string root, string? summary, StringWriter log)
 	{
 		Dictionary<long, string>? summaries = summary is null ? null : new() { [42] = summary };
 		ReleasePost.WritePost(new TermGitHub(Term), 42, "v0.0.3", root, summaries, ReleasePost.DefaultModel, log);
@@ -551,6 +558,12 @@ public sealed partial class ReleasePostTests
 		File.SetUnixFileMode(blogs, UnixFileMode.None);
 		try
 		{
+			// Root, as in a container, lists a folder whatever its mode, so there is nothing for the scratch root to fail on.
+			if (Listable(blogs))
+			{
+				Assert.Skip("the folder is still listable after chmod 000 (the tests run as root)");
+				return;
+			}
 			StringWriter log = new();
 
 			Assert.False(ReleasePost.SummaryPassesPostChecks("It adds a theme.", tmp, 42, log));
@@ -560,5 +573,57 @@ public sealed partial class ReleasePostTests
 		{
 			File.SetUnixFileMode(blogs, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 		}
+	}
+
+	// Whether this process can still list folder: a probe, since what a mode denies depends on who runs the tests, not on a user name.
+	static bool Listable(string folder)
+	{
+		try
+		{
+			_ = Directory.EnumerateFileSystemEntries(folder).ToList();
+			return true;
+		}
+		catch (UnauthorizedAccessException)
+		{
+			return false;
+		}
+	}
+
+	// A hit list entry too big for an int (no line the post has) is skipped like any line the post doesn't have; the others still go.
+	[Fact]
+	public void RedactTerms_AHitThatWontParse_IsSkippedAndTheOthersRemoved()
+	{
+		Write(Path.Join(tmp, ReleasePost.EmailPinFile),
+				"echo 'FAIL - stub pin'\necho '     named in: docs/blogs/99999999999.md docs/blogs/2.md'\nexit 1\n");
+		StringWriter log = new();
+
+		Assert.Equal($"# T\n\n{ReleasePost.RemovedLine}\n", ReleasePost.RedactTerms("# T\n\nNames it.\n", tmp, 42, log));
+		Assert.Equal("::warning::Removed 1 line from PR #42's post: each names a term the config pins forbid.\n", log.ToString());
+	}
+
+	// A scratch folder that can't be deleted after the pins ran (here the stub deletes it first, so the delete finds nothing) doesn't throw,
+	// and the pins' answer still stands.
+	[Fact]
+	public void RedactTerms_TheScratchCantBeDeleted_KeepsThePinsAnswer()
+	{
+		Write(Path.Join(tmp, ReleasePost.EmailPinFile),
+				"rm -rf \"$2\"\necho 'FAIL - stub pin'\necho '     named in: docs/blogs/2.md'\nexit 1\n");
+		StringWriter log = new();
+
+		Assert.Equal($"# T\n\n{ReleasePost.RemovedLine}\n", ReleasePost.RedactTerms("# T\n\nNames it.\n", tmp, 42, log));
+		Assert.Equal("::warning::Removed 1 line from PR #42's post: each names a term the config pins forbid.\n", log.ToString());
+	}
+
+	// The same for the summary's scratch root: the check's exit still decides, and only a failing one warns.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public void SummaryPassesPostChecks_TheScratchCantBeDeleted_KeepsTheChecksAnswer(int code)
+	{
+		Write(Path.Join(tmp, ReleasePost.BlogCheckFile), $"rm -rf \"$1\"\nexit {code}\n");
+		StringWriter log = new();
+
+		Assert.Equal(code == 0, ReleasePost.SummaryPassesPostChecks("It adds a theme.", tmp, 42, log));
+		Assert.Equal(code == 0 ? "" : "::warning::PR #42's AI summary fails check-blog-posts.sh once written; writing the post without it.\n", log.ToString());
 	}
 }

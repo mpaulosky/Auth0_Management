@@ -615,9 +615,10 @@ static class ReleasePost
 	static HashSet<int>? TermLines(IReadOnlyList<string> lines, string pins, out int code)
 	{
 		code = -1;
-		var scratch = Directory.CreateTempSubdirectory("release-post-terms.").FullName;
+		string? scratch = null;
 		try
 		{
+			scratch = Directory.CreateTempSubdirectory("release-post-terms.").FullName;
 			var blogs = Path.Combine(scratch, "docs", "blogs");
 			Directory.CreateDirectory(blogs);
 			for (var index = 0; index < lines.Count; index++)
@@ -631,16 +632,36 @@ static class ReleasePost
 				return [];
 			if (ran.Code != 1 || !output.Split('\n').Any(line => line.StartsWith("FAIL - ", StringComparison.Ordinal)))
 				return null;
+			// A number too big for an int names no line the post has, so it goes with the others past its end.
 			return [.. HitLine.Matches(output).SelectMany(hit => LineFile.Matches(hit.Groups[1].Value))
-					.Select(file => int.Parse(file.Groups[1].Value, CultureInfo.InvariantCulture)).Where(index => index < lines.Count)];
+					.Select(file => int.TryParse(file.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var index) ? index : lines.Count)
+					.Where(index => index < lines.Count)];
 		}
-		catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+		catch (Exception error) when (ScratchFailure(error))
 		{
 			return null;
 		}
 		finally
 		{
+			DeleteScratch(scratch);
+		}
+	}
+
+	// What a scratch folder's work can fail with: a temp folder, file or link it can't make, a folder it can't list or delete (a missing one
+	// included), and a process that can't start (FileNotFoundException, an IOException, when the program isn't on PATH).
+	static bool ScratchFailure(Exception error) => error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception;
+
+	// Deletes a scratch folder, if one was made, as best it can: one left behind in the temp folder fails nothing, so it never throws.
+	static void DeleteScratch(string? scratch)
+	{
+		if (scratch is null)
+			return;
+		try
+		{
 			Directory.Delete(scratch, true);
+		}
+		catch (Exception error) when (ScratchFailure(error))
+		{
 		}
 	}
 
@@ -708,10 +729,11 @@ static class ReleasePost
 		var check = Path.GetFullPath(Path.Combine(root, BlogCheckFile));
 		if (!File.Exists(check))
 			return true;
-		var scratch = Directory.CreateTempSubdirectory("release-post-summary.").FullName;
+		string? scratch = null;
 		var passes = false;
 		try
 		{
+			scratch = Directory.CreateTempSubdirectory("release-post-summary.").FullName;
 			var full = Path.GetFullPath(root);
 			static void LinkEntries(string from, string to, string skip)
 			{
@@ -734,13 +756,13 @@ static class ReleasePost
 			WriteText(post, SummaryAsWritten(summary, root, repoUrl));
 			passes = Script.Capture(["bash", check, scratch]).Code == 0;
 		}
-		catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+		catch (Exception error) when (ScratchFailure(error))
 		{
 			passes = false;
 		}
 		finally
 		{
-			Directory.Delete(scratch, true);
+			DeleteScratch(scratch);
 		}
 		if (!passes)
 			Log(log, $"::warning::PR #{prNumber}'s AI summary fails check-blog-posts.sh once written; writing the post without it.");
