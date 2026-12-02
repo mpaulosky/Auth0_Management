@@ -185,6 +185,8 @@ public sealed class CheckWindowsPathsTests : IDisposable
 
 	// #2's rule, proved: each row puts one source of a developer's git settings in the environment, as IsolatedGit finds it. The settings
 	// ignore every file (core.excludesFile) and run a command that writes a marker (core.fsmonitor); GIT_DIR names another repository.
+	// HOME and XDG_CONFIG_HOME also lead to git's default excludes file, <HOME>/.config/git/ignore or <XDG_CONFIG_HOME>/git/ignore,
+	// which git reads with no config at all, so GIT_CONFIG_GLOBAL=/dev/null alone doesn't stop it; each here ignores every file.
 	// Under IsolatedGit, the fixture's git and the script's see none of it: the result is a clean run's and the command never runs.
 	[Theory]
 	[InlineData("GIT_CONFIG_GLOBAL")]
@@ -214,6 +216,9 @@ public sealed class CheckWindowsPathsTests : IDisposable
 			File.WriteAllText(Path.Combine(hostile, ".gitconfig"), config);
 			Directory.CreateDirectory(Path.Combine(hostile, "git"));
 			File.WriteAllText(Path.Combine(hostile, "git", "config"), config);
+			File.WriteAllText(Path.Combine(hostile, "git", "ignore"), "*\n");
+			Directory.CreateDirectory(Path.Combine(hostile, ".config", "git"));
+			File.WriteAllText(Path.Combine(hostile, ".config", "git", "ignore"), "*\n");
 			var other = Directory.CreateDirectory(Path.Combine(hostile, "other")).FullName;
 			Git(other, ["init", "-q", "-b", "main"]);
 			File.WriteAllText(Path.Combine(other, "other.md"), "x\n");
