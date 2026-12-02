@@ -1,0 +1,4 @@
+.claude/skills/0001/SKILL.md:2: gh.exe pr view 1
+.claude/skills/0002/SKILL.md:1: Run `gh.exe pr list`.
+.claude/skills/0003/SKILL.md:2: gh.exe repo view
+.claude/skills/0004/SKILL.md:3: gh.exe pr list

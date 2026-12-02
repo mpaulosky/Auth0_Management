@@ -1,0 +1,5 @@
+cat <<A <<B
+gh pr view 1
+A
+gh pr view 2
+B

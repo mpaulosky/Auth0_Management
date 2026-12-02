@@ -1,0 +1,2 @@
+export GH_REPO=o/r
+sudo GH_REPO= gh pr view 1

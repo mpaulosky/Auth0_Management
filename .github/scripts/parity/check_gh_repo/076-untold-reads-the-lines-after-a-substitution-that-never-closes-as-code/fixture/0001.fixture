@@ -1,0 +1,6 @@
+cat <<A
+$(
+A
+cat <<B
+needs gh pr list
+B

@@ -1,0 +1,5 @@
+export GH_REPO=o/r
+cat <<EOF
+unset GH_REPO
+EOF
+gh pr view 1

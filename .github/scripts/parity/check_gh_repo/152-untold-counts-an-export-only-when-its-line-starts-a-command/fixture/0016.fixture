@@ -1,0 +1,5 @@
+for i in 1; do
+:
+done
+export GH_REPO=o/r
+gh pr view 1

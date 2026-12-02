@@ -1,0 +1,5 @@
+export GH_REPO=o/r
+(
+env -i \
+  A=1 \
+gh pr view 1

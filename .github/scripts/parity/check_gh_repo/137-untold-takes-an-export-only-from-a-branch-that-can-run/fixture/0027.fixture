@@ -1,0 +1,8 @@
+if false; then
+:
+else
+if y; then
+export GH_REPO=o/r
+fi
+fi
+gh pr view 1

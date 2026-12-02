@@ -1,0 +1,6 @@
+scripts/x.:1: gh pr view 1
+scripts/y..:1: gh pr view 2
+.github/ci/run.:1: gh pr view 3
+.claude/skills/s/..md:4: gh pr view 7
+.claude/skills/s/..sh:1: gh pr view 4
+.claude/skills/s/t.:2: gh pr view 5

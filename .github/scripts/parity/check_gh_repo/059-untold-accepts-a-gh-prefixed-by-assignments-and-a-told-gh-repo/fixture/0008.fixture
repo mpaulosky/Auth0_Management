@@ -1,0 +1,1 @@
+GH_REPO=o/r GH_TOKEN=x GH_REPO=o/s gh pr view 1

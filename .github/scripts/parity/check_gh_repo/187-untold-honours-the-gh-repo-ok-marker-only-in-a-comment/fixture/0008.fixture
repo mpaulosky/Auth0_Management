@@ -1,0 +1,3 @@
+bash <<EOF
+command -v gh # gh-repo: ok
+EOF

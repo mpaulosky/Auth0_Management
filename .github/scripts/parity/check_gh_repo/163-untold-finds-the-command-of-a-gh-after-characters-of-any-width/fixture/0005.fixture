@@ -1,0 +1,4 @@
+# é
+export GH_REPO=o/r
+echo "€" # gh pr view 1
+gh pr view 2

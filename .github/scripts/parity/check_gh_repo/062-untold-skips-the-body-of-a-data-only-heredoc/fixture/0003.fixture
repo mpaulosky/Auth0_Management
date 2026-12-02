@@ -1,0 +1,5 @@
+cat <<"EOF"
+usage: gh pr view <n>
+EOF
+export GH_REPO=o/r
+gh pr list

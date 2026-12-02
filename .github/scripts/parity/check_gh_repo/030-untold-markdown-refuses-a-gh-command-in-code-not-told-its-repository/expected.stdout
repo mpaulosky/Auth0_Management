@@ -1,0 +1,38 @@
+.claude/skills/0001/SKILL.md:2: gh pr view 1
+.claude/skills/0002/SKILL.md:2: gh pr view 1
+.claude/skills/0003/SKILL.md:2: gh pr view 1
+.claude/skills/0004/SKILL.md:2: gh pr view 1
+.claude/skills/0005/SKILL.md:1: Run `gh pr view 1` to see it.
+.claude/skills/0006/SKILL.md:1: - Run `gh pr list`
+.claude/skills/0007/SKILL.md:1: 1. Then ``gh pr list`` shows them.
+.claude/skills/0008/SKILL.md:1: Use `gh pr view 1` or `gh pr view 2 --repo o/r`.
+.claude/skills/0009/SKILL.md:2: GH_REPO="$repo" gh pr view 1
+.claude/skills/0010/SKILL.md:2: gh pr view 1 --repo "$repo"
+.claude/skills/0011/SKILL.md:3: gh pr view 1
+.claude/skills/0012/SKILL.md:2: GH_REPO=o/r echo; gh pr view 1
+.claude/skills/0013/SKILL.md:2: GH_REPO= gh pr view 1
+.claude/skills/0014/SKILL.md:2: gh api repos/o/r/pulls --repo o/r
+.claude/skills/0015/SKILL.md:2: gh api repos/{owner}/{repo}/pulls
+.claude/skills/0016/SKILL.md:2: gh repo view
+.claude/skills/0017/SKILL.md:2: gh repo view --json name
+.claude/skills/0018/SKILL.md:2: gh repo view --repo o/r
+.claude/skills/0019/SKILL.md:2: GH_REPO=o/r gh repo view
+.claude/skills/0020/SKILL.md:1: Run `gh repo edit --enable-auto-merge`.
+.claude/skills/0021/SKILL.md:2: gh \
+.claude/skills/0022/SKILL.md:2: gh pr view 1 \
+.claude/skills/0023/SKILL.md:2: gh "$@"
+.claude/skills/0024/SKILL.md:2: gh $sub view 1
+.claude/skills/0025/SKILL.md:2: gh
+.claude/skills/0026/SKILL.md:3: gh pr view 1
+.claude/skills/0027/SKILL.md:3: gh pr view 1
+.claude/skills/0028/SKILL.md:3: gh pr view 1
+.claude/skills/0029/SKILL.md:5: gh pr view 1
+.claude/skills/0030/SKILL.md:7: More `gh issue list`
+.claude/skills/0031/SKILL.md:2: > gh pr view 1
+.claude/skills/0032/SKILL.md:3: > gh pr view 1
+.claude/skills/0033/SKILL.md:2: >> gh pr view 1
+.claude/skills/0034/SKILL.md:2:   gh pr view 1
+.claude/skills/0035/SKILL.md:2:    gh pr view 1
+.claude/skills/0036/SKILL.md:3:   > gh pr view 1
+.claude/skills/0037/SKILL.md:2: > gh pr view 1
+.claude/skills/0038/SKILL.md:2:   gh pr view 1

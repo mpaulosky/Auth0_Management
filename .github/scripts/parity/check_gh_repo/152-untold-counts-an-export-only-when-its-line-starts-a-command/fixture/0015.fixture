@@ -1,0 +1,6 @@
+case $x in
+a)
+export GH_REPO=o/r
+;;
+esac
+gh pr view 1

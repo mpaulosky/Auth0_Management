@@ -1,0 +1,1 @@
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_skips_an_extensionless_skill_file_without_a_shell_shebang_that_holds_a_gh_line[# notes\ngh pr view 1\n]

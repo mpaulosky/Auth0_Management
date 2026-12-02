@@ -1,0 +1,5 @@
+cat <<EOF # usage for bash
+Run gh pr list to inspect PRs.
+EOF
+export GH_REPO=o/r
+gh pr list

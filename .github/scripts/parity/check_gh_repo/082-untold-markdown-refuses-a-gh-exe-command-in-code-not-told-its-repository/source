@@ -1,0 +1,4 @@
+.claude/skills/0001/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_exe_command_in_code_not_told_its_repository[```bash\ngh.exe pr view 1\n```\n-2]
+.claude/skills/0002/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_exe_command_in_code_not_told_its_repository[Run `gh.exe pr list`.\n-1]
+.claude/skills/0003/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_exe_command_in_code_not_told_its_repository[```bash\ngh.exe repo view\n```\n-2]
+.claude/skills/0004/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_refuses_a_gh_exe_command_in_code_not_told_its_repository[```bash\ngh.exe pr view 1 --repo o/r\ngh.exe pr list\n```\n-3]

@@ -1,0 +1,1 @@
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_refuses_an_untold_gh_in_a_skill_with_a_nul_after_100_bytes

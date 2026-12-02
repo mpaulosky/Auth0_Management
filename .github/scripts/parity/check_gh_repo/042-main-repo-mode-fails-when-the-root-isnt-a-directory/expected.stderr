@@ -1,0 +1,1 @@
+^check_gh_repo\.(py|cs): \.\./scratch/file isn't a directory$

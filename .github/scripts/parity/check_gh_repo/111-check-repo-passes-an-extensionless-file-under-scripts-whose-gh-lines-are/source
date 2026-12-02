@@ -1,0 +1,1 @@
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_passes_an_extensionless_file_under_scripts_whose_gh_lines_are_told

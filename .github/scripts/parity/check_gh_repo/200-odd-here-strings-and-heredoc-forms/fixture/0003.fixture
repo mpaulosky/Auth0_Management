@@ -1,0 +1,3 @@
+cat <<EOF; gh pr list
+body
+EOF

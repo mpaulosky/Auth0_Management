@@ -1,0 +1,1 @@
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_checks_a_file_with_a_nul_byte_as_bash_reads_it

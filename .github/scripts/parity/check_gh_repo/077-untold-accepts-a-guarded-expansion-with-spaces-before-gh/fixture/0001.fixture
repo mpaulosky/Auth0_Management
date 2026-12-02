@@ -1,0 +1,1 @@
+GH_REPO=${repo:?set repo} gh pr view 1

@@ -1,0 +1,1 @@
+^check_gh_repo\.(py|cs): \.\./scratch/missing isn't a directory$

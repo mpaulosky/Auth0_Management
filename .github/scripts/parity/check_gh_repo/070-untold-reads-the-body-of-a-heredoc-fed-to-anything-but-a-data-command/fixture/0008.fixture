@@ -1,0 +1,3 @@
+some-tool <<EOF
+gh pr view 1
+EOF
