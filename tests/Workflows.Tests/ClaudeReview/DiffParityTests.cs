@@ -69,6 +69,20 @@ public partial class DiffParityTests
 			int.Parse(biggest.Groups[1].Value, CultureInfo.InvariantCulture));
 	}
 
+	// Whether this process can still read file: a probe, since what a mode denies depends on who runs the tests, not on a user name.
+	static bool Readable(string file)
+	{
+		try
+		{
+			using var _ = File.OpenRead(file);
+			return true;
+		}
+		catch (UnauthorizedAccessException)
+		{
+			return false;
+		}
+	}
+
 	static void Executable(DiffRepo repo, string path) =>
 		File.SetUnixFileMode(Path.Combine(repo.Path, path), File.GetUnixFileMode(Path.Combine(repo.Path, path)) | UnixFileMode.UserExecute);
 
@@ -706,10 +720,15 @@ public partial class DiffParityTests
 			["lib/many.py"] = string.Join(", ", modules.Skip(2)) + "\n",
 		});
 		var head = repo.Commit(modules.ToDictionary(module => $"src/{module}.py", module => (object?)$"{module} = 1\n"));
+		// The recording holds the grep's arguments and its stems file (its lines sorted, as the Python writes a set), so one grep a stem
+		// doesn't match it.
+		using var shim = new GitShim();
 
-		var split = Run(repo, head);
+		var split = Run(repo, head, extra: shim.Env);
 
 		Assert.Contains("lib/with:colon.py (names src/module_a.py)", Headers(split));
+		Assert.Single(shim.Greps());
+		Assert.Equal(modules.ToHashSet(StringComparer.Ordinal), Assert.Single(shim.Stems()));
 	}
 
 	// ── Batches ──
@@ -1075,6 +1094,12 @@ public partial class DiffParityTests
 		// A file the step can't open: left out of the context, as a file it can't read.
 		File.WriteAllText(Path.Combine(root, "src", "denied_token.ts"), "d\n");
 		File.SetUnixFileMode(Path.Combine(root, "src", "denied_token.ts"), UnixFileMode.None);
+		// Root, as in a container, reads a file whatever its mode, so the step reads this one too, and its run isn't the one recorded.
+		if (Readable(Path.Combine(root, "src", "denied_token.ts")))
+		{
+			Assert.Skip("the file is still readable after chmod 000 (the tests run as root)");
+			return;
+		}
 		Action(repo, "anthropics", "dot.repo", "v1.2", new() { ["action.yml"] = "runs: {}\n", ["src/actor.ts"] = "a\n" });
 		// Pinned on the line after uses:, and pinned only through a .. segment, which pins nothing.
 		Action(repo, "anthropics", "next", "v1", new() { ["action.yml"] = "runs: {}\n", ["src/actor.ts"] = "n\n" });
