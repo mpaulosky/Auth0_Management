@@ -84,8 +84,10 @@ class Files
 	{
 		if (OperatingSystem.IsWindows())
 			return File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+		// Architecture spelled out: Scripts.Tests.Unit also compiles tests/Architecture.Tests/Rules/WindowsPathRule.cs, whose namespace
+		// Architecture would otherwise hide the enum (#229).
 		var flags = OperatingSystem.IsMacOS() ? 0x100 | 0x4 | 0x1000000
-				: (RuntimeInformation.ProcessArchitecture is Architecture.Arm64 or Architecture.Arm ? 0x8000 : 0x20000) | 0x800 | 0x80000;
+				: (RuntimeInformation.ProcessArchitecture is System.Runtime.InteropServices.Architecture.Arm64 or System.Runtime.InteropServices.Architecture.Arm ? 0x8000 : 0x20000) | 0x800 | 0x80000;
 		var descriptor = OpenFile(path, flags);
 		if (descriptor < 0)
 			throw new OsError(Marshal.GetPInvokeErrorMessage(Marshal.GetLastPInvokeError()));

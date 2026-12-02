@@ -67,7 +67,7 @@ jobs:
   # so moving code into docs/ or .squad/ still builds. Pushes and manual runs
   # always run it. Every job that doesn't need this one runs on every PR,
   # docs-only or not: Hook tests runs the config pins, which check .squad/
-  # files too.
+  # files too, and the Windows path check over every tracked path (#229).
   changes:
     name: Detect Changes
     runs-on: ubuntu-latest
@@ -377,6 +377,22 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The Windows path check (#229), first, so a slow suite that hits the job's timeout can't hide it. The test matrix runs
+      # WindowsPathTests too, but a PR that changes only docs or .squad/ skips the matrix (Q58 b), and those PRs add the most
+      # new names. A C# file-based app that takes its rules from tests/Architecture.Tests/Rules/WindowsPathRule.cs, the only
+      # copy of them: the PR's own copy, which runs nothing the test matrix doesn't run anyway. Built in a step of its own, then
+      # run with --no-build, so the check's log holds only what it prints.
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Build the Windows path check
+        run: dotnet build .github/scripts/check_windows_paths.cs
+
+      - name: Check every tracked path can be checked out on Windows
+        run: dotnet run --no-build --file .github/scripts/check_windows_paths.cs -- --root .
 
       # lint-edited-file.test.sh's real-linter block needs shfmt v3.14 or a later v3: the gh-repo job's pinned and checked release.
       - name: Install shfmt
