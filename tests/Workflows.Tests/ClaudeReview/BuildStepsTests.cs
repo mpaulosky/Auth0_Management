@@ -244,6 +244,7 @@ public class BuildStepsTests
 	[InlineData("review", "resolved", "resolved")]
 	[InlineData("review", "notes", "notes")]
 	[InlineData("review", "Warn when Claude didn't review", "warn")]
+	[InlineData("review", "diff", "diff")]
 	public void StepsThatRunIt_RunTheBuildWhenItHasTheStep_AndThePythonOtherwise(string job, string name, string command)
 	{
 		var run = WorkflowFiles.Step("claude-review.yml", job, name).Run;
@@ -264,7 +265,7 @@ public class BuildStepsTests
 	[InlineData("resolved", 0)]
 	[InlineData("notes", 0)]
 	[InlineData("warn", 0)]
-	[InlineData("diff", 1)]
+	[InlineData("diff", 0)]
 	[InlineData("answer", 1)]
 	[InlineData("Notes", 1)]
 	public void Has_SaysWhetherTheBuildHasAStep(string step, int code)

@@ -25,6 +25,8 @@
 //                                    "Read the PR's resolved review threads": Claude Review's resolved threads and their decisions.
 //   notes [--call-timeout SECONDS]   "Read the author's accepted findings": the PR description's Review notes section, for the prompt.
 //   warn                             "Warn when Claude didn't review": a warning for each batch whose Review step didn't answer.
+//   diff [--limits NAME=VALUE,...]   "Write the PR's diff": the diff in pieces and batches, INDEX, and the context pieces of whole
+//                                    files around the change. --limits sets the Python's constants by name, for the tests only.
 //   has STEP                         Exits 0 when this build has STEP, 1 when it doesn't. Until #7's last part, each step keeps its Python
 //                                    and runs it when the base's build hasn't the step yet, so the PR that ports a step still reviews.
 //
@@ -34,13 +36,17 @@
 // str.lower()'s, and a regex's \d and \b are Python's (any Unicode decimal digit; a word character is any Unicode letter or number, or
 // _), counted in code points. JSON is read as Python's json module reads it, an unpaired surrogate escape as that surrogate, but for
 // NaN and Infinity, which it takes and this refuses (JSONDecodeError): neither GitHub's API nor Claude Code writes them.
+using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+
+using Microsoft.Win32.SafeHandles;
 
 #if !BASELINE_TESTS
 return Baseline.ReviewSteps.Script.Run((stdout, stderr) =>
@@ -51,10 +57,10 @@ namespace Baseline.ReviewSteps
 {
 	static class Steps
 	{
-		const string Usage = "usage: claude_review_steps.dll {check | resolved [--call-timeout SECONDS] | notes [--call-timeout SECONDS] | warn | has STEP}";
+		const string Usage = "usage: claude_review_steps.dll {check | resolved [--call-timeout SECONDS] | notes [--call-timeout SECONDS] | warn | diff [--limits NAME=VALUE,...] | has STEP}";
 
 		/// <summary>The steps this build has, for has.</summary>
-		public static readonly string[] Names = ["check", "resolved", "notes", "warn"];
+		public static readonly string[] Names = ["check", "resolved", "notes", "warn", "diff"];
 
 		public static int Run(string[] args, Func<string, string?> env, TextWriter stdout, TextWriter stderr)
 		{
@@ -72,6 +78,10 @@ namespace Baseline.ReviewSteps
 					return Notes.Run(env, stdout, timeout);
 				case ["warn"]:
 					return Warn.Run(env, stdout);
+				case ["diff"]:
+					return Diff.Run(env, stdout, DiffLimits.Default);
+				case ["diff", "--limits", var spec] when DiffLimits.Parse(spec) is { } limits:
+					return Diff.Run(env, stdout, limits);
 				case ["has", var step]:
 					return Names.Contains(step, StringComparer.Ordinal) ? 0 : 1;
 				default:
@@ -1486,4 +1496,1503 @@ namespace Baseline.ReviewSteps
 			throw new FileNotFoundException($"{name} isn't on PATH (only its absolute folders are searched)", name);
 		}
 	}
+	// The diff step's limits: its Python's constants, by their names there. A test sets them, as it sets the Python's, through --limits
+	// (tests/Workflows.Tests/ClaudeReview/DiffStep.cs's WithLimits); the workflow never passes it, so the step runs at these.
+	sealed class DiffLimits
+	{
+		/// <summary>The limits --limits can set: every constant of the Python's but the two derived from MAX_PIECE_BYTES.</summary>
+		public static readonly string[] Names = [
+			"MAX_PIECE_BYTES", "MAX_PIECE_LINES", "MAX_READ_PIECES", "MAX_READ_BYTES", "MAX_BATCHES", "MAX_CONTEXT_PIECES", "MAX_CONTEXT_BYTES",
+			"MAX_TOTAL_BYTES", "MAX_CHANGED_FILE_BYTES", "MAX_CONTEXT_USERS", "USERS_TIMEOUT",
+		];
+
+		/// <summary>The step's limits. A test holds each to the Python's constant of its name (DiffLimitsTests).</summary>
+		public static readonly DiffLimits Default = new(new Dictionary<string, int>(StringComparer.Ordinal)
+		{
+			["MAX_PIECE_BYTES"] = 40_000, // about 10,000 tokens of code; a Read returns up to 25,000
+			["MAX_PIECE_LINES"] = 1_500, // a Read returns up to 2,000
+			["MAX_READ_PIECES"] = 8, // diff pieces in one batch, the most one review reads
+			["MAX_READ_BYTES"] = 300_000, // about 80,000 tokens a batch, leaving room for the source files
+			["MAX_BATCHES"] = Warn.MaxBatches, // one review each: the Review steps, one per batch
+			["MAX_CONTEXT_PIECES"] = 10,
+			["MAX_CONTEXT_BYTES"] = 240_000,
+			["MAX_TOTAL_BYTES"] = 480_000, // about 130,000 tokens
+			["MAX_CHANGED_FILE_BYTES"] = 120_000, // a bigger changed file shows only in the diff
+			["MAX_CONTEXT_USERS"] = 8, // a changed file named by more files than this has too common a name to follow
+			["USERS_TIMEOUT"] = 120, // seconds for the one git grep that finds every changed file's users
+		});
+
+		readonly Dictionary<string, int> values;
+
+		DiffLimits(Dictionary<string, int> values) => this.values = values;
+
+		public int this[string name] => values[name];
+
+		public int PieceBytes => values["MAX_PIECE_BYTES"];
+		public int PieceLines => values["MAX_PIECE_LINES"];
+		public int ReadPieces => values["MAX_READ_PIECES"];
+		public int ReadBytes => values["MAX_READ_BYTES"];
+		public int Batches => values["MAX_BATCHES"];
+		public int ContextPieces => values["MAX_CONTEXT_PIECES"];
+		public int ContextBytes => values["MAX_CONTEXT_BYTES"];
+		public int TotalBytes => values["MAX_TOTAL_BYTES"];
+		public int ChangedFileBytes => values["MAX_CHANGED_FILE_BYTES"];
+		public int ContextUsers => values["MAX_CONTEXT_USERS"];
+		public int UsersTimeout => values["USERS_TIMEOUT"];
+
+		/// <summary>MAX_RELATED_FILE_BYTES: an unchanged file around the change is one piece at most.</summary>
+		public int RelatedFileBytes => PieceBytes;
+
+		/// <summary>LONG_LINE: a diff line longer than this is cut into chunks, and a context line is cut short.</summary>
+		public int LongLine => PieceBytes / 4;
+
+		/// <summary>The defaults with each NAME=VALUE of spec (a comma between them) set, or null for a spec that isn't that.</summary>
+		public static DiffLimits? Parse(string spec)
+		{
+			var values = new Dictionary<string, int>(Default.values, StringComparer.Ordinal);
+			foreach (var item in spec.Split(','))
+			{
+				var at = item.IndexOf('=', StringComparison.Ordinal);
+				if (at < 0 || !Names.Contains(item[..at], StringComparer.Ordinal)
+					|| !int.TryParse(item[(at + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var value))
+					return null;
+				values[item[..at]] = value;
+			}
+			return new DiffLimits(values);
+		}
+	}
+
+	// "Write the PR's diff": the PR's diff, which the step's shell has written to RUNNER_TEMP/claude-review/pr.diff, cut into pieces
+	// within the Read tool's limits, the pieces into batches (one review each), and the whole files around the change into context
+	// pieces, with INDEX listing them and the step's outputs naming them. See the comment above the step in claude-review.yml.
+	//
+	// The diff is bytes, held here as Latin-1 strings (a char per byte), so its lines are cut and counted as the Python's bytes were.
+	// A pinned action's files are read from the runner's _actions by their names' bytes (Fs), as Python's os module reads them.
+	static class Diff
+	{
+		static readonly Encoding Latin1 = Encoding.Latin1;
+
+		// bytes.decode("utf-8", "replace"): .NET's replacement is Python's, a U+FFFD for each maximal invalid subpart.
+		static readonly UTF8Encoding Replacing = new(false, false);
+
+		// In the order the prompt asks for them.
+		static readonly string[] Kinds = ["workflow", "script", "source", "test", "docs", "deleted"];
+
+		// Starts a long line's later chunk: no line of its own, like git's "\ No newline".
+		const string Continued = "\\~ ";
+
+		// A word character as Python's re has it: a letter or a number of any script, or _.
+		const string Word = @"\p{L}\p{N}_";
+
+		// Not whitespace as Python's re has it, which counts U+001C to U+001F as whitespace too.
+		const string NotSpace = @"[^\s\x1c-\x1f]";
+
+		// In a pinned action's source, the code that decides whether it runs for an event or actor.
+		static readonly Regex Gatekeeping = new(@"(validat|permission|authoriz|actor|trigger|token)[^/]*\.(ts|js|mjs|cjs|py|sh)$", RegexOptions.CultureInvariant);
+		static readonly Regex NotSource = new(@"(^|/)(\.git|node_modules|dist|lib|tests?|__tests__|examples?)(/|$)|\.(test|spec)\.|\.d\.ts$", RegexOptions.CultureInvariant);
+
+		// No segment is "." or "..", so the action stays inside _actions. Matched on Viewed text, where a character outside the BMP is one.
+		const string Segment = $@"(?!\.\.?(?![{Word}.-]))[{Word}.-]+";
+		static readonly Regex Uses = new($@"^[ \t]*(?:-[ \t]*)?uses:[\s\x1c-\x1f]*['""]?({Segment})/({Segment})((?:/{Segment})*)@({Segment})",
+			RegexOptions.Multiline | RegexOptions.CultureInvariant);
+		static readonly Regex BlockIndicator = new(@"\A[|>][-+]?([1-9]?)[-+]?\z", RegexOptions.CultureInvariant);
+
+		static readonly FrozenSet<string> CopilotExcludedNames = FrozenSet.ToFrozenSet([
+			".gitignore", "package-lock.json", "yarn.lock", "jest.config.js", "next.config.js", "tailwind.config.js",
+			"tsconfig.json", "requirements.txt", "Pipfile.lock", "Gemfile.lock", "composer.lock", "Cargo.lock",
+			"go.sum", "paket.lock", "pubspec.lock", "stack.yaml", "elm.json", "Project.toml", "Manifest.toml",
+			"renv.lock", "build.sbt", "Package.resolved", "deps.edn", "build.gradle", "mix.lock", "build.gradle.kts",
+			"cpanfile", "Podfile.lock", "conanfile.txt", "info.rkt", "rockspec", "opam", "rebar.config", "nimble",
+			"shard.yml", "dub.json", "dub.sdl", "GPR", "Mason.toml", "fpm.toml", "pack.pl", "baseline.st",
+			"PacletInfo.m", "info.ss", "Jpkg", "box.json", "GNAVI.xml",
+		], StringComparer.Ordinal);
+		static readonly Regex[] Excluded = [.. ((string[])[
+			"**/*.svg", "**/*.log", "**/*.lock", "**/go.sum", "**/*.ipynb.raw.html", "**/dist/**/*",
+			"**/node_modules/**/*", "**/*.min.js", "**/*.d.ts", "**/coverage/**/*", "**/*.bundle.js", "**/*.map",
+			"**/out/**/*", "**/vendor/**/*", "**/generated/**/*", "**/generated-sources/**/*", "**/bin/**/*",
+		]).Select(GlobRegex)];
+		static readonly Regex[] Included = [.. ((string[])["**/bin/**/*.rs", "**/hybris/bin/custom/**"]).Select(GlobRegex)];
+
+		// Matched against a line as git-lfs reads one, on its Py.View.
+		static readonly Regex LfsOid = new(@"\Aoid sha256:[A-Za-z0-9]{64}", RegexOptions.CultureInvariant);
+		static readonly Regex LfsLine = new($@"\A(version {NotSpace}+|ext-\d+-[{Word}]+ sha256:[A-Za-z0-9]{{64}}{NotSpace}*|oid sha256:[A-Za-z0-9]{{64}}{NotSpace}*"
+			+ @"|size \d+)\z", RegexOptions.CultureInvariant);
+		static readonly Regex LfsVersion = new(@"\Aversion (https://git-lfs\.github\.com/spec/"
+			+ @"|https://hawser\.github\.com/spec/v1|http://git-media\.io/v/2)", RegexOptions.CultureInvariant);
+		static readonly Regex[] Data = [.. ((string[])[
+			"**/*.log", "**/*.map", "**/*.svg", "**/coverage/**/lcov.info",
+			"**/coverage/**/*.lcov", "**/coverage/**/coverage-final.json",
+			"**/coverage/**/coverage-summary.json", "**/coverage/**/clover.xml",
+			"**/coverage/**/cobertura*.xml", "**/coverage/**/coverage.xml",
+		]).Select(GlobRegex)];
+		static readonly FrozenSet<string> Media = FrozenSet.ToFrozenSet([
+			"png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tif", "tiff", "avif", "heic", "psd",
+			"woff", "woff2", "ttf", "otf", "eot", "mp3", "wav", "ogg", "flac", "m4a", "mp4", "webm", "mov", "pdf",
+		], StringComparer.Ordinal);
+		static readonly Regex Workflow = new(@"^\.github/(workflows|actions)/|(^|/)action\.ya?ml$", RegexOptions.CultureInvariant);
+		static readonly Regex Test = new(@"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|[._-](test|spec)\.[^/]+$|tests?\.cs$", RegexOptions.CultureInvariant);
+		static readonly Regex Docs = new(@"(^|/)docs?/|\.(md|mdx|markdown|rst|txt|adoc)$|(^|/)(license|notice|changelog)[^/]*$", RegexOptions.CultureInvariant);
+		static readonly Regex ScriptPath = new(@"^\.github/|(^|/)\.?(git)?hooks/|(^|/)\.husky/|\.(sh|bash|ps1|psm1)$|(^|/)(makefile|dockerfile)$", RegexOptions.CultureInvariant);
+		// The unchanged files worth following from a change: workflows, scripts, tests and code, not config or data.
+		static readonly Regex Code = new(@"\.(py|js|mjs|cjs|ts|tsx|jsx|cs|fs|vb|razor|cshtml|go|rs|java|kt|rb|php|swift|c|h|cpp|hpp)$", RegexOptions.CultureInvariant);
+		// On bytes (Latin-1 text), so \d is [0-9] and \S is ASCII's.
+		static readonly Regex Hunk = new(@"\A@@ -([0-9]+)(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@", RegexOptions.CultureInvariant);
+		static readonly Regex Mode = new(@"\A(new file mode|index [^ \t\n\r\f\v]+) ([0-9]+)$", RegexOptions.CultureInvariant);
+		// On text, so \d is any decimal digit.
+		static readonly Regex TextHunk = new(@"\A@@ -(\d+)(?:,\d+)? \+(\d+)", RegexOptions.CultureInvariant);
+		static readonly Regex Leading = new(@"\A(?:\.{0,2}/)+", RegexOptions.CultureInvariant);
+		static readonly Regex ActionYml = new(@"/action\.ya?ml$", RegexOptions.CultureInvariant);
+		static readonly Regex Comment = new(@"[ \t]#", RegexOptions.CultureInvariant);
+		static readonly Regex Token = new(@"[^ \t]+", RegexOptions.CultureInvariant);
+
+		/// <summary>A glob as Copilot's list writes it, as a regex over the whole path: ** spans directories, * doesn't.</summary>
+		static Regex GlobRegex(string glob) =>
+			new(@"\A" + Regex.Replace(glob, @"\*\*/|\*\*|\*|[^*]+", match => match.Value switch
+			{
+				"**/" => "(?:.*/)?",
+				"**" => ".*",
+				"*" => "[^/]*",
+				var text => Regex.Escape(text),
+			}) + @"\z", RegexOptions.CultureInvariant);
+
+		/// <summary>A changed file's body line: its bytes, the old and new line numbers it's at, and its kind (its first byte, "@" or "~").</summary>
+		readonly record struct BodyLine(string Line, long Old, long New, char Kind);
+
+		sealed record FileDiff(List<string> Header, List<BodyLine> Body);
+
+		sealed record Part(string Content, string Kind, string Path);
+
+		sealed class Piece
+		{
+			public StringBuilder Content { get; } = new();
+			public int Newlines { get; set; }
+			public List<string> Kinds { get; } = [];
+			public List<Part> Parts { get; } = [];
+			public string Name { get; set; } = "";
+			public int Lines { get; set; }
+		}
+
+		sealed class Batch
+		{
+			public List<int> Pieces { get; } = [];
+			public long Size { get; set; }
+		}
+
+		static string Unquoted(string path) =>
+			Py.Length(path) > 1 && path[0] == '"' && path[^1] == '"' ? path[1..^1] : path;
+
+		static string Basename(string path) => path[(path.LastIndexOf('/') + 1)..];
+
+		/// <summary>Whether Copilot code review leaves out the file at path (as git prints it, quoted when unusual).</summary>
+		static bool CopilotExcludes(string path)
+		{
+			var bare = Unquoted(path);
+			if (Included.Any(pattern => pattern.IsMatch(bare)))
+				return false;
+			return CopilotExcludedNames.Contains(Basename(bare)) || Excluded.Any(pattern => pattern.IsMatch(bare));
+		}
+
+		static string Utf8Replaced(string bytes) => Replacing.GetString(Latin1.GetBytes(bytes));
+
+		/// <summary>Why the file holds the merge for a person ("excluded", "binary", "submodule", "symlink" or "lfs"), or null.</summary>
+		static string? Held(List<string> header, List<BodyLine> body, string path, bool excluded)
+		{
+			var bare = Unquoted(path);
+			var deleted = header.Any(line => line.StartsWith("deleted file mode", StringComparison.Ordinal));
+			var modes = header.Select(line => Mode.Match(line.TrimEnd('\n'))).Where(match => match.Success).Select(match => match.Groups[2].Value).ToList();
+			if (!deleted && modes.Contains("160000"))
+				return "submodule";
+			if (!deleted && modes.Contains("120000"))
+				return "symlink";
+			if (excluded)
+			{
+				var data = Data.Any(pattern => pattern.IsMatch(bare)) && !bare.StartsWith(".github/", StringComparison.Ordinal);
+				return deleted && data ? null : "excluded";
+			}
+			if (deleted)
+				return null;
+			var name = Basename(bare);
+			var media = name.Contains('.', StringComparison.Ordinal) && Media.Contains(Py.Lower(name[(name.LastIndexOf('.') + 1)..]));
+			var shown = body.Where(line => line.Kind is '+' or ' ').Select(line => (Text: Py.Strip(Utf8Replaced(line.Line[1..])), line.New)).ToList();
+			var blank = shown.Where(line => line.Text.Length == 0).Select(line => line.New).ToHashSet();
+			bool BlankBefore(long number)
+			{
+				if (number - 1 > blank.Count)
+					return false;
+				for (long n = 1; n < number; n++)
+				{
+					if (!blank.Contains(n))
+						return false;
+				}
+				return true;
+			}
+			if (!media && shown.Any(line => line.Text.Length > 0)
+				&& shown.All(line => line.Text.Length == 0 || LfsLine.IsMatch(Py.View(line.Text)))
+				&& shown.Any(line => LfsOid.IsMatch(Py.View(line.Text)) || LfsVersion.IsMatch(Py.View(line.Text)) && BlankBefore(line.New)))
+				return "lfs";
+			var shownBinary = header.Any(line => line.StartsWith("Binary files ", StringComparison.Ordinal) || line.StartsWith("GIT binary patch", StringComparison.Ordinal));
+			return shownBinary && !media ? "binary" : null;
+		}
+
+		/// <summary>line, cut into pieces of at most LONG_LINE bytes at UTF-8 character starts, each ending in a newline.</summary>
+		static IEnumerable<string> Chunks(string line, int longLine)
+		{
+			var start = 0;
+			while (true)
+			{
+				var end = start + longLine;
+				while (start < end && end < line.Length && line[end] >= 0x80 && line[end] < 0xC0)
+					end--;
+				if (end <= start)
+					end = start + longLine;
+				var chunk = line[start..Math.Min(end, line.Length)];
+				yield return chunk.EndsWith('\n') ? chunk : chunk + "\n";
+				start = end;
+				if (start >= line.Length)
+					yield break;
+			}
+		}
+
+		/// <summary>Each changed file's (header lines, body lines), in diff order.</summary>
+		static List<FileDiff> FilesIn(string text, int longLine)
+		{
+			var files = new List<FileDiff>();
+			long old = 0, @new = 0;
+			for (var start = 0; start < text.Length;)
+			{
+				var newline = text.IndexOf('\n', start);
+				var end = newline < 0 ? text.Length : newline + 1;
+				var line = text[start..end];
+				start = end;
+				// Every line of a hunk starts with " ", "+", "-" or "\", so this is always a file's header.
+				if (line.StartsWith("diff --git ", StringComparison.Ordinal) || files.Count == 0)
+					files.Add(new FileDiff([], []));
+				var (header, body) = files[^1];
+				if (line.StartsWith("@@", StringComparison.Ordinal))
+				{
+					var match = Hunk.Match(line);
+					if (match.Success)
+						(old, @new) = (long.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), long.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture));
+					body.Add(new BodyLine(line, old, @new, '@'));
+				}
+				else if (body.Count == 0)
+					header.Add(line);
+				else
+				{
+					var oldSide = line[0] is ' ' or '-' ? 1 : 0;
+					var newSide = line[0] is ' ' or '+' ? 1 : 0;
+					var index = 0;
+					foreach (var chunk in Chunks(line, longLine))
+					{
+						body.Add(index == 0 ? new BodyLine(chunk, old, @new, line[0])
+							: new BodyLine(Continued + chunk, old + oldSide, @new + newSide, '~'));
+						index++;
+					}
+					old += oldSide;
+					@new += newSide;
+				}
+			}
+			return files;
+		}
+
+		sealed class Building
+		{
+			public List<string> Lines { get; } = [];
+			public long Size { get; set; }
+			public long Count { get; set; }
+			public bool HasBody { get; set; }
+		}
+
+		/// <summary>The file's diff as parts within MAX_PIECE_BYTES and MAX_PIECE_LINES, each starting with its header.</summary>
+		static List<string> PartsOf(List<string> header, List<BodyLine> body, DiffLimits limits)
+		{
+			long head = header.Sum(line => (long)line.Length);
+			var parts = new List<Building>();
+			Building? part = null;
+			Building Fresh()
+			{
+				var made = new Building { Size = head, Count = header.Count };
+				made.Lines.AddRange(header);
+				parts.Add(made);
+				return made;
+			}
+			for (var index = 0; index < body.Count; index++)
+			{
+				var (line, old, @new, kind) = body[index];
+				var fresh = part is null || !part.HasBody;
+				if (!fresh)
+				{
+					bool Fits(long size, long count) => part!.Size + size <= limits.PieceBytes && part.Count + count <= limits.PieceLines;
+					int end = 0;
+					long hunk = 0;
+					if (kind == '@')
+					{
+						end = index + 1;
+						while (end < body.Count && body[end].Kind != '@')
+							end++;
+						for (var i = index; i < end; i++)
+							hunk += body[i].Line.Length;
+					}
+					if (kind == '@' && !Fits(hunk, end - index) && head + hunk <= limits.PieceBytes && header.Count + end - index <= limits.PieceLines)
+						part = null; // a whole hunk that fits a part of its own starts one
+					else if (!Fits(line.Length, 1))
+					{
+						part = null;
+						if (kind != '@')
+						{
+							part = Fresh();
+							var resumed = $"@@ -{old.ToString(CultureInfo.InvariantCulture)} +{@new.ToString(CultureInfo.InvariantCulture)} @@ (continued)\n";
+							part.Lines.Add(resumed);
+							part.Size += resumed.Length;
+							part.Count += 1;
+						}
+					}
+				}
+				part ??= Fresh();
+				part.Lines.Add(line);
+				part.HasBody = true;
+				part.Size += line.Length;
+				part.Count += 1;
+			}
+			return parts.Count > 0 ? [.. parts.Select(built => string.Concat(built.Lines))] : [string.Concat(header)];
+		}
+
+		/// <summary>name without side (a/ or b/), kept inside its quotes when it's quoted, or null when it has neither.</summary>
+		static string? Unprefixed(string name, string side)
+		{
+			foreach (var (prefix, keep) in ((string, string)[])[(side, ""), ("\"" + side, "\"")])
+			{
+				if (name.StartsWith(prefix, StringComparison.Ordinal))
+					return keep + name[prefix.Length..];
+			}
+			return null;
+		}
+
+		/// <summary>The file's path as git prints it, quoted when unusual (core.quotePath): for INDEX and the kind.</summary>
+		static string PathOf(List<string> header)
+		{
+			var named = new Dictionary<string, string>(StringComparer.Ordinal);
+			foreach (var raw in header)
+			{
+				// Git ends a ---/+++ path that holds a space with a tab.
+				var line = raw.TrimEnd('\n');
+				if (line.StartsWith("--- ", StringComparison.Ordinal) || line.StartsWith("+++ ", StringComparison.Ordinal))
+					line = line.TrimEnd('\t');
+				foreach (var (prefix, side) in ((string, string)[])[("+++ ", "b/"), ("rename to ", ""), ("copy to ", ""), ("--- ", "a/")])
+				{
+					if (line.StartsWith(prefix, StringComparison.Ordinal) && line != prefix + "/dev/null"
+						&& Unprefixed(line[prefix.Length..], side) is { Length: > 0 } found)
+						named.TryAdd(prefix, found);
+				}
+			}
+			string? name = null;
+			foreach (var prefix in (string[])["+++ ", "rename to ", "copy to ", "--- "])
+			{
+				if (named.TryGetValue(prefix, out name))
+					break;
+			}
+			if (name is null && header.Count > 0)
+			{
+				// Binary or mode-only: only the diff --git line names it, twice, so the second half is the path.
+				var line = header[0].TrimEnd('\n');
+				var both = line.Length > "diff --git ".Length ? line["diff --git ".Length..] : "";
+				var half = both.Length / 2;
+				var (first, second) = (both[..half], both[Math.Min(half + 1, both.Length)..]);
+				name = both.Length % 2 == 1 && both[half] == ' ' && Unprefixed(first, "a/") == Unprefixed(second, "b/")
+					? Unprefixed(second, "b/") : both;
+			}
+			// Git quotes control characters; escape any left all the same, so each path stays on one line.
+			var shown = Py.Printable(Fs.Decode(Latin1.GetBytes(name ?? ""), b => $"\\x{b:x2}"));
+			return shown.Length > 0 ? shown : "(no path)";
+		}
+
+		static string KindOf(List<string> header, string path)
+		{
+			var bare = Py.Lower(path.Trim('"'));
+			if (header.Any(line => line.StartsWith("deleted file mode", StringComparison.Ordinal)))
+				return "deleted";
+			foreach (var (kind, pattern) in ((string, Regex)[])[("workflow", Workflow), ("test", Test), ("docs", Docs), ("script", ScriptPath)])
+			{
+				if (pattern.IsMatch(bare))
+					return kind;
+			}
+			return "source";
+		}
+
+		static int Rank(string path) => Array.IndexOf(Kinds, KindOf([], path));
+
+		static int Newlines(string text) => text.AsSpan().Count('\n');
+
+		static string Name(int index, string suffix) => (index + 1).ToString("D3", CultureInfo.InvariantCulture) + suffix;
+
+		public static int Run(Func<string, string?> env, TextWriter stdout, DiffLimits limits)
+		{
+			var temp = Fs.Join(Py.Environ(env, "RUNNER_TEMP"), "claude-review");
+			var folder = Fs.Join(temp, "diff");
+			Directory.CreateDirectory(folder);
+			var files = FilesIn(Latin1.GetString(File.ReadAllBytes(Fs.Join(temp, "pr.diff"))), limits.LongLine);
+			// Each reviewed file's parts, in read order: by kind, then in diff order. Files Copilot excludes go in no piece. Files no one
+			// reads here hold the merge.
+			var parts = new List<Part>();
+			var excluded = new List<string>();
+			var holding = new List<(string Reason, string Path)>();
+			foreach (var (header, body) in files.Select((file, number) => (file, number))
+				.OrderBy(item => Array.IndexOf(Kinds, KindOf(item.file.Header, PathOf(item.file.Header)))).ThenBy(item => item.number).Select(item => item.file))
+			{
+				var path = PathOf(header);
+				if (Held(header, body, path, CopilotExcludes(path)) is { } reason)
+					holding.Add((reason, path));
+				if (CopilotExcludes(path))
+				{
+					excluded.Add(path);
+					continue;
+				}
+				var split = PartsOf(header, body, limits);
+				for (var number = 1; number <= split.Count; number++)
+					parts.Add(new Part(split[number - 1], KindOf(header, path),
+						path + (split.Count > 1 ? $" (part {number.ToString(CultureInfo.InvariantCulture)} of {split.Count.ToString(CultureInfo.InvariantCulture)})" : "")));
+			}
+			// Whole parts packed into pieces within the limits.
+			var pieces = new List<Piece>();
+			foreach (var part in parts)
+			{
+				var piece = pieces.Count > 0 ? pieces[^1] : null;
+				var newlines = Newlines(part.Content);
+				if (piece is null || piece.Content.Length + part.Content.Length > limits.PieceBytes || piece.Newlines + newlines > limits.PieceLines)
+				{
+					piece = new Piece();
+					pieces.Add(piece);
+				}
+				piece.Content.Append(part.Content);
+				piece.Newlines += newlines;
+				piece.Parts.Add(part);
+				if (!piece.Kinds.Contains(part.Kind))
+					piece.Kinds.Add(part.Kind);
+			}
+			// Pieces in batches, one review each: consecutive pieces within MAX_READ_PIECES and MAX_READ_BYTES, at most MAX_BATCHES
+			// batches. From the first piece past the last batch on, none is read, so the unread pieces are the tail.
+			var batches = new List<Batch>();
+			var read = new HashSet<int>();
+			var full = false;
+			for (var index = 0; index < pieces.Count; index++)
+			{
+				var piece = pieces[index];
+				piece.Name = Name(index, ".diff");
+				piece.Lines = piece.Newlines;
+				File.WriteAllBytes(Fs.Join(folder, piece.Name), Latin1.GetBytes(piece.Content.ToString()));
+				var batch = batches.Count > 0 ? batches[^1] : null;
+				if (!full && (batch is null || batch.Pieces.Count >= limits.ReadPieces || batch.Size + piece.Content.Length > limits.ReadBytes))
+				{
+					if (batches.Count >= limits.Batches)
+						full = true;
+					else
+					{
+						batch = new Batch();
+						batches.Add(batch);
+					}
+				}
+				if (full)
+					continue;
+				batch!.Pieces.Add(index);
+				batch.Size += piece.Content.Length;
+				read.Add(index);
+			}
+			var batchOf = new Dictionary<int, int>();
+			for (var number = 1; number <= batches.Count; number++)
+				foreach (var index in batches[number - 1].Pieces)
+					batchOf[index] = number;
+			// Each review reads one batch and every context piece, so the context fits beside the biggest batch.
+			var size = batches.Count > 0 ? batches.Max(batch => batch.Size) : 0;
+
+			var index_ = new StringBuilder();
+			if (files.Count == 0)
+				index_.Append("The diff is empty.\n");
+			else
+				index_.Append($"The PR's diff of {files.Count.ToString(CultureInfo.InvariantCulture)} file(s) in {pieces.Count.ToString(CultureInfo.InvariantCulture)} piece(s). For each piece: its name, lines, "
+					+ "and whether the prompt asks you to read it; then, indented, each file's diff it holds, by kind "
+					+ "and path as git prints it (quoted when unusual). Files Copilot code review excludes come next, "
+					+ "in no piece; last, "
+					+ "under held, the files that hold the merge for a person.\n");
+			for (var index = 0; index < pieces.Count; index++)
+			{
+				var piece = pieces[index];
+				var status = !batchOf.TryGetValue(index, out var inBatch) ? "not read"
+					: batches.Count > 1 ? $"read in batch {inBatch.ToString(CultureInfo.InvariantCulture)} of {batches.Count.ToString(CultureInfo.InvariantCulture)}" : "read";
+				index_.Append(CultureInfo.InvariantCulture, $"{piece.Name}\t{piece.Lines} lines\t{status}\n");
+				foreach (var part in piece.Parts)
+					index_.Append(CultureInfo.InvariantCulture, $"\t{part.Kind}\t{part.Path}\n");
+			}
+			if (excluded.Count > 0)
+			{
+				index_.Append("excluded (Copilot doesn't review these)\n");
+				foreach (var path in excluded)
+					index_.Append(CultureInfo.InvariantCulture, $"\texcluded\t{path}\n");
+			}
+			if (holding.Count > 0)
+			{
+				index_.Append("held\t(nobody reads these here, so they hold the merge for a person)\n");
+				foreach (var (reason, path) in holding)
+					index_.Append(CultureInfo.InvariantCulture, $"\t{reason}\t{path}\n");
+			}
+			File.WriteAllBytes(Fs.Join(folder, "INDEX"), Py.Utf8.GetBytes(index_.ToString()));
+
+			// Context: whole files at the head, packed into pieces like the diff's, within what's left of the read budget after the diff.
+			var contextFolder = Fs.Join(temp, "context");
+			Directory.CreateDirectory(contextFolder);
+			var context = new List<string>();
+			long contextSize = 0;
+			var leftOut = 0;
+			var budget = Math.Min(limits.ContextBytes, limits.TotalBytes - size);
+			var candidates = files.Count > 0 ? new Context(env, stdout, limits).Files(env("BASE_SHA") ?? "", env("HEAD_SHA") ?? "") : [];
+			foreach (var (path, why, load) in candidates)
+			{
+				string? content;
+				try
+				{
+					content = load();
+				}
+				catch (Exception error) when (Fs.IsOsError(error))
+				{
+					content = null;
+				}
+				if (content is null || content.Contains('\0', StringComparison.Ordinal) || content.StartsWith("version https://git-lfs", StringComparison.Ordinal))
+				{
+					leftOut++;
+					continue;
+				}
+				var fileParts = Numbered(path, why, content, limits);
+				// The file goes in whole or not at all.
+				var packed = new List<string>(context);
+				foreach (var contentPart in fileParts)
+				{
+					if (packed.Count == 0 || packed[^1].Length + contentPart.Length > limits.PieceBytes
+						|| Newlines(packed[^1]) + Newlines(contentPart) > limits.PieceLines)
+						packed.Add("");
+					packed[^1] += contentPart;
+				}
+				var fileSize = fileParts.Sum(part => (long)part.Length);
+				if (contextSize + fileSize > budget || packed.Count > limits.ContextPieces)
+				{
+					leftOut++;
+					continue;
+				}
+				context = packed;
+				contextSize += fileSize;
+			}
+			var contextListed = new List<string>();
+			for (var index = 0; index < context.Count; index++)
+			{
+				var name = Name(index, ".txt");
+				File.WriteAllBytes(Fs.Join(contextFolder, name), Latin1.GetBytes(context[index]));
+				contextListed.Add($"- {Fs.Join(contextFolder, name)} ({Newlines(context[index]).ToString(CultureInfo.InvariantCulture)} lines)");
+			}
+			var contextText = contextListed.Count > 0 ? string.Join("\n", contextListed) : "(none)";
+			stdout.Write($"Wrote {context.Count.ToString(CultureInfo.InvariantCulture)} context piece(s) of whole files ({contextSize.ToString(CultureInfo.InvariantCulture)} bytes); left out {leftOut.ToString(CultureInfo.InvariantCulture)} file(s).\n");
+
+			static string Described(Piece piece) => $"({piece.Lines.ToString(CultureInfo.InvariantCulture)} lines: {string.Join(", ", piece.Kinds)})";
+
+			var unread = pieces.Where((piece, index) => !read.Contains(index)).Select(piece => $"{piece.Name} {Described(piece)}").ToList();
+			// The answer check adds a finding outside the diff for pieces past the last batch, so the review holds the merge.
+			var skipped = string.Join(" ", pieces.Where((piece, index) => !read.Contains(index)).Select(piece => piece.Name));
+			// Each batch's own outputs, every batch up to MAX_BATCHES, empty past the last, so no Review step reads an output that isn't there.
+			var outputs = new List<(string Name, string Value)>();
+			for (var number = 1; number <= limits.Batches; number++)
+			{
+				var batch = number <= batches.Count ? batches[number - 1].Pieces : [];
+				string text;
+				if (batch.Count > 0)
+					text = string.Join("\n", batch.Select(index => $"- {Fs.Join(folder, pieces[index].Name)} {Described(pieces[index])}"));
+				else if (number > 1)
+					text = "";
+				else if (excluded.Count > 0)
+					text = "(none: every changed file is one Copilot code review excludes)";
+				else
+					text = "(none: the diff is empty)";
+				if (unread.Count > 0 && number == 1)
+					text += $"\nNot asked for (past what {limits.Batches.ToString(CultureInfo.InvariantCulture)} reviews can read): " + string.Join(", ", unread) + ".";
+				var note = batch.Count > 0 && batches.Count > 1
+					? $"This review reads batch {number.ToString(CultureInfo.InvariantCulture)} of {batches.Count.ToString(CultureInfo.InvariantCulture)}. The diff is too big for one review, so its "
+						+ $"pieces are read in {batches.Count.ToString(CultureInfo.InvariantCulture)} batches, each by a review of its own, and the answers are "
+						+ "posted together as one review. Review the pieces of your batch; INDEX lists every batch's "
+						+ "pieces. Report a problem in a file of another batch only when your pieces or the context "
+						+ "pieces show it, and keep your changes and files to your batch's files."
+					: "";
+				outputs.Add(($"pieces_{number.ToString(CultureInfo.InvariantCulture)}", text));
+				outputs.Add(($"listed_{number.ToString(CultureInfo.InvariantCulture)}", string.Join(" ", batch.Select(index => pieces[index].Name))));
+				outputs.Add(($"note_{number.ToString(CultureInfo.InvariantCulture)}", note));
+			}
+			stdout.Write($"Split the diff of {files.Count.ToString(CultureInfo.InvariantCulture)} file(s) into {pieces.Count.ToString(CultureInfo.InvariantCulture)} piece(s), leaving out {excluded.Count.ToString(CultureInfo.InvariantCulture)} file(s) "
+				+ $"Copilot code review excludes; {batches.Count.ToString(CultureInfo.InvariantCulture)} "
+				+ $"review(s) read {read.Count.ToString(CultureInfo.InvariantCulture)} of them (at most {size.ToString(CultureInfo.InvariantCulture)} bytes in one).\n");
+			if (holding.Count > 0)
+				stdout.Write($"::warning::{holding.Count.ToString(CultureInfo.InvariantCulture)} changed file(s) are excluded code, binaries, submodule bumps, symlinks or LFS "
+					+ "pointers, so nobody reads them here and the review holds the merge for a person (the answer "
+					+ "check's log lists them).\n");
+			if (skipped.Length > 0)
+				stdout.Write($"::warning::The diff is past what {limits.Batches.ToString(CultureInfo.InvariantCulture)} reviews read; pieces {skipped} aren't asked for, so "
+					+ "the review holds the merge for a person to review them (the answer check's log lists their files).\n");
+			var delimiter = $"EOF_{Py.RandomHex(8)}";
+			var written = new StringBuilder();
+			foreach (var (name, value) in outputs)
+				written.Append(CultureInfo.InvariantCulture, $"{name}<<{delimiter}\n{value}\n{delimiter}\n");
+			written.Append(CultureInfo.InvariantCulture, $"batches={batches.Count}\n");
+			written.Append(CultureInfo.InvariantCulture, $"skipped={skipped}\n");
+			written.Append(CultureInfo.InvariantCulture, $"held={holding.Count}\n");
+			written.Append(CultureInfo.InvariantCulture, $"context<<{delimiter}\n{contextText}\n{delimiter}\n");
+			Py.Append(Py.Environ(env, "GITHUB_OUTPUT"), written.ToString());
+			return 0;
+		}
+
+		/// <summary>The file as context parts within the piece limits, each line after its line number in the file (Latin-1 text).</summary>
+		static List<string> Numbered(string path, string why, string content, DiffLimits limits)
+		{
+			static string Encoded(string text) => Latin1.GetString(Py.Utf8.GetBytes(text));
+			// Escaped whole, in every part: a why can hold another file's path, and a path can hold a newline.
+			var shown = Py.Printable(path);
+			var parts = new List<string>();
+			var part = new StringBuilder(Encoded($"==> {shown} ({Py.Printable(why)}) <==\n"));
+			var count = 1;
+			// Lines end at \n only, as git and GitHub count them; a lone \r stays inside its line.
+			var lines = content.Split('\n');
+			var total = lines[^1].Length == 0 ? lines.Length - 1 : lines.Length;
+			for (var number = 1; number <= total; number++)
+			{
+				var line = lines[number - 1];
+				if (line.EndsWith('\r'))
+					line = line[..^1];
+				if (line.Length > limits.LongLine)
+					line = line[..limits.LongLine] + " [line cut here]";
+				var row = number.ToString(CultureInfo.InvariantCulture).PadLeft(6) + "\t" + line + "\n";
+				if (part.Length + row.Length > limits.PieceBytes || count + 1 > limits.PieceLines)
+				{
+					parts.Add(part.ToString());
+					part = new StringBuilder(Encoded($"==> {shown} (continued) <==\n"));
+					count = 1;
+				}
+				part.Append(row);
+				count++;
+			}
+			parts.Add(part.ToString());
+			return parts;
+		}
+
+		/// <summary>The python's error name for an exception a step's except names in a warning.</summary>
+		static string ErrorName(Exception error) => error switch
+		{
+			PyError python => python.Name,
+			FileNotFoundException => "FileNotFoundError",
+			UnauthorizedAccessException => "PermissionError",
+			IOException => "OSError",
+			_ => error.GetType().Name,
+		};
+
+		// The files around the change, as the Python's context_files and the functions it calls found them.
+		sealed class Context(Func<string, string?> env, TextWriter stdout, DiffLimits limits)
+		{
+			/// <summary>git's stdout (Latin-1 text) in the checkout, or null when it fails.</summary>
+			static string? GitOut(params string[] args)
+			{
+				var (code, output) = GitBytes(args, null);
+				return code == 0 ? output : null;
+			}
+
+			/// <summary>
+			/// subprocess.run(["git", "-c", "core.quotePath=false", *args], capture_output=True, timeout=timeout): git's exit code and stdout
+			/// (Latin-1 text), stdin inherited. Past the timeout, git and every process under it are killed: TimeoutExpired.
+			/// </summary>
+			internal static (int Code, string Stdout) GitBytes(string[] args, TimeSpan? timeout)
+			{
+				var start = new ProcessStartInfo(Script.Which("git", Environment.GetEnvironmentVariable("PATH")))
+				{
+					RedirectStandardOutput = true,
+					RedirectStandardError = true,
+					UseShellExecute = false,
+				};
+				foreach (var arg in (string[])["-c", "core.quotePath=false", .. args])
+					start.ArgumentList.Add(arg);
+				using var run = Process.Start(start)!;
+				var output = new MemoryStream();
+				var done = Task.WhenAll(run.WaitForExitAsync(), run.StandardOutput.BaseStream.CopyToAsync(output),
+					run.StandardError.BaseStream.CopyToAsync(Stream.Null));
+				if (timeout is { } limit)
+				{
+					if (!done.Wait(limit))
+					{
+						if (!run.HasExited)
+						{
+							run.Kill(entireProcessTree: true);
+							run.WaitForExit(TimeSpan.FromSeconds(5));
+						}
+						throw new PyError("TimeoutExpired", $"git {string.Join(' ', args)} timed out after {limit.TotalSeconds} seconds");
+					}
+				}
+				else
+					done.Wait();
+				return (run.ExitCode, Latin1.GetString(output.ToArray()));
+			}
+
+			/// <summary>
+			/// The files worth reading whole at the head, in order, as (path, why, reader): the changed ones by kind, with the pinned actions'
+			/// gatekeeping source between the changed code and the changed docs, then unchanged ones a changed file names, then unchanged
+			/// ones that name a changed file. Only regular text files Copilot reviews, read from git.
+			/// </summary>
+			public List<(string Path, string Why, Func<string?> Load)> Files(string @base, string head)
+			{
+				var tree = GitOut("ls-tree", "-r", "-z", "-l", head);
+				var changed = GitOut("diff", "--name-only", "-z", "--no-renames", "--diff-filter=AM", $"{@base}...{head}");
+				if (tree is null || changed is null)
+					return [];
+				var blobs = new OrderedDictionary<string, long>(StringComparer.Ordinal);
+				foreach (var entry in tree.Split('\0'))
+				{
+					var tab = entry.IndexOf('\t', StringComparison.Ordinal);
+					var (meta, name) = tab < 0 ? (entry, "") : (entry[..tab], entry[(tab + 1)..]);
+					var fields = meta.Split([' ', '\t', '\n', '\r', '\v', '\f'], StringSplitOptions.RemoveEmptyEntries);
+					var path = Utf8Replaced(name);
+					if (fields.Length == 4 && fields[0] is "100644" or "100755" && !CopilotExcludes(path))
+						blobs[path] = long.Parse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture);
+				}
+				var byName = new OrderedDictionary<string, List<string>>(StringComparer.Ordinal);
+				foreach (var path in blobs.Keys)
+				{
+					var name = Basename(path);
+					if (!byName.TryGetValue(name, out var paths))
+						byName[name] = paths = [];
+					paths.Add(path);
+				}
+				static bool Followed(string path) => KindOf([], path) is "workflow" or "script" or "test"
+					|| KindOf([], path) == "source" && Code.IsMatch(Py.Lower(path));
+				var edited = changed.Split('\0').Where(name => name.Length > 0).Select(Utf8Replaced).Where(blobs.ContainsKey).OrderBy(Rank).ToList();
+				var chosen = new OrderedDictionary<string, string>(StringComparer.Ordinal);
+				foreach (var path in edited)
+					chosen[path] = "changed in this PR";
+				var actions = new List<((string Label, Func<string?> Read) Found, string Why)>();
+				var walked = new Dictionary<(string, string, string, string), List<(string Label, Func<string?> Read)>>();
+				var names = new List<(string Path, string Why)>();
+				var namedBy = new List<(string Path, string Why)>();
+				var stems = new List<(string Path, string Stem)>();
+				// The files around the change are optional, so no failure finding them fails the step.
+				try
+				{
+					foreach (var path in edited)
+					{
+						if (KindOf([], path) == "docs")
+							continue;
+						var text = Utf8Replaced(GitOut("cat-file", "blob", $"{head}:{path}") ?? "");
+						if (KindOf([], path) == "workflow" && ChangesMoreThanComments(@base, head, path))
+						{
+							foreach (var pin in UsesIn(text).Distinct())
+							{
+								if (walked.ContainsKey(pin))
+									continue; // each action once, credited to the first workflow that pins it
+								walked[pin] = ActionFiles(pin.Item1, pin.Item2, pin.Item3, pin.Item4);
+								actions.AddRange(walked[pin].Select(found => (found, $"source of {pin.Item1}/{pin.Item2}, which {path} pins")));
+							}
+						}
+						foreach (var named in NamedIn(text).Distinct(StringComparer.Ordinal))
+						{
+							// A leading /, ./ or ../ goes, but not the dot of .github.
+							var token = Leading.Replace(named, "", 1);
+							List<string> hits = blobs.ContainsKey(token) ? [token]
+								: !token.Contains('/', StringComparison.Ordinal) && byName.TryGetValue(token, out var found) ? found : [];
+							if (hits.Count == 1 && !chosen.ContainsKey(hits[0]) && Followed(hits[0]))
+								names.Add((hits[0], $"named by {path}"));
+						}
+						// The file's name without its extension, as a whole word. A newline would split it into two patterns.
+						var basename = Basename(path);
+						var stem = basename.Contains('.', StringComparison.Ordinal) ? basename[..basename.LastIndexOf('.')] : basename;
+						if (Py.Length(stem) >= 5 && !stem.Contains('\n', StringComparison.Ordinal))
+							stems.Add((path, stem));
+					}
+					// One grep for all the stems, not one each. Its failure loses the users only, not the actions and names found above.
+					OrderedDictionary<string, List<string>> users;
+					try
+					{
+						users = UsersOf(head, [.. stems.Select(item => item.Stem).Distinct(StringComparer.Ordinal)]);
+					}
+					catch (Exception error) when (error is not OutOfMemoryException)
+					{
+						stdout.Write($"::warning::Couldn't find the files that name the changed ones ({ErrorName(error)}), so "
+							+ "the review leaves them out.\n");
+						users = new(StringComparer.Ordinal);
+					}
+					// A user is credited to a followed changed file before one no one follows.
+					foreach (var (path, stem) in stems.OrderBy(item => !Followed(item.Path)))
+					{
+						var found = (users.TryGetValue(stem, out var all) ? all : []).Where(p => blobs.ContainsKey(p) && p != path && Followed(p)).ToList();
+						if (found.Count <= limits.ContextUsers) // more, and the name is too common to say anything
+							namedBy.AddRange(found.Select(user => (user, $"names {path}")));
+					}
+				}
+				catch (Exception error) when (error is not OutOfMemoryException)
+				{
+					stdout.Write($"::warning::Couldn't find the files around the change ({ErrorName(error)}), so the review "
+						+ "reads the changed files only.\n");
+					actions = [];
+					names = [];
+					namedBy = [];
+				}
+				foreach (var (path, why) in names.OrderBy(item => Rank(item.Path)).Concat(namedBy.OrderBy(item => Rank(item.Path))))
+					chosen.TryAdd(path, why);
+				var entries = chosen.Select(pair => (pair.Key, pair.Value, BlobReader(head, pair.Key,
+					pair.Value == "changed in this PR" ? limits.ChangedFileBytes : limits.RelatedFileBytes, blobs))).ToList();
+				// A pinned action's gatekeeping code comes after the changed code and tests, and before the changed docs, then its action.yml.
+				var seen = new HashSet<string>(StringComparer.Ordinal);
+				var ordered = actions.Where(action => seen.Add(action.Found.Label)).Select(action => (action.Found.Label, action.Why, action.Found.Read))
+					.OrderBy(item => ActionYml.IsMatch(item.Label)).ToList();
+				var code = edited.Count(path => KindOf([], path) != "docs");
+				return [.. entries.Take(code), .. ordered, .. entries.Skip(code)];
+			}
+
+			static Func<string?> BlobReader(string head, string path, int limit, OrderedDictionary<string, long> blobs) =>
+				() => blobs[path] <= limit ? GitOut("cat-file", "blob", $"{head}:{path}") : null;
+
+			/// <summary>
+			/// For each stem, the files at head that hold it as a whole word, from one git grep: with -F -w, each -o match is exactly one stem.
+			/// The stems go in a temp file, as the Python's NamedTemporaryFile. Throws on a failed or timed-out grep.
+			/// </summary>
+			OrderedDictionary<string, List<string>> UsersOf(string head, List<string> stems)
+			{
+				var users = new OrderedDictionary<string, OrderedDictionary<string, bool>>(StringComparer.Ordinal);
+				if (stems.Count == 0)
+					return new(StringComparer.Ordinal);
+				var patterns = TempFile(".stems");
+				(int Code, string Stdout) done;
+				try
+				{
+					using (var file = new FileStream(patterns, FileMode.Open, FileAccess.Write))
+						file.Write(Py.Utf8.GetBytes(string.Concat(stems.Select(stem => stem + "\n"))));
+					done = GitBytes(["grep", "-a", "-o", "-z", "-w", "-F", "-f", patterns, "--no-line-number", "--no-column", "--no-color", head, "--"],
+						TimeSpan.FromSeconds(limits.UsersTimeout));
+				}
+				finally
+				{
+					File.Delete(patterns);
+				}
+				if (done.Code == 1) // nothing matched
+					return new(StringComparer.Ordinal);
+				if (done.Code != 0)
+					throw new PyError("RuntimeError", $"git grep exited {done.Code.ToString(CultureInfo.InvariantCulture)}");
+				// name\0match\n for each match, where a name (head:path) may hold a newline but a match can't.
+				var records = done.Stdout.Split('\0');
+				var name = records[0];
+				foreach (var record in records.Skip(1))
+				{
+					var newline = record.IndexOf('\n', StringComparison.Ordinal);
+					var (match, next) = newline < 0 ? (record, "") : (record[..newline], record[(newline + 1)..]);
+					var decoded = Utf8Replaced(name);
+					var colon = decoded.IndexOf(':', StringComparison.Ordinal);
+					var path = colon < 0 ? decoded : decoded[(colon + 1)..];
+					var stem = Utf8Replaced(match);
+					if (!users.TryGetValue(stem, out var paths))
+						users[stem] = paths = new(StringComparer.Ordinal);
+					paths[path] = true;
+					name = next;
+				}
+				var result = new OrderedDictionary<string, List<string>>(StringComparer.Ordinal);
+				foreach (var (stem, paths) in users)
+					result[stem] = [.. paths.Keys];
+				return result;
+			}
+
+			/// <summary>
+			/// A new empty file, mode 0600, in the folder Python's tempfile picks (TMPDIR, TEMP or TMP, else /tmp, /var/tmp, /usr/tmp, else the
+			/// current folder), named tmp, eight of tempfile's characters and suffix.
+			/// </summary>
+			string TempFile(string suffix)
+			{
+				const string letters = "abcdefghijklmnopqrstuvwxyz0123456789_";
+				string[] candidates = [.. ((string?[])[env("TMPDIR"), env("TEMP"), env("TMP")]).Where(dir => !string.IsNullOrEmpty(dir)).Select(dir => dir!),
+					"/tmp", "/var/tmp", "/usr/tmp", Environment.CurrentDirectory];
+				var folder = Path.GetFullPath(candidates.First(Directory.Exists));
+				for (var attempt = 0; ; attempt++)
+				{
+					var name = Fs.Join(folder, "tmp" + string.Concat(Enumerable.Range(0, 8).Select(_ => letters[RandomNumberGenerator.GetInt32(letters.Length)])) + suffix);
+					try
+					{
+						var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+						if (!OperatingSystem.IsWindows())
+							options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+						using var created = new FileStream(name, options);
+						return name;
+					}
+					catch (IOException) when (File.Exists(name) && attempt < 100)
+					{
+						// Taken: try another name, as tempfile does.
+					}
+				}
+			}
+
+			/// <summary>Each (owner, repo, path, ref) a uses: line of text pins, in order, matched on its Py.View.</summary>
+			static IEnumerable<(string, string, string, string)> UsesIn(string text)
+			{
+				var (view, starts) = Mapped(text);
+				string Group(Group group) => text[starts[group.Index]..starts[group.Index + group.Length]];
+				foreach (Match match in Uses.Matches(view))
+					yield return (Group(match.Groups[1]), Group(match.Groups[2]), Group(match.Groups[3]), Group(match.Groups[4]));
+			}
+
+			/// <summary>
+			/// Py.View of text, as Python's re sees it (a character outside the BMP one character), and each view character's index in text,
+			/// with text's length after the last.
+			/// </summary>
+			static (string View, int[] Starts) Mapped(string text)
+			{
+				var view = Py.View(text);
+				var starts = new int[view.Length + 1];
+				var at = 0;
+				for (var i = 0; i < view.Length; i++)
+				{
+					starts[i] = at;
+					at += char.IsSurrogatePair(text, at) ? 2 : 1;
+				}
+				starts[view.Length] = text.Length;
+				return (view, starts);
+			}
+
+			static bool IsWord(string text, int index) =>
+				text[index] == '_' || CharUnicodeInfo.GetUnicodeCategory(text, index) is UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter
+					or UnicodeCategory.TitlecaseLetter or UnicodeCategory.ModifierLetter or UnicodeCategory.OtherLetter
+					or UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber;
+
+			static bool IsPathCharacter(string text, int index) => text[index] is '.' or '-' or '/' || IsWord(text, index);
+
+			static int Width(string text, int index) => char.IsSurrogatePair(text, index) ? 2 : 1;
+
+			/// <summary>
+			/// The paths text names: each run of path characters ([\w.\-/]+) up to its last ".ext" (.+\.\w+ matched at its start), scanned by
+			/// code point, as Python's re matched them.
+			/// </summary>
+			internal static List<string> NamedIn(string text)
+			{
+				var found = new List<string>();
+				for (var i = 0; i < text.Length;)
+				{
+					if (!IsPathCharacter(text, i))
+					{
+						i += Width(text, i);
+						continue;
+					}
+					var start = i;
+					while (i < text.Length && IsPathCharacter(text, i))
+						i += Width(text, i);
+					var run = text[start..i];
+					// The last dot after the first character with a word character after it, then every word character after that.
+					var match = -1;
+					for (var dot = run.Length - 1; dot >= 1; dot--)
+					{
+						if (run[dot] == '.' && dot + 1 < run.Length && IsWord(run, dot + 1))
+						{
+							match = dot;
+							break;
+						}
+					}
+					if (match < 0)
+						continue;
+					var end = match + 1;
+					while (end < run.Length && IsWord(run, end))
+						end += Width(run, end);
+					found.Add(run[..end]);
+				}
+				return found;
+			}
+
+			/// <summary>
+			/// Whether the PR changes a line of path that isn't blank or a comment, a # line inside a block scalar counting as content; a diff
+			/// with no lines to judge counts as a change.
+			/// </summary>
+			static bool ChangesMoreThanComments(string @base, string head, string path)
+			{
+				var diff = GitOut("--attr-source", @base, "diff", "-U0", "--text", "--no-textconv", "--no-ext-diff",
+					"--no-renames", $"{@base}...{head}", "--", path);
+				var fork = Py.Strip(Py.Decode(Latin1.GetBytes(GitOut("merge-base", @base, head) ?? "")));
+				// No merge base, no base lines to place.
+				var inside = new Dictionary<char, HashSet<long>>
+				{
+					['-'] = fork.Length > 0 ? BlockScalarLines(fork, path) : [],
+					['+'] = BlockScalarLines(head, path),
+				};
+				var number = new Dictionary<char, long> { ['-'] = 0, ['+'] = 0 };
+				bool judged = false, inHunk = false;
+				foreach (var raw in Utf8Replaced(diff ?? "").Split('\n'))
+				{
+					var line = raw.EndsWith('\r') ? raw[..^1] : raw;
+					var hunk = TextHunk.Match(line);
+					if (hunk.Success)
+					{
+						number = new Dictionary<char, long>
+						{
+							['-'] = (long)Py.Int(hunk.Groups[1].Value),
+							['+'] = (long)Py.Int(hunk.Groups[2].Value),
+						};
+						inHunk = true;
+						continue;
+					}
+					if (!inHunk || line.Length == 0 || line[0] is not ('+' or '-'))
+						continue;
+					var side = line[0];
+					judged = true;
+					var body = Py.Strip(line[1..]);
+					if (body.Length > 0 && (!body.StartsWith('#') || inside[side].Contains(number[side])))
+						return true;
+					number[side]++;
+				}
+				return !judged;
+			}
+
+			/// <summary>The numbers of path's lines at commit that sit inside a YAML block scalar, as YAML has it.</summary>
+			static HashSet<long> BlockScalarLines(string commit, string path)
+			{
+				var text = Utf8Replaced(GitOut("cat-file", "blob", $"{commit}:{path}") ?? "");
+				var inside = new HashSet<long>();
+				int? header = null, block = null;
+				long number = 0;
+				foreach (var raw in text.Split('\n'))
+				{
+					number++;
+					var line = raw.EndsWith('\r') ? raw[..^1] : raw;
+					var indent = line.Length - line.TrimStart(' ', '\t').Length;
+					if (header is { } headerIndent)
+					{
+						if (Py.Strip(line).Length == 0)
+						{
+							inside.Add(number);
+							continue;
+						}
+						if (block is null && indent > headerIndent)
+							block = indent;
+						if (block is { } blockIndent && indent >= blockIndent)
+						{
+							inside.Add(number);
+							continue;
+						}
+					}
+					(header, block) = (indent, null);
+					var opened = BlockScalarHeader(line);
+					if (opened is null)
+						header = null;
+					else if (opened >= 0)
+						block = opened;
+				}
+				return inside;
+			}
+
+			/// <summary>
+			/// Whether line opens a YAML block scalar: null if not, else the block's indent when the indicator fixes it (the key's column plus
+			/// its digit, in code points), or -1 when its first line decides. By tokens, not one pattern.
+			/// </summary>
+			internal static int? BlockScalarHeader(string line)
+			{
+				var cut = Comment.Match(line);
+				var body = cut.Success ? line[..cut.Index] : line;
+				var tokens = new List<(int Column, string Token)>();
+				var column = 0;
+				var last = 0;
+				foreach (Match match in Token.Matches(body))
+				{
+					column += Py.Length(body[last..match.Index]);
+					tokens.Add((column, match.Value));
+					column += Py.Length(match.Value);
+					last = match.Index + match.Length;
+				}
+				if (tokens.Count == 0)
+					return null;
+				var indicator = BlockIndicator.Match(tokens[^1].Token);
+				if (!indicator.Success)
+					return null;
+				var rest = tokens[..^1];
+				while (rest.Count > 0 && rest[^1].Token[0] is '!' or '&')
+					rest.RemoveAt(rest.Count - 1);
+				if (rest.Count > 0 && !(rest[^1].Token.EndsWith(':') || rest[^1].Token == "-"))
+					return null;
+				if (indicator.Groups[1].Length == 0)
+					return -1;
+				var key = rest.Where(token => token.Token != "-").Select(token => (int?)token.Column).FirstOrDefault() ?? (rest.Count > 0 ? rest[0].Column : 0);
+				return key + (indicator.Groups[1].Value[0] - '0');
+			}
+
+			/// <summary>
+			/// (label, reader) for a pinned action's action.yml and gatekeeping source, from the runner's _actions. Regular files only, inside
+			/// the action's own folder: nothing a symlink in its source points at. Names are read as bytes (Fs), as Python's os module reads them.
+			/// </summary>
+			List<(string Label, Func<string?> Read)> ActionFiles(string owner, string repo, string sub, string @ref)
+			{
+				var actions = Fs.RealPath(Fs.Join(env("GITHUB_WORKSPACE") ?? "/nonexistent", "..", "..", "_actions"));
+				var root = Fs.RealPath(Fs.Join(actions, owner, repo, @ref));
+				if (!root.StartsWith(actions + "/", StringComparison.Ordinal) || !Fs.IsDir(root))
+					return [];
+
+				Func<string?> Reader(string full) => () =>
+				{
+					var info = Fs.Stat(full, follow: false) ?? throw Fs.Error(full);
+					if (!Fs.IsFile(full) || Fs.IsLink(full) || info.Size > limits.RelatedFileBytes
+						|| !Fs.RealPath(full).StartsWith(root + "/", StringComparison.Ordinal))
+						return null;
+					return Latin1.GetString(Fs.Read(full));
+				};
+
+				var found = new List<string>();
+				var home = Fs.Join(root, sub.Trim('/'));
+				foreach (var name in (string[])["action.yml", "action.yaml"])
+				{
+					if (Fs.IsFile(Fs.Join(home, name)))
+					{
+						found.Add(Fs.Join(home, name));
+						break;
+					}
+				}
+				foreach (var (folder, dirs, names) in Fs.Walk(root))
+				{
+					var kept = dirs.Where(dir => !NotSource.IsMatch(Fs.RelPath(Fs.Join(folder, dir), root) + "/")).Order(Py.CodePointOrder).ToList();
+					dirs.Clear();
+					dirs.AddRange(kept);
+					foreach (var name in names.Order(Py.CodePointOrder))
+					{
+						var relative = Fs.RelPath(Fs.Join(folder, name), root);
+						if (Gatekeeping.IsMatch(name) && !NotSource.IsMatch(relative))
+							found.Add(Fs.Join(folder, name));
+					}
+				}
+				return [.. found.Select(full => ($"_actions/{owner}/{repo}/{@ref}/{Fs.RelPath(full, root)}", Reader(full)))];
+			}
+		}
+	}
+
+	// The filesystem as Python's os and os.path see it on Linux, through libc: a name is its bytes, as a string where each byte that isn't
+	// part of a whole UTF-8 character is the lone surrogate U+DC80 to U+DCFF (os.fsdecode's surrogateescape), and back. .NET's own file
+	// APIs decode a name that isn't UTF-8 with replacement characters, which name no file.
+	static class Fs
+	{
+		const int AtFdCwd = -100;
+		const int AtSymlinkNoFollow = 0x100;
+		const uint StatxTypeAndSize = 0x1 | 0x200;
+		const int ReadOnlyCloseOnExec = 0x80000;
+		const int TypeMask = 0xF000, Directory = 0x4000, Regular = 0x8000, Link = 0xA000;
+		const byte DirectoryEntry = 4, LinkEntry = 10, UnknownEntry = 0;
+
+		/// <summary>os.fsencode: the name's bytes, with a NUL after them for libc.</summary>
+		static byte[] Encode(string path)
+		{
+			var bytes = new List<byte>(path.Length + 1);
+			Span<byte> utf8 = stackalloc byte[4];
+			for (var i = 0; i < path.Length; i++)
+			{
+				if (path[i] is >= '\uDC80' and <= '\uDCFF')
+				{
+					bytes.Add((byte)(path[i] - 0xDC00));
+					continue;
+				}
+				var rune = Rune.GetRuneAt(path, i);
+				var written = rune.EncodeToUtf8(utf8);
+				for (var k = 0; k < written; k++)
+					bytes.Add(utf8[k]);
+				if (rune.IsBmp is false)
+					i++;
+			}
+			bytes.Add(0);
+			return [.. bytes];
+		}
+
+		/// <summary>bytes decoded as UTF-8, each byte that isn't part of a whole character as bad(byte): surrogateescape or backslashreplace.</summary>
+		public static string Decode(ReadOnlySpan<byte> bytes, Func<byte, string>? bad = null)
+		{
+			var text = new StringBuilder(bytes.Length);
+			for (var i = 0; i < bytes.Length;)
+			{
+				var length = Whole(bytes, i);
+				if (length == 0)
+				{
+					text.Append(bad is null ? ((char)(0xDC00 + bytes[i])).ToString() : bad(bytes[i]));
+					i++;
+					continue;
+				}
+				text.Append(Encoding.UTF8.GetString(bytes.Slice(i, length)));
+				i += length;
+			}
+			return text.ToString();
+		}
+
+		// The length of the well-formed UTF-8 character at bytes[i] (Unicode's table 3-7), or 0 when none starts there.
+		static int Whole(ReadOnlySpan<byte> bytes, int i)
+		{
+			var first = bytes[i];
+			if (first < 0x80)
+				return 1;
+			int length;
+			byte low = 0x80, high = 0xBF;
+			switch (first)
+			{
+				case >= 0xC2 and <= 0xDF:
+					length = 2;
+					break;
+				case 0xE0:
+					(length, low) = (3, 0xA0);
+					break;
+				case 0xED:
+					(length, high) = (3, 0x9F);
+					break;
+				case >= 0xE1 and <= 0xEF:
+					length = 3;
+					break;
+				case 0xF0:
+					(length, low) = (4, 0x90);
+					break;
+				case >= 0xF1 and <= 0xF3:
+					length = 4;
+					break;
+				case 0xF4:
+					(length, high) = (4, 0x8F);
+					break;
+				default:
+					return 0;
+			}
+			if (i + length > bytes.Length || bytes[i + 1] < low || bytes[i + 1] > high)
+				return 0;
+			for (var k = 2; k < length; k++)
+			{
+				if (bytes[i + k] is < 0x80 or > 0xBF)
+					return 0;
+			}
+			return length;
+		}
+
+		/// <summary>An OSError of errno for path, which the step's except OSError catches.</summary>
+		public static IOException Error(string path, int? errno = null)
+		{
+			var code = errno ?? Marshal.GetLastPInvokeError();
+			return new IOException($"[Errno {code.ToString(CultureInfo.InvariantCulture)}] {Marshal.GetPInvokeErrorMessage(code)}: {Py.Repr(path)}", code);
+		}
+
+		/// <summary>Whether error is one Python's except OSError catches.</summary>
+		public static bool IsOsError(Exception error) => error is IOException or UnauthorizedAccessException;
+
+		/// <summary>os.stat(path) (os.lstat with follow false): its mode and size, or null when it fails.</summary>
+		public static (int Mode, long Size)? Stat(string path, bool follow)
+		{
+			var buffer = new byte[256];
+			if (StatX(AtFdCwd, Encode(path), follow ? 0 : AtSymlinkNoFollow, StatxTypeAndSize, buffer) != 0)
+				return null;
+			return (BitConverter.ToUInt16(buffer, 28), (long)BitConverter.ToUInt64(buffer, 40));
+		}
+
+		public static bool IsDir(string path) => Stat(path, true) is { } info && (info.Mode & TypeMask) == Directory;
+
+		public static bool IsFile(string path) => Stat(path, true) is { } info && (info.Mode & TypeMask) == Regular;
+
+		public static bool IsLink(string path) => Stat(path, false) is { } info && (info.Mode & TypeMask) == Link;
+
+		/// <summary>open(path, "rb").read(): the file's bytes, or an OSError.</summary>
+		public static byte[] Read(string path)
+		{
+			var fd = Open(Encode(path), ReadOnlyCloseOnExec);
+			if (fd < 0)
+				throw Error(path);
+			using var handle = new SafeFileHandle(fd, ownsHandle: true);
+			using var file = new FileStream(handle, FileAccess.Read, 1);
+			using var content = new MemoryStream();
+			file.CopyTo(content);
+			return content.ToArray();
+		}
+
+		/// <summary>os.readlink(path), or null when it fails.</summary>
+		static string? ReadLink(string path)
+		{
+			var encoded = Encode(path);
+			for (var size = 4096; ; size *= 2)
+			{
+				var buffer = new byte[size];
+				var length = (int)ReadLinkAt(encoded, buffer, size);
+				if (length < 0)
+					return null;
+				if (length < size)
+					return Decode(buffer.AsSpan(0, length));
+			}
+		}
+
+		/// <summary>
+		/// os.scandir(folder)'s entries but . and .., each with whether it's a folder as DirEntry.is_dir() says (its type from readdir,
+		/// or a stat that follows a link, a failure being false); null when the folder can't be listed, or a read of it fails.
+		/// </summary>
+		static List<(string Name, bool IsDir)>? List(string folder)
+		{
+			var dir = OpenDir(Encode(folder));
+			if (dir == IntPtr.Zero)
+				return null;
+			try
+			{
+				var entries = new List<(string, bool)>();
+				while (true)
+				{
+					Marshal.SetLastPInvokeError(0);
+					var entry = ReadDir(dir);
+					if (entry == IntPtr.Zero)
+						return Marshal.GetLastPInvokeError() == 0 ? entries : null;
+					var type = Marshal.ReadByte(entry, 18);
+					var bytes = new List<byte>();
+					for (var offset = 19; Marshal.ReadByte(entry, offset) is var b and not 0; offset++)
+						bytes.Add(b);
+					var name = Decode(bytes.ToArray());
+					if (name is "." or "..")
+						continue;
+					var isDir = type is LinkEntry or UnknownEntry ? IsDir(Join(folder, name)) : type == DirectoryEntry;
+					entries.Add((name, isDir));
+				}
+			}
+			finally
+			{
+				_ = CloseDir(dir);
+			}
+		}
+
+		/// <summary>
+		/// os.walk(top): each folder top-down as (folder, dirs, names), with no error raised. A caller that changes dirs before the next
+		/// folder changes which folders are walked, and in what order. A link to a folder is in dirs but isn't walked.
+		/// </summary>
+		public static IEnumerable<(string Folder, List<string> Dirs, List<string> Names)> Walk(string top)
+		{
+			var stack = new Stack<string>([top]);
+			while (stack.TryPop(out var folder))
+			{
+				if (List(folder) is not { } entries)
+					continue;
+				var dirs = entries.Where(entry => entry.IsDir).Select(entry => entry.Name).ToList();
+				var names = entries.Where(entry => !entry.IsDir).Select(entry => entry.Name).ToList();
+				yield return (folder, dirs, names);
+				for (var i = dirs.Count - 1; i >= 0; i--)
+				{
+					var next = Join(folder, dirs[i]);
+					if (!IsLink(next))
+						stack.Push(next);
+				}
+			}
+		}
+
+		/// <summary>os.path.join.</summary>
+		public static string Join(string first, params string[] rest)
+		{
+			var path = first;
+			foreach (var part in rest)
+			{
+				if (part.StartsWith('/'))
+					path = part;
+				else if (path.Length == 0 || path.EndsWith('/'))
+					path += part;
+				else
+					path += "/" + part;
+			}
+			return path;
+		}
+
+		// os.path.abspath(path)'s parts: path from the current folder when it's relative, with ., .. and empty parts resolved.
+		static List<string> AbsoluteParts(string path)
+		{
+			var parts = new List<string>();
+			foreach (var part in (path.StartsWith('/') ? path : Join(Environment.CurrentDirectory, path)).Split('/'))
+			{
+				if (part is "" or ".")
+					continue;
+				if (part == "..")
+				{
+					if (parts.Count > 0)
+						parts.RemoveAt(parts.Count - 1);
+				}
+				else
+					parts.Add(part);
+			}
+			return parts;
+		}
+
+		/// <summary>os.path.relpath(path, start).</summary>
+		public static string RelPath(string path, string start)
+		{
+			var from = AbsoluteParts(start);
+			var to = AbsoluteParts(path);
+			var common = 0;
+			while (common < from.Count && common < to.Count && from[common] == to[common])
+				common++;
+			var relative = Enumerable.Repeat("..", from.Count - common).Concat(to.Skip(common)).ToList();
+			return relative.Count == 0 ? "." : string.Join('/', relative);
+		}
+
+		/// <summary>
+		/// os.path.realpath(path), not strict, as Python 3.13 on resolves it: part by part, each link replaced by its target, a part that
+		/// fails to lstat or readlink taken as it is, and a link met again before it resolves (a loop) left as it is.
+		/// </summary>
+		public static string RealPath(string filename)
+		{
+			var rest = new List<string?>(filename.Split('/').Reverse());
+			var partCount = rest.Count;
+			var path = filename.StartsWith('/') ? "/" : Environment.CurrentDirectory;
+			var seen = new Dictionary<string, string?>(StringComparer.Ordinal);
+			string? Pop()
+			{
+				var last = rest[^1];
+				rest.RemoveAt(rest.Count - 1);
+				return last;
+			}
+			while (partCount > 0)
+			{
+				var name = Pop();
+				if (name is null)
+				{
+					seen[Pop()!] = path;
+					continue;
+				}
+				partCount--;
+				if (name is "" or ".")
+					continue;
+				if (name == "..")
+				{
+					path = path[..path.LastIndexOf('/')];
+					if (path.Length == 0)
+						path = "/";
+					continue;
+				}
+				var newPath = path == "/" ? path + name : path + "/" + name;
+				if (Stat(newPath, follow: false) is not { } info || (info.Mode & TypeMask) != Link)
+				{
+					path = newPath;
+					continue;
+				}
+				if (seen.TryGetValue(newPath, out var known))
+				{
+					path = known ?? newPath;
+					continue;
+				}
+				if (ReadLink(newPath) is not { } target)
+				{
+					path = newPath;
+					continue;
+				}
+				if (target.StartsWith('/'))
+					path = "/";
+				seen[newPath] = null;
+				rest.Add(newPath);
+				rest.Add(null);
+				var targetParts = target.Split('/');
+				rest.AddRange(targetParts.Reverse());
+				partCount += targetParts.Length;
+			}
+			return path;
+		}
+
+		[DllImport("libc", EntryPoint = "statx", SetLastError = true)]
+		static extern int StatX(int dirfd, byte[] path, int flags, uint mask, byte[] buffer);
+
+		[DllImport("libc", EntryPoint = "open", SetLastError = true)]
+		static extern int Open(byte[] path, int flags);
+
+		[DllImport("libc", EntryPoint = "readlink", SetLastError = true)]
+		static extern nint ReadLinkAt(byte[] path, byte[] buffer, nint size);
+
+		[DllImport("libc", EntryPoint = "opendir", SetLastError = true)]
+		static extern IntPtr OpenDir(byte[] path);
+
+		[DllImport("libc", EntryPoint = "readdir", SetLastError = true)]
+		static extern IntPtr ReadDir(IntPtr dir);
+
+		[DllImport("libc", EntryPoint = "closedir", SetLastError = true)]
+		static extern int CloseDir(IntPtr dir);
+	}
+
 }
