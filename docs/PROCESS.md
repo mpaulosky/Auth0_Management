@@ -161,15 +161,16 @@ in order, the next started from `main` once the one before it merges. Say in eac
 - **Required checks:** Build Solution, Test Suite, Branch name, PR title, actionlint, zizmor, shellcheck, markdownlint
   and yamllint. A docs-only PR skips the build and tests, and so does a Dependabot GitHub Actions bump; a skipped check
   counts as passing.
-- **Copilot's review stands in for Claude's** (#217, decision Q50 a): a PR Copilot code review has reviewed (a review by
-  `copilot-pull-request-reviewer[bot]` that carries Copilot's overview, of any of the PR's commits) gets no Claude review,
-  and Claude Review is the fallback for a PR Copilot hasn't reviewed. A Copilot quota or failure note isn't a review.
+- **Copilot's review stands in for Claude's** (#217, decision Q61 a): a PR whose current head Copilot code review has
+  reviewed (a review by `copilot-pull-request-reviewer[bot]` of the head commit that carries Copilot's overview) gets no
+  Claude review, and Claude Review is the fallback for a head Copilot hasn't reviewed. A Copilot review of an older head
+  doesn't count, and a Copilot quota or failure note isn't a review.
   A draft gets no Claude review until it's marked ready. Copilot reviews a draft as it opens only if the repository's
   Copilot settings review drafts; otherwise it reviews the PR when it's marked ready, and Claude reviews it then only if
-  Copilot's review never came. If Copilot's review lands while Claude's is under way, Claude's isn't posted. Copilot's
-  threads are handled as Claude's are: fixed, re-reviewed, replied to and resolved, and PR Auto-Merge waits until every
-  one is resolved. Whether Copilot reviews each new push depends on its "review new pushes" setting; a Copilot review
-  of an earlier commit still stands in for Claude's. Fix a thread you agree with in the branch's worktree, push the fix, then reply
+  Copilot hasn't reviewed the head. If Copilot's review of the head lands while Claude's is under way, Claude's isn't
+  posted. Whether Copilot reviews each new push depends on its "review new pushes" setting; a push it doesn't review
+  gets Claude's review. Copilot's threads are handled as Claude's findings are (decision Q62 a, which supersedes Q28 c),
+  and PR Auto-Merge waits until every one is resolved. Fix a thread you agree with in the branch's worktree, push the fix, then reply
   naming the fixing commit by its short SHA (7 characters) and saying what changed (`Fixed in 1a2b3c4: <what changed>.`), so the PR
   documents its fixes. Resolve it if Claude Review or Copilot opened it; leave a person's thread for them. A Claude Review
   thread resolved without a reply is flagged in PR Auto-Merge's log, but it doesn't hold the merge. Don't resolve a thread
@@ -181,14 +182,14 @@ in order, the next started from `main` once the one before it merges. Say in eac
   posts with `<!-- claude-session -->`: it posts with the owner's token, so nothing else tells its comments from the
   owner's. When a reviewer on GitHub finds a problem the pre-push hook missed, fix it with a lesson, so the next branch
   catches it locally: add a test, or a check in `.github/ci/tests/`.
-- **PR Auto-Merge squash-merges** a same-repo PR once its checks pass, Claude Review has reviewed its latest commit or
-  Copilot has reviewed the PR, every thread is resolved and the team's final approval is recorded. To a ready PR whose
-  head no Claude review covers and that Copilot hasn't reviewed it adds `review:claude` itself, which starts that
-  review; `review:claude` starts a review of the head whoever adds it, unless Copilot has reviewed the PR. PR
-  Auto-Merge never asks Copilot for a review.
+- **PR Auto-Merge squash-merges** a same-repo PR once its checks pass, Claude Review or Copilot has reviewed its latest
+  commit, every thread is resolved and the team's final approval is recorded. To a ready PR whose head neither Claude's
+  review covers nor Copilot reviewed it adds `review:claude` itself, which starts that review; `review:claude` starts a
+  review of the head whoever adds it, unless Copilot has reviewed the head. PR Auto-Merge never asks Copilot for a
+  review.
   GitHub's native auto-merge would merge without an AI review or the team's final approval, since no required check is
   either, so PR Auto-Merge turns off a person's auto-merge
-  and posts one notice per head, until Claude's review covers the head or Copilot has reviewed the PR, the team's final
+  and posts one notice per head, until Claude's review covers the head or Copilot has reviewed it, the team's final
   approval is recorded, no thread is unresolved and no finding is outside the diff: a missing final approval turns it
   off too. It then merges the PR itself, so there's no need to arm auto-merge again. The run that turns auto-merge off
   does nothing else: `review:claude` goes on only at the PR's next event or the next sweep. On a PR left armed, a
