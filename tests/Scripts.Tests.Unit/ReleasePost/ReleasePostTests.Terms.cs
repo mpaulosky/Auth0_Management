@@ -176,17 +176,70 @@ public sealed partial class ReleasePostTests
 		Assert.Contains("::warning::Removed 2 lines from PR #42's post", log.ToString());
 	}
 
-	// Pins that can't run (exit 2, as for a git grep that fails) remove nothing and say so; check-blog-posts.sh then fails the post.
-	[Fact]
-	public void RedactTerms_PinsCannotRun_LeavesThePostAndWarns()
+	// The pins' exit code read as check-blog-posts.sh reads it (River's final review of #206). Only exit 1 with a FAIL line is a term hit, and
+	// only then is a line removed. Exit 0 is no hit, with or without a FAIL line. Any other exit, and 1 without a FAIL line, means the pins
+	// couldn't run (exit 2 with a FAIL per pin is a git grep that fails): nothing is removed and the warning names the exit; check-blog-posts.sh
+	// then fails the post. The stub's hit list names line 2 and a line the post doesn't have, which is skipped. Its scratch repo is deleted.
+	[Theory]
+	[InlineData(0, false)]
+	[InlineData(0, true)]
+	[InlineData(1, false)]
+	[InlineData(1, true)]
+	[InlineData(2, false)]
+	[InlineData(2, true)]
+	[InlineData(3, true)]
+	[InlineData(127, false)]
+	[InlineData(128, true)]
+	public void RedactTerms_ThePinsExitCode_RemovesALineOnlyOnExit1WithAFailLine(int code, bool failLine)
 	{
-		Write(Path.Join(tmp, ReleasePost.EmailPinFile), "exit 2\n");
+		var record = Path.Join(tmp, "pins-scratch");
+		Write(Path.Join(tmp, ReleasePost.EmailPinFile),
+				$"printf '%s' \"$2\" > '{record}'\n{(failLine ? "echo 'FAIL - stub pin'\n" : "")}echo '     named in: docs/blogs/2.md docs/blogs/99.md'\nexit {code}\n");
 		StringWriter log = new();
-		var post = $"# T\n\nNames {Term}.\n";
+		var post = "# T\n\nNames it.\n";
 
-		Assert.Equal(post, ReleasePost.RedactTerms(post, tmp, 42, log));
-		Assert.Contains("::warning::config-pins.test.sh --terms-only couldn't run (exit 2), so no line of PR #42's post was removed; check-blog-posts.sh still checks it.",
-				log.ToString());
+		var redacted = ReleasePost.RedactTerms(post, tmp, 42, log);
+
+		if (code == 1 && failLine)
+		{
+			Assert.Equal($"# T\n\n{ReleasePost.RemovedLine}\n", redacted);
+			Assert.Equal("::warning::Removed 1 line from PR #42's post: each names a term the config pins forbid.\n", log.ToString());
+		}
+		else if (code == 0)
+		{
+			Assert.Equal(post, redacted);
+			Assert.Equal("", log.ToString());
+		}
+		else
+		{
+			Assert.Equal(post, redacted);
+			Assert.Equal($"::warning::config-pins.test.sh --terms-only couldn't run (exit {code}), so no line of PR #42's post was removed; check-blog-posts.sh still checks it.\n",
+					log.ToString());
+		}
+		var scratch = Read(record);
+		Assert.Contains("release-post-terms.", scratch);
+		Assert.False(Directory.Exists(scratch), scratch);
+	}
+
+	// The front matter is the lines between its two "---" delimiters, not the delimiters themselves. No real pin names "---", so a stub's hit
+	// list names both: each gets the plain note, not the YAML comment a front matter line with no key gets.
+	[Fact]
+	public void RedactTerms_AHitOnAFrontMatterDelimiter_GetsThePlainReplacement()
+	{
+		Write(Path.Join(tmp, ReleasePost.EmailPinFile), "echo 'FAIL - stub pin'\necho '     named in: docs/blogs/0.md docs/blogs/2.md'\nexit 1\n");
+		var post = "---\npost_title: \"T\"\n---\n# T\n";
+
+		Assert.Equal($"{ReleasePost.RemovedLine}\npost_title: \"T\"\n{ReleasePost.RemovedLine}\n# T\n", ReleasePost.RedactTerms(post, tmp, 42, TextWriter.Null));
+	}
+
+	// A front matter line with no key of its own (a list item under a key) becomes a YAML comment, so the front matter still parses.
+	[Fact]
+	public void RedactTerms_AFrontMatterLineWithNoKey_BecomesAComment()
+	{
+		CopyPostChecks(tmp);
+		var post = $"---\npost_title: \"T\"\ntags:\n  - {Term}\n---\n# T\n";
+
+		Assert.Equal($"---\npost_title: \"T\"\ntags:\n# {ReleasePost.RemovedLine}\n---\n# T\n", ReleasePost.RedactTerms(post, tmp, 42, TextWriter.Null));
 	}
 
 	// Each removed line keeps what holds the post's structure: a front matter key, a fence and its info string's place, the list, quote and
@@ -281,6 +334,27 @@ public sealed partial class ReleasePostTests
 		Assert.Equal(0, CheckBlogPosts(tmp));
 	}
 
+	// The other way round: a title that names a term only inside an HTML comment. The row's sanitized title drops the comment, and the file
+	// name's slug turns "_" into "-", so neither names it, but post_title holds the title as given. The title as given is checked too, so the
+	// post still takes the neutral title rather than lose its post_title line.
+	[Fact]
+	public void WritePost_TheTitleNamesATermOnlyInAComment_UsesANeutralTitle()
+	{
+		MakeRepo(tmp);
+		CopyPostChecks(tmp);
+		StringWriter log = new();
+		var term = "check" + "_owned_files";
+
+		var (_, titleLine) = ReleasePost.WritePost(new TermGitHub(Term, title: $"chore: Drop the <!-- {term} --> note"), 42, "v0.0.3", tmp, null,
+				ReleasePost.DefaultModel, log);
+
+		Assert.Equal("PR #42", titleLine);
+		var post = Read(Path.Join(tmp, "docs", "blogs", "2026-09-24-pr-42-pr-42.md"));
+		Assert.Contains("post_title: \"PR #42\"", post);
+		Assert.DoesNotContain(term, post);
+		Assert.Equal(0, CheckBlogPosts(tmp));
+	}
+
 	// A title that names none keeps its own post name and row.
 	[Fact]
 	public void WritePost_TheTitleNamesNoTerm_KeepsIt()
@@ -346,5 +420,145 @@ public sealed partial class ReleasePostTests
 		Assert.Contains("## Summary", post);
 		Assert.Contains("(2026-01-01-pr-1-x.md)", post);
 		Assert.Equal(0, CheckBlogPosts(tmp));
+	}
+
+	// A summary RedactSummary has already dropped (here one that still holds an address once sanitized) isn't checked again: the post is
+	// written without it, after RedactSummary's warning alone.
+	[Fact]
+	public void WritePost_ASummaryRedactSummaryDrops_IsNotCheckedAgain()
+	{
+		MakeRepo(tmp);
+		CopyPostChecks(tmp);
+		StringWriter log = new();
+
+		var post = WriteTermPost(tmp, "> A note on `x\n\n`someone@`mail" + "." + "example.co.uk for access.", log);
+
+		Assert.DoesNotContain("## Summary", post);
+		Assert.Contains("::warning::The AI summary still holds an email address once sanitized; writing the post without it.", log.ToString());
+		Assert.DoesNotContain("fails check-blog-posts.sh", log.ToString());
+		Assert.Equal(0, CheckBlogPosts(tmp));
+	}
+
+	// The summary check's own post is docs/blogs/ai-summary-check.md in a scratch root whose entries link root's (River's final review of
+	// #206). When root holds an entry of that name, its link is deleted before the summary is written, so the summary never goes through it
+	// into root or wherever a symlink there points, and the summary still passes. Root's entry is left as it was.
+	[Theory]
+	[InlineData("file")]
+	[InlineData("symlink")]
+	[InlineData("dangling symlink")]
+	[InlineData("directory")]
+	public void WritePost_RootHoldsTheSummaryChecksPostName_LeavesItAndKeepsTheSummary(string kind)
+	{
+		MakeRepo(tmp);
+		CopyPostChecks(tmp);
+		var entry = Path.Join(tmp, "docs", "blogs", "ai-summary-check.md");
+		var target = Path.Join(tmp, "outside", "real.md");
+		Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+		switch (kind)
+		{
+			case "file":
+				Write(entry, "# Kept\n");
+				break;
+			case "symlink":
+				Write(target, "# Kept\n");
+				File.CreateSymbolicLink(entry, target);
+				break;
+			case "dangling symlink":
+				File.CreateSymbolicLink(entry, target);
+				break;
+			default:
+				Directory.CreateDirectory(entry);
+				break;
+		}
+		StringWriter log = new();
+
+		var post = WriteTermPost(tmp, "It adds a theme.", log);
+
+		Assert.Contains("## Summary\n\nIt adds a theme.\n", post);
+		Assert.DoesNotContain("AI summary", log.ToString());
+		switch (kind)
+		{
+			case "file":
+				Assert.Equal("# Kept\n", Read(entry));
+				break;
+			case "symlink":
+				Assert.Equal(target, new FileInfo(entry).LinkTarget);
+				Assert.Equal("# Kept\n", Read(target));
+				break;
+			case "dangling symlink":
+				Assert.Equal(target, new FileInfo(entry).LinkTarget);
+				Assert.False(File.Exists(target));
+				break;
+			default:
+				Assert.True(Directory.Exists(entry));
+				Assert.Empty(Directory.EnumerateFileSystemEntries(entry));
+				break;
+		}
+	}
+
+	// A root with no docs/ or no docs/blogs/ yet (a repo's first post) links what it has, and the summary still passes.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void SummaryPassesPostChecks_RootHasNoBlogsFolder_Passes(bool docs)
+	{
+		CopyPostChecks(tmp);
+		if (docs)
+			Directory.CreateDirectory(Path.Join(tmp, "docs"));
+		StringWriter log = new();
+
+		Assert.True(ReleasePost.SummaryPassesPostChecks("It adds a theme.", tmp, 42, log));
+		Assert.Equal("", log.ToString());
+	}
+
+	// With a stub check-blog-posts.sh: it runs over a scratch root that links root's entries but not its .git, and holds the summary's own
+	// post; the scratch is deleted after; its exit decides, and a failure says so.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	public void SummaryPassesPostChecks_TheCheck_RunsOverAScratchRootWithoutGitAndDeletesIt(int code)
+	{
+		var record = Path.Join(tmp, "check-scratch");
+		Write(Path.Join(tmp, ReleasePost.BlogCheckFile),
+				$"{{ printf '%s\\n' \"$1\"; [[ -e $1/.git ]] && echo .git; ls \"$1\" \"$1/docs/blogs\"; }} > '{record}'\nexit {code}\n");
+		Directory.CreateDirectory(Path.Join(tmp, ".git"));
+		Write(Path.Join(tmp, "docs", "blogs", "2026-01-01-pr-1-x.md"), "# X\n");
+		StringWriter log = new();
+
+		Assert.Equal(code == 0, ReleasePost.SummaryPassesPostChecks("It adds a theme.", tmp, 42, log));
+
+		Assert.Equal(code == 0 ? "" : "::warning::PR #42's AI summary fails check-blog-posts.sh once written; writing the post without it.\n", log.ToString());
+		var lines = Read(record).Split('\n');
+		Assert.Contains("release-post-summary.", lines[0]);
+		Assert.False(Directory.Exists(lines[0]), lines[0]);
+		Assert.DoesNotContain(".git", lines);
+		Assert.Contains("ai-summary-check.md", lines);
+		Assert.Contains("2026-01-01-pr-1-x.md", lines);
+	}
+
+	// An entry the scratch root can't link (a folder it can't list) drops the summary after a warning, and doesn't throw.
+	[Fact]
+	public void SummaryPassesPostChecks_AFolderItCannotList_FailsWithAWarning()
+	{
+		if (OperatingSystem.IsWindows())
+		{
+			Assert.Skip("the folder is made unlistable with Unix permissions");
+			return;
+		}
+		CopyPostChecks(tmp);
+		var blogs = Path.Join(tmp, "docs", "blogs");
+		Directory.CreateDirectory(blogs);
+		File.SetUnixFileMode(blogs, UnixFileMode.None);
+		try
+		{
+			StringWriter log = new();
+
+			Assert.False(ReleasePost.SummaryPassesPostChecks("It adds a theme.", tmp, 42, log));
+			Assert.Equal("::warning::PR #42's AI summary fails check-blog-posts.sh once written; writing the post without it.\n", log.ToString());
+		}
+		finally
+		{
+			File.SetUnixFileMode(blogs, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		}
 	}
 }
