@@ -409,7 +409,6 @@ CI on 50a2dd3 complete, all green.
 - The coordinator replies on the thread, "Not acted on in this PR: Copilot review isn't used in this repository," naming the issue if there is one, and resolves it.
 - First applied: #196's zero-turn claim became #200 (Zoe), and #198's pipe-deadline claim became #201 (Kaylee, with #7 part B).
 
-
 #### 2026-12-02T04-51-56: Q30 a: #199 folds into #196; Q31 a: Python tracebacks are exempt from byte-for-byte parity
 **By:** coordinator
 **What:** Q30 a: #199 folds into #196; Q31 a: Python tracebacks are exempt from byte-for-byte parity
@@ -511,7 +510,6 @@ Verified fine:
 **References:** PR #196, #52, #199
 **Why:** All four jobs use !cancelled() with other conditions unchanged. Zoe's claim verified: docs and backfill_blog_posts.cs write a post for every Release main lacks, so the next release run or a dispatch of backfill-blog-posts.yml (no inputs) or release.yml writes it. Nothing automatic; the PR body says "next run or dispatch". Tests pin each job and no-always(); an always() mutant on docs failed 3 tests. Diff since 6f8cd6f is only the fix. Body has row (4) and 6 pieces. CI complete: 36 pass, 0 fail.
 
-
 #### 2026-12-02T06-16-23: Q33 b: after each merge, fast-forward local main with --autostash; .gitignore's .squad/backend/ line gets its own PR
 **By:** coordinator
 **What:** Q33 b: after each merge, fast-forward local main with --autostash; .gitignore's .squad/backend/ line gets its own PR
@@ -587,7 +585,6 @@ Note for the record: the exempt list includes .github/skills/squad-version-check
 **What:** APPROVE PR #202 (#190) at 5bafcb3
 **References:** PR #202, #190, PR #203
 **Why:** Empty Review rounds section (heading before next heading, end, or footer) accepted and pinned by tests; "done" and "edit" values rejected; 229 tests pass; gawk --posix runs the awk program; #202 and #205 live bodies pass the check; CI on 5bafcb3 complete (36 pass, 6 skipping, 0 failures). Diff since 5c4156d (excluding main merge) is only the fix. #203's live body fails (old header); its own body to fix, not a #202 gap.
-
 
 #### 2026-12-02T06-46-13: Q35 a: each member has a 1st and 2nd backup successor for rejected work, recorded in routing.md
 **By:** coordinator
@@ -2381,7 +2378,6 @@ Skipped:
 - The shell tests were not run locally (CI ran them).
 
 Note outside this set: .claude/skills/README.md:13 still names check_gh_repo.py. The PR body hands this to the owner because agents don't edit .claude/.
-
 
 ### 2026-11-30T00-02-49: Team directive (user decision 8868e82c): RELEASE_PR_PAT is a fine-grained token limited to Auth0_Management
 **By:** user (via Squad coordinator)
@@ -6785,7 +6781,6 @@ CI on origin was still running the test jobs at review time. The merge gate cove
 **References:** ee9d60da (this decision), post-merge cleanup, #55, #97, #81
 **Why:** On 2026-11-30 the owner adopted two rules. (1) After a PR merges, the post-merge cleanup (fast-forward main, remove the PR's worktrees and branches) also deletes the /tmp scratch paths tied to that PR or its issue: names carrying its number, such as lr<N>*, <member>-<N>*, <member><N>*, <member>-p<N>*, <member>-r<N>*. The coordinator checks first that none is a registered git worktree, then deletes them with /usr/bin/rm (gio trash refuses /tmp). Paths with no PR or issue number are left alone and listed for the owner. (2) A one-time sweep deletes such leftovers for PRs and issues that are already merged or closed; anything tied to an open PR or issue stays.
 
-
 ### 2026-11-30T19-24-34: #104 L1 C1/S1: an inherited CONFIG_PINS_SCRATCH_RUN silently skips scratch_failures. Real gap, Low (fails open, not exploitable). Fix in #104 with a private --scratch-run argument (option a), not an env var. D2 (expose-dnx.test.sh mktemp) goes first in #105.
 **By:** River
 **What:** #104 L1 C1/S1: an inherited CONFIG_PINS_SCRATCH_RUN silently skips scratch_failures. Real gap, Low (fails open, not exploitable). Fix in #104 with a private --scratch-run argument (option a), not an env var. D2 (expose-dnx.test.sh mktemp) goes first in #105.
@@ -7363,7 +7358,6 @@ Ruling on the fix: keep readonly -f result, readonly -f unmatched and the narrow
 
 The real control is review. Add a CODEOWNERS entry for .github/ci/tests/config-pins.test.sh (plus check-blog-posts.sh and check-pr-description.sh), with code-owner review required on main. Zoe implements; the user applies the ruleset change. Don't skip the AI review on PRs that touch these files. Owner of part 1: Simon. Mal reviews; River re-reviews the security wording.
 
-
 ### 2026-11-30T21-01-27: Local review round 1: #119 F1 REAL (extend the checkout model, skip if:/continue-on-error steps); #120 F1 REAL (unclosed front matter fails the post), F2 REAL (close only on ---; a ... line in front matter fails the post)
 **By:** Mal
 **What:** Local review round 1: #119 F1 REAL (extend the checkout model, skip if:/continue-on-error steps); #120 F1 REAL (unclosed front matter fails the post), F2 REAL (close only on ---; a ... line in front matter fails the post)
@@ -7714,7 +7708,6 @@ No required changes.
 - ADR 0016: all four files are in .github/ci/ (not coverage-threshold), so they're this repo's own and need no port comment.
 - Branch is one commit behind main (#128, docs only, no overlap with this PR's files).
 
-
 #### 2026-11-30T21-45-58: Owner: #127 option (a) — TEST_ENV goes to tests whose subject is the UI; UI-facing tests elsewhere move into the UI test projects
 **By:** coordinator (owner's answer, 2026-11-30)
 **What:** Owner: #127 option (a) — TEST_ENV goes to tests whose subject is the UI; UI-facing tests elsewhere move into the UI test projects
@@ -7773,7 +7766,6 @@ Paths checked:
 - An unevaluable Condition now fails closed with a ::warning::.
 
 Follow-up outside this PR's scope (Low): origin has TEST_ENV both as a repo-level Actions secret and in the ci environment. The repo-level copy defeats the environment's deployment-branch limit for any future job that references it. Delete it, or update SECRETS.md, which lists TEST_ENV as (ci) only.
-
 
 ### 2026-11-29T00-53-40: Branching: no dev branch; all work in git worktrees branched off main
 **By:** user (via Squad coordinator)
@@ -10815,4 +10807,3 @@ The user approved the plan for migrating the pytest suites to xUnit v3. It was s
 **Interim:** the 78-pytest pre-push step (from the earlier decision) is still built now on phase 2. #6 removes it.
 
 **Labels:** squad:simon, squad:zoe and squad:kaylee were created by hand, with the colours and descriptions phase 5's sync-squad-labels would generate.
-
