@@ -77,7 +77,7 @@ public partial class ReviewNotesTests
 	/// check: the step must succeed and write notes, once, between delimiters that appear nowhere else.
 	/// </summary>
 	static Ran RunStep(string? body, string? association = "OWNER", string? headRepository = "o/r", string? pull = null,
-		bool check = true, bool fail = false, int sleep = 0, int? callTimeout = null)
+		bool check = true, bool fail = false, int sleep = 0, int? callTimeout = null, int orphan = 0, TimeSpan? deadline = null)
 	{
 		using var folder = new TempFolder();
 		var output = folder.File("output");
@@ -100,6 +100,8 @@ public partial class ReviewNotesTests
 			env["FAKE_FAIL"] = "1";
 		if (sleep > 0)
 			env["FAKE_SLEEP"] = sleep.ToString(CultureInfo.InvariantCulture);
+		if (orphan > 0)
+			env["FAKE_ORPHAN"] = orphan.ToString(CultureInfo.InvariantCulture);
 		var step = Step;
 		if (callTimeout is { } seconds)
 		{
@@ -112,7 +114,7 @@ public partial class ReviewNotesTests
 			};
 		}
 
-		var result = Steps.RunStep(step, env);
+		var result = Steps.RunStep(step, env, deadline: deadline);
 
 		var made = File.ReadAllLines(calls).Select(line => JsonSerializer.Deserialize<List<string>>(line)!).ToList();
 		var written = File.ReadAllText(output, Encoding.UTF8);
@@ -536,6 +538,19 @@ public partial class ReviewNotesTests
 		Assert.Contains("::warning::Couldn't read the PR's description (TimeoutExpired)", ran.Stdout, StringComparison.Ordinal);
 	}
 
+	// #201: gh exits, but a process it left behind keeps its stdout open. The read's deadline covers gh's output as well as its exit, as
+	// Python's communicate(timeout=) did, so the step is cut off at its call timeout, not when that process lets go of the pipe.
+	[Fact]
+	public void NotesStep_AGhThatExitsButLeavesItsOutputOpen_IsCutOffAtTheCallTimeout()
+	{
+		var ran = RunStep(Notes, callTimeout: 1, orphan: 30, check: false, deadline: TimeSpan.FromSeconds(15));
+
+		Assert.Equal(1, ran.ExitCode);
+		Assert.Equal("", ran.Output);
+		Assert.DoesNotContain("Traceback", ran.Stderr, StringComparison.Ordinal);
+		Assert.Contains("::warning::Couldn't read the PR's description (TimeoutExpired)", ran.Stdout, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void NotesStep_TheRead_DecodesGhOutputAsUtf8WhateverTheLocale()
 	{
@@ -544,7 +559,9 @@ public partial class ReviewNotesTests
 		var call = After(StepScript, "subprocess.run(");
 		Assert.Contains("encoding=\"utf-8\"", call[..call.IndexOf(')', StringComparison.Ordinal)], StringComparison.Ordinal);
 		var read = After(Script, "public static string Run(IReadOnlyList<string> args, TimeSpan timeout)");
-		Assert.Contains("stdout = Py.Utf8.GetString(output.ToArray());", read[..read.IndexOf("return stdout;", StringComparison.Ordinal)], StringComparison.Ordinal);
+		Assert.Contains("var stdout = Py.Decode(output.ToArray());", read[..read.IndexOf("return stdout;", StringComparison.Ordinal)], StringComparison.Ordinal);
+		var decode = After(Script, "public static string Decode(byte[] bytes)");
+		Assert.Contains("return Utf8.GetString(bytes);", decode[..decode.IndexOf("catch", StringComparison.Ordinal)], StringComparison.Ordinal);
 		Assert.Contains("public static readonly UTF8Encoding Utf8 = new(false, true);", Script, StringComparison.Ordinal);
 
 		Assert.Contains("R3: é € 😀 kept", NotesOf($"{Start}\n- R3: é € 😀 kept\n{End}"), StringComparison.Ordinal);
