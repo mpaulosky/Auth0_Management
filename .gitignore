@@ -446,6 +446,8 @@ docs/coverage/
 .squad/sessions/
 .squad/.scratch/
 .squad/.cache/
+# Squad: the squad_state MCP server's local file backend (conversation snapshots and lock files)
+.squad/backend/
 # Squad: SubSquad activation file (local to this machine)
 .squad-workstream
 # Squad: `squad upgrade` writes a backup beside each customized file it replaces
