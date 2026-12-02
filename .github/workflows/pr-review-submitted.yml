@@ -5,8 +5,9 @@ name: PR Review Submitted
 # that event runs the PR's own copy of a workflow, and the merge job needs
 # write access. This one has no permissions and no secrets and does nothing;
 # its completion fires PR Auto-Merge's workflow_run trigger, which runs main's
-# copy. A person's review can be the last thing a PR waits on, so without it
-# the PR waits for the scheduled sweep.
+# copy. A person's review, or Copilot code review's (which stands in for
+# Claude Review's on the head it reviewed, #217), can be the last thing a PR
+# waits on, so without it the PR waits for the scheduled sweep.
 "on":
   pull_request_review:
     types: [submitted]
