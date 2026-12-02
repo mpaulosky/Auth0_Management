@@ -15,10 +15,16 @@ if [ "${args[$i]:-}" != "grep" ] || [ "$SHIM_MODE" = "fail-ls-tree" ]; then
   exec "$REAL_GIT" "$@"
 fi
 n=$(find "$SHIM_DIR" -name 'grep.*' | wc -l)
-printf '%s\n' "${args[@]:$((i + 1))}" > "$SHIM_DIR/grep.$n"
-for ((j = i + 1; j < ${#args[@]}; j++)); do
-  if [ "${args[$j]}" = "-f" ]; then cp "${args[$((j + 1))]}" "$SHIM_DIR/stems.$n"; fi
+# The file -f names is a temp file, whose folder and name change with the host (TMPDIR) and the run, so grep.N holds
+# <-f file> in its place, and is the same on every host (#7). stems.N holds the file's content.
+shown=("${args[@]:$((i + 1))}")
+for ((j = 0; j + 1 < ${#shown[@]}; j++)); do
+  if [ "${shown[$j]}" = "-f" ]; then
+    cp "${shown[$((j + 1))]}" "$SHIM_DIR/stems.$n"
+    shown[j + 1]='<-f file>'
+  fi
 done
+printf '%s\n' "${shown[@]}" > "$SHIM_DIR/grep.$n"
 case "$SHIM_MODE" in
   fail)
     echo "fatal: boom" >&2

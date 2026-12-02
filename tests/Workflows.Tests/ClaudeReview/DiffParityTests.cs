@@ -14,9 +14,11 @@ namespace Workflows.Tests.ClaudeReview;
 // recorded: recording all 123 of their runs took 28 PR pieces (Mal's ruling on #7, 2026-12-01).
 //
 // Most runs use Small, the step with its limits a few hundred bytes wide, so every part of a run stays under StepRecordings.MaxKept and
-// reads as text. The runs under "At the real limits" keep the step's own limits and sit exactly on each one, so a constant that changes
-// by one changes the run; their parts over 4 KiB are kept as their SHA-256 and length alone. MAX_CONTEXT_USERS is never lowered, and
-// USERS_TIMEOUT only for the run where the grep hangs. pr.diff, which the step's own git diff writes and its pieces show whole, is kept
+// reads as text. The runs under "At the real limits" keep the step's own limits, and take each comparison with MAX_PIECE_BYTES,
+// MAX_CONTEXT_BYTES or MAX_TOTAL_BYTES both exactly on it and a byte over, in UTF-8 text where the step counts bytes, so a limit or a
+// comparison that moves by one, or a count of characters for bytes, changes the run; Small does the same for the other comparisons. Their
+// parts over 4 KiB are kept as their SHA-256 and length alone. MAX_CONTEXT_USERS is never lowered, and USERS_TIMEOUT only for the run
+// where the grep hangs. pr.diff, which the step's own git diff writes and its pieces show whole, is kept
 // as its SHA-256 and length in every run.
 //
 // Every statement and both ways of every if and loop run, but one: the except that catches a failure finding the files around the
@@ -303,6 +305,7 @@ public partial class DiffParityTests
 			["u"] = $"\u001coid sha256:{oid}\n\u2003size 4\u3000\n",
 			["w"] = $"oid sha256:{oid}xyz\n",
 			["aA9"] = $"oid sha256:{string.Concat(Enumerable.Repeat("aA9", 22))[..64]}\n",
+			["oe"] = $"version https://git-lfs.github.com/spec/v1\next-0-caf\u00e9 sha256:{oid}\noid sha256:{oid}\nsize 1\n",
 			// Text that isn't a pointer.
 			["h.md"] = "A pointer looks like this:\n" + Pointer('b'),
 			["j"] = "size 1\nversion https://git-lfs.github.com/spec/v1\n",
@@ -316,6 +319,9 @@ public partial class DiffParityTests
 			["x"] = $"oid sha256:{oid[..30]}-{oid[..33]}\n",
 			["y"] = Concat(Raw("\u00ff"), Utf8($"oid sha256:{oid}\n")),
 			["z"] = $"OID sha256:{oid}\n",
+			// U+001F, which \S doesn't match in Python, and a combining accent, which \w doesn't.
+			["ua"] = $"version https://git-lfs.github.com/spec/v1\u001fx\noid sha256:{oid}\nsize 1\n",
+			["oc"] = $"version https://git-lfs.github.com/spec/v1\next-0-cafe\u0301 sha256:{oid}\noid sha256:{oid}\nsize 1\n",
 		};
 		using var repo = new DiffRepo();
 		var head = repo.Commit(files);
@@ -340,6 +346,7 @@ public partial class DiffParityTests
 			["u"] = "lfs",
 			["w"] = "lfs",
 			["aA9"] = "lfs",
+			["oe"] = "lfs",
 		}.OrderBy(pair => pair.Key, StringComparer.Ordinal), HeldOf(split.Folder).OrderBy(pair => pair.Key, StringComparer.Ordinal));
 	}
 
@@ -359,8 +366,9 @@ public partial class DiffParityTests
 	public void Parity_SubmodulesAndSymlinks()
 	{
 		using var repo = new DiffRepo();
-		repo.Commit(new() { ["target.py"] = "t\n", ["swap.py"] = "s\n" });
+		repo.Commit(new() { ["target.py"] = "t\n", ["swap.py"] = "s\n", ["old_name.py"] = "renamed = 1\n" });
 		repo.Link("link_old.py", "target.py");
+		repo.Link("unlink.py", "target.py");
 		repo.Link("lnk", "a");
 		repo.Commit(new());
 		repo.Base = Gitlink(repo, "libs/old", '1');
@@ -372,7 +380,11 @@ public partial class DiffParityTests
 		File.Delete(Path.Combine(repo.Path, "swap.py"));
 		repo.Link("swap.py", "target.py");
 		File.Delete(Path.Combine(repo.Path, "link_old.py"));
-		repo.Git("add", "--", "link.py", "deps/x.map", "lnk", "swap.py", "link_old.py");
+		// A link that becomes a file (a type change, not an add), and a file moved whole (an add, as git doesn't follow renames here).
+		File.Delete(Path.Combine(repo.Path, "unlink.py"));
+		File.WriteAllText(Path.Combine(repo.Path, "unlink.py"), "u = 1\n");
+		File.Move(Path.Combine(repo.Path, "old_name.py"), Path.Combine(repo.Path, "new_name.py"));
+		repo.Git("add", "--", "link.py", "deps/x.map", "lnk", "swap.py", "link_old.py", "unlink.py", "old_name.py", "new_name.py");
 		repo.Git("update-index", "--force-remove", "libs/old");
 		var head = Gitlink(repo, "libs/new", '2');
 
@@ -386,6 +398,7 @@ public partial class DiffParityTests
 			["lnk"] = "symlink",
 			["swap.py"] = "symlink",
 		}.OrderBy(pair => pair.Key, StringComparer.Ordinal), HeldOf(split.Folder).OrderBy(pair => pair.Key, StringComparer.Ordinal));
+		Assert.Equal(["new_name.py (changed in this PR)"], Headers(split));
 
 		// A bump: only its index line names the mode.
 		repo.Base = head;
@@ -441,6 +454,9 @@ public partial class DiffParityTests
 			"u\u0085.py", "ls\u2028.py", "ps\u2029.py", "shy\u00ad.py", "pua\ue000.py", "nbsp\u00a0.py", "emoji\U0001F600.py",
 			"zw\u200b.py", "rtl\u202e.py", "ideo\u3000.py", "del\u007f.py", "un\u0378.py", "tag\U000E0001.py", "max\U0010FFFF.py",
 			"surr\U0001D11E.py", "tab\there.py",
+			// Before emoji\U0001F600.py in UTF-8 (and code point) order, after it in UTF-16's; a log name that ends in a newline, which *.log
+			// doesn't match.
+			"emoji\uff5e.py", "nl.log\n",
 		];
 		using var repo = new DiffRepo();
 		repo.Base = repo.Commit(new() { ["lib/s.py"] = "s = 1\n" });
@@ -450,6 +466,8 @@ public partial class DiffParityTests
 
 		Assert.Contains("==> tab\\there.py (changed in this PR) <==", ContextText(split), StringComparison.Ordinal);
 		Assert.Contains("==> u\\x85.py (changed in this PR) <==", ContextText(split), StringComparison.Ordinal);
+		Assert.Contains("==> nl.log\\n (changed in this PR) <==", ContextText(split), StringComparison.Ordinal);
+		Assert.True(ContextText(split).IndexOf("emoji\uff5e.py", StringComparison.Ordinal) < ContextText(split).IndexOf("emoji\U0001F600.py", StringComparison.Ordinal));
 	}
 
 	[Fact]
@@ -498,6 +516,7 @@ public partial class DiffParityTests
 			["src/wide.py"] = Lines(40, n => $"w{n:D2} {new string('.', 46)}\n"),
 			["src/one.py"] = new string('x', 800) + "\n",
 			["src/exact_hunk.py"] = Lines(80, n => $"line {n}\n"),
+			["src/over_hunk.py"] = Lines(80, n => $"line {n}\n"),
 		});
 		var head = repo.Commit(new()
 		{
@@ -508,6 +527,13 @@ public partial class DiffParityTests
 			{
 				10 => Lines(3, i => $"a{i}\n") + $"line {n}\n",
 				50 => Lines(9, i => $"b{i}\n") + $"line {n}\n",
+				_ => $"line {n}\n",
+			}),
+			// The same with a line more in the second hunk: 21 lines with the header, so it starts in the part the first hunk is in.
+			["src/over_hunk.py"] = Lines(80, n => n switch
+			{
+				10 => Lines(3, i => $"a{i}\n") + $"line {n}\n",
+				50 => Lines(10, i => $"b{i}\n") + $"line {n}\n",
 				_ => $"line {n}\n",
 			}),
 			["src/big.py"] = Lines(120, n => n switch
@@ -530,6 +556,8 @@ public partial class DiffParityTests
 		Assert.Contains("src/big.py (part 1 of ", IndexText(split), StringComparison.Ordinal);
 		Assert.Contains("src/wide.py (part 1 of ", IndexText(split), StringComparison.Ordinal);
 		Assert.Contains("src/exact_hunk.py (part 2 of 2)", IndexText(split), StringComparison.Ordinal);
+		Assert.Contains("@@ -48,6 +51,16 @@", DiffStep.Bytes(Path.Combine(split.Folder, PieceOf(split, "src/over_hunk.py (part 1 of 2)"))),
+			StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -764,6 +792,15 @@ public partial class DiffParityTests
 			// A basename two files have, neither named by its path.
 			["p/twin.py"] = "t = 1\n",
 			["q/twin.py"] = "t = 2\n",
+			// Paths whose characters Python's \w and .NET's differ on: a combining accent, which only .NET's matches, so Python names no
+			// file; ñ and ², which only Python's and ñ only, so Python names the whole path; K, the Kelvin sign, which lowers to k.
+			["lib/cafe\u0301.py"] = "c = 1\n",
+			["tests/q.\u00f1\u00b2"] = "q = 1\n",
+			["lib/u.\u212at"] = "k = 1\n",
+			// A stem of 3 characters but 5 UTF-16 units, too short to look for.
+			["lib/emoji_user.py"] = "import a\U0001F600\U0001F600\n",
+			// A user of a changed script's stem and a changed source file's: credited to the script, which comes first by kind.
+			["lib/order_user.py"] = "zbuild\nwidget\n",
 		};
 		// common_name has exactly MAX_CONTEXT_USERS users besides itself: it names its own stem, and u0 names it twice, so counting either
 		// takes it over the limit and loses lib/both.py.
@@ -775,7 +812,10 @@ public partial class DiffParityTests
 		var head = repo.Commit(new()
 		{
 			["src/app.py"] = "# uses ./scripts/a.sh ../lib/b.py /c/d.py helper.py util.py x/util.py *.py config/settings.json docs/guide.md src/app.py "
-				+ "nothere/x.py .github and x.py ./../src/helper.py twin.py\n",
+				+ "nothere/x.py .github and x.py ./../src/helper.py twin.py lib/cafe\u0301.py tests/q.\u00f1\u00b2 lib/u.\u212at\n",
+			["src/a\U0001F600\U0001F600.py"] = "e = 1\n",
+			["src/widget.py"] = "w = 1\n",
+			["tools/zbuild.sh"] = "echo z\n",
 			["src/module_one.py"] = "x = 1\n",
 			["src/abc.py"] = "a = 1\n",
 			["src/common_name.py"] = "common_name = 1\n",
@@ -801,6 +841,10 @@ public partial class DiffParityTests
 		Assert.DoesNotContain(headers, header => header.StartsWith("lib/four_user.py", StringComparison.Ordinal));
 		Assert.DoesNotContain(headers, header => header.Contains("/twin.py", StringComparison.Ordinal));
 		Assert.Contains("lib/conf_user.py (names z/config.py)", headers);
+		Assert.Contains("tests/q.\u00f1\u00b2 (named by src/app.py)", headers);
+		Assert.Contains("lib/u.\u212at (named by src/app.py)", headers);
+		Assert.Contains("lib/order_user.py (names tools/zbuild.sh)", headers);
+		Assert.DoesNotContain(headers, header => header.StartsWith("lib/cafe", StringComparison.Ordinal) || header.StartsWith("lib/emoji_user", StringComparison.Ordinal));
 	}
 
 	[Fact]
@@ -834,7 +878,7 @@ public partial class DiffParityTests
 		repo.Base = repo.Commit(new() { ["lib/r.py"] = Lines(10, n => $"r{n} {new string('.', 66)}\n"), ["lib/s.py"] = "s = 1\n" });
 		var head = repo.Commit(new()
 		{
-			["src/a.py"] = "# uses lib/r.py lib/s.py\n" + Lines(25, n => $"a{n}\n") + new string('L', 200) + "\nx\r\ny\rz\n",
+			["src/a.py"] = "# uses lib/r.py lib/s.py\n" + Lines(25, n => $"a{n}\n") + new string('L', 200) + "\nx\r\ny\rz\nw\r\r\n",
 			["src/b.py"] = Lines(19, n => $"b{n} {new string('.', 45)}\n"),
 			["src/c.py"] = "c = 1",
 			["src/d.py"] = Lines(15, n => $"d{n}\n"),
@@ -1026,7 +1070,11 @@ public partial class DiffParityTests
 			+ "      - uses:\n          other/missing@v2\n      - uses: evil/act@v1\n      - uses: ./local\n      - uses: \"anthropics/dot.repo@v1.2\"\n"
 			+ "      - uses: anthropics/act/../..@v1\n      -   uses:   anthropics/act@v1\n      - uses: anthropics/act/nosub@v1\n"
 			+ "      - uses:\n          anthropics/next@v1\n      - uses: anthropics/dotdot/x/..@v1\n      - uses: evil/again@v1\n"
-			+ "      - uses: evilowner/act@v1\n      - uses: anthropics/act/linkdir@v1\n      - uses: anthropics/act/linklink@v1\n";
+			+ "      - uses: evilowner/act@v1\n      - uses: anthropics/act/linkdir@v1\n      - uses: anthropics/act/linklink@v1\n"
+			// Two pins after the rest, in reverse alphabetical order, one with a letter past ASCII: followed as the workflow has them.
+			+ "      - uses: o/z@v1\n      - uses: o/r\u00e9@v1\n";
+		Action(repo, "o", "z", "v1", new() { ["action.yml"] = "runs: {}\n", ["src/token.ts"] = "z\n" });
+		Action(repo, "o", "r\u00e9", "v1", new() { ["action.yml"] = "runs: {}\n", ["src/token.ts"] = "r\n" });
 		var head = repo.Commit(new()
 		{
 			[".github/workflows/ci.yml"] = pins + "      - run: echo ci\n",
@@ -1042,6 +1090,8 @@ public partial class DiffParityTests
 		Assert.DoesNotContain("leak", ContextText(split), StringComparison.Ordinal);
 		Assert.Contains("_actions/anthropics/next/v1/src/actor.ts (source of anthropics/next, which .github/workflows/ci.yml pins)", Headers(split));
 		Assert.DoesNotContain(Headers(split), header => header.Contains("dotdot", StringComparison.Ordinal));
+		Assert.Equal(["o/z", "o/r\u00e9"], Headers(split).Where(header => header.StartsWith("_actions/o/", StringComparison.Ordinal)
+			&& header.Contains("/src/", StringComparison.Ordinal)).Select(header => string.Join('/', header.Split('/')[1..3])));
 	}
 
 	[Fact]
@@ -1081,6 +1131,14 @@ public partial class DiffParityTests
 			("      - with:\n          p: >\n               first\n            # a\n", "      - with:\n          p: >\n               first\n            # b\n"),
 			("      - run: x\t# a\n", "      - run: x\t# b\n"),
 			("      - run: echo |\n          # a\n", "      - run: echo |\n          # b\n"),
+			// 20 a comment after U+3000 and U+001F, both of which strip() strips; 21 a line of U+001F alone, blank, so the block goes on;
+			// 22 a block indented in tabs; 23 a header that ends in two CRs, of which only one goes, so no header; 24 a NUL, which
+			// --text reads as text.
+			("      \u3000\u001f# a\n", "      \u3000\u001f# b\n"),
+			("      - run: |\n          x\n\u001f\n          # a\n", "      - run: |\n          x\n\u001f\n          # b\n"),
+			("      - run: |\n\t\t\t\t\t\t\t# a\n", "      - run: |\n\t\t\t\t\t\t\t# b\n"),
+			("      - run: |\r\r\n          # a\r\r\n", "      - run: |\r\r\n          # b\r\r\n"),
+			("      # a\0\n", "      # b\0\n"),
 		];
 		using var repo = new DiffRepo();
 		repo.RunnerActions(new() { ["action.yml"] = "runs: {}\n" });
@@ -1106,6 +1164,7 @@ public partial class DiffParityTests
 		Assert.Contains("mode", followed);
 		Assert.Contains("a2", followed);
 		Assert.DoesNotContain("a0", followed);
+		Assert.Equal(["a21", "a22"], Enumerable.Range(20, 5).Select(n => $"a{n}").Intersect(followed));
 	}
 
 	static int MaxChangedFileBytes => DiffStep.Constant("MAX_CHANGED_FILE_BYTES");
@@ -1115,16 +1174,36 @@ public partial class DiffParityTests
 	// ── At the real limits ──
 
 	/// <summary>
-	/// A new file whose diff is exactly bytes long, in lines of width characters but the last: the diff's header, its hunk header, and
-	/// "+" and a newline on each line. Git abbreviates the blob to 7 characters in a repo this small; the run checks each piece's size.
+	/// A new file whose diff is exactly bytes long, in lines of width characters but the last, which ends in ten é (20 bytes): the diff's
+	/// header, its hunk header, and "+" and a newline on each line. Git abbreviates the blob to 7 characters in a repo this small; the run
+	/// checks each piece's size.
 	/// </summary>
 	static string ExactDiff(string path, int bytes, int lines, int width, char fill, bool deleted = false)
 	{
 		var header = $"diff --git a/{path} b/{path}\n{(deleted ? "deleted" : "new")} file mode 100644\nindex 0000000..1234567\n--- /dev/null\n"
 			+ $"+++ b/{path}\n@@ -0,0 +1,{lines} @@\n";
 		var last = bytes - header.Length - (lines - 1) * (width + 2) - 2;
-		Assert.InRange(last, 1, 9_999);
-		return Lines(lines - 1, n => $"{path} {n}".PadRight(width, fill) + "\n") + new string(fill, last) + "\n";
+		Assert.InRange(last, 21, 9_999);
+		return Lines(lines - 1, n => $"{path} {n}".PadRight(width, fill) + "\n") + new string(fill, last - 20) + new string('\u00e9', 10) + "\n";
+	}
+
+	/// <summary>The name of INDEX's piece that holds path, as INDEX gives it.</summary>
+	static string PieceOf(DiffSplit split, string path) =>
+		Index(split.Folder).First(piece => piece.Value.Files.Any(file => file.Path == path)).Key;
+
+	/// <summary>
+	/// A file of 4,000 lines, then the same with its first line changed and 1,000 lines added at its end, the last ending in ten é: a
+	/// diff of two hunks, the second exactly size bytes with the diff's header. The new file is over MAX_CHANGED_FILE_BYTES, so it stays
+	/// out of the context.
+	/// </summary>
+	static (string Base, string Head) TwoHunks(string path, int size)
+	{
+		var kept = Lines(3_999, n => $"# {n + 2:D5} {new string('k', 24)}\n");
+		var head = $"diff --git a/{path} b/{path}\nindex 1234567..1234567 100644\n--- a/{path}\n+++ b/{path}\n@@ -3998,3 +3998,1003 @@\n";
+		// Its 3 lines of context, then 999 added of 30 characters and the last.
+		var last = size - head.Length - 3 * 34 - 999 * 32 - 2;
+		return ("# 00001 old\n" + kept, "# 00001 new\n" + kept + Lines(999, n => $"{path} {n}".PadRight(30, 'h') + "\n") + new string('h', last - 20)
+			+ new string('\u00e9', 10) + "\n");
 	}
 
 	[Fact]
@@ -1155,106 +1234,146 @@ public partial class DiffParityTests
 	{
 		var longLine = MaxPieceBytes / 4;
 		using var repo = new DiffRepo();
+		string[] pair = ["src/exact_a.py", "src/exact_b.py", "src/exact_c.py"];
 		repo.Base = repo.Commit(new()
 		{
-			// Deleted, so only their diffs count, not the context: one exactly MAX_PIECE_BYTES, one exactly MAX_PIECE_LINES.
+			// Deleted, so only their diffs count, not the context: one exactly MAX_PIECE_BYTES, one a byte over it, so in two parts, and one
+			// exactly MAX_PIECE_LINES.
 			["src/exact.py"] = ExactDiff("src/exact.py", MaxPieceBytes, 1000, 30, 'x', deleted: true),
+			["src/over_part.py"] = ExactDiff("src/over_part.py", MaxPieceBytes + 1, 1000, 30, 'o', deleted: true),
 			["src/lines.py"] = Lines(MaxPieceLines - 6, _ => "x\n"),
+			// Parts that together are a byte over a piece, then exactly one.
+			[pair[0]] = ExactDiff(pair[0], MaxPieceBytes / 2 + 1, 500, 30, 'a', deleted: true),
+			[pair[1]] = ExactDiff(pair[1], MaxPieceBytes / 2, 500, 30, 'b', deleted: true),
+			[pair[2]] = ExactDiff(pair[2], MaxPieceBytes / 2, 500, 30, 'c', deleted: true),
 			// A line cut exactly at LONG_LINE, and one cut back to the start of a character.
 			["src/longline.py"] = new string('a', longLine - 1) + "bc\n" + new string('d', longLine - 2) + "\u00e9z\n",
 		});
 		var head = repo.Commit(new()
 		{
 			["src/exact.py"] = null,
+			["src/over_part.py"] = null,
 			["src/lines.py"] = null,
+			[pair[0]] = null,
+			[pair[1]] = null,
+			[pair[2]] = null,
 			["src/longline.py"] = null,
 			// A changed file one byte over MAX_CHANGED_FILE_BYTES stays out of the context; a line of LONG_LINE stays whole, one more is cut.
 			["src/over_changed.py"] = Lines(11, n => new string((char)('a' + n), longLine) + "\n") + new string('y', 120_000 - 11 * (longLine + 1)) + "\n",
-			["src/cut.py"] = new string('c', longLine + 1) + "\n",
+			// Cut: a line a byte over LONG_LINE; one with an é across byte LONG_LINE, which the cut splits; one of fewer characters than
+			// LONG_LINE, but more bytes.
+			["src/cut.py"] = new string('c', longLine + 1) + "\n" + new string('c', longLine - 1) + "\u00e9z\n" + new string('\u00e9', longLine / 2 + 1) + "\n",
 		});
 
 		var split = Run(repo, head);
 
+		Assert.Equal([MaxPieceBytes, MaxPieceBytes / 2 + 1, MaxPieceBytes, MaxPieceBytes],
+			pair.Prepend("src/exact.py").Select(path => Size(split, PieceOf(split, path))));
+		Assert.Contains("src/over_part.py (part 2 of 2)", IndexText(split), StringComparison.Ordinal);
 		Assert.DoesNotContain("src/over_changed.py (changed in this PR)", Headers(split));
 		Assert.Contains($"{new string('c', longLine)} [line cut here]", ContextText(split), StringComparison.Ordinal);
 		// Room for it, numbered, were it a byte smaller.
 		var (context, _, biggest) = ContextLog(split);
 		Assert.True(context + MaxChangedFileBytes + 2_000 <= Math.Min(MaxContextBytes, DiffStep.Constant("MAX_TOTAL_BYTES") - biggest), split.Log);
 
-		// Exactly MAX_CHANGED_FILE_BYTES goes in, in a run of its own, as the context of the first has no room for both.
-		repo.Base = head;
+		// Exactly MAX_CHANGED_FILE_BYTES goes in, in a run of its own, as the context of the first has no room for both. A hunk that is
+		// exactly MAX_PIECE_BYTES with the diff's header starts a part of its own; a byte more, and it starts in the part before it.
+		var (on, over) = (TwoHunks("src/own_on.py", MaxPieceBytes), TwoHunks("src/own_over.py", MaxPieceBytes + 1));
+		repo.Base = repo.Commit(new() { ["src/own_on.py"] = on.Base, ["src/own_over.py"] = over.Base });
 		var exact = repo.Commit(new()
 		{
 			["src/max_changed.py"] = Lines(11, n => new string((char)('a' + n), longLine) + "\n") + new string('z', MaxChangedFileBytes - 11 * (longLine + 1) - 1) + "\n",
+			["src/own_on.py"] = on.Head,
+			["src/own_over.py"] = over.Head,
 		});
-		Assert.Contains("src/max_changed.py (changed in this PR)", Headers(Run(repo, exact)));
+		var second = Run(repo, exact);
+		Assert.Contains("src/max_changed.py (changed in this PR)", Headers(second));
+		Assert.Equal(MaxPieceBytes, Size(second, PieceOf(second, "src/own_on.py (part 2 of 2)")));
+		Assert.Contains("@@ -3998,3 +3998,1003 @@", DiffStep.Bytes(Path.Combine(second.Folder, PieceOf(second, "src/own_over.py (part 1 of 2)"))),
+			StringComparison.Ordinal);
 	}
 
 	/// <summary>
-	/// The bytes numbered gives a file of ASCII lines, none over LONG_LINE: its header, then each line after its number, in parts within
-	/// MAX_PIECE_BYTES and MAX_PIECE_LINES, each after the first with its continued header.
+	/// The size of each part numbered gives a file of lines, none over LONG_LINE: its header, then each line after its number, in parts
+	/// within MAX_PIECE_BYTES and MAX_PIECE_LINES, each after the first with its continued header. In bytes, as the step counts them.
 	/// </summary>
-	static int NumberedSize(string path, string why, List<string> lines)
+	static List<int> NumberedParts(string path, string why, List<string> lines)
 	{
-		var header = $"==> {path} ({why}) <==\n".Length;
-		var continued = $"==> {path} (continued) <==\n".Length;
-		int total = 0, part = header, count = 1;
+		var continued = Encoding.UTF8.GetByteCount($"==> {path} (continued) <==\n");
+		List<int> parts = [];
+		int part = Encoding.UTF8.GetByteCount($"==> {path} ({why}) <==\n"), count = 1;
 		for (var n = 1; n <= lines.Count; n++)
 		{
-			var row = $"{n,6}\t".Length + lines[n - 1].Length + 1;
+			var row = $"{n,6}\t".Length + Encoding.UTF8.GetByteCount(lines[n - 1]) + 1;
 			if (part + row > MaxPieceBytes || count + 1 > MaxPieceLines)
 			{
-				total += part;
+				parts.Add(part);
 				(part, count) = (continued, 1);
 			}
 			part += row;
 			count++;
 		}
-		return total + part;
+		return [.. parts, part];
 	}
+
+	/// <summary>A line of bytes UTF-8 bytes, fill but the é it ends in, so a count of its characters comes out short of its bytes.</summary>
+	static string Filled(int bytes, char fill) => new string(fill, bytes - 2) + "\u00e9";
 
 	const int RelatedCount = 6;
 
 	const string Named = "named by src/app.py";
 
-	/// <summary>src/app.py, which names lib/r0.py to lib/r6.py (with lib/r_over.py after the first) and lib/r_after.py.</summary>
+	/// <summary>src/app.py, which names lib/r0.py to lib/r6.py (with lib/r_over.py after the first), lib/r_x.py and lib/r_after.py.</summary>
 	static readonly string App = "# uses lib/r0.py lib/r_over.py " + string.Join(' ', Enumerable.Range(1, RelatedCount).Select(i => $"lib/r{i}.py"))
-		+ " lib/r_after.py\n";
+		+ " lib/r_x.py lib/r_after.py\n";
 
-	/// <summary>Lines of 999 characters but the last, whose numbered context is exactly size bytes in one part.</summary>
+	/// <summary>Lines of 999 bytes but the last, whose numbered context is exactly size bytes in one part.</summary>
 	static List<string> LinesNumberedTo(string path, int size, char fill)
 	{
 		// A row is the line, its number in 6 columns, a tab and a newline.
 		var rest = size - $"==> {path} ({Named}) <==\n".Length;
 		var full = rest / 1007;
 		var tail = rest - full * 1007;
-		if (tail < 9)
+		if (tail < 10)
 			(full, tail) = (full - 1, tail + 1007);
-		return [.. Enumerable.Repeat(new string(fill, 999), full), new string(fill, tail - 8)];
+		return [.. Enumerable.Repeat(Filled(999, fill), full), Filled(tail - 8, fill)];
 	}
 
 	/// <summary>
-	/// The unchanged files App names: lib/r0.py, exactly MAX_RELATED_FILE_BYTES, then lib/r1.py to lib/r6.py, whose context with the
-	/// app's and lib/r0.py's comes to exactly budget bytes; lib/r_over.py, a byte past MAX_RELATED_FILE_BYTES, and lib/r_after.py, which
-	/// no longer fits.
+	/// The unchanged files App names, whose context with the app's comes to exactly budget bytes: lib/r0.py, exactly
+	/// MAX_RELATED_FILE_BYTES, its first part exactly MAX_PIECE_BYTES; lib/r_over.py, a byte past MAX_RELATED_FILE_BYTES; lib/r1.py,
+	/// whose next row would take its first part a byte past MAX_PIECE_BYTES, and whose first part is a byte too big for the piece
+	/// lib/r0.py's second starts; lib/r2.py, which fills the piece lib/r1.py's second starts exactly; lib/r3.py to lib/r6.py; lib/r_x.py,
+	/// a byte too big for what's left; and lib/r_after.py, which fills it.
 	/// </summary>
 	static Dictionary<string, object?> RelatedFiles(int budget)
 	{
 		static string Text(IEnumerable<string> lines) => string.Concat(lines.Select(line => line + "\n"));
-		var first = Enumerable.Repeat(new string('0', 999), MaxPieceBytes / 1000).ToList();
-		var files = new Dictionary<string, object?>(StringComparer.Ordinal) { ["lib/r0.py"] = Text(first) };
-		Assert.Equal(MaxPieceBytes, ((string)files["lib/r0.py"]!).Length);
-		var rest = budget - NumberedSize("src/app.py", "changed in this PR", [App[..^1]]) - NumberedSize("lib/r0.py", Named, first);
-		for (var i = 1; i <= RelatedCount; i++)
+		var files = new Dictionary<string, object?>(StringComparer.Ordinal);
+		List<int> Add(string path, List<string> lines)
+		{
+			files[path] = Text(lines);
+			return NumberedParts(path, Named, lines);
+		}
+		var r0 = LinesNumberedTo("lib/r0.py", MaxPieceBytes, '0');
+		r0.Add(Filled(MaxPieceBytes - Encoding.UTF8.GetByteCount(Text(r0)) - 1, '0'));
+		var first = Add("lib/r0.py", r0);
+		var r1 = LinesNumberedTo("lib/r1.py", MaxPieceBytes + 1 - first[1], '1');
+		r1.Add(Filled(first[1] - 8, '1'));
+		var second = Add("lib/r1.py", r1);
+		var third = Add("lib/r2.py", LinesNumberedTo("lib/r2.py", MaxPieceBytes - second[1], '2'));
+		Assert.Equal(new[] { MaxPieceBytes, MaxPieceBytes, 2, MaxPieceBytes + 1, 2, MaxPieceBytes },
+			new[] { Encoding.UTF8.GetByteCount((string)files["lib/r0.py"]!), first[0], first.Count, first[1] + second[0], second.Count, second[1] + third.Single() });
+		files["lib/r_over.py"] = new string('o', MaxPieceBytes) + "\n";
+		var after = Add("lib/r_after.py", ["after = 1"]).Sum();
+		Add("lib/r_x.py", [Filled(after + 1 - $"==> lib/r_x.py ({Named}) <==\n".Length - 8, 'x')]);
+		var rest = budget - NumberedParts("src/app.py", "changed in this PR", [App[..^1]]).Sum() - first.Sum() - second.Sum() - third.Sum() - after;
+		for (var i = 3; i <= RelatedCount; i++)
 		{
 			var path = $"lib/r{i}.py";
-			var lines = LinesNumberedTo(path, rest / (RelatedCount - i + 1), (char)('a' + i));
-			rest -= NumberedSize(path, Named, lines);
-			files[path] = Text(lines);
+			rest -= Add(path, LinesNumberedTo(path, rest / (RelatedCount - i + 1), (char)('a' + i))).Sum();
 		}
 		Assert.Equal(0, rest);
-		files["lib/r_over.py"] = new string('o', MaxPieceBytes) + "\n";
-		files["lib/r_after.py"] = "after = 1\n";
 		return files;
 	}
 
@@ -1269,6 +1388,7 @@ public partial class DiffParityTests
 		var split = Run(repo, head);
 
 		Assert.Equal((budget, 2), (ContextLog(split).Context, ContextLog(split).LeftOut));
+		Assert.Equal([$"lib/r_after.py ({Named})"], Headers(split).Where(header => header.StartsWith("lib/r_", StringComparison.Ordinal)));
 	}
 
 	[Fact]
@@ -1289,19 +1409,24 @@ public partial class DiffParityTests
 		var split = Run(repo, head);
 
 		Assert.Equal((budget, 3, biggest), ContextLog(split));
+		Assert.Equal([$"lib/r_after.py ({Named})"], Headers(split).Where(header => header.StartsWith("lib/r_", StringComparison.Ordinal)));
 	}
 
 	[Fact]
 	public void Parity_AtTheRealLimits_TheContextTakesExactlyMaxContextPieces()
 	{
-		// Files of 1,400 short lines: no two share a piece, by lines, so the one past MAX_CONTEXT_PIECES is left out, well within the bytes.
+		// Files of 1,400 short lines, no two of which share a piece, by lines, but for the second, whose lines with the first's come to a
+		// line past MAX_PIECE_LINES, and the fifth, whose lines with the fourth's come to it exactly: so the one past MAX_CONTEXT_PIECES is
+		// left out, well within the bytes.
 		var pieces = DiffStep.Constant("MAX_CONTEXT_PIECES");
 		using var repo = new DiffRepo();
-		var head = repo.Commit(Enumerable.Range(0, pieces + 1).ToDictionary(i => $"src/m{i:D2}.py", i => (object?)Lines(1400, n => $"{i}\n")));
+		var head = repo.Commit(Enumerable.Range(0, pieces + 2).ToDictionary(i => $"src/m{i:D2}.py",
+			i => (object?)Lines(i switch { 1 => MaxPieceLines - 1401, 4 => MaxPieceLines - 1402, _ => 1400 }, n => $"{i}\n")));
 
 		var split = Run(repo, head);
 
 		Assert.Equal(pieces, ContextOf(split).Count);
 		Assert.Equal(1, ContextLog(split).LeftOut);
+		Assert.Contains("==> src/m04.py", ContextOf(split).Values.ElementAt(3), StringComparison.Ordinal);
 	}
 }
