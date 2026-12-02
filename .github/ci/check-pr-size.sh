@@ -18,7 +18,8 @@
 #   BASE_SHA=... HEAD_SHA=... [SIZE_EXCEPTION=true] [GITHUB_STEP_SUMMARY=file] bash check-pr-size.sh
 #   bash check-pr-size.sh --diff-step <claude-review.yml>   # prints the diff step's run: text, as the check runs it
 # It prints "Claude Review cuts this PR's diff into N piece(s)", writes the count and each batch's files to GITHUB_STEP_SUMMARY, and
-# exits 0 (within the cap, or excepted), 1 (over the cap) or 2 (the diff step can't be found or fails).
+# exits 0 (within the cap, or excepted), 1 (over the cap) or 2 (the diff step can't be found or fails, writes no diff/INDEX or one
+# this can't read, or puts no file in a piece when one isn't a file Copilot code review excludes): a count it can't trust fails.
 set -euo pipefail
 
 TARGET=8
@@ -66,7 +67,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 tool_failure() {
-  echo "::error::$1"
+  echo "::error::$*"
   exit 2
 }
 
@@ -86,28 +87,59 @@ fi
 index="$work/runner/claude-review/diff/INDEX"
 [[ -f $index ]] || tool_failure "Claude Review's diff step wrote no diff/INDEX to count pieces from."
 
-# INDEX's piece rows ("001.diff<TAB>N lines<TAB>read in batch 2 of 3") and their file rows ("<TAB>kind<TAB>path"), up to the
-# excluded and held sections, as "batch<TAB>piece<TAB>kind<TAB>path" with batch 0 for a piece no review reads; then
-# "excluded<TAB>path" for each file in no piece. Paths are HTML-escaped for the summary's <pre> blocks.
-awk -F '\t' '
+# INDEX's piece rows ("001.diff<TAB>N lines<TAB>read in batch 2 of 3") and their file rows ("<TAB>kind<TAB>path"), after its
+# header and up to the excluded and held sections, as "piece<TAB>batch<TAB>piece" and "file<TAB>batch<TAB>piece<TAB>kind<TAB>path",
+# batch 0 for a piece no review reads; then "excluded<TAB>path<TAB>raw path" for each file in no piece. Paths are HTML-escaped for
+# the summary's <pre> blocks. A piece it can't read would count as none, so it fails closed: no header, any other row, or a batch
+# text it doesn't know, and it exits 3 with the row's number and why.
+if ! awk -F '\t' '
   function html(text) { gsub(/&/, "\\&amp;", text); gsub(/</, "\\&lt;", text); gsub(/>/, "\\&gt;", text); return text }
-  NR == 1 { next }
-  /^excluded \(/ { section = "excluded"; next }
-  /^held\t/ { section = "held"; next }
-  section == "excluded" && /^\t/ { print "excluded\t" html($3); next }
-  section != "" { next }
-  /^[0-9]+\.diff\t/ {
+  function bad(why) { print "row " NR ": " why > "/dev/stderr"; failed = 1; exit 3 }
+  # The header is prose, but never a piece or file row: skipping one of those would drop a piece.
+  NR == 1 { if ($0 !~ /^[^\t0-9]/) bad("no header row"); next }
+  section == "" && /^excluded \(/ { section = "excluded"; next }
+  section != "held" && /^held\t/ { section = "held"; next }
+  section != "" && NF == 3 && /^\t[^\t]+\t./ { if (section == "excluded") print "excluded\t" html($3) "\t" $3; next }
+  section != "" { bad("neither an excluded nor a held file row, after the " section " heading") }
+  NF == 3 && /^[0-9]+\.diff\t[0-9]+ lines\t/ {
     piece = $1
-    # "read" (the one batch), "read in batch N of M", or "not read" (0).
-    batch = $3 == "read" ? 1 : $3 ~ /^read in batch [0-9]+ of / ? substr($3, 15) + 0 : 0
+    # "read" (the one batch), "read in batch N of M" (N from 1 to M), or "not read" (0).
+    if ($3 == "read") batch = 1
+    else if ($3 == "not read") batch = 0
+    else if ($3 ~ /^read in batch [1-9][0-9]* of [1-9][0-9]*$/) {
+      split($3, words, " ")
+      batch = words[4] + 0
+      if (batch > words[6] + 0) bad("batch " batch " of " words[6])
+    } else bad("a batch text it does not know, " $3)
     print "piece\t" batch "\t" piece
     next
   }
-  /^\t/ { print "file\t" batch "\t" piece "\t" $2 "\t" html($3) }
-' "$index" > "$work/rows"
+  NF == 3 && /^\t[^\t]+\t./ {
+    if (piece == "") bad("a file row before any piece")
+    print "file\t" batch "\t" piece "\t" $2 "\t" html($3)
+    next
+  }
+  { bad("neither a piece row nor a file row") }
+  END { if (!failed && NR == 0) bad("empty") }
+' "$index" > "$work/rows" 2> "$work/index-error"; then
+  tool_failure "Claude Review's diff step wrote a diff/INDEX this check can't read ($(head -n 1 "$work/index-error")), so the PR's" \
+    "pieces can't be counted."
+fi
 
 pieces=$(grep -c $'^piece\t' "$work/rows" || true)
 unread=$(grep -c $'^piece\t0\t' "$work/rows" || true)
+# No piece is right only when every changed file is one Copilot code review excludes: an INDEX with no piece for a file the
+# review should read would pass any PR. The names are git's, quoted as the diff step's are (core.quotePath).
+if ((pieces == 0)); then
+  git -c core.quotePath=true diff --no-renames --name-only "${BASE_SHA}...${HEAD_SHA}" > "$work/changed" \
+    || tool_failure "can't list the PR's changed files to check Claude Review's diff step's count of no pieces."
+  awk -F '\t' '$1 == "excluded" { print $3 }' "$work/rows" | LC_ALL=C sort -u > "$work/excluded"
+  LC_ALL=C sort -u "$work/changed" | LC_ALL=C comm -23 - "$work/excluded" > "$work/missing"
+  if [[ -s $work/missing ]]; then
+    tool_failure "Claude Review's diff step put none of the PR's $(wc -l < "$work/changed") changed file(s) in a piece, and" \
+      "these aren't files Copilot code review excludes: $(head -n 5 "$work/missing" | paste -sd ' ')."
+  fi
+fi
 echo "Claude Review cuts this PR's diff into ${pieces} piece(s); its reviews read $((pieces - unread)) of them."
 
 {

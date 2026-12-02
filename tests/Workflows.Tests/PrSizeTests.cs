@@ -323,6 +323,120 @@ public sealed partial class PrSizeTests
 		Assert.Contains("diff step", run.Log, StringComparison.Ordinal);
 	}
 
+	// ── Fails closed when the diff step's count can't be trusted ──
+	//
+	// When the base's diff step fails, writes nothing or writes an INDEX the check can't read, 0 pieces would pass any PR, so each
+	// is a tool failure (exit 2). #7 ports the step to C#, and a port that doesn't run here must fail the check, not pass it.
+
+	/// <summary>A claude-review.yml whose diff step runs only run, one shell line each.</summary>
+	static string ReviewWithDiffStep(params string[] run) =>
+		"name: Claude Review\non: pull_request\njobs:\n  review:\n    runs-on: ubuntu-latest\n    steps:\n"
+		+ "      - name: Write the PR's diff\n        id: diff\n        run: |\n"
+		+ string.Concat(run.Select(line => $"          {line}\n"));
+
+	/// <summary>A repo whose base's diff step writes index (printf's format, so \t and \n escapes) as its diff/INDEX.</summary>
+	static DiffRepo RepoWritingIndex(string index) => SizeRepo(new()
+	{
+		[ClaudeReview] = ReviewWithDiffStep(
+			"mkdir -p \"$RUNNER_TEMP/claude-review/diff\"",
+			$"printf '{index.Replace("'", @"'\''", StringComparison.Ordinal)}' > \"$RUNNER_TEMP/claude-review/diff/INDEX\""),
+		[Script] = File.ReadAllText(Repo.Path(Script)),
+	});
+
+	static void AssertToolFailure(SizeRun run, string message)
+	{
+		Assert.True(run.ExitCode == 2, run.Log);
+		Assert.Contains($"::error::{message}", run.Log, StringComparison.Ordinal);
+		Assert.DoesNotMatch(CountLine(), run.Log);
+	}
+
+	[Fact]
+	public void SizeCheck_ADiffStepThatFails_FailsAsAToolFailure()
+	{
+		using var repo = SizeRepo(new()
+		{
+			[ClaudeReview] = ReviewWithDiffStep("exit 3"),
+			[Script] = File.ReadAllText(Repo.Path(Script)),
+		});
+		var head = repo.Commit(Pieces(1));
+
+		var run = Check(repo, head);
+
+		AssertToolFailure(run, "Claude Review's diff step failed");
+	}
+
+	[Fact]
+	public void SizeCheck_ADiffStepThatWritesNoIndex_FailsAsAToolFailure()
+	{
+		using var repo = SizeRepo(new()
+		{
+			[ClaudeReview] = ReviewWithDiffStep("true"),
+			[Script] = File.ReadAllText(Repo.Path(Script)),
+		});
+		var head = repo.Commit(Pieces(1));
+
+		var run = Check(repo, head);
+
+		AssertToolFailure(run, "Claude Review's diff step wrote no diff/INDEX");
+	}
+
+	[Theory]
+	// Empty: no header row.
+	[InlineData("")]
+	// No header: the first row is a piece, which a header-skipping read would drop and count 1 of 2.
+	[InlineData(@"001.diff\t800 lines\tread\n002.diff\t800 lines\tread\n\tdocs\tdocs/f00.md\n")]
+	// Spaces for tabs: neither a piece row nor a file row.
+	[InlineData(@"The PR's diff.\n001.diff 800 lines read\n docs docs/f00.md\n")]
+	// A batch text the check doesn't know.
+	[InlineData(@"The PR's diff.\n001.diff\t800 lines\tread by batch 1\n\tdocs\tdocs/f00.md\n")]
+	// A batch past the batch count.
+	[InlineData(@"The PR's diff.\n001.diff\t800 lines\tread in batch 2 of 1\n\tdocs\tdocs/f00.md\n")]
+	// A file row before any piece.
+	[InlineData(@"The PR's diff.\n\tdocs\tdocs/f00.md\n001.diff\t800 lines\tread\n")]
+	// A piece row after the excluded section, which a section-skipping read would drop.
+	[InlineData(@"The PR's diff.\nexcluded (Copilot doesn't review these)\n\texcluded\tdocs/f99.md\n001.diff\t800 lines\tread\n\tdocs\tdocs/f00.md\n")]
+	public void SizeCheck_AnIndexItCantRead_FailsAsAToolFailure(string index)
+	{
+		ArgumentNullException.ThrowIfNull(index);
+		using var repo = RepoWritingIndex(index);
+		var head = repo.Commit(Pieces(1));
+
+		var run = Check(repo, head);
+
+		AssertToolFailure(run, "Claude Review's diff step wrote a diff/INDEX this check can't read");
+	}
+
+	[Theory]
+	// No piece and nothing excluded.
+	[InlineData(@"The PR's diff of 2 file(s) in 0 piece(s).\n")]
+	// No piece, and only one of the two changed files excluded.
+	[InlineData(@"The PR's diff of 2 file(s) in 0 piece(s).\nexcluded (Copilot doesn't review these)\n\texcluded\tweb/package-lock.json\n")]
+	public void SizeCheck_NoPiecesForAChangedFileThatIsntExcluded_FailsAsAToolFailure(string index)
+	{
+		ArgumentNullException.ThrowIfNull(index);
+		using var repo = RepoWritingIndex(index);
+		var head = repo.Commit(new() { ["docs/a.md"] = "a\n", ["web/package-lock.json"] = "{}\n" });
+
+		var run = Check(repo, head);
+
+		AssertToolFailure(run, "Claude Review's diff step put none of the PR's 2 changed file(s) in a piece");
+		Assert.Contains("docs/a.md", run.Log, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SizeCheck_NoPiecesWhenEveryChangedFileIsExcluded_PassesAsNoPieces()
+	{
+		using var repo = SizeRepo();
+		var head = repo.Commit(new() { ["web/package-lock.json"] = "{}\n", ["assets/logo.svg"] = "<svg/>\n" });
+
+		var run = Check(repo, head);
+
+		Assert.True(run.ExitCode == 0, run.Log);
+		Assert.Equal(0, run.Count);
+		Assert.False(run.Errs, run.Log);
+		Assert.Equal(["assets/logo.svg", "web/package-lock.json"], run.Excluded.Order(StringComparer.Ordinal));
+	}
+
 	// ── The workflow ──
 
 	static JsonObject Json => WorkflowFiles.Json(Workflow);
