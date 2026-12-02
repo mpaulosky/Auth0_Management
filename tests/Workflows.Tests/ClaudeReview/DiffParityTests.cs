@@ -1060,7 +1060,17 @@ public partial class DiffParityTests
 			["src/edge_token.ts"] = new string('e', 39_999) + "\n",
 			["src/token.json"] = "t\n",
 			["src/actor.tsx"] = "t\n",
+			// Names past ASCII, files and folders, which the walk sorts as Python's strings: é, then the name that isn't UTF-8 (below),
+			// then U+FF21, which sorts between that name's U+DC80 and the U+FFFD a replace reading gives it, and after it in UTF-8's bytes.
+			["src/tokené.js"] = "e\n",
+			["src/tokenＡ.js"] = "f\n",
+			["src/dé/token.js"] = "e\n",
+			["src/dＡ/token.js"] = "f\n",
 		});
+		// A file and a folder whose names aren't UTF-8, which os.walk reads with surrogateescape: the header escapes each U+DC80, and
+		// the file is read.
+		repo.Bash($"cd '{root}/src' && printf 'raw\\n' > \"$(printf 'token\\200.js')\" && mkdir \"$(printf 'd\\200')\""
+			+ " && printf 'raw\\n' > \"$(printf 'd\\200')/token.js\"");
 		File.CreateSymbolicLink(Path.Combine(root, "src", "link_token.ts"), "token.py");
 		// A file the step can't open: left out of the context, as a file it can't read.
 		File.WriteAllText(Path.Combine(root, "src", "denied_token.ts"), "d\n");
@@ -1113,6 +1123,13 @@ public partial class DiffParityTests
 		Assert.DoesNotContain(Headers(split), header => header.Contains("dotdot", StringComparison.Ordinal));
 		Assert.Equal(["o/z", "o/r\u00e9"], Headers(split).Where(header => header.StartsWith("_actions/o/", StringComparison.Ordinal)
 			&& header.Contains("/src/", StringComparison.Ordinal)).Select(header => string.Join('/', header.Split('/')[1..3])));
+		const string why = " (source of anthropics/act, which .github/workflows/ci.yml pins)";
+		Assert.Contains($"==> _actions/anthropics/act/v1/src/token\\udc80.js{why} <==\n     1\traw\n", ContextText(split), StringComparison.Ordinal);
+		Assert.Contains($"==> _actions/anthropics/act/v1/src/d\\udc80/token.js{why} <==\n     1\traw\n", ContextText(split), StringComparison.Ordinal);
+		string[] pastAscii = ["token\u00e9.js", "token\\udc80.js", "token\uff21.js", "d\u00e9/token.js", "d\\udc80/token.js", "d\uff21/token.js"];
+		Assert.Equal(pastAscii, Headers(split).Where(header => header.EndsWith(why, StringComparison.Ordinal))
+			.Select(header => header[..^why.Length].Replace("_actions/anthropics/act/v1/src/", "", StringComparison.Ordinal))
+			.Where(pastAscii.Contains));
 	}
 
 	[Fact]
