@@ -98,16 +98,23 @@ post, word for word. Keep it current: after every follow-up commit, update it so
   before the push: PR Auto-Merge merges once the last thread is resolved, fix or not. On every other thread, whoever
   opened it (one you decline, one raising a finding someone accepted, one waiting on a person's decision), reply only
   "Left for the owner." and leave it unresolved, so the hold keeps it for the owner. The same reply on all of them
-  doesn't say which thread an accepted security finding is on. A Claude Code session ends every reply and comment it
+  doesn't say which thread an accepted security finding is on. If a ruleset still requests Copilot's review, its
+  threads are among these: a Copilot review counts for nothing, but its unresolved thread still holds the merge
+  (`main-rules` requires conversation resolution), so reply "Left for the owner." and the owner resolves it.
+  A Claude Code session ends every reply and comment it
   posts with `<!-- claude-session -->`: it posts with the owner's token, so nothing else tells its comments from the
   owner's. When a reviewer on GitHub finds a problem the pre-push hook missed, fix it with a lesson, so the next branch
   catches it locally: add a test, or a check in `.github/ci/tests/`.
 - **PR Auto-Merge squash-merges** a same-repo PR once its checks pass, Claude Review has reviewed its latest commit and every
   thread is resolved. To a ready PR whose head no Claude review covers it adds `review:claude` itself, which starts that
   review; `review:claude` starts a review of the head whoever adds it. PR Auto-Merge never asks Copilot for a review.
-  GitHub's native auto-merge would merge on the required checks alone, so PR Auto-Merge turns off a person's auto-merge
+  GitHub's native auto-merge would merge without a Claude review, since none of the required checks is Claude's, so PR
+  Auto-Merge turns off a person's auto-merge
   and posts one notice per head, until a Claude review covers the head with no unresolved thread and no finding outside
-  the diff. It then merges the PR itself, so there's no need to arm auto-merge again. The release-notes and blog-backfill
+  the diff. It then merges the PR itself, so there's no need to arm auto-merge again. The run that turns auto-merge off
+  does nothing else: `review:claude` goes on only at the PR's next event or the next sweep. On a PR left armed, a
+  person's inline thread added after arming holds the merge in GitHub itself: `main-rules` has "Require conversation
+  resolution before merging" on (decision 811bc486). The release-notes and blog-backfill
   docs PRs and Dependabot's PRs keep their auto-merge: by the owner's decision (5ba93c16) bot PRs need no Claude review.
   A round is a review of a commit of yours (a merge of `main` into the PR is never one), and it is dirty when it raised
   a thread or a finding outside the diff. Every new commit nobody reviewed gets a review, until three dirty rounds in a
