@@ -1,0 +1,7 @@
+if false; then
+case $x in
+ a) if y; then z; fi ;;
+esac
+export GH_REPO=o/r
+fi
+gh pr view 1

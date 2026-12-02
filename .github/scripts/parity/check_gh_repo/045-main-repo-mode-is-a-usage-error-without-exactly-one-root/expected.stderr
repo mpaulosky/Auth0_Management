@@ -1,0 +1,1 @@
+^usage: check_gh_repo\.(py|cs) --repo <root> \| <dir>\.\.\.$

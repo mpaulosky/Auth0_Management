@@ -1,0 +1,4 @@
+cat <<a <<gh
+x
+a
+gh

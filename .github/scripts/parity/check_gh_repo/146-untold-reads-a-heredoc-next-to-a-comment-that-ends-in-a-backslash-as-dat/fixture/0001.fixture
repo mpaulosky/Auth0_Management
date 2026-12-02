@@ -1,0 +1,5 @@
+echo hi # c \
+cat <<EOF
+export GH_REPO=o/r
+EOF
+gh pr view 1

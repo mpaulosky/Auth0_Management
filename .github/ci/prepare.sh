@@ -27,6 +27,14 @@
 # packageManager in package.json) into "$RUNNER_TEMP/corepack-bin", and adds
 # that folder to "$GITHUB_PATH" for the later steps when it is set.
 #
+# The test jobs of tests/Scripts.Tests.Unit, tests/Scripts.Tests.Integration
+# and tests/Workflows.Tests run .github/scripts/check_gh_repo.cs, which reads
+# each script's syntax tree from shfmt, so `test` installs shfmt for them: the
+# pinned v3.14.1 release binary, checked against the SHA-256 GitHub publishes
+# for it (ci.yml's gh-repo job installs the same one), into
+# "$RUNNER_TEMP/shfmt-bin", added to "$GITHUB_PATH" for the later steps. The
+# other test jobs don't run shfmt, so they download nothing.
+#
 # The test name comes from a file name in the PR, so treat it as data: quote
 # it and never eval it. Exit 2 on a usage error, 1 when the setup fails.
 # Tested by .github/ci/tests/prepare.test.sh.
@@ -72,3 +80,28 @@ if [[ ! -f "$tailwind_cli" ]]; then
 fi
 
 bash .github/ci/expose-dnx.sh
+
+if [[ "$job" == test ]]; then
+  case "$test_name" in
+    Scripts.Tests.Unit | Scripts.Tests.Integration | Workflows.Tests) ;;
+    *) exit 0 ;;
+  esac
+  shfmt_version="3.14.1"
+  shfmt_sha256="76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf"
+  shfmt_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/shfmt-bin"
+  mkdir -p "$shfmt_dir"
+  if ! curl -fsSL --retry 3 --retry-all-errors -o "$shfmt_dir/shfmt.download" \
+    "https://github.com/mvdan/sh/releases/download/v${shfmt_version}/shfmt_v${shfmt_version}_linux_amd64"; then
+    echo "prepare.sh: downloading shfmt v${shfmt_version} failed (shown above)." >&2
+    exit 1
+  fi
+  if ! (cd "$shfmt_dir" && echo "${shfmt_sha256}  shfmt.download" | sha256sum -c -); then
+    rm -f "$shfmt_dir/shfmt.download"
+    echo "prepare.sh: the shfmt v${shfmt_version} download doesn't match its pinned SHA-256, so it isn't installed." >&2
+    exit 1
+  fi
+  mv "$shfmt_dir/shfmt.download" "$shfmt_dir/shfmt"
+  chmod 0755 "$shfmt_dir/shfmt"
+  if [[ -n "${GITHUB_PATH:-}" ]]; then echo "$shfmt_dir" >> "$GITHUB_PATH"; fi
+  "$shfmt_dir/shfmt" --version
+fi

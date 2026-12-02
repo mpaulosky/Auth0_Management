@@ -1,0 +1,5 @@
+../scratch/0001:1: gh pr merge 1 --body "# gh-repo: ok"
+../scratch/0002:1: echo '# gh-repo: ok'; gh pr merge 1
+../scratch/0003:1: gh pr merge 1 '<!-- gh-repo: ok -->'
+../scratch/0004:4: gh pr view 1
+../scratch/0009:1: gh pr merge 1 <<'# gh-repo: ok'

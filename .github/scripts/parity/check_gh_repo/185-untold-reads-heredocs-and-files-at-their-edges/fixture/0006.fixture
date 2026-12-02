@@ -1,0 +1,5 @@
+<<'EOF'
+gh pr view 1
+EOF
+export GH_REPO=o/r
+gh pr view 2

@@ -1,0 +1,5 @@
+../scratch/0001:1: gh pr view 1\x0bx
+../scratch/0002:1: gh pr view 1\x0cx
+../scratch/0003:1: gh pr view 1\x1bx
+../scratch/0004:1: gh pr view 1\u2028x
+../scratch/0005:1: gh pr view 1\x85x

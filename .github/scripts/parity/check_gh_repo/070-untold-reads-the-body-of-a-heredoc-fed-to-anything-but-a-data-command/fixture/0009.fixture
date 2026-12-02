@@ -1,0 +1,4 @@
+echo ok; python3 <<'PY'
+import subprocess
+subprocess.run(['gh', 'pr', 'view', '1'])
+PY

@@ -1,0 +1,2 @@
+export GH_REPO=o/r
+GH_REPO= gh.exe pr view 1

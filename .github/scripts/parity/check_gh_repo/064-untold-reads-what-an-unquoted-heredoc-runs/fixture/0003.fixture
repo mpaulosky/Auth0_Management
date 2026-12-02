@@ -1,0 +1,3 @@
+cat <<-EOF
+	Open: $(gh pr list)
+	EOF

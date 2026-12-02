@@ -1,0 +1,5 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_whose_judged_words_are_past_after_chars[text0-refused0]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_whose_judged_words_are_past_after_chars[text1-refused1]
+0003	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_whose_judged_words_are_past_after_chars[text2-refused2]
+0004	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_whose_judged_words_are_past_after_chars[text3-refused3]
+0005	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_whose_judged_words_are_past_after_chars[text4-refused4]

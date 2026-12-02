@@ -1,0 +1,3 @@
+.claude/skills/0001/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_skips_a_line_marked_gh_repo_ok_and_a_folder_named_gh[Needs `gh` <!-- gh-repo: ok -->, as in `gh auth status`.\n]
+.claude/skills/0002/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_skips_a_line_marked_gh_repo_ok_and_a_folder_named_gh[```bash\ncommand -v gh # gh-repo: ok\n```\n]
+.claude/skills/0003/SKILL.md	.github/scripts/tests/test_check_gh_repo.py::test_untold_markdown_skips_a_line_marked_gh_repo_ok_and_a_folder_named_gh[Keep the token in `~/.config/gh/hosts.yml`.\n]

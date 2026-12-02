@@ -1,0 +1,5 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_on_the_continuation_of_a_wrapper_line_even_after_an_export[sudo -u bob \\\n  gh pr view 1]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_on_the_continuation_of_a_wrapper_line_even_after_an_export[env -i \\\n  gh pr view 1]
+0003	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_on_the_continuation_of_a_wrapper_line_even_after_an_export[ssh host \\\n  gh pr view 1]
+0004	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_on_the_continuation_of_a_wrapper_line_even_after_an_export[su -c \\\n  'gh pr view 1' bob]
+0005	.github/scripts/tests/test_check_gh_repo.py::test_untold_refuses_a_gh_on_the_continuation_of_a_wrapper_line_even_after_an_export[sudo \\\n  -u bob \\\n  gh pr view 1]

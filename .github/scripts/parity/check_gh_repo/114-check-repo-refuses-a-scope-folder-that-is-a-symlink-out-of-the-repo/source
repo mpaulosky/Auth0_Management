@@ -1,0 +1,1 @@
+repo	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_refuses_a_scope_folder_that_is_a_symlink_out_of_the_repo[.github/ci]

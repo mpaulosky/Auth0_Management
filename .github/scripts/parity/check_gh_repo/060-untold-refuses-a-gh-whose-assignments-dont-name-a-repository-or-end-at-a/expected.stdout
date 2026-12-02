@@ -1,0 +1,12 @@
+../scratch/0001:1: GH_REPO=o/r GH_REPO= gh pr view 1
+../scratch/0002:1: GH_REPO=o/r GH_REPO="$repo" gh pr view 1
+../scratch/0003:1: GH_REPO="$repo" GH_TOKEN=x gh pr view 1
+../scratch/0004:1: GH_REPO= GH_TOKEN=x gh pr view 1
+../scratch/0005:1: GH_TOKEN=x GH_REPO= gh pr view 1
+../scratch/0006:2: GH_REPO= GH_TOKEN=x gh pr view 1
+../scratch/0007:1: GH_REPO=o/r GH_TOKEN=x gh repo view
+../scratch/0008:1: GH_REPO=o/r GH_TOKEN=x env gh pr view 1
+../scratch/0009:1: GH_REPO=o/r env gh pr view 1
+../scratch/0010:1: GH_REPO=o/r GH_TOKEN=x sudo gh pr view 1
+../scratch/0011:1: GH_REPO=o/r GH_TOKEN=x echo; gh pr view 1
+../scratch/0012:1: GH_REPO=o/r GH_TOKEN=x echo && gh pr view 1

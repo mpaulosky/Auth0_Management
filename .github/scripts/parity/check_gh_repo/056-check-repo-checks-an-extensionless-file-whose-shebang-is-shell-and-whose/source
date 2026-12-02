@@ -1,0 +1,1 @@
+.	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_checks_an_extensionless_file_whose_shebang_is_shell_and_whose_gh_line_follows_blank_lines

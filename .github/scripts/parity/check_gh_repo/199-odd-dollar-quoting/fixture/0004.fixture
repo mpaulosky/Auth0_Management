@@ -1,0 +1,2 @@
+export GH_REPO=${R:-o/r}
+gh pr view 1

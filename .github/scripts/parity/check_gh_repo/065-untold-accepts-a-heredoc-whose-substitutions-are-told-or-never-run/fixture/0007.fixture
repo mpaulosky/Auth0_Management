@@ -1,0 +1,3 @@
+cat <<EOF
+Open PRs: $(gh pr list) # gh-repo: ok
+EOF

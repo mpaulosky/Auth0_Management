@@ -1,0 +1,1 @@
+main	.github/scripts/tests/test_check_gh_repo.py::test_main_repo_mode_prints_nothing_when_every_command_is_told

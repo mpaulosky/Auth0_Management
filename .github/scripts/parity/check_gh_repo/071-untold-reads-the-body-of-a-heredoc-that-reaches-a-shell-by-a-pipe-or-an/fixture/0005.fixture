@@ -1,0 +1,4 @@
+cat <<'EOF' \
+  | sh
+gh pr list
+EOF

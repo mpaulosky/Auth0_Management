@@ -1,0 +1,1 @@
+repo	.github/scripts/tests/test_check_gh_repo.py::test_check_repo_refuses_a_dangling_symlink

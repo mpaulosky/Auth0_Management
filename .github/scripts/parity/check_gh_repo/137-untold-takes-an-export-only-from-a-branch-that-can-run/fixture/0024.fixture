@@ -1,0 +1,5 @@
+if grep -q fi f; then
+:
+fi
+export GH_REPO=o/r
+gh pr view 1

@@ -1,0 +1,3 @@
+cat <<'EOF' 2>/dev/null
+needs gh
+EOF

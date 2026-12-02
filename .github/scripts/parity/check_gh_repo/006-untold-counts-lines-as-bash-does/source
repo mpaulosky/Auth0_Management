@@ -1,0 +1,5 @@
+0001	.github/scripts/tests/test_check_gh_repo.py::test_untold_counts_lines_as_bash_does[\x0c]
+0002	.github/scripts/tests/test_check_gh_repo.py::test_untold_counts_lines_as_bash_does[\x0b]
+0003	.github/scripts/tests/test_check_gh_repo.py::test_untold_counts_lines_as_bash_does[\x1c]
+0004	.github/scripts/tests/test_check_gh_repo.py::test_untold_counts_lines_as_bash_does[\x85]
+0005	.github/scripts/tests/test_check_gh_repo.py::test_untold_counts_lines_as_bash_does[\u2028]
