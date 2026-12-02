@@ -7,12 +7,13 @@
 # The PR Description workflow's "PR description" job runs this on every PR. A PR that gets no post passes with a notice,
 # matched by the Dependabot and title-marker rules of ReleaseQueue.Owed: one by dependabot[bot] (PR_AUTHOR, the exact
 # login), or one whose title holds [skip-release] (case-sensitive). Every other PR is checked, a PR from this repo's
-# docs/release-notes branch too, which Owed also leaves out.
+# docs/release-notes branch too, which Owed also leaves out. The description's Review rounds section, if it has one, is
+# checked on every PR, one that gets no post too (#190).
 # Usage: PR_NUMBER=<n> PR_AUTHOR=<login> PR_TITLE=<title> PR_BODY=<description> PR_COMMITS=<subjects, one per line> \
 #          bash .github/ci/check-pr-description.sh [<root>]
-# <root> holds the docs/adr records (default: this repo). Exit 0 when all of it passes; 1 when a part fails, when grep
-# or sort fails reading one, when config-pins.test.sh can't run (any exit but 0, or 1 with no FAIL line), or when the
-# scratch repo can't be made; 2 when PR_NUMBER isn't a number.
+# <root> holds the docs/adr records (default: this repo). Exit 0 when all of it passes; 1 when a part fails, when grep,
+# sort or awk fails reading one, when config-pins.test.sh can't run (any exit but 0, or 1 with no FAIL line), or when
+# the scratch repo can't be made; 2 when PR_NUMBER isn't a number.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,13 +24,103 @@ if [[ ! "$NUMBER" =~ ^[0-9]+$ ]]; then
   exit 2
 fi
 
+# The Review rounds record (#190, docs/PROCESS.md): an optional "## Review rounds" section of the description, holding
+# "None yet." alone or the table | Round | Reviewer | Finding | Fix | Verdict |, its delimiter row and a row per finding.
+# Every PR's record is checked, one that gets no post too. A failure names the row and the cell, never the text, which
+# is untrusted where the log runs workflow commands. A heading in a fence isn't one; the description may be CRLF.
+# shellcheck disable=SC2016 # awk's own fields and regexes, not shell expansions
+rounds_script='
+  function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+  function bad(msg) { print "Review rounds" msg; errors++ }
+  # cells(line): the trimmed cells, in C, of a row written with a leading and a closing pipe; their count, or -1.
+  function cells(line,    n, i, part) {
+    gsub(/\\\|/, "\001", line)
+    line = trim(line)
+    if (line !~ /^\|/ || line !~ /\|$/ || length(line) < 2) return -1
+    n = split(substr(line, 2, length(line) - 2), part, "|")
+    for (i = 1; i <= n; i++) C[i] = trim(part[i])
+    return n
+  }
+  function sha(s) {
+    if (s ~ /^`.*`$/) s = substr(s, 2, length(s) - 2)
+    return s ~ /^[0-9a-f]+$/ && length(s) >= 7 && length(s) <= 40
+  }
+  # check(): the section held in L[1..count], its non-blank lines.
+  function check(    i, n, row) {
+    if (count == 0) { bad(": the section is empty; write None yet. or the table"); return }
+    if (L[1] ~ /^[ \t]*None yet\.[ \t]*$/) {
+      if (count > 1) bad(" line 2: None yet. stands alone in the section")
+      return
+    }
+    if (cells(L[1]) != 5 || C[1] != "Round" || C[2] != "Reviewer" || C[3] != "Finding" || C[4] != "Fix" || C[5] != "Verdict") {
+      if (L[1] !~ /^[ \t]*\|/) bad(" line 1: is neither None yet. nor the table header row")
+      else bad(": the header row must be | Round | Reviewer | Finding | Fix | Verdict |")
+      return
+    }
+    n = count >= 2 ? cells(L[2]) : 0
+    for (i = 1; i <= n; i++) if (C[i] !~ /^:?-+:?$/) n = 0
+    if (n != 5) { bad(": the table has no delimiter row under its header row"); return }
+    if (count == 2) { bad(": the table has no rows; write None yet. until a review finds something"); return }
+    for (i = 3; i <= count; i++) {
+      row = " row " (i - 2) ": "
+      n = cells(L[i])
+      if (n < 0) { bad(row "is not a table row that starts and ends with |"); continue }
+      if (n != 5) { bad(row "has " n " cells, not 5 cells"); continue }
+      if (C[1] !~ /^[1-9][0-9]*$/) bad(row "the Round is not a number from 1")
+      if (C[2] == "") bad(row "the Reviewer is empty")
+      if (C[3] == "") bad(row "the Finding is empty")
+      if (C[4] != "none" && !sha(C[4])) bad(row "the Fix is not a lowercase commit SHA (7 to 40 hex characters) or none")
+      if (C[5] !~ /^(pending|approved|rejected)$/) bad(row "the Verdict is not pending, approved or rejected")
+    }
+  }
+  { sub(/\r$/, "") }
+  /^ ? ? ?(```|~~~)/ { fence = !fence; if (in_section) L[++count] = $0; next }
+  fence { next }
+  /^ ? ? ?#+([ \t]|$)/ && match($0, /#+/) && RLENGTH <= 6 {
+    if (in_section) { check(); in_section = 0 }
+    text = tolower(trim(substr($0, RSTART + RLENGTH)))
+    sub(/[ \t]+#+$/, "", text)
+    if (text != "review rounds") next
+    if ($0 != "## Review rounds" && $0 !~ /^## Review rounds[ \t]+$/) {
+      bad(": a heading names review rounds but is not ## Review rounds; write ## Review rounds")
+      next
+    }
+    if (++sections > 1) { bad(": the description has more than one Review rounds section"); next }
+    in_section = 1
+    count = 0
+    next
+  }
+  in_section && /[^ \t]/ { L[++count] = $0 }
+  END { if (in_section) check(); exit errors > 0 }
+'
+rounds_failed=0
+rounds="$(printf '%s\n' "${PR_BODY:-}" | awk "$rounds_script")"
+case $? in
+  0) ;;
+  1)
+    printf '%s\n' "$rounds"
+    rounds_failed=1
+    ;;
+  *)
+    echo "::error::awk failed reading the description, so its Review rounds section can't be checked"
+    exit 1
+    ;;
+esac
+rounds_error() {
+  echo "::error::The description's Review rounds section fails the checks above. Write it as docs/PROCESS.md shows: None yet., or the table with a row per finding."
+}
+
 # ReleaseQueue.Dependabot and ReleaseQueue.SkipMarker, which release.yml's [skip-release] check matches too.
-if [[ "${PR_AUTHOR:-}" == "dependabot[bot]" ]]; then
-  echo "::notice::A Dependabot PR gets no release post (ReleaseQueue.Owed), so its text isn't checked."
-  exit 0
-fi
-if [[ "${PR_TITLE:-}" == *"[skip-release]"* ]]; then
-  echo "::notice::A [skip-release] PR gets no release post (ReleaseQueue.Owed), so its text isn't checked."
+if [[ "${PR_AUTHOR:-}" == "dependabot[bot]" || "${PR_TITLE:-}" == *"[skip-release]"* ]]; then
+  if ((rounds_failed)); then
+    rounds_error
+    exit 1
+  fi
+  if [[ "${PR_AUTHOR:-}" == "dependabot[bot]" ]]; then
+    echo "::notice::A Dependabot PR gets no release post (ReleaseQueue.Owed), so its text isn't checked beyond its Review rounds."
+  else
+    echo "::notice::A [skip-release] PR gets no release post (ReleaseQueue.Owed), so its text isn't checked beyond its Review rounds."
+  fi
   exit 0
 fi
 
@@ -127,8 +218,10 @@ for part in "$scratch"/docs/blogs/*.md; do
   done <<< "$MATCHES"
 done
 
+((rounds_failed)) && rounds_error
 if ((failed)); then
   echo "::error::The PR's text fails the checks above, and its release blog post would copy it. Reword the title, the description or the commit: link an ADR with its full GitHub URL, or name it in words."
   exit 1
 fi
+((rounds_failed)) && exit 1
 echo "✅ The PR's title, description and commit subjects pass the config pins and name only ADR records that exist."

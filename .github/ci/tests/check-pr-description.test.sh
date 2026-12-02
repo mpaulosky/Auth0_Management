@@ -23,12 +23,19 @@
 #     GitHub URL or names it in words.
 #   - Any other relative link into an adr/ folder (its AdrLinkTests pattern) must resolve from docs/blogs/ as written,
 #     anywhere: ../adr/NNNN-*.md passes, adr/NNNN-*.md and ../docs/adr/NNNN-*.md fail.
+#   - Review rounds (#190): the description's "## Review rounds" section is optional, and checked on every PR, an
+#     exempt one too. If present, it's the only one, it holds "None yet." alone or the table
+#     | Round | Reviewer | Finding | Fix | Verdict | with its delimiter row and at least one row, and nothing else. A
+#     row's Round is a number from 1, its Reviewer and Finding aren't empty, its Fix is a lowercase commit SHA (7 to 40
+#     hex characters, in backticks or not) or none, and its Verdict is pending, approved or rejected. A heading in a
+#     fence isn't the section; any other heading that reads "review rounds" must be "## Review rounds". A failure
+#     names the row and the cell, never the PR's text.
 #   - Exempt, with a notice: a PR by dependabot[bot] (PR_AUTHOR) or whose title holds [skip-release], matched
 #     case-sensitively, as ReleaseQueue.Owed matches them, since neither gets a post. Every other PR is checked, and the
 #     job has no if:, so the required check reports on every PR.
-#   - Exit 0 when all of it passes; 1 when a part fails, when grep or sort fails reading one, when config-pins.test.sh
-#     can't run (any exit but 0, or 1 with no FAIL line: a tool failure, with no Reword), or when the scratch repo can't
-#     be made; 2 when PR_NUMBER isn't a number.
+#   - Exit 0 when all of it passes; 1 when a part fails, when grep, sort or awk fails reading one, when
+#     config-pins.test.sh can't run (any exit but 0, or 1 with no FAIL line: a tool failure, with no Reword), or when
+#     the scratch repo can't be made; 2 when PR_NUMBER isn't a number.
 #
 # Each case runs the script with fixture text and a fixture root, so nothing in the repo is read or changed, except the
 # last cases, which check the script and the workflow that runs it.
@@ -294,6 +301,125 @@ if [[ $STATUS -eq 1 && "$OUTPUT" == *"couldn't run (exit 1)"* && "$OUTPUT" != *"
 else
   fail "a config-pins exit 1 with no FAIL line is a tool failure, not a term hit" \
     "exit $STATUS, want 1, config-pins' exit 1, and no names a term or Reword"
+fi
+
+# Review rounds (#190): an optional "## Review rounds" section, "None yet." or a table of one row per finding, its
+# shape checked when it's there.
+RR="## Review rounds"
+HEAD_ROW="| Round | Reviewer | Finding | Fix | Verdict |"
+DELIM="| --- | --- | --- | --- | --- |"
+ROW1="| 1 | Claude | The loop dropped the last line | 1a2b3c4 | approved |"
+ROW2="| 2 | River | The log echoed the token | ${TICK}89abcde${TICK} | pending |"
+# rounds <line>...: a description with Why, then a Review rounds section of those lines, then Verification.
+rounds() {
+  printf '## Why\n\nIt was broken.\n\n%s\n\n' "$RR"
+  printf '%s\n' "$@"
+  printf '\n## Verification\n\nThe tests pass.\n'
+}
+# table <row>...: the section's table, with its header and delimiter rows.
+table() { rounds "$HEAD_ROW" "$DELIM" "$@"; }
+SHAPE="Review rounds"
+
+expect_pass "a Review rounds section saying None yet. passes" "$TITLE" "$(rounds "None yet.")" ""
+expect_pass "a Review rounds table with rows passes" "$TITLE" "$(table "$ROW1" "$ROW2")" ""
+expect_pass "a Review rounds section at the end of the description passes" \
+  "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n\n%s\n%s\n%s\n' "$RR" "$HEAD_ROW" "$DELIM" "$ROW1")" ""
+expect_pass "a Review rounds table in CRLF lines, as GitHub's editor saves them, passes" \
+  "$TITLE" "$(table "$ROW1" "$ROW2" | sed 's/$/\r/')" ""
+expect_fail "a malformed Review rounds table in CRLF lines still fails" \
+  "$TITLE" "$(table "| 1 | Claude | A thing | 1a2b3c4 | ok |" | sed 's/$/\r/')" "" "$SHAPE" "row 1" "Verdict"
+expect_pass "a Review rounds row with a full SHA, a none fix, a rejected verdict and an escaped pipe passes" "$TITLE" \
+  "$(table "| 1 | Copilot | A \\| in a cell | none | rejected |" "| 3 | Mal | Wrong exit | 0123456789abcdef0123456789abcdef01234567 | approved |")" ""
+expect_pass "a Review rounds table with aligned delimiter cells and no padding passes" \
+  "$TITLE" "$(rounds "|Round|Reviewer|Finding|Fix|Verdict|" "|:-|:-:|-|--:|---|" "|1|Claude|A thing|1a2b3c4|pending|")" ""
+expect_pass "a Review rounds heading in a fence is an example, not the section" \
+  "$TITLE" "$(printf 'Example:\n\n%s\n%s\nanything\n%s\n\n~~~\n%s\nanything\n~~~\n' "$FENCE" "$RR" "$FENCE" "$RR")" ""
+expect_pass "the words review rounds outside a heading pass" "$TITLE" "Two review rounds found nothing." ""
+
+expect_fail "an empty Review rounds section fails" "$TITLE" "$(rounds)" "" "$SHAPE" "is empty" "None yet."
+expect_fail "a Review rounds section with a prose line fails" "$TITLE" "$(rounds "Claude found nothing.")" "" "$SHAPE" "line 1"
+expect_fail "None yet. with a table fails" "$TITLE" "$(rounds "None yet." "$HEAD_ROW" "$DELIM" "$ROW1")" "" "$SHAPE"
+expect_fail "a table after a prose line fails" "$TITLE" "$(rounds "Rounds:" "$HEAD_ROW" "$DELIM" "$ROW1")" "" "$SHAPE"
+expect_fail "a header row missing the Verdict column fails" \
+  "$TITLE" "$(rounds "| Round | Reviewer | Finding | Fix |" "| --- | --- | --- | --- |" "| 1 | Claude | A thing | 1a2b3c4 |")" "" \
+  "$SHAPE" "header row"
+expect_fail "a header row with its columns out of order fails" \
+  "$TITLE" "$(rounds "| Reviewer | Round | Finding | Fix | Verdict |" "$DELIM" "$ROW1")" "" "$SHAPE" "header row"
+expect_fail "a header row naming its last column Status fails" \
+  "$TITLE" "$(rounds "| Round | Reviewer | Finding | Fix | Status |" "$DELIM" "$ROW1")" "" "$SHAPE" "header row"
+expect_fail "a table with no delimiter row fails" "$TITLE" "$(rounds "$HEAD_ROW" "$ROW1")" "" "$SHAPE" "delimiter row"
+expect_fail "a table with no rows fails" "$TITLE" "$(table)" "" "$SHAPE" "no rows"
+expect_fail "a row with four cells fails, naming the row" \
+  "$TITLE" "$(table "$ROW1" "| 2 | Claude | A thing | 1a2b3c4 |")" "" "$SHAPE" "row 2" "5 cells"
+expect_fail "a row with six cells fails" "$TITLE" "$(table "| 1 | Claude | A | thing | 1a2b3c4 | approved |")" "" "$SHAPE" "5 cells"
+expect_fail "a row with no closing pipe fails" \
+  "$TITLE" "$(table "| 1 | Claude | A thing | 1a2b3c4 | approved")" "" "$SHAPE" "row 1" "starts and ends with |"
+for round in 0 01 one "" "1.5"; do
+  expect_fail "a Round of \"$round\" fails" "$TITLE" "$(table "| $round | Claude | A thing | 1a2b3c4 | approved |")" "" \
+    "$SHAPE" "row 1" "Round"
+done
+expect_fail "an empty Reviewer fails" "$TITLE" "$(table "| 1 |  | A thing | 1a2b3c4 | approved |")" "" "$SHAPE" "Reviewer"
+expect_fail "an empty Finding fails" "$TITLE" "$(table "| 1 | Claude |   | 1a2b3c4 | approved |")" "" "$SHAPE" "Finding"
+for fix in "" 1a2b3c 1A2B3C4 1a2b3cz "${TICK}1a2b3c4" "0123456789abcdef0123456789abcdef012345678" "abc def" "None"; do
+  expect_fail "a Fix of \"$fix\" fails" "$TITLE" "$(table "| 1 | Claude | A thing | $fix | approved |")" "" "$SHAPE" "row 1" "Fix"
+done
+for verdict in "" ok Approved "approved." clean; do
+  expect_fail "a Verdict of \"$verdict\" fails" "$TITLE" "$(table "| 1 | Claude | A thing | 1a2b3c4 | $verdict |")" "" \
+    "$SHAPE" "row 1" "Verdict"
+done
+expect_fail "a second Review rounds section fails" \
+  "$TITLE" "$(printf '%s\n\n%s\n\nNone yet.\n' "$(table "$ROW1")" "$RR")" "" "$SHAPE" "more than one"
+for heading in "### Review rounds" "## review rounds" "# Review Rounds" "## Review rounds ##" "  ## Review rounds"; do
+  expect_fail "a \"$heading\" heading fails, naming the one to use" "$TITLE" "$(printf '%s\n\nNone yet.\n' "$heading")" "" \
+    "$SHAPE" "## Review rounds"
+done
+expect_fail "None yet. with a fenced block after it fails" \
+  "$TITLE" "$(rounds "None yet." "$FENCE" "$ROW1" "$FENCE")" "" "$SHAPE" "line 2"
+expect_fail "a section left open in a fence fails" \
+  "$TITLE" "$(rounds "$FENCE" "$HEAD_ROW" "$DELIM" "$ROW1" "$FENCE")" "" "$SHAPE"
+# Every PR's record is checked, a PR that gets no post too: the record isn't the post's.
+run_as_body() {
+  OUTPUT="$(cd "$TMP" && PR_AUTHOR="$1" PR_NUMBER=7 PR_TITLE="$2" PR_BODY="$3" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+  STATUS=$?
+}
+run_as_body "someone" "docs: Add release blog for PR #7 [skip-release]" "$(table "| 1 | Claude | A thing | 1a2b3c4 | ok |")"
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"$SHAPE"* ]]; then
+  pass "a [skip-release] PR's malformed Review rounds still fails"
+else
+  fail "a [skip-release] PR's malformed Review rounds still fails" "exit $STATUS, want 1 and the output naming $SHAPE"
+fi
+run_as_body "dependabot[bot]" "build(deps): Bump a thing" "$(table "$ROW1")"
+if [[ $STATUS -eq 0 && "$OUTPUT" == *"::notice::"* ]]; then
+  pass "a Dependabot PR's well-formed Review rounds passes with its notice"
+else
+  fail "a Dependabot PR's well-formed Review rounds passes with its notice" "exit $STATUS, want 0 and a notice"
+fi
+# A failure names the row and the cell, never the PR's text, which is untrusted where the log runs workflow commands.
+run "$TITLE" "$(table "| 1 | ::error::spoof${ESC}[2K | A thing | zzzzzzz | ::warning::x |")" ""
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"$SHAPE"* && "$OUTPUT" != *spoof* && "$OUTPUT" != *"$ESC"* && "$OUTPUT" != *"::warning::"* &&
+  "$OUTPUT" != *zzzzzzz* ]]; then
+  pass "a malformed Review rounds row is reported without its text"
+else
+  fail "a malformed Review rounds row is reported without its text" "exit $STATUS, want 1 and no cell text in the output"
+fi
+# Each failure is reported, not only the first.
+run "$TITLE" "$(table "| 0 | Claude | A thing | 1a2b3c4 | approved |" "| 2 | Claude | A thing | 1a2b3c4 | ok |")" ""
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"row 1"*Round* && "$OUTPUT" == *"row 2"*Verdict* ]]; then
+  pass "every malformed Review rounds row is reported"
+else
+  fail "every malformed Review rounds row is reported" "exit $STATUS, want 1 naming row 1's Round and row 2's Verdict"
+fi
+# An awk that fails fails the check as a tool failure, rather than reading as a well-formed section.
+mkdir -p "$TMP/awk-shim"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$TMP/awk-shim/awk"
+chmod +x "$TMP/awk-shim/awk"
+OUTPUT="$(cd "$TMP" && PATH="$TMP/awk-shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$(table "$ROW1")" PR_COMMITS="" \
+  bash "$SCRIPT" "$SITE" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"awk failed"* ]]; then
+  pass "an awk that fails fails the Review rounds check"
+else
+  fail "an awk that fails fails the Review rounds check" "exit $STATUS, want 1 and the output naming the failed awk"
 fi
 
 # ReleaseQueue.Owed writes no post for a Dependabot PR or a PR whose title holds [skip-release], so the check passes

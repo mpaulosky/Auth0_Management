@@ -68,8 +68,41 @@ The required **PR title** check enforces it on every PR but Dependabot's.
 Use the template's headings: **Why**, **What changed** and **Verification**, and `Fixes #n` when the branch names an
 issue. Write it for a reader who wasn't there.
 
-**The description is published.** It becomes the squash commit's message, the Release's notes and the release blog
-post, word for word. Keep it current: after every follow-up commit, update it so it describes the final change.
+**The description is published.** It becomes the Release's notes and the release blog post, word for word. Keep it
+current: after every follow-up commit, update it so it describes the final change. The squash commit's message isn't
+the description: the repository's squash setting (`COMMIT_MESSAGES`) makes it the branch's commit messages.
+
+### Review rounds
+
+Each PR's review history goes in a **Review rounds** section of its description, so it's in one place: what each
+review found and which commit fixed it. Before any review finds something, the section says `None yet.`, or is left
+out. After that it's a table with one row per finding:
+
+```markdown
+## Review rounds
+
+| Round | Reviewer | Finding | Fix | Verdict |
+| --- | --- | --- | --- | --- |
+| 1 | Claude | The loop dropped the description's last line | 1a2b3c4 | approved |
+| 1 | River | The log echoed the token | 89abcde | pending |
+| 2 | Copilot | Rename the helper | none | rejected |
+```
+
+- **Round** counts from 1, and every finding of one review shares its round.
+- **Reviewer** is who found it: a squad agent (River, Simon and so on), Claude or Copilot.
+- **Finding** is the finding in one line. Write a `|` in it as `\|`.
+- **Fix** is the commit that fixes it, by its short SHA (7 characters) or the full one, or `none` for a finding the
+  author declined.
+- **Verdict** is the re-review's: `pending` until it's re-reviewed, then `approved` or `rejected`.
+
+The author updates the section with every fix push: a row for each new finding, and the verdict once the fix is
+re-reviewed. The required **PR description** check checks the section's shape on every PR that has one: a single
+`## Review rounds` heading, then `None yet.` alone or the table, with nothing else under it. Its failures name the row
+and the cell.
+
+The record stays in the merged PR's description, and the release blog post in `docs/blogs/` keeps a copy from when the
+PR merged. The squash commit doesn't hold it (its message is the commit messages, as above). `.squad/decisions.md`
+keeps one line per merged PR that points to its Review rounds.
 
 ## Checks, review and merging
 
