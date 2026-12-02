@@ -5,7 +5,7 @@
 #
 # FAKE_PAGES names a JSON file: a list of pages, each [threads, has_previous_page], the newest first; or "fail", which fails
 # as a 502 does; or "hang", which never answers in time. A call with before=N reads page N (the cursor this fake hands out
-# is the next page's index), one without reads page 0. FAKE_AUTHOR is the PR's author as GraphQL gives it (JSON, null for a
+# is the next page's index, or a page's third item, any JSON, when it has one), one without reads page 0. FAKE_AUTHOR is the PR's author as GraphQL gives it (JSON, null for a
 # deleted account). Each call's arguments go to FAKE_CALLS as a JSON list, one per line. FAKE_RESPONSE, when set, names a file
 # whose text is every call's answer as it is, for an answer jq can't write (NaN); FAKE_PAGES and FAKE_AUTHOR are then unread.
 set -uo pipefail
@@ -32,5 +32,6 @@ done
 jq -cn '$ARGS.positional' --args -- "$@" >> "$FAKE_CALLS"
 jq -c --argjson index "$before" --argjson author "$FAKE_AUTHOR" '
   .[$index] as [$nodes, $more]
+  | (if (.[$index] | length) > 2 then .[$index][2] else $index + 1 | tostring end) as $cursor
   | {data: {repository: {pullRequest: {author: $author, reviewThreads: {
-      pageInfo: {hasPreviousPage: $more, startCursor: ($index + 1 | tostring)}, nodes: $nodes}}}}}' "$FAKE_PAGES"
+      pageInfo: {hasPreviousPage: $more, startCursor: $cursor}, nodes: $nodes}}}}}' "$FAKE_PAGES"

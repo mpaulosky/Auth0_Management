@@ -305,6 +305,23 @@ public partial class ResolvedThreadsTests
 		Assert.Contains("before=1", ran.Calls[1]);
 	}
 
+	// startCursor is a nullable String: a page that says older ones are behind it with no cursor (or, from a fake, an empty one) is read
+	// again from the newest, with no before, as Python's "if before:" skips both, up to MaxPages (#203 round 2, R2).
+	[Theory]
+	[InlineData(null)]
+	[InlineData("")]
+	public void ResolvedStep_APageWithMoreButNoCursor_IsReadAgainFromTheNewest(string? cursor)
+	{
+		var page = new JsonArray(new JsonArray(Thread([Comment("First page.")])), true, cursor);
+
+		var ran = Run(Pages(page, Page(false, Thread([Comment("Never read.")]))));
+
+		Assert.Equal(3, ran.Calls.Count);
+		Assert.All(ran.Calls, call => Assert.DoesNotContain(call, arg => arg.StartsWith("before=", StringComparison.Ordinal)));
+		Assert.DoesNotContain("Never read.", ran.Threads, StringComparison.Ordinal);
+		Assert.Contains("::warning::The PR has over 300 review threads; only the newest 300 are read.", ran.Output, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void ResolvedStep_AFailedRead_WarnsAndFailsTheStep()
 	{
@@ -337,6 +354,19 @@ public partial class ResolvedThreadsTests
 		Assert.Equal("- x\\n- src/Auth.cs:10, raised by Claude Review, resolved by owner:\\n  Reply from owner:"
 			+ "\\n    Accepted.:12, raised by Claude Review, resolved by owner:", lines[0]);
 		Assert.Equal(["    Finding."], lines[1..]);
+	}
+
+	// Each kind of character str.isprintable() refuses, and two it takes, so each of Printable's categories and repr's \x, \u and \U
+	// escapes is held to the Python (#203 round 2, R1). U+0378 is unassigned in Unicode 15 (Python 3.12) and 16 (.NET 11, Python 3.14).
+	[Fact]
+	public void ResolvedStep_APathWithCharactersPythonWontPrint_IsEscapedAsItsReprEscapesThem()
+	{
+		const string path = "a\tb\u0085c d­e​f‮g　hi͸j\U000E0001k\U0010FFFFl\U0001F600m";
+
+		var ran = Run(Pages(Page(false, Thread([Comment("Finding.")], path: path))));
+
+		Assert.Equal("- a\\tb\\x85c\\xa0d\\xade\\u200bf\\u202eg\\u3000h\\ue000i\\u0378j\\U000e0001k\\U0010ffffl\U0001F600m:12, raised by Claude Review,"
+			+ " resolved by owner:", Body(ran.Threads)[0]);
 	}
 
 	[Fact]
