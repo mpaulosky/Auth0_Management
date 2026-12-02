@@ -420,17 +420,43 @@ if [[ $STATUS -eq 1 && "$OUTPUT" == *"row 1"*Round* && "$OUTPUT" == *"row 2"*Ver
 else
   fail "every malformed Review rounds row is reported" "exit $STATUS, want 1 naming row 1's Round and row 2's Verdict"
 fi
-# An awk that fails fails the check as a tool failure, rather than reading as a well-formed section.
+# An awk that fails fails the check as a tool failure, rather than reading as a well-formed or a malformed section:
+# exit 2 (a run-time error) and exit 1 (gawk's for a program it can't parse) alike.
 mkdir -p "$TMP/awk-shim"
-printf '#!/usr/bin/env bash\nexit 2\n' > "$TMP/awk-shim/awk"
-chmod +x "$TMP/awk-shim/awk"
-OUTPUT="$(cd "$TMP" && PATH="$TMP/awk-shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$(table "$ROW1")" PR_COMMITS="" \
-  bash "$SCRIPT" "$SITE" 2>&1)"
-STATUS=$?
-if [[ $STATUS -eq 1 && "$OUTPUT" == *"awk failed"* ]]; then
-  pass "an awk that fails fails the Review rounds check"
+for code in 1 2; do
+  printf '#!/usr/bin/env bash\nexit %s\n' "$code" > "$TMP/awk-shim/awk"
+  chmod +x "$TMP/awk-shim/awk"
+  OUTPUT="$(cd "$TMP" && PATH="$TMP/awk-shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$(table "$ROW1")" PR_COMMITS="" \
+    bash "$SCRIPT" "$SITE" 2>&1)"
+  STATUS=$?
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"awk failed"* && "$OUTPUT" != *"fails the checks above"* ]]; then
+    pass "an awk that exits $code fails the Review rounds check as a tool failure"
+  else
+    fail "an awk that exits $code fails the Review rounds check as a tool failure" \
+      "exit $STATUS, want 1, the output naming the failed awk, and no shape error"
+  fi
+done
+# The check's awk program is POSIX awk: gawk --posix runs it, so an awk other than gawk, as a runner may have, does too.
+if command -v gawk > /dev/null; then
+  mkdir -p "$TMP/posix-shim"
+  printf '#!/usr/bin/env bash\nexec %q --posix "$@"\n' "$(command -v gawk)" > "$TMP/posix-shim/awk"
+  chmod +x "$TMP/posix-shim/awk"
+  # posix <description>: the script on that description under gawk --posix, its output in OUTPUT and exit in STATUS.
+  posix() {
+    OUTPUT="$(cd "$TMP" && PATH="$TMP/posix-shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$1" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+    STATUS=$?
+  }
+  posix "$(table "$ROW1" "$ROW2")"
+  OK=$STATUS
+  posix "$(table "| 0 | Claude | A | 1a2b3c4 | ok |")"
+  if [[ $OK -eq 0 && $STATUS -eq 1 && "$OUTPUT" == *"row 1: the Round"* && "$OUTPUT" != *"awk failed"* ]]; then
+    pass "gawk --posix runs the Review rounds check: a good table passes and a bad one fails on its cells"
+  else
+    fail "gawk --posix runs the Review rounds check: a good table passes and a bad one fails on its cells" \
+      "exit $OK and $STATUS, want 0 and 1 with row 1's Round named"
+  fi
 else
-  fail "an awk that fails fails the Review rounds check" "exit $STATUS, want 1 and the output naming the failed awk"
+  echo "note: no gawk, so the POSIX awk case is skipped"
 fi
 
 # ReleaseQueue.Owed writes no post for a Dependabot PR or a PR whose title holds [skip-release], so the check passes

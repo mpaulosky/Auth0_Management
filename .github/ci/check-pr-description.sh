@@ -74,15 +74,16 @@ rounds_script='
       if (C[5] !~ /^(pending|approved|rejected)$/) bad(row "the Verdict is not pending, approved or rejected")
     }
   }
-  # line(): a non-blank line of the section, numbered in it. The record is the first block: a line after it is free
-  # prose (Fixes #n, a footer), unless it is a table row.
-  function line() {
+  # take(): a non-blank line of the section, numbered in it. The record is the first block: a line after it is free
+  # prose (Fixes #n, a footer), unless it is a table row. Not named line, which cells() has as a parameter: POSIX awk
+  # refuses a function and a parameter of the same name.
+  function take() {
     lines++
     if (!done) L[++count] = $0
     else if ($0 ~ /^[ \t]*\|/) bad(" line " lines ": a table row outside the record; keep the record in one block under the heading")
   }
   { sub(/\r$/, "") }
-  /^ ? ? ?(```|~~~)/ { fence = !fence; if (in_section) line(); next }
+  /^ ? ? ?(```|~~~)/ { fence = !fence; if (in_section) take(); next }
   fence { if (in_section && $0 ~ /[^ \t]/) lines++; next }
   /^ ? ? ?#+([ \t]|$)/ && match($0, /#+/) && RLENGTH <= 6 {
     if (in_section) { check(); in_section = 0 }
@@ -97,15 +98,16 @@ rounds_script='
     in_section = 1
     next
   }
-  in_section && /[^ \t]/ { line(); next }
+  in_section && /[^ \t]/ { take(); next }
   in_section && count > 0 { done = 1 }
-  END { if (in_section) check(); exit errors > 0 }
+  # Exit 3 for a malformed section: an awk that cannot run the program exits 1 or 2, which is a tool failure.
+  END { if (in_section) check(); exit errors > 0 ? 3 : 0 }
 '
 rounds_failed=0
 rounds="$(printf '%s\n' "${PR_BODY:-}" | awk "$rounds_script")"
 case $? in
   0) ;;
-  1)
+  3)
     printf '%s\n' "$rounds"
     rounds_failed=1
     ;;
