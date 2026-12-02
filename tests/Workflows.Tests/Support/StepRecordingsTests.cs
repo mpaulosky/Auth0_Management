@@ -28,6 +28,11 @@ public class StepRecordingsTests
 	public void StepName_PartBsSteps_AreRecordedUnderTheirIds(string id, string name) =>
 		Assert.Equal(id, StepRecordings.StepName(Step("claude-review.yml", id, name)));
 
+	// Part C of #7 records the diff step, from DiffParityTests alone (DiffRepo.Split with recorded: true).
+	[Fact]
+	public void StepName_TheDiffStep_IsRecordedUnderItsId() =>
+		Assert.Equal("diff", StepRecordings.StepName(Step("claude-review.yml", "diff", "Write the PR's diff")));
+
 	[Fact]
 	public void TestName_LeavesOutOnlyTheLeadingWorkflowsTestsNamespace() =>
 		Assert.Equal("ClaudeReview.WarnStepTests.Warn_X(a: \"Workflows.Tests.\")",
@@ -47,7 +52,6 @@ public class StepRecordingsTests
 
 	// The steps a later part of #7 ports are recorded in that part.
 	[Theory]
-	[InlineData("claude-review.yml", "diff", null)]
 	[InlineData("claude-review.yml", "answer", null)]
 	[InlineData("claude-review.yml", "post", null)]
 	[InlineData("pr-automerge.yml", "notes", null)]
@@ -263,6 +267,38 @@ public class StepRecordingsTests
 		Assert.Equal($"{{\"sha256\":\"{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(big))}\",\"length\":{big.Length},"
 			+ $"\"runs\":\"a\\n{{x*{StepRecordings.MaxKept}}}\\nb\"}}", PartOf(big));
 		Assert.Equal($"\"{new string('a', StepRecordings.MaxKept)}\"", PartOf(atLimit));
+	}
+
+	[Fact]
+	public void Part_OverTheLimitWithoutRuns_KeepsOnlyItsHashAndLength()
+	{
+		var big = Utf8(new string('x', StepRecordings.MaxKept + 1));
+		using var buffer = new MemoryStream();
+		using (var json = new Utf8JsonWriter(buffer))
+			StepRecordings.Part(json, big, runs: false);
+
+		Assert.Equal($"{{\"sha256\":\"{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(big))}\",\"length\":{big.Length}}}",
+			Encoding.UTF8.GetString(buffer.ToArray()));
+	}
+
+	[Fact]
+	public void Part_Hashed_KeepsOnlyItsHashAndLength_HoweverSmall()
+	{
+		var small = Utf8("diff --git a/x b/x\n");
+		using var buffer = new MemoryStream();
+		using (var json = new Utf8JsonWriter(buffer))
+			StepRecordings.Part(json, small, runs: false, hashed: true);
+
+		Assert.Equal($"{{\"sha256\":\"{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(small))}\",\"length\":{small.Length}}}",
+			Encoding.UTF8.GetString(buffer.ToArray()));
+	}
+
+	[Fact]
+	public void Sorted_PutsASetsLinesInOrder_AndLeavesTextWithoutAFinalNewlineAsItIs()
+	{
+		Assert.Equal("a\nb\nc\n", Encoding.UTF8.GetString(StepRecordings.Sorted(Utf8("c\na\nb\n"))));
+		Assert.Equal("c\na", Encoding.UTF8.GetString(StepRecordings.Sorted(Utf8("c\na"))));
+		Assert.Empty(StepRecordings.Sorted([]));
 	}
 
 	[Fact]

@@ -38,6 +38,7 @@ internal sealed partial class StepRecordings
 	{
 		["check"] = "check",
 		["resolved"] = "resolved",
+		["diff"] = "diff",
 		["notes"] = "notes",
 		["Warn when Claude didn't review"] = "warn",
 	};
@@ -276,7 +277,7 @@ internal sealed partial class StepRecordings
 		var normalizer = new Normalizer(before.Inputs);
 		var stdout = normalizer.Apply(Encoding.UTF8.GetBytes(result.Stdout));
 		var stderr = normalizer.Apply(Encoding.UTF8.GetBytes(WithoutFrames(result.Stderr)));
-		var files = changed.Select(file => (file.Key, normalizer.Apply(file.Value))).ToList();
+		var files = changed.Select(file => (file.Key, normalizer.Apply(Unordered().IsMatch(file.Key) ? Sorted(file.Value) : file.Value))).ToList();
 
 		using var buffer = new MemoryStream();
 		using (var json = new Utf8JsonWriter(buffer, Compact))
@@ -286,14 +287,14 @@ internal sealed partial class StepRecordings
 			json.WriteNumber("run", run);
 			json.WriteNumber("code", result.ExitCode);
 			json.WritePropertyName("stdout");
-			Part(json, stdout);
+			Part(json, stdout, KeepsRuns);
 			json.WritePropertyName("stderr");
-			Part(json, stderr);
+			Part(json, stderr, KeepsRuns);
 			json.WriteStartObject("files");
 			foreach (var (path, content) in files)
 			{
 				json.WritePropertyName(path);
-				Part(json, content);
+				Part(json, content, KeepsRuns, hashed: AlwaysHashed().IsMatch(path) && HashOnly.Contains(name));
 			}
 			foreach (var path in removed)
 				json.WriteNull(path);
@@ -303,18 +304,46 @@ internal sealed partial class StepRecordings
 		return Encoding.UTF8.GetString(buffer.ToArray());
 	}
 
+	// A file whose lines are a set, written in an order that changes from run to run: the GitShim's copy of the diff step's git grep -f
+	// file, whose stems the Python writes from a set, in its hash order.
+	[GeneratedRegex(@"\ASHIM_DIR/stems\.[0-9]+\z")]
+	private static partial Regex Unordered();
+
+	/// <summary>
+	/// content's lines in ordinal order, so a set's lines read the same whatever order they came in; content as it is when it doesn't end
+	/// in a newline, so a missing one still shows.
+	/// </summary>
+	internal static byte[] Sorted(byte[] content)
+	{
+		var text = Bytes.GetString(content);
+		if (!text.EndsWith('\n', StringComparison.Ordinal))
+			return content;
+		return Bytes.GetBytes(string.Concat(text[..^1].Split('\n').Order(StringComparer.Ordinal).Select(line => line + "\n")));
+	}
+
+	// The steps whose hashed parts keep only their SHA-256 and length, without their runs: the diff step's runs at its real limits write
+	// dozens of parts near 40,000 bytes, and their runs would put its recordings past the PR size check's pieces (#7 part C, Mal's ruling).
+	static readonly HashSet<string> HashOnly = new(StringComparer.Ordinal) { "diff" };
+
+	bool KeepsRuns => !HashOnly.Contains(name);
+
+	// A file the diff step's own git diff writes, which its pieces show whole: kept as its SHA-256 and length whatever its size, so each
+	// run's diff isn't in its recording twice.
+	[GeneratedRegex(@"\ARUNNER_TEMP/claude-review/pr\.diff\z")]
+	private static partial Regex AlwaysHashed();
+
 	/// <summary>
 	/// Writes a part as its text, as {"base64": ...} when it isn't UTF-8, or, when it's over <see cref="MaxKept"/>, as its SHA-256 and
-	/// length, with its <see cref="Runs"/> when it is UTF-8.
+	/// length, with its <see cref="Runs"/> when it is UTF-8 and runs is true; as its SHA-256 and length whatever its size when hashed.
 	/// </summary>
-	internal static void Part(Utf8JsonWriter json, byte[] content)
+	internal static void Part(Utf8JsonWriter json, byte[] content, bool runs = true, bool hashed = false)
 	{
-		if (content.Length > MaxKept)
+		if (content.Length > MaxKept || hashed)
 		{
 			json.WriteStartObject();
 			json.WriteString("sha256", Convert.ToHexStringLower(SHA256.HashData(content)));
 			json.WriteNumber("length", content.Length);
-			if (Utf8Text(content) is { } big)
+			if (runs && Utf8Text(content) is { } big)
 				json.WriteString("runs", Runs(big));
 			json.WriteEndObject();
 			return;
