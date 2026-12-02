@@ -5,9 +5,10 @@ using Workflows.Tests.Support;
 
 namespace Workflows.Tests.ClaudeReview;
 
-// #217 (decision Q50 a): Claude Review skips a PR Copilot has reviewed. claude-review.yml's "Look for Copilot's review" step (id:
-// copilot) reads the PR's reviews and outputs reviewed=true when Copilot's bot submitted one whose body starts with Copilot's overview
-// marker, of any of the PR's commits; a quota or failure note has no marker, so Claude still reviews. The merge-from-main job runs
+// #217 (decision Q61 a): Claude Review skips a PR whose current head Copilot has reviewed. claude-review.yml's "Look for Copilot's
+// review" step (id: copilot) reads the PR's reviews and outputs reviewed=true when Copilot's bot submitted one of the event's head
+// (HEAD_SHA) whose body starts with Copilot's overview marker; a review of an older head, or a quota or failure note (no marker),
+// leaves the review to Claude. The merge-from-main job runs
 // it first and skips the review on it; the post job runs it again, so a review Claude started before Copilot's arrived (the race) isn't
 // posted, though an answer the review job withheld still fails. PR Auto-Merge reads Copilot's reviews by the same rule
 // (copilotReviewed, pr-automerge.test.mjs).
@@ -19,15 +20,17 @@ public class CopilotSkipTests
 	const string Marker = "<!-- ccr-overview-v2 -->";
 	const string QuotaNote = "Copilot was unable to review this pull request because the user who requested the review has reached their quota limit.";
 	const string Reviewed = "steps.copilot.outputs.reviewed";
+	// The event's head, which the step reads as HEAD_SHA.
+	const string Head = "abc1234";
 
-	static JsonObject Review(string login, string type, string? body, string commit = "abc1234") => new()
+	static JsonObject Review(string login, string type, string? body, string? commit = Head) => new()
 	{
 		["user"] = new JsonObject { ["login"] = login, ["type"] = type },
 		["body"] = body,
 		["commit_id"] = commit,
 	};
 
-	static JsonObject CopilotReview(string commit = "abc1234") =>
+	static JsonObject CopilotReview(string? commit = Head) =>
 		Review(CopilotBot, "Bot", $"{Marker}\n\n## Pull request overview\n\nCopilot reviewed 3 out of 3 changed files.", commit);
 
 	sealed record Looked(int ExitCode, string Output, string? Reviewed, List<List<string>> Calls);
@@ -58,6 +61,7 @@ public class CopilotSkipTests
 			["GH_TOKEN"] = "token",
 			["REPOSITORY"] = Repository,
 			["PR_NUMBER"] = "7",
+			["HEAD_SHA"] = Head,
 			["GITHUB_OUTPUT"] = output,
 			["RUNNER_TEMP"] = runner.Path,
 			["FAKE_GH_ROUTES"] = routesFile,
@@ -74,11 +78,12 @@ public class CopilotSkipTests
 
 	[Theory]
 	[MemberData(nameof(Jobs))]
-	public void CopilotStep_CopilotsMarkedReview_OfTheHeadOrAnEarlierCommit_IsReviewed(string job)
+	public void CopilotStep_CopilotsMarkedReview_OfTheHead_IsReviewed(string job)
 	{
-		foreach (var commit in new[] { "abc1234", "0ld0000" })
+		// Beside it, an older head's review and one with no commit change nothing.
+		foreach (var others in new[] { Array.Empty<JsonObject>(), [CopilotReview("0ld0000"), CopilotReview(null)] })
 		{
-			var looked = Look(job, [Review("octo", "User", "Looks good."), CopilotReview(commit)]);
+			var looked = Look(job, [Review("octo", "User", "Looks good."), .. others.Select(review => review.DeepClone()), CopilotReview()]);
 
 			Assert.True(looked.ExitCode == 0, looked.Output);
 			Assert.Equal("true", looked.Reviewed);
@@ -98,6 +103,9 @@ public class CopilotSkipTests
 		{ "Copilot's login without [bot]", [Review("copilot-pull-request-reviewer", "Bot", Marker)] },
 		{ "another bot", [Review("github-actions[bot]", "Bot", Marker)] },
 		{ "Claude's review", [Review("github-actions[bot]", "Bot", "<!-- claude-review -->\nNo findings.")] },
+		// Decision Q61 a: only a review of the current head skips Claude.
+		{ "Copilot's review of an older head", [CopilotReview("0ld0000")] },
+		{ "Copilot's review with no commit", [CopilotReview(null)] },
 	};
 
 	[Theory]
@@ -140,6 +148,9 @@ public class CopilotSkipTests
 	{
 		var check = WorkflowFiles.Step(Workflow, "merge-from-main", "copilot");
 		var post = WorkflowFiles.Step(Workflow, "post", "copilot");
+
+		// Both read the event's head, the head the review job reviews and the post job posts on.
+		Assert.Equal("${{ github.event.pull_request.head.sha }}", check.Env["HEAD_SHA"]);
 
 		Assert.Equal(check.Run, post.Run);
 		Assert.Equal(check.Env, post.Env);

@@ -4,10 +4,10 @@ name: PR Auto-Merge
 # Squash-merges a same-repo PR into main once it is ready: required checks
 # pass, an AI review covers the PR, every review thread is resolved, and the
 # team's final approval covers the head commit. Copilot's review stands in for
-# Claude's (#217, decision Q50 a): a PR Copilot reviewed (copilot-pull-request-
-# reviewer[bot], a body with Copilot's overview marker, of any of its commits)
-# needs no Claude review, and its Copilot threads hold the merge until they're
-# resolved, as Claude's do. Otherwise the review the merge needs is Claude
+# Claude's (#217, decisions Q61 a and Q62 a): a PR whose current head Copilot
+# reviewed (copilot-pull-request-reviewer[bot], a body with Copilot's overview
+# marker, of the head commit) needs no Claude review, and its Copilot threads
+# hold the merge until they're resolved, as Claude's do. Otherwise the review the merge needs is Claude
 # Review's of the head (claude-review.yml, #175), posted under
 # github-actions[bot] with a body that starts with CLAUDE_MARKER, and the run
 # calls Claude in for it. A Copilot quota note counts for nothing, and this
@@ -97,7 +97,7 @@ name: PR Auto-Merge
 # This run never adds the label while the comment is the newest word on the PR.
 #
 # review:claude starts Claude Review's review of the head, whoever adds it, the
-# owner included, unless Copilot has reviewed the PR (#217): claude-review.yml
+# owner included, unless Copilot has reviewed the head (#217): claude-review.yml
 # then skips it. The run never takes it off for that, and never asks Copilot
 # for a review. Instead it
 # adds review:claude itself to a ready PR whose head no Claude review covers, so a review starts
@@ -1600,14 +1600,14 @@ jobs:
               return { claudeReviews, reviewedCommits, counted };
             }
 
-            // Whether Copilot reviewed the PR (#217, decision Q50 a): a review
-            // of any of its commits from Copilot's bot (type Bot, its login)
-            // whose body starts with Copilot's overview marker. A quota or
-            // failure note has no marker, so it counts for nothing and Claude
-            // is called in as before. Any commit, not only the head: Copilot
-            // reviews each push and opens threads that hold the merge, and
-            // the team's final approval (finalApproval) pins the head.
-            // Copilot's reviews are no rounds of Claude's review loop.
+            // Whether Copilot reviewed the PR's current head (#217, decision
+            // Q61 a): a review of the head commit from Copilot's bot (type
+            // Bot, its login) whose body starts with Copilot's overview
+            // marker, the rule claude-review.yml's copilot step reads. A
+            // review of an older head, or with no commit, counts for nothing,
+            // and so does a quota or failure note (no marker): Claude is
+            // called in as before. Copilot's reviews are no rounds of
+            // Claude's review loop.
             const COPILOT_LOGIN = "copilot-pull-request-reviewer";
             const COPILOT_MARKER = "<!-- ccr-overview-";
             function copilotReviewed(pr) {
@@ -1615,7 +1615,9 @@ jobs:
                 return review.author?.__typename === "Bot" &&
                   review.author.login === COPILOT_LOGIN &&
                   typeof review.body === "string" &&
-                  review.body.startsWith(COPILOT_MARKER);
+                  review.body.startsWith(COPILOT_MARKER) &&
+                  typeof pr.headRefOid === "string" &&
+                  review.commit?.oid === pr.headRefOid;
               });
             }
 
@@ -2410,9 +2412,9 @@ jobs:
               return null;
             }
 
-            // No Claude review covers the head and Copilot reviewed none of the
-            // PR's commits (#217; Claude Review is the fallback for a PR
-            // Copilot didn't review): add review:claude, on the header's
+            // No Claude review covers the head and Copilot didn't review it
+            // (#217; Claude Review is the fallback for a head Copilot didn't
+            // review): add review:claude, on the header's
             // terms, so a review starts without anyone acting. Called only for
             // such a head, while the review loop isn't exhausted (loop, from
             // reviewLoopState).
@@ -2612,7 +2614,7 @@ jobs:
               if (!covering) {
                 return {
                   log: `no Claude review covers ${head}`,
-                  sentence: `No Claude review covers the head ${short}, and Copilot reviewed none of the PR's commits, so nothing lets it merge yet.`
+                  sentence: `No Claude review covers the head ${short}, and Copilot hasn't reviewed it, so nothing lets it merge yet.`
                 };
               }
               if (!approved) {
@@ -2975,13 +2977,13 @@ jobs:
                 );
                 return;
               }
-              // A PR Copilot reviewed needs no Claude review (#217, decision
-              // Q50 a): its threads hold the merge below, as Claude's do, and
-              // the team's final approval pins the head.
+              // A PR whose head Copilot reviewed needs no Claude review (#217,
+              // decisions Q61 a and Q62 a): its threads hold the merge below,
+              // as Claude's do.
               const copilot = !reviewedHead && copilotReviewed(pr);
               if (!reviewedHead && !copilot) {
-                // No Claude review covers the head and Copilot reviewed none
-                // of the PR's commits: call Claude in, the fallback (#175). A
+                // No Claude review covers the head and Copilot didn't review
+                // it: call Claude in, the fallback (#175). A
                 // PR event leaves the add to the PAT's job (callInClaude's
                 // leftForPat).
                 await callInClaude(pullNumber, pr, loop);
@@ -3130,12 +3132,22 @@ jobs:
               // edit while this run works, and the sha below pins only the
               // head: read the description again just before the merge, so an
               // approval withdrawn meanwhile holds it (#217). A failed read
-              // waits.
-              const latest = await getPullRequestStatus(pullNumber).catch(() => null);
-              if (!latest || !await approvalHolds({ ...latest, headRefOid: pr.headRefOid })) {
-                if (!latest) {
-                  core.info(`Waiting on PR #${pullNumber}: couldn't read its description again before the merge.`);
+              // waits, but one that ends a sweep ends it, as elsewhere.
+              let latest;
+              try {
+                latest = await getPullRequestStatus(pullNumber);
+              } catch (error) {
+                if (sweeping && endsRun(error)) {
+                  throw error;
                 }
+                core.warning(`Couldn't read PR #${pullNumber}'s description again before the merge: ${error.message}`);
+                return;
+              }
+              if (!latest) {
+                core.warning(`Couldn't read PR #${pullNumber}'s description again before the merge: no PR came back.`);
+                return;
+              }
+              if (!await approvalHolds({ ...latest, headRefOid: pr.headRefOid })) {
                 return;
               }
 

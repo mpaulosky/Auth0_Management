@@ -735,7 +735,12 @@ async function evaluate(pr, events = [], options = {}) {
         }
         return { repository: { pullRequest: withRunsOwnWrites(snapshot) } };
       }
-      return { repository: { pullRequest: withRunsOwnWrites(pullRequests[Math.min(graphqlRequests++, pullRequests.length - 1)]) } };
+      const served = pullRequests[Math.min(graphqlRequests++, pullRequests.length - 1)];
+      // An Error among the snapshots is a failed read of the PR.
+      if (served instanceof Error) {
+        throw served;
+      }
+      return { repository: { pullRequest: withRunsOwnWrites(served) } };
     },
     paginate: async (method, params) => {
       clientCall("token", methodNames.get(method) ?? "unknown paginate method");
@@ -6741,10 +6746,10 @@ test("#182: judge-pr-event's comment says it holds issues: write on pull_request
 });
 
 // ── #217: Copilot's review stands in for Claude's, and the team's final approval gates the merge ──
-// Decision Q50 a: a PR Copilot reviewed gets no Claude review; its Copilot threads are fixed, re-reviewed, replied to and
-// resolved as Claude's are, and an unresolved one holds the merge. A review counts when Copilot's bot submitted it
-// (GraphQL type Bot, login COPILOT) and its body starts with Copilot's overview marker, so a quota or failure note,
-// which has no marker, leaves Claude as the fallback. Decision Q54 a: the PR merges only once every Final row of its
+// Decision Q61 a: a PR whose current head Copilot reviewed gets no Claude review. Decision Q62 a: its Copilot threads are
+// handled as Claude's findings (fixed, replied to and resolved, or left for the owner), and an unresolved one holds the
+// merge. A review counts when Copilot's bot submitted it (GraphQL type Bot, login COPILOT) of the head, and its body
+// starts with Copilot's overview marker, so a quota or failure note, which has no marker, leaves Claude as the fallback. Decision Q54 a: the PR merges only once every Final row of its
 // Review rounds record approves, the last one a commit that covers the head.
 
 const CCR_MARKER = "<!-- ccr-overview-v2 -->";
@@ -6778,13 +6783,6 @@ test("#217: merges a PR only Copilot reviewed, once it's approved and no thread 
   assert.deepEqual(result.addedLabels, [], why);
 });
 
-test("#217: a Copilot review of an earlier commit counts too: Copilot reviews each push, and the final approval pins the head", async () => {
-  const result = await evaluate(copilotOnly({ copilotReviews: { nodes: [copilotReview("one")] } }));
-
-  assert.equal(result.merges.length, 1, result.logs.join("\n"));
-  assert.deepEqual(result.addedLabels, [], result.logs.join("\n"));
-});
-
 test("#217: waits on an unresolved Copilot thread, resolved Copilot threads merge, and review:changes goes on for an open one", async () => {
   const open = await evaluate(copilotOnly({ reviewThreads: threadsBy(COPILOT) }));
   const why = open.logs.join("\n");
@@ -6798,14 +6796,18 @@ test("#217: waits on an unresolved Copilot thread, resolved Copilot threads merg
   assert.equal(resolved.merges.length, 1, resolved.logs.join("\n"));
 });
 
-test("#217: Claude is still called in when Copilot's review is a quota note, a user's lookalike, or missing", async () => {
+test("#217: Claude is still called in when Copilot's review is a quota note, a user's lookalike, of an older head, or missing", async () => {
   const cases = {
     "no Copilot review": copilotOnly({ copilotReviews: { nodes: [] } }),
     "Copilot's quota note": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { body: COPILOT_QUOTA_NOTE })] } }),
     "a body with the marker later on": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { body: `Note.\n${CCR_MARKER}` })] } }),
     "a user named like Copilot": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { author: { __typename: "User", login: COPILOT } })] } }),
     "another bot": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { author: { __typename: "Bot", login: "other-reviewer" } })] } }),
-    "no author": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { author: null })] } })
+    "no author": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { author: null })] } }),
+    // Decision Q61 a: only a review of the current head skips Claude, as claude-review.yml's copilot step reads it.
+    "a review of an older head": copilotOnly({ copilotReviews: { nodes: [copilotReview("one")] } }),
+    "a review with no commit (one force-pushed away)": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { commit: null })] } }),
+    "a review with no commit field": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { commit: undefined })] } })
   };
   for (const [name, pr] of Object.entries(cases)) {
     const result = await evaluate(pr);
@@ -6933,16 +6935,11 @@ test("#217: a person's auto-merge stays on for an approved PR Copilot reviewed, 
 
 // ── #217, pre-push review round 1 ──
 
-test("#217: a marked Copilot review with no commit (one force-pushed away) still counts, as claude-review.yml counts it", async () => {
-  // claude-review.yml's copilot step reads no commit, so PR Auto-Merge mustn't either: a disagreement would call Claude in
-  // on a PR Claude Review skips, and the PR would wait for ever.
-  for (const commit of [null, undefined]) {
-    const result = await evaluate(copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { commit })] } }));
-    const why = `${commit}\n${result.logs.join("\n")}`;
+test("#217 (Q61 a): Copilot's review of the head counts, with older reviews beside it", async () => {
+  const result = await evaluate(copilotOnly({ copilotReviews: { nodes: [copilotReview("one"), copilotReview(HEAD), copilotReview(HEAD, { commit: null })] } }));
 
-    assert.equal(result.merges.length, 1, why);
-    assert.deepEqual(result.addedLabels, [], why);
-  }
+  assert.equal(result.merges.length, 1, result.logs.join("\n"));
+  assert.deepEqual(result.addedLabels, [], result.logs.join("\n"));
 });
 
 test("#217: the final approval is read again just before the merge, so an approval withdrawn meanwhile holds it", async () => {
@@ -6959,8 +6956,26 @@ test("#217: the final approval is read again just before the merge, so an approv
   }
 });
 
+test("#217: a failed read of the description just before the merge holds it", async () => {
+  for (const reviewed of [{}, { claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } }]) {
+    const failed = await evaluate([readyPr(reviewed), readyPr(reviewed), new Error("Server error")]);
+    const why = failed.logs.join("\n");
+
+    assert.deepEqual(failed.merges, [], why);
+    assert.ok(failed.logs.some((line) => line.startsWith("warning: Couldn't read PR #7's description again before the merge: Server error")), why);
+  }
+});
+
+test("#217: a sweep stops when the read of the description just before the merge hits a rate limit", async () => {
+  const limited = Object.assign(new Error("Too many requests"), { status: 429 });
+  const reads = [readyPr(), readyPr(), limited];
+  const thrown = await evaluate(reads, [], { push: true, openPrs: [7] }).then((result) => result, (e) => e);
+
+  assert.equal(thrown, limited, thrown?.logs?.join("\n"));
+});
+
 test("#217: with Copilot's review alone, an approval under a clean merge chain covers the head and one under a dirty merge doesn't", async () => {
-  // Copilot's review covers any commit, so the approval gate is all that can hold either head.
+  // Copilot reviewed each head, so the approval gate is all that can hold either.
   const approved = "fedcba9";
   const commits = graph({
     [approved]: { parents: ["base0"], files: { app: "app1", lib: "lib0" } },
@@ -7035,5 +7050,5 @@ test("#217: the auto-merge notice names Copilot's review and the final approval,
 
   const quota = await evaluate(personArmed({ copilotReviews: { nodes: [copilotReview(HEAD, { body: COPILOT_QUOTA_NOTE })] } }), [], { prEvent: true, action: "synchronize" });
   assert.deepEqual(disarms(quota), [DISABLE_AUTO_MERGE], quota.logs.join("\n"));
-  assert.ok((quota.disarmPosts[0]?.body ?? "").includes("Copilot reviewed none of the PR's commits"), quota.logs.join("\n"));
+  assert.ok((quota.disarmPosts[0]?.body ?? "").includes("Copilot hasn't reviewed it"), quota.logs.join("\n"));
 });

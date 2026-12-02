@@ -5,7 +5,7 @@ using Workflows.Tests.Support;
 namespace Workflows.Tests.ClaudeReview;
 
 // #175 (decision 9533ce7c), as #217 (decision Q50 a) changed it: review:claude starts a Claude review of the head whoever adds
-// it, unless Copilot has reviewed the PR. Only the merge-from-main and post jobs' copilot step reads Copilot's reviews
+// it, unless Copilot has reviewed its head. Only the merge-from-main and post jobs' copilot step reads Copilot's reviews
 // (CopilotSkipTests); the merge check never counts a Copilot review as one that covers a commit, and nothing waits on Copilot or
 // reads its requests. PR Auto-Merge's side is pinned in pr-automerge.test.mjs ("#175: ..." and "#217: ...").
 public partial class MergeCheckTests
@@ -42,7 +42,7 @@ public partial class MergeCheckTests
 		Assert.DoesNotContain("can_review", Workflow, StringComparison.Ordinal);
 	}
 
-	// The checkout runs on every event the job takes, unless Copilot has reviewed the PR (#217, CopilotSkipTests).
+	// The checkout runs on every event the job takes, unless Copilot has reviewed the head (#217, CopilotSkipTests).
 	[Fact]
 	public void ClaudeOnly_TheCheckout_RunsOnEveryEventTheJobTakes_ButForACopilotReviewedPr()
 	{
