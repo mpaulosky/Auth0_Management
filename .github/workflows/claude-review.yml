@@ -147,7 +147,7 @@ jobs:
       # #217 (decision Q61 a): a PR whose current head Copilot has reviewed
       # gets no Claude review. Its review counts when Copilot's bot
       # (copilot-pull-request-reviewer[bot], type Bot) submitted it of the
-      # PR's live head (read just before, not the event's HEAD_SHA), with a body that starts with Copilot's
+      # PR's live head (read just before, and again after, not the event's HEAD_SHA), with a body that starts with Copilot's
       # overview marker; a review of an older head, or a quota or failure note
       # (no marker), leaves the review to Claude, the fallback. Copilot's
       # threads hold PR Auto-Merge's merge until they're resolved (Q62 a;
@@ -183,6 +183,15 @@ jobs:
           fi
           # Only an answer of true skips: an empty one (gh printed nothing) reviews.
           if [ "$reviewed" = true ]; then
+            # The head again (Copilot's thread 4jAV on #223): an app's clean
+            # merge between the two reads moves it on, and the app's run
+            # skips, so the review of the head read first mustn't skip
+            # Claude's. A moved, failed or empty read reviews.
+            if ! again="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)" || [ "$again" != "$live" ]; then
+              echo "::warning::The PR's head moved on from ${live}, or couldn't be read again, while its reviews were read, so" \
+                "Claude reviews ${HEAD_SHA} whether Copilot has reviewed it or not."
+              exit 0
+            fi
             echo "::notice::Copilot has reviewed this PR, so Claude Review doesn't (#217). Fix, reply to and resolve" \
               "Copilot's threads; PR Auto-Merge merges once they're resolved and the team's final approval is recorded."
             echo "reviewed=true" >> "$GITHUB_OUTPUT"
@@ -2785,6 +2794,15 @@ jobs:
           fi
           # Only an answer of true skips: an empty one (gh printed nothing) reviews.
           if [ "$reviewed" = true ]; then
+            # The head again (Copilot's thread 4jAV on #223): an app's clean
+            # merge between the two reads moves it on, and the app's run
+            # skips, so the review of the head read first mustn't skip
+            # Claude's. A moved, failed or empty read reviews.
+            if ! again="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)" || [ "$again" != "$live" ]; then
+              echo "::warning::The PR's head moved on from ${live}, or couldn't be read again, while its reviews were read, so" \
+                "Claude reviews ${HEAD_SHA} whether Copilot has reviewed it or not."
+              exit 0
+            fi
             echo "::notice::Copilot has reviewed this PR, so Claude Review doesn't (#217). Fix, reply to and resolve" \
               "Copilot's threads; PR Auto-Merge merges once they're resolved and the team's final approval is recorded."
             echo "reviewed=true" >> "$GITHUB_OUTPUT"

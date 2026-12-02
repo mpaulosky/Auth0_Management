@@ -7381,15 +7381,15 @@ test("#223 (Copilot's 4i8A): a Copilot-only PR holds each pointer Claude's class
     "g": ["version http://git-media.io/v/2\nsize 3\n", "lfs"],
     "i.dat": ["\n\n" + pointer("c"), "lfs"],
     "l": [pointer("e").replaceAll("\n", "\r\n"), "lfs"],
-    "m": [` oid sha256:${oid}\n size 3\n`, "lfs"],
+    "m": [`\u00a0oid sha256:${oid}\n size 3\n`, "lfs"],
     "o": [`version https://git-lfs.github.com/spec/v1\next-0-foo sha256:${oid}\noid sha256:${"f".repeat(64)}\nsize 1\n`, "lfs"],
     "q": [`version https://example.com/spec/v1\noid sha256:${oid}\nsize 1\n`, "lfs"],
     "s": ["version https://git-lfs.github.com/spec/v1.extra\nsize 1\n", "lfs"],
     "sb": ["version https://git-lfs.github.com/spec/v2\nsize 1\n", "lfs"],
-    "u": [`\u001coid sha256:${oid}\n size 4　\n`, "lfs"],
+    "u": [`\u001coid sha256:${oid}\n\u2003size 4\u3000\n`, "lfs"],
     "w": [`oid sha256:${oid}xyz\n`, "lfs"],
     "aA9": [`oid sha256:${"aA9".repeat(22).slice(0, 64)}\n`, "lfs"],
-    "oe": [`version https://git-lfs.github.com/spec/v1\next-0-café sha256:${oid}\noid sha256:${oid}\nsize 1\n`, "lfs"],
+    "oe": [`version https://git-lfs.github.com/spec/v1\next-0-caf\u00e9 sha256:${oid}\noid sha256:${oid}\nsize 1\n`, "lfs"],
     "h.md": ["A pointer looks like this:\n" + pointer("b"), null],
     "j": ["size 1\nversion https://git-lfs.github.com/spec/v1\n", null],
     "k": [`version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize x\n`, null],
@@ -7401,11 +7401,11 @@ test("#223 (Copilot's 4i8A): a Copilot-only PR holds each pointer Claude's class
     "v": ["\n\n", null],
     "x": [`oid sha256:${oid.slice(0, 30)}-${oid.slice(0, 33)}\n`, null],
     // A byte that isn't UTF-8, which Python decodes, and GitHub shows, as U+FFFD.
-    "y": [`�oid sha256:${oid}\n`, null],
+    "y": [`\ufffdoid sha256:${oid}\n`, null],
     "z": [`OID sha256:${oid}\n`, null],
     // U+001F, which \S doesn't match in Python, and a combining accent, which \w doesn't.
     "ua": [`version https://git-lfs.github.com/spec/v1\u001fx\noid sha256:${oid}\nsize 1\n`, null],
-    "oc": [`version https://git-lfs.github.com/spec/v1\next-0-café sha256:${oid}\noid sha256:${oid}\nsize 1\n`, null]
+    "oc": [`version https://git-lfs.github.com/spec/v1\next-0-cafe\u0301 sha256:${oid}\noid sha256:${oid}\nsize 1\n`, null]
   };
   for (const [filename, [content, reason]] of Object.entries(files)) {
     assert.equal(await heldAs(filename, content), reason, filename);
@@ -7430,15 +7430,15 @@ test("#223 (Copilot's 4i8A): pr-automerge strips, and matches \\S, \\w and \\d, 
   }
   // \w is Python's: letters and numbers of any script (Nd, Nl, No) and _, not a combining mark; \d is any decimal digit.
   const ext = (name) => `version https://git-lfs.github.com/spec/v1\next-0-${name} sha256:${oid}\noid sha256:${oid}\nsize 1\n`;
-  for (const name of ["café", "жук", "漢字", "x²", "Ⅻ", "a_b", "١٢"]) {
+  for (const name of ["caf\u00e9", "\u0436\u0443\u043a", "\u6f22\u5b57", "x\u00b2", "\u216b", "a_b", "\u0661\u0662"]) {
     assert.equal(await heldAs("ext", ext(name)), "lfs", name);
   }
-  for (const name of ["é", "a-b", "a.b"]) {
+  for (const name of ["e\u0301", "a-b", "a.b"]) {
     assert.equal(await heldAs("ext", ext(name)), null, name);
   }
-  assert.equal(await heldAs("ext", `ext-٣-foo sha256:${oid}\noid sha256:${oid}\n`), "lfs", "an Arabic-Indic digit in ext-");
-  assert.equal(await heldAs("size", `oid sha256:${oid}\nsize ٤٢\n`), "lfs", "Arabic-Indic digits in size");
-  assert.equal(await heldAs("size", `oid sha256:${oid}\nsize ²\n`), null, "a superscript isn't a decimal digit");
+  assert.equal(await heldAs("ext", `ext-\u0663-foo sha256:${oid}\noid sha256:${oid}\n`), "lfs", "an Arabic-Indic digit in ext-");
+  assert.equal(await heldAs("size", `oid sha256:${oid}\nsize \u0664\u0662\n`), "lfs", "Arabic-Indic digits in size");
+  assert.equal(await heldAs("size", `oid sha256:${oid}\nsize \u00b2\n`), null, "a superscript isn't a decimal digit");
 });
 
 test("#223 (Copilot's 4i82): a renamed or copied pointer is classified from its whole content at the head", async () => {

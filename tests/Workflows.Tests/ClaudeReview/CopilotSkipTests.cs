@@ -8,8 +8,8 @@ namespace Workflows.Tests.ClaudeReview;
 // #217 (decision Q61 a): Claude Review skips a PR whose current head Copilot has reviewed. claude-review.yml's "Look for Copilot's
 // review" step (id: copilot) reads the PR's reviews and outputs reviewed=true when Copilot's bot submitted one of the event's head
 // whose body starts with Copilot's overview marker; a review of an older head, or a quota or failure note (no marker),
-// leaves the review to Claude. The head is the PR's live one, read just before, not the event's (HEAD_SHA): an app's clean merge of
-// main while the run was queued moves the head on, and the app's own run skips, so Copilot's review of the event's head must not
+// leaves the review to Claude. The head is the PR's live one, read just before the reviews and again after (thread 4jAV), not
+// the event's (HEAD_SHA): an app's clean merge of main while the run was queued moves the head on, and the app's own run skips, so Copilot's review of the event's head must not
 // skip the review that covers the merge (Copilot's thread z2Us on #223). A failed or empty read of the live head reviews. The merge-from-main job runs
 // it first and skips the review on it; the post job runs it again, so a review Claude started before Copilot's arrived (the race) isn't
 // posted, though an answer the review job withheld still fails. PR Auto-Merge reads Copilot's reviews by the same rule
