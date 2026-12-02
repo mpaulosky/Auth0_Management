@@ -43,6 +43,8 @@
 			Link="scripts/%(Filename)%(Extension)" />
 		<!-- check_windows_paths.cs's rules (#229), from the only copy of them, which Architecture.Tests compiles too. -->
 		<Compile Include="../Architecture.Tests/Rules/WindowsPathRule.cs" Link="scripts/%(Filename)%(Extension)" />
+		<!-- Workflows.Tests' isolated git environment (#2's rule), its only copy, which IsolatedGit puts on this process. -->
+		<Compile Include="../Workflows.Tests/Support/GitEnvironment.cs" Link="Support/%(Filename)%(Extension)" />
 		<!-- The repository root, so a test finds the files it reads (the workflows, the scripts) beside the copy
 		     of the project it was built from. -->
 		<AssemblyMetadata Include="RepoRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))" />

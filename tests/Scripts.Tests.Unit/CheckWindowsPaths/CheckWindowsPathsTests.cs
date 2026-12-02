@@ -6,8 +6,17 @@ namespace Baseline.Tests;
 // The rules are tests/Architecture.Tests/Rules/WindowsPathRule.cs's, compiled in beside the script; these tests check that the script
 // reads every tracked path, reports each violation as one workflow error line and fails, not the rules themselves (WindowsPathRuleTests
 // does that).
-public class CheckWindowsPathsTests
+//
+// Every git here, the fixture's and the script's, runs under IsolatedGit (#2's rule): no developer config, no hooks, no GIT_DIR. The
+// script runs in this process, so the isolation is on the process's environment, and the class runs on its own (IsolatedGit's
+// collection doesn't run beside any other).
+[Collection(nameof(IsolatedGit))]
+public sealed class CheckWindowsPathsTests : IDisposable
 {
+	readonly IsolatedGit isolated = new();
+
+	public void Dispose() => isolated.Dispose();
+
 	// Runs git in repo and returns its stdout; a failure fails the test with git's stderr.
 	static string Git(string repo, string[] args, string? stdin = null)
 	{
@@ -167,6 +176,91 @@ public class CheckWindowsPathsTests
 		finally
 		{
 			Directory.Delete(folder, recursive: true);
+		}
+	}
+
+	// #2's rule, proved: each row puts one source of a developer's git settings in the environment, as IsolatedGit finds it. The settings
+	// ignore every file (core.excludesFile) and run a command that writes a marker (core.fsmonitor); GIT_DIR names another repository.
+	// Under IsolatedGit, the fixture's git and the script's see none of it: the result is a clean run's and the command never runs.
+	[Theory]
+	[InlineData("GIT_CONFIG_GLOBAL")]
+	[InlineData("HOME")]
+	[InlineData("XDG_CONFIG_HOME")]
+	[InlineData("GIT_CONFIG_SYSTEM")]
+	[InlineData("GIT_CONFIG_PARAMETERS")]
+	[InlineData("GIT_DIR")]
+	public void Run_UnderADevelopersGitSettings_SeesNoneOfThem(string source)
+	{
+		var hostile = Directory.CreateTempSubdirectory("check-windows-paths-hostile.").FullName;
+		var saved = new Dictionary<string, string?>(StringComparer.Ordinal);
+		void Set(string name, string? value)
+		{
+			saved.TryAdd(name, Environment.GetEnvironmentVariable(name));
+			Environment.SetEnvironmentVariable(name, value);
+		}
+		try
+		{
+			var marker = Path.Combine(hostile, "fsmonitor-ran");
+			var monitor = Path.Combine(hostile, "fsmonitor.sh");
+			File.WriteAllText(monitor, $"#!/bin/sh\ntouch '{marker}'\nexit 1\n");
+			if (!OperatingSystem.IsWindows())
+				File.SetUnixFileMode(monitor, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+			File.WriteAllText(Path.Combine(hostile, "ignore-all"), "*\n");
+			var config = $"[core]\n\texcludesFile = {hostile}/ignore-all\n\tfsmonitor = {monitor}\n";
+			File.WriteAllText(Path.Combine(hostile, ".gitconfig"), config);
+			Directory.CreateDirectory(Path.Combine(hostile, "git"));
+			File.WriteAllText(Path.Combine(hostile, "git", "config"), config);
+			var other = Directory.CreateDirectory(Path.Combine(hostile, "other")).FullName;
+			Git(other, ["init", "-q", "-b", "main"]);
+			File.WriteAllText(Path.Combine(other, "other.md"), "x\n");
+			Git(other, ["add", "-A"]);
+
+			switch (source)
+			{
+				case "GIT_CONFIG_GLOBAL":
+					Set("GIT_CONFIG_GLOBAL", Path.Combine(hostile, ".gitconfig"));
+					break;
+				case "HOME":
+					Set("GIT_CONFIG_GLOBAL", null);
+					Set("XDG_CONFIG_HOME", null);
+					Set("HOME", hostile);
+					break;
+				case "XDG_CONFIG_HOME":
+					Set("GIT_CONFIG_GLOBAL", null);
+					Set("XDG_CONFIG_HOME", hostile);
+					break;
+				case "GIT_CONFIG_SYSTEM":
+					Set("GIT_CONFIG_NOSYSTEM", null);
+					Set("GIT_CONFIG_SYSTEM", Path.Combine(hostile, ".gitconfig"));
+					break;
+				case "GIT_CONFIG_PARAMETERS":
+					Set("GIT_CONFIG_PARAMETERS", $"'core.excludesfile'='{hostile}/ignore-all' 'core.fsmonitor'='{monitor}'");
+					break;
+				case "GIT_DIR":
+					Set("GIT_DIR", Path.Combine(other, ".git"));
+					break;
+				default:
+					throw new ArgumentOutOfRangeException(nameof(source), source, null);
+			}
+
+			int code;
+			string stdout;
+			using (new IsolatedGit())
+			{
+				using var repo = new Repo(".squad/agents/zoe/history.md");
+				(code, stdout, _) = Run("--root", repo.Path);
+			}
+
+			Assert.False(File.Exists(marker), "git ran the developer's core.fsmonitor command");
+			Assert.Equal(0, code);
+			Assert.Equal("All 3 tracked paths can be checked out on Windows.\n", stdout);
+			Assert.Equal(["other.md"], Git(other, ["ls-files"]).Split('\n', StringSplitOptions.RemoveEmptyEntries));
+		}
+		finally
+		{
+			foreach (var (name, value) in saved)
+				Environment.SetEnvironmentVariable(name, value);
+			Directory.Delete(hostile, recursive: true);
 		}
 	}
 }
