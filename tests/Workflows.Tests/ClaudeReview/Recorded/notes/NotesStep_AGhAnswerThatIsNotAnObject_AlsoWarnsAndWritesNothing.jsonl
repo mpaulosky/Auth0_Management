@@ -1,0 +1,1 @@
+{"test":"ClaudeReview.ReviewNotesTests.NotesStep_AGhAnswerThatIsNotAnObject_AlsoWarnsAndWritesNothing","run":1,"code":1,"stdout":"::warning::Couldn't read the PR's description (AttributeError), so Claude reviews without the author's accepted findings.\n","stderr":"","files":{"FAKE_CALLS":"[\"api\",\"repos/o/r/pulls/7\"]\n"}}

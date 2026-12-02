@@ -44,8 +44,9 @@
 #   - PREPUSH_E2E is not a run-by-hand setting: a real push with PREPUSH_E2E=0
 #     is allowed, and the steps get it.
 #
-# The case run by hand from a terminal needs python3 (its pty module), and is
-# skipped, saying so, without it.
+# The case run by hand from a terminal needs script(1) (util-linux's or the
+# BSD one macOS has) for its pseudo-terminal, and is skipped, saying so,
+# without it.
 # Usage: bash .github/hooks/tests/pre-push.test.sh
 set -uo pipefail
 
@@ -358,36 +359,52 @@ run_hook_without_stdin feature/1-x
 expect "without stdin, a feature checkout runs the steps" allowed steps-ran
 
 # Run by hand from a terminal, the hook reads no refs: stdin is the terminal, and reading it would wait for Ctrl-D. Run on a
-# pseudo-terminal, with a 30-second deadline (kept by python3 itself: macOS has no timeout(1)) after which the hook is killed and the
-# run exits 124, so a hook that waits fails the case instead of hanging the suite.
+# pseudo-terminal made by script(1), with a 30-second deadline kept by polling (macOS has no timeout(1)), after which script is
+# killed and STATUS is 124, so a hook that waits fails the case instead of hanging the suite.
+#   - util-linux's script takes the command as one string (-c), run by $SHELL, so SHELL is /bin/sh and the paths go in as
+#     environment variables, never quoted into the string. The BSD script (macOS, FreeBSD) takes the command after the typescript
+#     file. util-linux's answers --version; the BSD one doesn't have it. CI runs on Linux only, so no CI run uses a real BSD
+#     script: on Linux the BSD branch runs against a stub (below) that takes the BSD form and hands it to util-linux's script, and
+#     a run on macOS is the only one against the real thing.
+#   - The hook's exit status is written to a file by the shell script runs, since the BSD script's own status isn't the command's
+#     on every release.
+#   - script's stdin is a FIFO held open for reading and writing (fd 9), so it never reaches end of file: util-linux's script would
+#     pass that on to the terminal as Ctrl-D, which would end the very read this case is there to catch.
 # run_hook_on_tty <checked-out branch>
 run_hook_on_tty() {
   switch_to "$1"
   : > "$STEP_LOG"
-  OUTPUT="$(cd "$REPO" && python3 -I -c 'import os, pty, signal, sys
-pid, fd = pty.fork()
-if pid == 0:
-    os.execvp(sys.argv[1], sys.argv[1:])
-def expired(*_):
-    os.kill(pid, signal.SIGKILL)
-    sys.exit(124)
-signal.signal(signal.SIGALRM, expired)
-signal.alarm(30)
-while True:
-    try:
-        data = os.read(fd, 4096)
-    except OSError:  # the pty is closed once the hook exits (EIO on Linux)
-        break
-    if not data:
-        break
-    os.write(1, data)
-signal.alarm(0)
-_, status = os.waitpid(pid, 0)
-sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)' bash "$HOOK" < /dev/null 2>&1)"
-  STATUS=$?
+  local fifo="$WORK/tty-in" pid waited=0
+  # shellcheck disable=SC2016 # expanded by the shell script runs
+  local run='bash "$PTY_HOOK"; echo $? > "$PTY_STATUS"'
+  rm -f "$fifo" "$WORK/tty-status"
+  mkfifo "$fifo"
+  exec 9<> "$fifo"
+  if script --version > /dev/null 2>&1; then
+    (cd "$REPO" && PTY_HOOK="$HOOK" PTY_STATUS="$WORK/tty-status" SHELL=/bin/sh exec script -q -c "$run" /dev/null) <&9 > "$WORK/tty-out" 2>&1 &
+  else
+    (cd "$REPO" && PTY_HOOK="$HOOK" PTY_STATUS="$WORK/tty-status" exec script -q /dev/null /bin/sh -c "$run") <&9 > "$WORK/tty-out" 2>&1 &
+  fi
+  pid=$!
+  while kill -0 "$pid" 2> /dev/null && ((waited < 300)); do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  if kill -0 "$pid" 2> /dev/null; then
+    kill -KILL "$pid" 2> /dev/null
+    wait "$pid" 2> /dev/null
+    STATUS=124
+  else
+    wait "$pid"
+    # No status file: the hook never finished (script failed to start it, or it was killed), which no case counts as a pass.
+    STATUS="$(cat "$WORK/tty-status" 2> /dev/null || echo 1)"
+  fi
+  exec 9>&-
+  rm -f "$fifo"
+  OUTPUT="$(cat "$WORK/tty-out")"
 }
-if ! command -v python3 &> /dev/null; then
-  skip "run by hand from a terminal, the hook checks HEAD" "python3 isn't installed"
+if ! command -v script &> /dev/null; then
+  skip "run by hand from a terminal, the hook checks HEAD" "script(1) isn't installed"
 else
   run_hook_on_tty main
   if [[ $STATUS -eq 124 ]]; then
@@ -401,6 +418,57 @@ else
   else
     expect "run by hand from a terminal on a feature branch, the hook runs the steps" allowed steps-ran
   fi
+fi
+# Quote a word for sh in single quotes, each embedded ' written as '\''.
+sh_quote() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+# The BSD branch, run here by a stub script first on PATH: it fails --version, as the BSD one does, takes only the BSD form
+# (script -q <file> <command...>), logs it, and runs the command through util-linux's script -c, each word quoted. So the branch's
+# argument order, the paths it passes in the environment and its status file are all used, as they would be on macOS.
+# The stub and its log sit under a directory with an apostrophe in its name, so the paths written into the stub are quoted
+# as a TMPDIR like that would need (#195).
+if ! script --version > /dev/null 2>&1; then
+  skip "the BSD script(1) branch, run through a stub" "the stub needs util-linux's script, and this one is the BSD one"
+else
+  BSD_DIR="$WORK/owner's"
+  BSD_BIN="$BSD_DIR/bsd-script"
+  BSD_LOG="$BSD_DIR/bsd-script.log"
+  mkdir -p "$BSD_BIN"
+  {
+    printf '#!/bin/sh\nreal=%s\nlog=%s\n' "$(sh_quote "$(command -v script)")" "$(sh_quote "$BSD_LOG")"
+    cat << 'STUB'
+[ "$1" = --version ] && exit 1
+if [ "$1" != -q ] || [ $# -lt 3 ]; then
+  echo "stub BSD script: want script -q <file> <command...>, got: $*" >&2
+  exit 64
+fi
+file=$2
+shift 2
+echo "script -q $file $*" >> "$log"
+cmd=
+for word in "$@"; do
+  cmd="$cmd '$(printf '%s' "$word" | sed "s/'/'\\\\''/g")'"
+done
+SHELL=/bin/sh exec "$real" -q -c "$cmd" "$file"
+STUB
+  } > "$BSD_BIN/script"
+  chmod +x "$BSD_BIN/script"
+  for branch in main feature/1-x; do
+    : > "$BSD_LOG"
+    PATH="$BSD_BIN:$PATH" run_hook_on_tty "$branch"
+    if [[ "$(cat "$BSD_LOG")" != "script -q /dev/null /bin/sh -c "* ]]; then
+      fail "the BSD script(1) branch runs the hook on $branch" "the stub wasn't run in the BSD form: '$(cat "$BSD_LOG")'"
+    elif [[ $STATUS -eq 124 ]]; then
+      fail "the BSD script(1) branch runs the hook on $branch" "it was still waiting after 30 seconds"
+    elif [[ "$branch" == main ]]; then
+      expect "through the BSD script(1) branch, a terminal run on main is refused" refused steps-skipped \
+        "Direct pushes to 'main' are not allowed."
+    else
+      expect "through the BSD script(1) branch, a terminal run on a feature branch runs the steps" allowed steps-ran
+    fi
+  done
+  rm -r "$BSD_DIR"
 fi
 switch_to feature/1-x
 

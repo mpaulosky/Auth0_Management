@@ -1,0 +1,1 @@
+{"test":"ClaudeReview.ReviewNotesTests.NotesStep_TheSection_IsStrippedOfWhateverPythonCountsAsWhitespace","run":1,"code":0,"stdout":"The PR's Review notes go to the prompt (10 bytes).\n","stderr":"","files":{"FAKE_CALLS":"[\"api\",\"repos/o/r/pulls/7\"]\n","GITHUB_OUTPUT":"notes<<EOF_<R1>\nREVIEW-NOTES-<R2>\n  - R3: kept\nREVIEW-NOTES-<R2>\nEOF_<R1>\n"}}

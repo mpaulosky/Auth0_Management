@@ -9,10 +9,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/check-git-hooks.sh"
 BASH_BIN="$(command -v bash)"
 
-# python3 is what the gate already requires (discover_tests.py), so the JSON
-# checks use it rather than adding jq to the gate's prerequisites.
-command -v python3 > /dev/null 2>&1 || {
-  echo "check-git-hooks.test.sh needs python3" >&2
+# node is what lint-edited-file.sh, the other Claude Code hook, already needs,
+# so the JSON checks use it rather than adding jq to the prerequisites.
+command -v node > /dev/null 2>&1 || {
+  echo "check-git-hooks.test.sh needs node" >&2
   exit 1
 }
 
@@ -77,7 +77,7 @@ new_repo() {
 # has_warning_json <output>: true when the output is JSON with systemMessage
 # and hookSpecificOutput.additionalContext.
 has_warning_json() {
-  python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); sys.exit(0 if d.get("systemMessage") and d["hookSpecificOutput"].get("additionalContext") else 1)' "$1" > /dev/null 2>&1
+  node -e 'const d = JSON.parse(process.argv[1]); process.exit(d.systemMessage && d.hookSpecificOutput.additionalContext ? 0 : 1)' -- "$1" > /dev/null 2>&1
 }
 
 # expect_warning <label> <dir>: exit 0 and a warning that says the pre-push

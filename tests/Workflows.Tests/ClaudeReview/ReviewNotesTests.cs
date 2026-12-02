@@ -9,8 +9,9 @@ namespace Workflows.Tests.ClaudeReview;
 
 // claude-review.yml's "Read the author's accepted findings" step (id: notes).
 //
-// The step runs as the workflow runs it, its heredoc on python3 -I -, against the checked-in fake gh in Fakes/PullDescription,
-// which answers the pull request read with the bytes of a file.
+// The step runs as the workflow runs it, with bash -e -o pipefail -c, against the checked-in fake gh in Fakes/PullDescription, which
+// answers the pull request read with the bytes of a file: its Python heredoc, then the build of claude_review_steps.cs whose notes port
+// it (#7), each held to the Python's recorded runs (Steps.RunStep).
 //
 // Ported from .github/scripts/tests/test_claude_review_review_notes.py (#4); docs/migration/pytest-map-claude-review.tsv maps each case.
 public partial class ReviewNotesTests
@@ -34,7 +35,12 @@ public partial class ReviewNotesTests
 
 	static WorkflowStep Step => WorkflowFiles.Step("claude-review.yml", "notes");
 
+	// The step's call of the base's claude_review_steps.cs, which ports its Python heredoc (#7).
+	const string RunsNotes = "exec dotnet \"$steps\" notes";
+
 	static string StepScript => Step.Run;
+
+	static string Script => File.ReadAllText(Repo.Path(".github", "scripts", "claude_review_steps.cs"), Encoding.UTF8);
 
 	sealed record Ran(string? Text, List<List<string>> Calls, int ExitCode, string Stdout, string Stderr, string Output);
 
@@ -97,8 +103,13 @@ public partial class ReviewNotesTests
 		var step = Step;
 		if (callTimeout is { } seconds)
 		{
+			Assert.Contains(RunsNotes, step.Run, StringComparison.Ordinal);
 			Assert.Contains("CALL_TIMEOUT = 15", step.Run, StringComparison.Ordinal);
-			step = step with { Run = step.Run.Replace("CALL_TIMEOUT = 15", $"CALL_TIMEOUT = {seconds}", StringComparison.Ordinal) };
+			step = step with
+			{
+				Run = step.Run.Replace(RunsNotes, $"{RunsNotes} --call-timeout {seconds}", StringComparison.Ordinal)
+					.Replace("CALL_TIMEOUT = 15", $"CALL_TIMEOUT = {seconds}", StringComparison.Ordinal),
+			};
 		}
 
 		var result = Steps.RunStep(step, env);
@@ -330,6 +341,24 @@ public partial class ReviewNotesTests
 	}
 
 	[Fact]
+	public void NotesStep_TheSection_IsStrippedOfWhateverPythonCountsAsWhitespace()
+	{
+		// str.strip() takes U+001F (a unit separator) as whitespace; .NET's Trim() doesn't. Recorded from the Python step (#7).
+		var text = NotesOf($"{Start}\n\u001f- R3: kept\u001f\n{End}");
+
+		Assert.Equal("  - R3: kept", SplitLines(text)[1]);
+	}
+
+	[Fact]
+	public void NotesStep_ARepeatedKey_TakesItsLastValue()
+	{
+		// As Python's json does: the first body is the event's, the last the description. Recorded from the Python step (#7).
+		var pull = $"{{\"body\": \"none\", \"author_association\": \"OWNER\", \"head\": {{\"repo\": {{\"full_name\": \"o/r\"}}}}, \"body\": {JsonText(Notes)}}}";
+
+		Assert.Contains("R3", NotesOf(null, pull: pull), StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void NotesStep_APullRequestWithNoDescription_RecordsNoAcceptedFindings() =>
 		Assert.Contains("records no accepted findings", NotesOf(null), StringComparison.Ordinal);
 
@@ -436,6 +465,66 @@ public partial class ReviewNotesTests
 		Assert.Contains("::warning::Couldn't read the PR's description (AttributeError)", ran.Stdout, StringComparison.Ordinal);
 	}
 
+	// A string with an unpaired surrogate escape: Python's json takes it as a string holding that surrogate and goes on, so the C# reads
+	// it too (#7). Each answer is gh's, raw, so the escape reaches the step as it is.
+	[Theory]
+	[InlineData("OWNER", "o/r", "R3")] // outside the section: the section is read
+	[InlineData("CONTRIBUTOR", "o/r", "isn't taken as decisions")] // inside it, but not honoured: nothing reads it
+	[InlineData("\\ud800", "o/r", "isn't taken as decisions")] // the association
+	[InlineData("OWNER", "\\ud800", "isn't taken as decisions")] // the head's repository
+	public void NotesStep_ALoneSurrogateEscape_IsReadAsPythonDid(string association, string headRepository, string expected)
+	{
+		var inside = association == "OWNER" && headRepository == "o/r" ? "" : " \\ud800";
+		var body = $"Cut \\ud83d\\n{Start}\\n- R3: kept{inside}\\n{End}\\n\\ud800 after";
+		var pull = $"{{\"body\": \"{body}\", \"author_association\": \"{association}\", \"head\": {{\"repo\": {{\"full_name\": \"{headRepository}\"}}}}}}";
+
+		Assert.Contains(expected, NotesOf(null, pull: pull), StringComparison.Ordinal);
+	}
+
+	// An honoured section that holds a lone surrogate can't be encoded: Python's section.encode() raises UnicodeEncodeError and the C#'s
+	// strict UTF-8 throws, so each fails the step with nothing on stdout and no output written. Their stderr differs (a Python traceback
+	// against a .NET message), which part A exempts only for a Python traceback, so the run isn't recorded: this test holds both to the
+	// exit code, stdout and files itself (#7).
+	[Fact]
+	public void NotesStep_ALoneSurrogateInTheSection_FailsInBothWithNothingWritten()
+	{
+		using var folder = new TempFolder();
+		var output = folder.File("output");
+		var calls = folder.File("calls");
+		File.WriteAllText(calls, "");
+		var pullFile = folder.File("pull.json");
+		File.WriteAllText(pullFile,
+			$"{{\"body\": \"{Start}\\n- R3: kept \\ud800\\n{End}\", \"author_association\": \"OWNER\", \"head\": {{\"repo\": {{\"full_name\": \"o/r\"}}}}}}");
+		var env = new Dictionary<string, string>
+		{
+			["PATH"] = Fakes.OnPath("PullDescription"),
+			["GITHUB_OUTPUT"] = output,
+			["GH_TOKEN"] = "x",
+			["REPOSITORY"] = "o/r",
+			["PR_NUMBER"] = "7",
+			["FAKE_PULL_FILE"] = pullFile,
+			["FAKE_CALLS"] = calls,
+		};
+		var ran = new List<string>();
+
+		Steps.RunEach(Step, env, (which, result) =>
+		{
+			ran.Add(which);
+			Assert.True(result.ExitCode == 1, $"{which}: exit {result.ExitCode}\n{result.Stderr}");
+			Assert.True(result.Stdout.Length == 0, $"{which}'s stdout: {result.Stdout}");
+			Assert.False(File.Exists(output), $"{which} wrote GITHUB_OUTPUT");
+			Assert.Equal(["calls", "pull.json"], Directory.GetFileSystemEntries(folder.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+			Assert.Equal([["api", "repos/o/r/pulls/7"]], File.ReadAllLines(calls).Select(line => JsonSerializer.Deserialize<List<string>>(line)!));
+			if (which == "Python")
+			{
+				Assert.StartsWith("Traceback (most recent call last):", result.Stderr, StringComparison.Ordinal);
+				Assert.Contains("UnicodeEncodeError", result.Stderr, StringComparison.Ordinal);
+			}
+		});
+
+		Assert.Equal(["Python", "C#"], ran);
+	}
+
 	[Fact]
 	public void NotesStep_AGhThatHangs_IsCutOffWithAWarning()
 	{
@@ -450,10 +539,13 @@ public partial class ReviewNotesTests
 	[Fact]
 	public void NotesStep_TheRead_DecodesGhOutputAsUtf8WhateverTheLocale()
 	{
-		// The runner's locale is UTF-8, so a missing encoding= can't be told apart by running the step here: pin it, and check raw
-		// UTF-8 comes through.
+		// The runner's locale is UTF-8, so a missing encoding= can't be told apart by running the step here: pin the Python's, and that
+		// the C# reads gh's output as strict UTF-8 (as .NET decodes whatever the locale), and check raw UTF-8 comes through.
 		var call = After(StepScript, "subprocess.run(");
 		Assert.Contains("encoding=\"utf-8\"", call[..call.IndexOf(')', StringComparison.Ordinal)], StringComparison.Ordinal);
+		var read = After(Script, "public static string Run(IReadOnlyList<string> args, TimeSpan timeout)");
+		Assert.Contains("stdout = Py.Utf8.GetString(output.ToArray());", read[..read.IndexOf("return stdout;", StringComparison.Ordinal)], StringComparison.Ordinal);
+		Assert.Contains("public static readonly UTF8Encoding Utf8 = new(false, true);", Script, StringComparison.Ordinal);
 
 		Assert.Contains("R3: é € 😀 kept", NotesOf($"{Start}\n- R3: é € 😀 kept\n{End}"), StringComparison.Ordinal);
 	}
@@ -493,8 +585,10 @@ public partial class ReviewNotesTests
 	public void NotesStep_TheRead_IsCutOffWellWithinTheStepsMinute()
 	{
 		var minutes = int.Parse(Regex.Match(string.Join('\n', StepLines()), @"timeout-minutes: (\d+)").Groups[1].Value, CultureInfo.InvariantCulture);
-		var call = int.Parse(Regex.Match(StepScript, @"CALL_TIMEOUT = (\d+)").Groups[1].Value, CultureInfo.InvariantCulture);
+		var python = int.Parse(Regex.Match(StepScript, @"CALL_TIMEOUT = (\d+)").Groups[1].Value, CultureInfo.InvariantCulture);
+		var call = int.Parse(Regex.Match(Script, @"public const int CallTimeout = (\d+);").Groups[1].Value, CultureInfo.InvariantCulture);
 
+		Assert.Equal(python, call);
 		Assert.True(call < minutes * 60);
 	}
 

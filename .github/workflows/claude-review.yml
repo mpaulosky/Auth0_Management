@@ -341,8 +341,9 @@ jobs:
     # secrets, so the check below skips the review, as before.
     environment: review
     # Four Review steps of 25 minutes each, one per batch of the diff, and the
-    # rest of the job's steps.
-    timeout-minutes: 106
+    # rest of the job's steps, Setup .NET and the build of the base's
+    # claude_review_steps.cs among them.
+    timeout-minutes: 110
     # Job-level, so a run skipped above (by the merge-from-main job's
     # condition, or a merge from main) can't cancel a review in progress. A
     # stale head's review has a group of its own: it mustn't cancel the newer
@@ -392,6 +393,68 @@ jobs:
           # The whole history, so the diff can be taken from the merge base.
           fetch-depth: 0
           persist-credentials: false
+
+      # The steps below that read what the PR or Claude wrote (the author's
+      # accepted findings, the warning when Claude didn't review) run
+      # claude_review_steps.cs (#7). This job hands Claude the OAuth token, so
+      # it is the base's copy, never the PR's: a push without the workflow
+      # permission can still change .github/scripts. It's taken from the
+      # event's base commit, which a labeled event after main moved leaves
+      # older than main, but always main's. Its SDK is the one the base's
+      # global.json pins, never the PR's. A base with no .cs yet (the PR that
+      # brings it) needs no SDK: each step runs its Python.
+      - name: Take the base's SDK pin
+        id: sdk
+        if: steps.secret.outputs.enabled == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git cat-file -e "${BASE_SHA}:.github/scripts/claude_review_steps.cs" 2>/dev/null &&
+            git cat-file -e "${BASE_SHA}:global.json" 2>/dev/null; then
+            mkdir -p "$RUNNER_TEMP/base-sdk"
+            git show "${BASE_SHA}:global.json" > "$RUNNER_TEMP/base-sdk/global.json"
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup .NET
+        if: steps.sdk.outputs.needed == 'true'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: ${{ runner.temp }}/base-sdk/global.json
+
+      # The base's claude_review_steps.cs is built alone, with the base's
+      # global.json, in RUNNER_TEMP/claude-review-steps, so no SDK command
+      # reads the PR's tree, and each step that needs it runs the dll, which
+      # reads no global.json and runs no MSBuild. It's built before any step
+      # reads the PR, and holds no token. A step whose port the base's build
+      # lacks (asked with has <step>), or a base with no .cs at all, runs the
+      # step's Python instead, until #7's last part removes it. A base .cs
+      # with no global.json, or one that doesn't build, fails the job, which
+      # holds the merge.
+      - name: Build the base's review steps
+        if: steps.secret.outputs.enabled == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ! git cat-file -e "${BASE_SHA}:.github/scripts/claude_review_steps.cs" 2>/dev/null; then
+            echo "The base has no .github/scripts/claude_review_steps.cs yet, so the steps that would run it run their Python."
+            exit 0
+          fi
+          if ! git cat-file -e "${BASE_SHA}:global.json" 2>/dev/null; then
+            echo "::error::The base has .github/scripts/claude_review_steps.cs but no global.json to pin its SDK, so it can't be built."
+            exit 1
+          fi
+          build="${RUNNER_TEMP}/claude-review-steps"
+          mkdir "$build"
+          git show "${BASE_SHA}:.github/scripts/claude_review_steps.cs" > "$build/claude_review_steps.cs"
+          git show "${BASE_SHA}:global.json" > "$build/global.json"
+          if ! (cd "$build" && DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_NOLOGO=1 \
+            MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 \
+            dotnet build claude_review_steps.cs -o "$build/out" -p:UseSharedCompilation=false < /dev/null > "$build/build.log" 2>&1); then
+            cat "$build/build.log"
+            echo "::error::The base's .github/scripts/claude_review_steps.cs didn't build, so Claude Review can't run."
+            exit 1
+          fi
 
       # In a directory of its own, the only part of RUNNER_TEMP Claude can read:
       # pr.diff, the whole diff, and the same diff split into pieces under
@@ -1499,6 +1562,14 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          # The base's build of claude_review_steps.cs, from "Build the base's
+          # review steps", when it has notes; otherwise the Python below, which
+          # it ports byte for byte (#7). Tests run both and hold each to the
+          # Python's recorded runs.
+          steps="${RUNNER_TEMP}/claude-review-steps/out/claude_review_steps.dll"
+          if [ -f "$steps" ] && dotnet "$steps" has notes; then
+            exec dotnet "$steps" notes
+          fi
           python3 -I - <<'PY'
           import json, os, re, subprocess
 
@@ -2433,7 +2504,14 @@ jobs:
           # pieces, so each batch that didn't answer gets a warning of its own.
           # When none answered, nothing is posted, and the warning names the
           # likeliest cause: a sign-in failure (every batch shares the token),
-          # then a cap, then anything else.
+          # then a cap, then anything else. The base's build of
+          # claude_review_steps.cs decides when it has warn; otherwise the Python
+          # below, which it ports byte for byte (#7). Tests run both and hold
+          # each to the Python's recorded runs.
+          steps="${RUNNER_TEMP}/claude-review-steps/out/claude_review_steps.dll"
+          if [ -f "$steps" ] && dotnet "$steps" has warn; then
+            exec dotnet "$steps" warn
+          fi
           python3 -I - <<'PY'
           import json, os, re
 

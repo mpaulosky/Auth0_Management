@@ -308,17 +308,18 @@ result "claude-review.yml, pr-automerge.yml and lint-edited-file.test.sh name no
 term_pins
 ! grep -qF 'code-review` skill' "$ROOT/docs/PROCESS.md"
 result "docs/PROCESS.md points at no code-review skill: the repo has none" $?
-# post_claude_review.cs and check_gh_repo.cs are the entry scripts a test project compiles, where dotnet format reads a #!
-# line wrong, and a workflow builds each from the base branch as one file, so neither has one; the other entry scripts keep theirs.
-for script in post_claude_review.cs check_gh_repo.cs; do
+# post_claude_review.cs, check_gh_repo.cs and claude_review_steps.cs are the entry scripts a test project compiles, where dotnet
+# format reads a #! line wrong, and a workflow builds each from the base branch as one file, so none has one; the other entry
+# scripts keep theirs.
+for script in post_claude_review.cs check_gh_repo.cs claude_review_steps.cs; do
   ! head -n 1 "$ROOT/.github/scripts/$script" | grep -q '^#!'
   result "$script has no #! line" $?
 done
-# shebanged: the number of entry scripts but those two, or 1 when one doesn't open with the #! line.
+# shebanged: the number of entry scripts but those three, or 1 when one doesn't open with the #! line.
 shebanged() {
   local script count=0
   for script in "$ROOT"/.github/scripts/[a-z]*.cs; do
-    if [[ "$script" != */post_claude_review.cs && "$script" != */check_gh_repo.cs ]]; then
+    if [[ "$script" != */post_claude_review.cs && "$script" != */check_gh_repo.cs && "$script" != */claude_review_steps.cs ]]; then
       if [[ "$(head -n 1 "$script")" != '#!/usr/bin/env dotnet' ]]; then
         echo "     no #! line: ${script#"$ROOT"/}"
         return 1
