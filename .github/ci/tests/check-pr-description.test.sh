@@ -390,6 +390,40 @@ for verdict in pending n/a "Approved at 1a2b3c4" "Approved at ${TICK}1a2b3c4${TI
 done
 expect_pass "a Review rounds heading in a fence is an example, not the section" \
   "$TITLE" "$(printf 'Example:\n\n%s\n%s\nanything\n%s\n\n~~~\n%s\nanything\n~~~\n' "$FENCE" "$RR" "$FENCE" "$RR")" ""
+# A fence closes as CommonMark closes it (#202's final review): up to 3 spaces, then the opener's character at least as
+# many times as the opener has it, then only whitespace. Any other fence-looking line inside it is code, and a fence
+# never closed runs to the end. GARBAGE under a real heading fails; under a heading that is code, it passes.
+GARBAGE="garbage here"
+F4='````'
+expect_fail "a \`\`\` line inside a \`\`\`\` fence doesn't close it, so the heading after the fence is real" \
+  "$TITLE" "$(printf '%s\n%s\n%s\n\n%s\n\n%s\n' "$F4" "$FENCE" "$F4" "$RR" "$GARBAGE")" "" "$SHAPE" "line 1"
+expect_fail "an odd number of \`\`\` lines inside a \`\`\`\` fence leaves the heading after it real" \
+  "$TITLE" "$(printf '%s\n%s\ncode\n%s\n%s\n%s\n\n%s\n\n%s\n' "$F4" "$FENCE" "$FENCE" "$FENCE" "$F4" "$RR" "$GARBAGE")" "" \
+  "$SHAPE" "line 1"
+expect_pass "a ~~~ line doesn't close a \`\`\` fence, so the heading after it is code" \
+  "$TITLE" "$(printf '%s\n~~~\n\n%s\n\n%s\n' "$FENCE" "$RR" "$GARBAGE")" ""
+expect_pass "a \`\`\` line doesn't close a ~~~ fence, so the heading after it is code" \
+  "$TITLE" "$(printf '~~~\n%s\n\n%s\n\n%s\n' "$FENCE" "$RR" "$GARBAGE")" ""
+expect_pass "a \`\`\`bash line inside an open \`\`\` fence doesn't close it, as it has an info string" \
+  "$TITLE" "$(printf '%s\n%sbash\n\n%s\n\n%s\n%s\n' "$FENCE" "$FENCE" "$RR" "$GARBAGE" "$FENCE")" ""
+expect_fail "a \`\`\` fence a \`\`\`bash line is inside of closes on the next \`\`\` line" \
+  "$TITLE" "$(printf '%s\n%sbash\n%s\n\n%s\n\n%s\n' "$FENCE" "$FENCE" "$FENCE" "$RR" "$GARBAGE")" "" "$SHAPE" "line 1"
+expect_fail "a closer indented 1 to 3 spaces, or with trailing whitespace, closes the fence" \
+  "$TITLE" "$(printf '%s\ncode\n   %s \t\n\n%s\n\n%s\n' "$FENCE" "$FENCE" "$RR" "$GARBAGE")" "" "$SHAPE" "line 1"
+expect_fail "a closer longer than the opener closes the fence" \
+  "$TITLE" "$(printf '%s\ncode\n%s\n\n%s\n\n%s\n' "$FENCE" "$F4" "$RR" "$GARBAGE")" "" "$SHAPE" "line 1"
+expect_fail "a ~~~~ fence closes on a ~~~~~ line" \
+  "$TITLE" "$(printf '~~~~ text\n~~~\ncode\n~~~~~\n\n%s\n\n%s\n' "$RR" "$GARBAGE")" "" "$SHAPE" "line 1"
+expect_pass "a closer indented 4 spaces is code, so the fence stays open" \
+  "$TITLE" "$(printf '%s\ncode\n    %s\n\n%s\n\n%s\n' "$FENCE" "$FENCE" "$RR" "$GARBAGE")" ""
+expect_pass "a fence line with text after it doesn't close the fence" \
+  "$TITLE" "$(printf '%s\ncode\n%s x\n\n%s\n\n%s\n' "$FENCE" "$FENCE" "$RR" "$GARBAGE")" ""
+expect_pass "a fence never closed runs to the end, so a heading after it is code" \
+  "$TITLE" "$(printf 'Before.\n\n%s\ncode\n\n%s\n\n%s\n' "$FENCE" "$RR" "$GARBAGE")" ""
+expect_fail "a backtick line whose info string holds a backtick opens no fence, so the heading after it is real" \
+  "$TITLE" "$(printf '%sa%sb\n\n%s\n\n%s\n' "$FENCE" "$TICK" "$RR" "$GARBAGE")" "" "$SHAPE" "line 1"
+expect_pass "a ~~~ opener's info string may hold a backtick" \
+  "$TITLE" "$(printf '~~~ a%sb\n\n%s\n\n%s\n' "$TICK" "$RR" "$GARBAGE")" ""
 expect_pass "the words review rounds outside a heading pass" "$TITLE" "Two review rounds found nothing." ""
 expect_pass "prose after a blank line under None yet., as Fixes and a footer are, passes" \
   "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n\nNone yet.\n\nFixes #12\n\nA footer.\n' "$RR")" ""

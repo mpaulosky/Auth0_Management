@@ -30,8 +30,11 @@ fi
 # description's footer, is empty, as None yet. is. Prose may follow the block (Fixes #n, a
 # footer), but no table row may. The check is the record's shape: the header, 5 cells a row and each cell's form, never
 # what the prose in it says. Every PR's record is checked, one that gets no post too. A failure names the row and the
-# cell, never the text, which is untrusted where the log runs workflow commands. A heading in a fence isn't one; the
-# description may be CRLF.
+# cell, never the text, which is untrusted where the log runs workflow commands. A heading in a fence isn't one, and a
+# fence is CommonMark's: it opens on up to 3 spaces and 3 or more backticks or tildes (a backtick opener's info string
+# holds no backtick), and closes only on up to 3 spaces, the same character at least as many times, then only
+# whitespace. Any other fence-looking line inside it is code, and a fence never closed runs to the end of the
+# description. The description may be CRLF.
 # shellcheck disable=SC2016 # awk's own fields and regexes, not shell expansions
 rounds_script='
   function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
@@ -107,8 +110,35 @@ rounds_script='
     if (!done) L[++count] = $0
     else if ($0 ~ /^[ \t]*\|/) bad(" line " lines ": a table row outside the record; keep the record in one block under the heading")
   }
+  # run(s): the length of the run of backticks or tildes that s, a line with its indent removed, starts with.
+  function run(s) {
+    if (substr(s, 1, 1) == "`") match(s, /^`+/)
+    else match(s, /^~+/)
+    return RLENGTH
+  }
+  # opens(): whether the line, which starts with up to 3 spaces and 3 backticks or tildes, opens a fence; if it does,
+  # the fence character and run length in fchar and flen. A backtick opener has no backtick in its info string.
+  function opens(    s, n) {
+    s = $0
+    sub(/^ */, "", s)
+    n = run(s)
+    if (substr(s, 1, 1) == "`" && index(substr(s, n + 1), "`")) return 0
+    fchar = substr(s, 1, 1)
+    flen = n
+    return 1
+  }
+  # closes(): whether the line closes the open fence: up to 3 spaces, fchar at least flen times, then only whitespace.
+  function closes(    s, n) {
+    if ($0 !~ /^ ? ? ?[`~]/) return 0
+    s = $0
+    sub(/^ */, "", s)
+    if (substr(s, 1, 1) != fchar) return 0
+    n = run(s)
+    return n >= flen && substr(s, n + 1) ~ /^[ \t]*$/
+  }
   { sub(/\r$/, "") }
-  /^ ? ? ?(```|~~~)/ { fence = !fence; if (in_section) take(); next }
+  !fence && /^ ? ? ?(```|~~~)/ && opens() { fence = 1; if (in_section) take(); next }
+  fence && closes() { fence = 0; if (in_section) take(); next }
   fence { if (in_section && $0 ~ /[^ \t]/) lines++; next }
   /^ ? ? ?#+([ \t]|$)/ && match($0, /#+/) && RLENGTH <= 6 {
     if (in_section) { check(); in_section = 0 }
