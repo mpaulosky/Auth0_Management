@@ -170,13 +170,86 @@ public class StepRecordingsTests
 	}
 
 	[Fact]
-	public void Part_OverTheLimit_KeepsItsHashAndLength_AndOneAtTheLimitStaysWhole()
+	public void Part_OverTheLimit_KeepsItsHashLengthAndRuns_AndOneAtTheLimitStaysWhole()
 	{
-		var big = new byte[StepRecordings.MaxKept + 1];
+		var big = Utf8("a\n" + new string('x', StepRecordings.MaxKept) + "\nb");
 		var atLimit = Utf8(new string('a', StepRecordings.MaxKept));
 
-		Assert.Equal($"{{\"sha256\":\"{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(big))}\",\"length\":{big.Length}}}", PartOf(big));
+		Assert.Equal($"{{\"sha256\":\"{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(big))}\",\"length\":{big.Length},"
+			+ $"\"runs\":\"a\\n{{x*{StepRecordings.MaxKept}}}\\nb\"}}", PartOf(big));
 		Assert.Equal($"\"{new string('a', StepRecordings.MaxKept)}\"", PartOf(atLimit));
+	}
+
+	[Fact]
+	public void Part_OverTheLimitAndNotUtf8_KeepsOnlyItsHashAndLength()
+	{
+		var big = new byte[StepRecordings.MaxKept + 1];
+		big[0] = 0xff;
+
+		Assert.Equal($"{{\"sha256\":\"{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(big))}\",\"length\":{big.Length}}}", PartOf(big));
+	}
+
+	[Fact]
+	public void Runs_ARunOfACharacter_IsShownOnceWithItsCount_AndAShortOneAsItIs()
+	{
+		var text = "R1: " + string.Concat(Enumerable.Repeat("😀", 3_000)) + "é" + new string('x', StepRecordings.MinRun - 1) + "\n";
+
+		Assert.Equal("R1: {😀*3000}é" + new string('x', StepRecordings.MinRun - 1) + "\n", StepRecordings.Runs(text));
+	}
+
+	[Fact]
+	public void Runs_OverTheShownLimit_KeepsItsEnd_AndSaysWhatItLeftOut()
+	{
+		var text = string.Concat(Enumerable.Range(0, 1_000).Select(i => $"line {i}\n"));
+
+		var runs = StepRecordings.Runs(text);
+
+		Assert.StartsWith("(", runs, StringComparison.Ordinal);
+		Assert.EndsWith("line 999\n", runs, StringComparison.Ordinal);
+		Assert.InRange(Encoding.UTF8.GetByteCount(runs), StepRecordings.MaxShown, StepRecordings.MaxShown + 80);
+	}
+
+	// A hashed part pins its bytes, and its runs say where a run differs from the recording.
+	[Fact]
+	public void Differences_AHashedPartThatDiffersInItsRuns_NamesTheLineThatDoes()
+	{
+		static string Line(string notes)
+		{
+			using var buffer = new MemoryStream();
+			using (var json = new Utf8JsonWriter(buffer))
+			{
+				json.WriteStartObject();
+				json.WritePropertyName("stdout");
+				StepRecordings.Part(json, Utf8(notes));
+				json.WriteEndObject();
+			}
+			return Encoding.UTF8.GetString(buffer.ToArray());
+		}
+		var recorded = Line("REVIEW-NOTES-<R1>\n  " + string.Concat(Enumerable.Repeat("é", 3_999)) + "\n  (cut for length)\n");
+		var run = Line("REVIEW-NOTES-<R1>\n  " + string.Concat(Enumerable.Repeat("è", 3_999)) + "\n  (cut for length)\n");
+
+		Assert.Equal("stdout differs (shown as its runs):\n  line 2, recorded: \"  {é*3999}\"\n  line 2, this run: \"  {è*3999}\"",
+			StepRecordings.Differences(recorded, run));
+	}
+
+	[Fact]
+	public void Differences_AHashedPartWithTheSameRuns_GivesBothLengthsAndHashes()
+	{
+		var recorded = "{\"stdout\":{\"sha256\":\"aa\",\"length\":5000,\"runs\":\"{x*5000}\"}}";
+		var run = "{\"stdout\":{\"sha256\":\"bb\",\"length\":5000,\"runs\":\"{x*5000}\"}}";
+
+		Assert.Equal("stdout differs: recorded {\"sha256\":\"aa\",\"length\":5000}, this run {\"sha256\":\"bb\",\"length\":5000}, the same runs shown",
+			StepRecordings.Differences(recorded, run));
+	}
+
+	[Fact]
+	public void Differences_APartThatCrossesTheLimit_ComparesTheTextWithTheHashedPartsRuns()
+	{
+		var recorded = "{\"stdout\":{\"sha256\":\"aa\",\"length\":5000,\"runs\":\"a\\n{x*4998}\"}}";
+		var run = "{\"stdout\":\"a\\nb\"}";
+
+		Assert.Equal("stdout differs (shown as its runs):\n  line 2, recorded: \"{x*4998}\"\n  line 2, this run: \"b\"",
+			StepRecordings.Differences(recorded, run));
 	}
 
 	// A recording is one of Claude Review's diff pieces at most (MAX_PIECE_BYTES in its diff step), so the PR that records a step stays

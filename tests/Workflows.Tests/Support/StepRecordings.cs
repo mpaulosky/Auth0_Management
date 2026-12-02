@@ -24,7 +24,9 @@ namespace Workflows.Tests.Support;
 /// those under the working directory (work), and each env value that is an absolute path outside the checkout (named for its variable);
 /// a .git folder is left out. Two things differ from run to run, so both are written with them replaced, by order of first appearance:
 /// a temp folder (&lt;TMP1&gt;, ...), and a random token (the hex of an EOF_ or REVIEW-NOTES- delimiter, &lt;R1&gt;, ...) that appears in
-/// none of the run's inputs. A part over <see cref="MaxKept"/> bytes is kept as {"sha256": ..., "length": ...}, which still pins every byte.
+/// none of the run's inputs. A part over <see cref="MaxKept"/> bytes is kept as {"sha256": ..., "length": ..., "runs": ...}: the hash and
+/// length still pin every byte, and the runs (<see cref="Runs"/>) are its text with each long run of one character as {c*count}, so a
+/// reviewer can read it and a run that differs is shown at the first line of the runs that does.
 /// </para>
 /// </summary>
 internal sealed partial class StepRecordings
@@ -50,6 +52,12 @@ internal sealed partial class StepRecordings
 
 	// The most bytes a part of a recording keeps as they are; a bigger one keeps its SHA-256 and length, which hold it to the same bytes.
 	internal const int MaxKept = 4 * 1024;
+
+	// The fewest repeats of a character that a hashed part's runs show as {c*count}.
+	internal const int MinRun = 8;
+
+	// The most bytes of a hashed part's runs that are kept: their end, where a cut and the closing delimiter are.
+	internal const int MaxShown = 1024;
 
 	// Bytes as Latin-1 characters, one each, so a regex can work on any bytes and give them back unchanged.
 	static readonly Encoding Bytes = Encoding.Latin1;
@@ -227,7 +235,10 @@ internal sealed partial class StepRecordings
 		return Encoding.UTF8.GetString(buffer.ToArray());
 	}
 
-	/// <summary>Writes a part as its text, as {"base64": ...} when it isn't UTF-8, or as its SHA-256 and length when it's over <see cref="MaxKept"/>.</summary>
+	/// <summary>
+	/// Writes a part as its text, as {"base64": ...} when it isn't UTF-8, or, when it's over <see cref="MaxKept"/>, as its SHA-256 and
+	/// length, with its <see cref="Runs"/> when it is UTF-8.
+	/// </summary>
 	internal static void Part(Utf8JsonWriter json, byte[] content)
 	{
 		if (content.Length > MaxKept)
@@ -235,22 +246,71 @@ internal sealed partial class StepRecordings
 			json.WriteStartObject();
 			json.WriteString("sha256", Convert.ToHexStringLower(SHA256.HashData(content)));
 			json.WriteNumber("length", content.Length);
+			if (Utf8Text(content) is { } big)
+				json.WriteString("runs", Runs(big));
 			json.WriteEndObject();
 			return;
 		}
-		string text;
+		if (Utf8Text(content) is { } text)
+		{
+			json.WriteStringValue(text);
+			return;
+		}
+		json.WriteStartObject();
+		json.WriteString("base64", Convert.ToBase64String(content));
+		json.WriteEndObject();
+	}
+
+	static string? Utf8Text(byte[] content)
+	{
 		try
 		{
-			text = StrictUtf8.GetString(content);
+			return StrictUtf8.GetString(content);
 		}
 		catch (DecoderFallbackException)
 		{
-			json.WriteStartObject();
-			json.WriteString("base64", Convert.ToBase64String(content));
-			json.WriteEndObject();
-			return;
+			return null;
 		}
-		json.WriteStringValue(text);
+	}
+
+	/// <summary>
+	/// A hashed part as it reads: each run of one character, <see cref="MinRun"/> or more long, as {c*count}, and only the last
+	/// <see cref="MaxShown"/> bytes of that, after a note of how many it leaves out, when it is longer. The hash pins the bytes; this
+	/// says where a run that differs does.
+	/// </summary>
+	internal static string Runs(string text)
+	{
+		var runs = new StringBuilder();
+		var runes = text.EnumerateRunes().ToList();
+		Span<char> character = stackalloc char[2];
+		for (var i = 0; i < runes.Count;)
+		{
+			var end = i + 1;
+			while (end < runes.Count && runes[end] == runes[i])
+				end++;
+			var units = runes[i].EncodeToUtf16(character);
+			if (end - i >= MinRun)
+				runs.Append('{').Append(character[..units]).Append('*').Append((end - i).ToString(CultureInfo.InvariantCulture)).Append('}');
+			else
+				runs.Insert(runs.Length, character[..units].ToString(), end - i);
+			i = end;
+		}
+		var shown = runs.ToString();
+		var bytes = Encoding.UTF8.GetByteCount(shown);
+		if (bytes <= MaxShown)
+			return shown;
+		var start = shown.Length;
+		var kept = 0;
+		while (start > 0)
+		{
+			var width = char.IsLowSurrogate(shown[start - 1]) && start > 1 ? 2 : 1;
+			var size = Encoding.UTF8.GetByteCount(shown.AsSpan(start - width, width));
+			if (kept + size > MaxShown)
+				break;
+			kept += size;
+			start -= width;
+		}
+		return $"({(bytes - kept).ToString(CultureInfo.InvariantCulture)} bytes of runs left out)" + shown[start..];
 	}
 
 	/// <summary>Each field of the two lines that differs, with the first line of it that does.</summary>
@@ -283,6 +343,14 @@ internal sealed partial class StepRecordings
 		}
 		if (want.GetRawText() == got.GetRawText())
 			return;
+		var hashed = Hashed(want) || Hashed(got);
+		if (hashed && ShownRuns(want) is { } wantRuns && ShownRuns(got) is { } gotRuns)
+		{
+			problems.Add(wantRuns != gotRuns
+				? $"{path} differs (shown as its runs):\n{FirstDifference(wantRuns, gotRuns)}"
+				: $"{path} differs: recorded {Pinned(want)}, this run {Pinned(got)}, the same runs shown");
+			return;
+		}
 		problems.Add(want.ValueKind == JsonValueKind.String && got.ValueKind == JsonValueKind.String
 			? $"{path} differs:\n{FirstDifference(want.GetString()!, got.GetString()!)}"
 			: $"{path} differs: recorded {Shown(want.GetRawText())}, this run {Shown(got.GetRawText())}");
@@ -303,7 +371,22 @@ internal sealed partial class StepRecordings
 		return $"  the same lines, {expected.Length} characters recorded and {actual.Length} in this run";
 	}
 
-	static string Shown(string line) => JsonSerializer.Serialize(line.Length > 300 ? line[..300] + "..." : line);
+	static bool Hashed(JsonElement part) => part.ValueKind == JsonValueKind.Object && part.TryGetProperty("sha256", out _);
+
+	// A part's runs: a hashed part's as recorded, and text's as they would be; none for base64, or a hashed part that wasn't UTF-8.
+	static string? ShownRuns(JsonElement part) =>
+		part.ValueKind == JsonValueKind.String ? Runs(part.GetString()!)
+		: Hashed(part) && part.TryGetProperty("runs", out var runs) ? runs.GetString()
+		: null;
+
+	// A part as its hash and length (text by its length alone), which is what pins it.
+	static string Pinned(JsonElement part) => Hashed(part)
+		? $"{{\"sha256\":\"{part.GetProperty("sha256").GetString()}\",\"length\":{part.GetProperty("length").GetRawText()}}}"
+		: $"{Encoding.UTF8.GetByteCount(part.GetString()!).ToString(CultureInfo.InvariantCulture)} bytes of text";
+
+	static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+	static string Shown(string line) => JsonSerializer.Serialize(line.Length > 300 ? line[..300] + "..." : line, Readable);
 
 	/// <summary>
 	/// The folders and files whose changes are the run's: the working directory as work, then each env value that is an absolute path
