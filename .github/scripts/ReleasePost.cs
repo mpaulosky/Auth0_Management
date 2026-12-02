@@ -1327,6 +1327,11 @@ static class ReleasePost
 	// Characters that make a code span unsafe to leave between backticks: a parser that pairs the backticks differently would read them as
 	// HTML, an attribute list, Liquid or a link.
 	static readonly Regex CodeSpanRisk = R(@"[<{\]]");
+	// Q38's pattern, home_path_files' in config-pins.test.sh (ReleasePostTests pins the two together): a /home/<name> path but CI's runner or a
+	// placeholder, which no tracked file may name, posts included (#222). A code span it matches is written as <code>, which renders the same
+	// text with no path in the file. .NET's \w is Unicode, so this matches wherever the pin's does, and on a few more names, which is safe.
+	public const string HomePathPattern = @"/home/(?!(?:runner|user|username|u)(?![\w.-]))[\w.-]";
+	static readonly Regex HomePath = R(HomePathPattern);
 	// The space a link may hold between its parts: spaces and tabs, and at most one line ending (LF or CRLF, which the README's lines keep),
 	// after which the next line's quote markers and indentation are skipped too.
 	static readonly Regex LinkSpace = At(@"[ \t]*(?:\r?\n[ \t>]*)?");
@@ -1925,7 +1930,9 @@ static class ReleasePost
 			if (kind == InlineKind.Comment)
 				continue;
 			out_.Append(EscapeText(NeutralizeLinks(prose.ToString(), atLineStart), liquid));
-			out_.Append(CodeSpanRisk.IsMatch(content!) || IsOneLineWithATab(content!) ? CodeHtml(SpanText(content!)) : text[start..end]);
+			out_.Append(CodeSpanRisk.IsMatch(content!) || HomePath.IsMatch(content!) || IsOneLineWithATab(content!)
+					? CodeHtml(SpanText(content!))
+					: text[start..end]);
 			prose.Clear();
 			atLineStart = false;
 		}
