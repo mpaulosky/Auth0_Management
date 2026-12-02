@@ -71,6 +71,27 @@ issue. Write it for a reader who wasn't there.
 **The description is published.** It becomes the squash commit's message, the Release's notes and the release blog
 post, word for word. Keep it current: after every follow-up commit, update it so it describes the final change.
 
+## PR size
+
+Claude Review cuts a PR's diff into pieces, and one review reads at most 8 of them, in at most 4 reviews: a piece past the 32nd
+is never read (decision f33e9792). The **PR size** check ([`pr-size.yml`](../.github/workflows/pr-size.yml)) cuts the diff with
+Claude Review's own step, so the counts can't drift apart, and lists the count and each batch's files in its job summary. Files
+Copilot code review excludes (lockfiles, SVGs, `dist/` and the like) are in no piece and don't count. It runs the base branch's
+copy of [`check-pr-size.sh`](../.github/ci/check-pr-size.sh) and of Claude Review's step, so a PR can't change its own limit.
+
+- **Target: 8 pieces at most**, what one review reads. The check passes.
+- **9 to 32 pieces** passes with a warning. Say in the PR description why the change can't be smaller.
+- **Over 32 pieces** fails, unless the PR has the **`size:exception`** label and the repository's owner added it; a person then
+  reviews the pieces Claude Review doesn't read. The check enforces who added it: the sender of the event that adds the label,
+  else the latest person to add it in the PR's timeline. Anyone else's label doesn't count, and nor does one whose adder the
+  check can't read, so it fails closed.
+- **Agents never add `size:exception`.** The check can only see whose account added the label, and a Claude Code session posting
+  with the owner's token counts as the owner. So "only the owner adds it" still rests on this rule: a session or agent that
+  thinks a PR needs the exception asks the owner, who adds the label themselves.
+
+Split a bigger change into **related PRs in the same lane**: each one a step that builds and passes on its own, opened and merged
+in order, the next started from `main` once the one before it merges. Say in each description which part it is and what follows.
+
 ## Checks, review and merging
 
 - **Before a push**, the pre-push hook refuses a push to `main` and a branch name off the standard, and a branch that is behind

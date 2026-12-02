@@ -230,6 +230,7 @@ name: PR Auto-Merge
       - "Lint Actions"
       - "CodeQL"
       - "PR Title"
+      - "PR Size"
       - "PR Review Submitted"
       - "Claude Review"
       - "Copilot Review Sync"
