@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.84">v0.0.84</a></td>
+                <td>2026-12-02</td>
+                <td>chore: Keep stray pnpm lockfiles and workspace files out of commits (#214)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-231-chore-keep-stray-pnpm-lockfiles-and-workspace-files-out-of-commits-214.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.83">v0.0.83</a></td>
                 <td>2026-12-02</td>
                 <td>chore(ci): Skip the build and tests on a PR that changes only docs or .squad/</td>
@@ -282,12 +288,6 @@
                 <td>docs: Keep a Review rounds record in each PR body (#190)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-202-docs-keep-a-review-rounds-record-in-each-pr-body-190.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.74">v0.0.74</a></td>
-                <td>2026-12-02</td>
-                <td>chore(ci): Port claude-review.yml&#x27;s resolved-threads and merge-from-main steps to the base-built C# script (#7 part B)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-203-chore-ci-port-claude-review-yml-s-resolved-threads-and-merge-from-main-steps-to-the-base-built-c-script-7-part-b.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.84</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-231-chore-keep-stray-pnpm-lockfiles-and-workspace-files-out-of-commits-214.md">chore: Keep stray pnpm lockfiles and workspace files out of commits (#214)</a></h3>
+              <p class="post-excerpt">This project runs pnpm as a workspace from the repository root, but running pnpm install inside src/UI/ would quietly write a stray pnpm-lock.yaml and pnpm-workspace.yaml there, which were easy to…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/231">PR #231</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.83</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-202-docs-keep-a-review-rounds-record-in-each-pr-body-190.md">docs: Keep a Review rounds record in each PR body (#190)</a></h3>
               <p class="post-excerpt">Every pull request description now carries a &quot;Review rounds&quot; section, a table recording what each review found, which commit fixed it, and whether the re-review approved the fix. Until now that…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/202">PR #202</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.74</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-203-chore-ci-port-claude-review-yml-s-resolved-threads-and-merge-from-main-steps-to-the-base-built-c-script-7-part-b.md">chore(ci): Port claude-review.yml&#x27;s resolved-threads and merge-from-main steps to the base-built C# script (#7 part B)</a></h3>
-              <p class="post-excerpt">This change moves two more steps of the Claude Review workflow, reading a PR&#x27;s resolved review threads and skipping a stale head or a clean merge of main, out of inline Python and into the project&#x27;s…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/203">PR #203</a></p>
             </article>
           </li>
         </ul>
