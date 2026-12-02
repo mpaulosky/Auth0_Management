@@ -363,7 +363,9 @@ expect "without stdin, a feature checkout runs the steps" allowed steps-ran
 # killed and STATUS is 124, so a hook that waits fails the case instead of hanging the suite.
 #   - util-linux's script takes the command as one string (-c), run by $SHELL, so SHELL is /bin/sh and the paths go in as
 #     environment variables, never quoted into the string. The BSD script (macOS, FreeBSD) takes the command after the typescript
-#     file. util-linux's answers --version; the BSD one doesn't have it.
+#     file. util-linux's answers --version; the BSD one doesn't have it. CI runs on Linux only, so no CI run uses a real BSD
+#     script: on Linux the BSD branch runs against a stub (below) that takes the BSD form and hands it to util-linux's script, and
+#     a run on macOS is the only one against the real thing.
 #   - The hook's exit status is written to a file by the shell script runs, since the BSD script's own status isn't the command's
 #     on every release.
 #   - script's stdin is a FIFO held open for reading and writing (fd 9), so it never reaches end of file: util-linux's script would
@@ -416,6 +418,49 @@ else
   else
     expect "run by hand from a terminal on a feature branch, the hook runs the steps" allowed steps-ran
   fi
+fi
+# The BSD branch, run here by a stub script first on PATH: it fails --version, as the BSD one does, takes only the BSD form
+# (script -q <file> <command...>), logs it, and runs the command through util-linux's script -c, each word quoted. So the branch's
+# argument order, the paths it passes in the environment and its status file are all used, as they would be on macOS.
+if ! script --version > /dev/null 2>&1; then
+  skip "the BSD script(1) branch, run through a stub" "the stub needs util-linux's script, and this one is the BSD one"
+else
+  BSD_BIN="$WORK/bsd-script"
+  mkdir -p "$BSD_BIN"
+  {
+    printf '#!/bin/sh\nreal=%s\nlog=%s\n' "'$(command -v script)'" "'$WORK/bsd-script.log'"
+    cat << 'STUB'
+[ "$1" = --version ] && exit 1
+if [ "$1" != -q ] || [ $# -lt 3 ]; then
+  echo "stub BSD script: want script -q <file> <command...>, got: $*" >&2
+  exit 64
+fi
+file=$2
+shift 2
+echo "script -q $file $*" >> "$log"
+cmd=
+for word in "$@"; do
+  cmd="$cmd '$(printf '%s' "$word" | sed "s/'/'\\\\''/g")'"
+done
+SHELL=/bin/sh exec "$real" -q -c "$cmd" "$file"
+STUB
+  } > "$BSD_BIN/script"
+  chmod +x "$BSD_BIN/script"
+  for branch in main feature/1-x; do
+    : > "$WORK/bsd-script.log"
+    PATH="$BSD_BIN:$PATH" run_hook_on_tty "$branch"
+    if [[ "$(cat "$WORK/bsd-script.log")" != "script -q /dev/null /bin/sh -c "* ]]; then
+      fail "the BSD script(1) branch runs the hook on $branch" "the stub wasn't run in the BSD form: '$(cat "$WORK/bsd-script.log")'"
+    elif [[ $STATUS -eq 124 ]]; then
+      fail "the BSD script(1) branch runs the hook on $branch" "it was still waiting after 30 seconds"
+    elif [[ "$branch" == main ]]; then
+      expect "through the BSD script(1) branch, a terminal run on main is refused" refused steps-skipped \
+        "Direct pushes to 'main' are not allowed."
+    else
+      expect "through the BSD script(1) branch, a terminal run on a feature branch runs the steps" allowed steps-ran
+    fi
+  done
+  rm -r "$BSD_BIN" "$WORK/bsd-script.log"
 fi
 switch_to feature/1-x
 

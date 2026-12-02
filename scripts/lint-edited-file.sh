@@ -65,8 +65,8 @@
 # next edit of the file that finds none. Exit 2: a linter reported a violation; its output goes to stderr, which Claude Code feeds
 # back to the agent. Exit 1: the hook could not run (CLAUDE_PROJECT_DIR unset, or a git file of the project's checkouts longer than any
 # that names a folder, both for any edit, since they are checked before the input is read; node missing, found only where the
-# hook runs nothing from, or older than 12, bad JSON, or, for a Markdown, YAML or shell file, git missing, found only where the hook
-# runs nothing from, or older than 2.36); Claude Code shows that to the person and carries on. A linter that is installed but crashes
+# hook runs nothing from, or not 14.18, or 16 or later; bad JSON; or, for a Markdown, YAML or shell file, git missing, found only
+# where the hook runs nothing from, or older than 2.36); Claude Code shows that to the person and carries on. A linter that is installed but crashes
 # counts as a violation, not as clean.
 set -uo pipefail
 
@@ -88,9 +88,15 @@ unset SHELLCHECK_OPTS
 #     as a backslash-u escape of four lower-case hex digits (\n, \r, \t, \b and \f as those). Numbers are written as node writes
 #     them, which can differ from Python's in form, never in a letter of a word.
 # UTF8 decodes strictly and keeps a byte-order mark, as Python's utf-8 codec does; HIDDEN is the categories emit_message hides. Both are
-# built first, so a node too old for them (before node 12) fails every call, and the hook stops at its first one (exit 1).
+# built after a check that node is 14.18, or 16 or later (require takes the node: prefix from 14.18.0 and 16.0.0, and 15 never has
+# it), so an older node fails every call, saying which version it is, and the hook stops at its first one (exit 1).
 node_run() {
   NODE_OPTIONS='' node -e '"use strict";
+  const [major, minor] = String(process.versions.node).split(".").map(Number);
+  if (!(major > 15 || (major === 14 && minor >= 18))) {
+    process.stderr.write("node v" + process.versions.node + " is not 14.18, or 16 or later\n");
+    process.exit(1);
+  }
   const fs = require("node:fs");
   const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
@@ -318,7 +324,7 @@ fi
 # that isn't UTF-8, starts with a byte-order mark or doesn't parse (node's JSON.parse, which unlike Python's json takes no NaN or
 # Infinity) exits 3. JSON can hold a lone surrogate (U+D800..U+DFFF), which UTF-8 cannot encode: encode writes U+DC80..U+DCFF as the
 # raw bytes 0x80..0xFF and any other as its three-byte form. So every path is written; one that names no file is not linted (exit 0),
-# as for any missing file. Any other exit is node failing to run the helpers at all (a node before 12).
+# as for any missing file. Any other exit is node failing to run the helpers at all (a node that is not 14.18, or 16 or later).
 # The sentinel x keeps a trailing newline in the name: "a.md<newline>" is not "a.md".
 file="$(
   node_run '
@@ -340,7 +346,7 @@ if ((rc == 3)); then
   echo "lint-edited-file.sh: could not read the edited file path from the hook input, so the file was not linted." >&2
   exit 1
 elif ((rc != 0)); then
-  echo "lint-edited-file.sh: node (exit $rc) could not run the hook's helpers, which need node 12 or later, so the edited file was not linted." >&2
+  echo "lint-edited-file.sh: node (exit $rc) could not run the hook's helpers, which need node 14.18, or 16 or later, so the edited file was not linted." >&2
   exit 1
 fi
 

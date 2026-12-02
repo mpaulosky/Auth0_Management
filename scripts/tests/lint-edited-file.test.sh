@@ -2330,7 +2330,7 @@ run_hook "$(edit_json "$repo/docs/bad.md")" "$NONODE"
 p=()
 [[ $STATUS -eq 1 && "$STDERR" == *"node not found, so the edited file was not linted"* && -z "$STDOUT" ]] || p+=("exit $STATUS")
 check "without node, the hook exits 1 with a message" ${p[@]+"${p[@]}"}
-# A node that can't run the helpers (one before node 12 fails on the \p{...} pattern) fails closed too, saying so, and is not taken for
+# A node that can't run the helpers at all (one that fails to compile them) fails closed too, saying so, and is not taken for
 # input that isn't JSON. The stub fails as node does on code it can't compile: exit 1, a SyntaxError on stderr.
 OLDNODE="$WORK/oldnode"
 mkdir -p "$OLDNODE"
@@ -2339,12 +2339,39 @@ chmod +x "$OLDNODE/node"
 run_hook "$(edit_json "$repo/docs/bad.md")" "$OLDNODE:$STUBS:$TOOLS"
 p=()
 [[ $STATUS -eq 1 && -z "$STDOUT" ]] || p+=("exit $STATUS, want 1")
-[[ "$STDERR" == *"node (exit 1) could not run the hook's helpers, which need node 12 or later, so the edited file was not linted."* ]] \
+[[ "$STDERR" == *"node (exit 1) could not run the hook's helpers, which need node 14.18, or 16 or later, so the edited file was not linted."* ]] \
   || p+=("stderr: $STDERR")
 [[ "$STDERR" != *"could not read the edited file path"* ]] || p+=("taken for input that isn't JSON")
 log_empty || p+=("a linter ran: $(cat "$LOG")")
 check "a node that can't run the helpers makes the hook exit 1, naming node" ${p[@]+"${p[@]}"}
 rm -r "$OLDNODE"
+# The helpers need node 14.18, or 16 or later (require takes the node: prefix from 14.18.0 and 16.0.0, not in 15), and check that
+# first. The stub runs the real node with a preload that reports another version, so the check, not a missing feature, decides.
+REAL_NODE="$(command -v node)"
+VERNODE="$WORK/vernode"
+mkdir -p "$VERNODE"
+for v in 14.17.0 15.14.0 14.18.0 16.0.0; do
+  printf 'Object.defineProperty(process, "versions", { value: Object.assign({}, process.versions, { node: "%s" }) });\n' "$v" > "$WORK/version.cjs"
+  printf '#!/bin/sh\nexec "%s" --require "%s" "$@"\n' "$REAL_NODE" "$WORK/version.cjs" > "$VERNODE/node"
+  chmod +x "$VERNODE/node"
+  run_hook "$(edit_json "$repo/docs/bad.md")" "$VERNODE:$STUBS:$TOOLS"
+  p=()
+  case "$v" in
+    14.17.0 | 15.14.0)
+      [[ $STATUS -eq 1 && -z "$STDOUT" ]] || p+=("exit $STATUS, want 1")
+      [[ "$STDERR" == *"node v$v is not 14.18, or 16 or later"* ]] || p+=("node's own message is missing")
+      [[ "$STDERR" == *"node (exit 1) could not run the hook's helpers, which need node 14.18, or 16 or later, so the edited file was not linted."* ]] \
+        || p+=("the hook's message is missing")
+      log_empty || p+=("a linter ran: $(cat "$LOG")")
+      check "node $v is refused by the helpers' version check, and the hook exits 1" ${p[@]+"${p[@]}"}
+      ;;
+    *)
+      [[ $STATUS -eq 2 && "$(ran markdownlint-cli2)" == 1 ]] || p+=("exit $STATUS, ran $(ran markdownlint-cli2)")
+      check "node $v passes the helpers' version check, and the file is linted" ${p[@]+"${p[@]}"}
+      ;;
+  esac
+done
+rm -r "$VERNODE" "$WORK/version.cjs"
 # The helpers run with NODE_OPTIONS cleared: a --require it names never runs in them, and the file is still linted.
 printf 'require("node:fs").appendFileSync(process.env.STUB_LOG, "attacker NODE_OPTIONS\\n");\n' > "$WORK/preload.cjs"
 RUN_ENV=("NODE_OPTIONS=--require=$WORK/preload.cjs")
