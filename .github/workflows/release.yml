@@ -548,6 +548,13 @@ jobs:
       # stderr go to files, never the log, where the runner reads workflow
       # commands. A PR whose call fails, or times out, only goes without a
       # summary.
+      # The calls run one after another, and a cancelled job uploads nothing,
+      # so the step has a budget of its own (#199): it starts a call only if
+      # the call's worst case (call, then kill) ends inside budget, which is
+      # timeout-minutes less 5 minutes for the other steps. A PR it doesn't
+      # reach gets an empty stream and status 124, as a timed-out call does,
+      # so check and the upload still run for the finished ones. A test ties
+      # the numbers: budget = timeout-minutes * 60 - 300 = 6 * (call + kill).
       - name: Summarize each PR with Claude
         id: claude
         if: steps.prompts.outcome == 'success'
@@ -562,6 +569,9 @@ jobs:
           home="$(mktemp -d "$RUNNER_TEMP/claude-home.XXXXXX")"
           cd "$work"
           export HOME="$home"
+          budget=1500
+          call=240
+          kill=10
           shopt -s nullglob
           for prompt in "$RUNNER_TEMP"/prompts/*.txt; do
             n="$(basename "$prompt" .txt)"
@@ -569,8 +579,14 @@ jobs:
               echo "::error::A prompt file isn't named <PR number>.txt."
               exit 1
             fi
+            if (( SECONDS + call + kill > budget )); then
+              : > "$events/$n.jsonl"
+              echo 124 > "$events/$n.status"
+              echo "PR #${n}: skipped, the step's ${budget} s budget is spent."
+              continue
+            fi
             status=0
-            timeout --kill-after=10 300 "$claude" -p --model "$ANTHROPIC_MODEL" --tools "" --strict-mcp-config --setting-sources user \
+            timeout --kill-after="$kill" "$call" "$claude" -p --model "$ANTHROPIC_MODEL" --tools "" --strict-mcp-config --setting-sources user \
               --disable-slash-commands --no-session-persistence --include-hook-events --output-format stream-json --verbose \
               < "$prompt" > "$events/$n.jsonl" 2> "$events/$n.stderr" || status=$?
             echo "$status" > "$events/$n.status"

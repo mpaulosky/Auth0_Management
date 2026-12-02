@@ -142,6 +142,8 @@ jobs:
             fi
           done
 
+      # As in release.yml: a budget of its own, under timeout-minutes, so a
+      # long regenerate run keeps the summaries it finished (#199).
       - name: Summarize each PR with Claude
         id: claude
         if: steps.prompts.outcome == 'success'
@@ -156,6 +158,9 @@ jobs:
           home="$(mktemp -d "$RUNNER_TEMP/claude-home.XXXXXX")"
           cd "$work"
           export HOME="$home"
+          budget=1500
+          call=240
+          kill=10
           shopt -s nullglob
           for prompt in "$RUNNER_TEMP"/prompts/*.txt; do
             n="$(basename "$prompt" .txt)"
@@ -163,8 +168,14 @@ jobs:
               echo "::error::A prompt file isn't named <PR number>.txt."
               exit 1
             fi
+            if (( SECONDS + call + kill > budget )); then
+              : > "$events/$n.jsonl"
+              echo 124 > "$events/$n.status"
+              echo "PR #${n}: skipped, the step's ${budget} s budget is spent."
+              continue
+            fi
             status=0
-            timeout --kill-after=10 300 "$claude" -p --model "$ANTHROPIC_MODEL" --tools "" --strict-mcp-config --setting-sources user \
+            timeout --kill-after="$kill" "$call" "$claude" -p --model "$ANTHROPIC_MODEL" --tools "" --strict-mcp-config --setting-sources user \
               --disable-slash-commands --no-session-persistence --include-hook-events --output-format stream-json --verbose \
               < "$prompt" > "$events/$n.jsonl" 2> "$events/$n.stderr" || status=$?
             echo "$status" > "$events/$n.status"

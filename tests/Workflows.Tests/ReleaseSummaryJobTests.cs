@@ -355,6 +355,105 @@ public partial class ReleaseSummaryJobTests
 		Assert.Contains("PR #42: claude exited 3.", log, StringComparison.Ordinal);
 	}
 
+	// ── The claude step's time budget (#199) ──
+	//
+	// The step calls Claude once per PR, one after another, and a regenerate backfill has dozens of PRs. If the job reached its
+	// timeout-minutes, GitHub would cancel it mid-loop: check and the upload would never run, and every summary would be lost, the
+	// finished ones too. So the step has a budget of its own: it starts a call only when the call's worst case (its timeout and
+	// kill-after) still ends inside the budget, and the budget leaves the job a fixed reserve for the download, the install, check and
+	// the upload. A PR it doesn't reach gets an empty stream and a status, as a failed call does, and only goes without its summary.
+
+	// The job's timeout-minutes and the step's three numbers, as the step's run sets them.
+	const int ReserveSeconds = 300;
+	const int CallsInTheBudget = 6;
+
+	static int Setting(string run, string name)
+	{
+		var match = Regex.Match(run, $@"^\s*{name}=(\d+)\s*(?:#.*)?$", RegexOptions.Multiline);
+		Assert.True(match.Success, $"the claude step sets no {name}=<seconds>: {run}");
+		return int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+	}
+
+	// The budget is the job's timeout less the reserve, and holds exactly CallsInTheBudget calls at their worst: raising the job's
+	// timeout, the budget or the per-call timeout alone breaks one of the two.
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void ClaudeStep_Budget_CallTimeout_AndJobTimeout_AreTiedTogether(string workflow)
+	{
+		var run = Text(StepNamed(workflow, "summarize", "claude")["run"]);
+		var job = Job(workflow, "summarize")["timeout-minutes"]?.GetValue<long>() ?? throw new InvalidDataException("summarize has no timeout-minutes");
+		var budget = Setting(run, "budget");
+		var call = Setting(run, "call");
+		var kill = Setting(run, "kill");
+
+		Assert.Equal(job * 60 - ReserveSeconds, budget);
+		Assert.Equal(budget, CallsInTheBudget * (call + kill));
+		Assert.Contains("timeout --kill-after=\"$kill\" \"$call\" \"$claude\" -p", run, StringComparison.Ordinal);
+		Assert.Contains("if (( SECONDS + call + kill > budget )); then", run, StringComparison.Ordinal);
+	}
+
+	// A stand-in that streams a good answer, after three seconds for a prompt that says slow.
+	static readonly string SlowClaude = $$"""
+		#!/bin/bash
+		prompt="$(cat)"
+		case "$prompt" in
+		  *slow*) sleep 3 ;;
+		esac
+		printf '%s\n' '{{Init}}' '{{Reply}}' '{{Result()}}'
+		""";
+
+	// The step with a 7 s budget and 5 s calls (4 + 1 kill-after): it starts a call only before second 3. PR 3 is quick and PR 42
+	// takes three seconds, so PRs 7 and 99 come after the budget is spent. The step exits 0, leaves a status for every PR, and the
+	// check step keeps the two finished summaries and only warns about the two skipped.
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void ClaudeStep_StopsAtItsBudget_ExitsZero_AndKeepsTheFinishedSummaries(string workflow)
+	{
+		using var temp = new TempFolder();
+		var prompts = temp.Folder("prompts");
+		File.WriteAllText(Path.Combine(prompts, "3.txt"), "summarize\n");
+		File.WriteAllText(Path.Combine(prompts, "42.txt"), "slow\n");
+		File.WriteAllText(Path.Combine(prompts, "7.txt"), "summarize\n");
+		File.WriteAllText(Path.Combine(prompts, "99.txt"), "summarize\n");
+		var claude = Path.Combine(temp.Folder(Path.Combine("claude-cli", "package")), "claude");
+		File.WriteAllText(claude, SlowClaude.ReplaceLineEndings("\n") + "\n");
+		File.SetUnixFileMode(claude, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+		var step = WorkflowFiles.Step(workflow, "claude");
+		var run = step.Run;
+		foreach (var (name, seconds) in (ReadOnlySpan<(string, int)>)[("budget", 7), ("call", 4), ("kill", 1)])
+		{
+			Setting(run, name);
+			run = Regex.Replace(run, $@"^(\s*{name}=)\d+", $"${{1}}{seconds}", RegexOptions.Multiline);
+		}
+		var env = new Dictionary<string, string>(step.Env) { ["RUNNER_TEMP"] = temp.Path, ["ANTHROPIC_MODEL"] = "m" };
+		var result = Steps.RunStep(step with { Run = run }, env);
+		var events = Path.Combine(temp.Path, "events");
+		var log = result.Stdout + result.Stderr;
+
+		Assert.True(result.ExitCode == 0, log);
+		Assert.Equal("0\n", File.ReadAllText(Path.Combine(events, "3.status")));
+		Assert.Equal("0\n", File.ReadAllText(Path.Combine(events, "42.status")));
+		foreach (var skipped in (int[])[7, 99])
+		{
+			Assert.Equal("124\n", File.ReadAllText(Path.Combine(events, $"{skipped}.status")));
+			Assert.Equal("", File.ReadAllText(Path.Combine(events, $"{skipped}.jsonl")));
+			Assert.Contains($"PR #{skipped}: skipped, the step's 7 s budget is spent.", log, StringComparison.Ordinal);
+		}
+
+		var output = temp.File("output");
+		File.WriteAllText(output, "");
+		var check = WorkflowFiles.Step(workflow, "check");
+		var checkRun = Steps.RunStep(check, new Dictionary<string, string>(check.Env) { ["RUNNER_TEMP"] = temp.Path, ["GITHUB_OUTPUT"] = output });
+		var checkLog = checkRun.Stdout + checkRun.Stderr;
+
+		Assert.True(checkRun.ExitCode == 0, checkLog);
+		Assert.Equal(["3.md", "42.md"], Directory.EnumerateFiles(Path.Combine(temp.Path, "summaries")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+		Assert.Contains("summaries=2", File.ReadAllText(output), StringComparison.Ordinal);
+		Assert.Contains("::warning::PR #7 gets no summary", checkLog, StringComparison.Ordinal);
+		Assert.Contains("::warning::PR #99 gets no summary", checkLog, StringComparison.Ordinal);
+	}
+
 	// ── The check step, run ──
 
 	const string Init = """{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"model":"m"}""";
