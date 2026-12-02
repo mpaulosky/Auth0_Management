@@ -26,8 +26,8 @@
 //
 // Text is read as Python read it: a string's lines are str.splitlines()'s, a strip is str.strip()'s (str.isspace()), lower() is
 // str.lower()'s, and a regex's \d and \b are Python's (any Unicode decimal digit; a word character is any Unicode letter or number, or
-// _), counted in code points. JSON is read as Python's json module reads it, but for NaN and Infinity, which it takes and this refuses
-// (JSONDecodeError): neither GitHub's API nor Claude Code writes them.
+// _), counted in code points. JSON is read as Python's json module reads it, an unpaired surrogate escape as that surrogate, but for
+// NaN and Infinity, which it takes and this refuses (JSONDecodeError): neither GitHub's API nor Claude Code writes them.
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
@@ -107,8 +107,8 @@ namespace Baseline.ReviewSteps
 				var head = PyJson.Get(pull, "head") is { } h && PyJson.Truthy(h) ? PyJson.Dict(h) : (JsonElement?)null;
 				var repo = head is { } found && PyJson.Get(found, "repo") is { } r && PyJson.Truthy(r) ? PyJson.Dict(r) : (JsonElement?)null;
 				var headRepository = repo is { } named ? PyJson.Get(named, "full_name") : null;
-				honoured = PyJson.Get(pull, "author_association") is { ValueKind: JsonValueKind.String } association && association.GetString() == "OWNER"
-					&& headRepository is { ValueKind: JsonValueKind.String } full && full.GetString() == repository;
+				honoured = PyJson.Get(pull, "author_association") is { ValueKind: JsonValueKind.String } association && PyJson.Text(association) == "OWNER"
+					&& headRepository is { ValueKind: JsonValueKind.String } full && PyJson.Text(full) == repository;
 			}
 			catch (PyError error)
 			{
@@ -119,7 +119,7 @@ namespace Baseline.ReviewSteps
 			// A body that is neither a string nor empty fails here, as Python's body.splitlines() raised AttributeError.
 			if (body.ValueKind != JsonValueKind.String)
 				throw new InvalidOperationException($"the PR's body is a JSON {body.ValueKind}, not a string");
-			var text = body.GetString()!;
+			var text = PyJson.Text(body);
 			var lines = Py.SplitLines(text);
 			var (starts, ends) = Markers(lines);
 			var bounded = starts.Count == 1 && ends.Count == 1 && starts[0] < ends[0];
@@ -142,6 +142,7 @@ namespace Baseline.ReviewSteps
 			}
 			else
 			{
+				// A section with an unpaired surrogate can't be UTF-8: this throws, and the step fails, as Python's section.encode() did.
 				var bytes = Py.Utf8.GetBytes(section);
 				if (bytes.Length > MaxBytes)
 					section = Py.Utf8.GetString(bytes, 0, Py.CharBoundary(bytes, MaxBytes)) + "\n(cut for length)";
@@ -223,11 +224,11 @@ namespace Baseline.ReviewSteps
 			foreach (var message in messages.EnumerateArray().Reverse())
 			{
 				if (message.ValueKind != JsonValueKind.Object || PyJson.Get(message, "type") is not { ValueKind: JsonValueKind.String } type
-					|| type.GetString() != "result")
+					|| PyJson.Text(type) != "result")
 					continue;
 				var subtype = PyJson.Get(message, "subtype");
 				var turns = PyJson.Get(message, "num_turns");
-				if (subtype is { ValueKind: JsonValueKind.String } named && named.GetString() is "error_max_budget_usd" or "error_max_turns"
+				if (subtype is { ValueKind: JsonValueKind.String } named && PyJson.Text(named) is "error_max_budget_usd" or "error_max_turns"
 					|| turns is { } count && PyJson.Int(count) is { } number && number > Py.Int(env("MAX_TURNS") ?? "30"))
 					return "capped";
 				var text = Py.View(Py.Lower(PyJson.Get(message, "result") is { } result ? PyJson.Str(result) : ""));
@@ -368,7 +369,7 @@ namespace Baseline.ReviewSteps
 			JsonElement? found = null;
 			foreach (var property in dict.EnumerateObject())
 			{
-				if (property.NameEquals(name))
+				if (Name(property) == name)
 					found = property.Value;
 			}
 			return found;
@@ -380,7 +381,7 @@ namespace Baseline.ReviewSteps
 			null => false,
 			{ ValueKind: JsonValueKind.Null or JsonValueKind.False } => false,
 			{ ValueKind: JsonValueKind.True } => true,
-			{ ValueKind: JsonValueKind.String } text => text.GetString()!.Length > 0,
+			{ ValueKind: JsonValueKind.String } text => Text(text).Length > 0,
 			{ ValueKind: JsonValueKind.Array } list => list.GetArrayLength() > 0,
 			{ ValueKind: JsonValueKind.Object } dict => dict.EnumerateObject().Any(),
 			{ ValueKind: JsonValueKind.Number } number => Int(number) is { } whole ? !whole.IsZero : Float(number) != 0,
@@ -398,8 +399,78 @@ namespace Baseline.ReviewSteps
 
 		static double Float(JsonElement value) => double.Parse(value.GetRawText(), NumberStyles.Float, CultureInfo.InvariantCulture);
 
+		/// <summary>
+		/// The str json gives for a JSON string. An unpaired surrogate escape such as \ud800, which Node's JSON.stringify writes for a
+		/// message cut in the middle of an emoji, is that surrogate, as Python's json has it, where GetString throws.
+		/// </summary>
+		public static string Text(JsonElement value)
+		{
+			try
+			{
+				return value.GetString()!;
+			}
+			catch (InvalidOperationException)
+			{
+				return Unescape(value.GetRawText());
+			}
+		}
+
+		/// <summary>A property's name, as <see cref="Text"/> reads a string: Name and NameEquals throw on an unpaired surrogate escape.</summary>
+		static string Name(JsonProperty property)
+		{
+			try
+			{
+				return property.Name;
+			}
+			catch (InvalidOperationException)
+			{
+				return Unescape(property.ToString()); // the property's text as given, from its name's opening quote
+			}
+		}
+
+		// The JSON string that token starts with, which the parser has checked, decoded: each \u escape is the UTF-16 code unit it names,
+		// so a pair of them is one character and an unpaired one stays a surrogate, as in Python's json.
+		static string Unescape(string token)
+		{
+			var text = new StringBuilder();
+			for (var i = 1; token[i] != '"'; i++)
+			{
+				if (token[i] != '\\')
+				{
+					text.Append(token[i]);
+					continue;
+				}
+				switch (token[++i])
+				{
+					case 'b':
+						text.Append('\b');
+						break;
+					case 'f':
+						text.Append('\f');
+						break;
+					case 'n':
+						text.Append('\n');
+						break;
+					case 'r':
+						text.Append('\r');
+						break;
+					case 't':
+						text.Append('\t');
+						break;
+					case 'u':
+						text.Append((char)ushort.Parse(token.AsSpan(i + 1, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture));
+						i += 4;
+						break;
+					default: // ", \ or /
+						text.Append(token[i]);
+						break;
+				}
+			}
+			return text.ToString();
+		}
+
 		/// <summary>str(value), as Python writes the value json gave it.</summary>
-		public static string Str(JsonElement value) => value.ValueKind == JsonValueKind.String ? value.GetString()! : Repr(value);
+		public static string Str(JsonElement value) => value.ValueKind == JsonValueKind.String ? Text(value) : Repr(value);
 
 		/// <summary>repr(value), as Python writes the value json gave it.</summary>
 		public static string Repr(JsonElement value)
@@ -407,7 +478,7 @@ namespace Baseline.ReviewSteps
 			switch (value.ValueKind)
 			{
 				case JsonValueKind.String:
-					return Py.Repr(value.GetString()!);
+					return Py.Repr(Text(value));
 				case JsonValueKind.Number:
 					return Int(value) is { } whole ? whole.ToString(CultureInfo.InvariantCulture) : Py.Repr(Float(value));
 				case JsonValueKind.True:
@@ -422,9 +493,10 @@ namespace Baseline.ReviewSteps
 					var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
 					foreach (var property in value.EnumerateObject())
 					{
-						if (!values.ContainsKey(property.Name))
-							keys.Add(property.Name);
-						values[property.Name] = property.Value;
+						var key = Name(property);
+						if (!values.ContainsKey(key))
+							keys.Add(key);
+						values[key] = property.Value;
 					}
 					return "{" + string.Join(", ", keys.Select(key => $"{Py.Repr(key)}: {Repr(values[key])}")) + "}";
 				default:

@@ -18,8 +18,9 @@ namespace Workflows.Tests.Support;
 /// the C#'s is held to it; otherwise each must match the recording, and a run with none fails.
 /// </para>
 /// <para>
-/// A step's recording is Recorded/&lt;step&gt;.jsonl under tests/Workflows.Tests/ClaudeReview: one JSON line per run, sorted by test (its
-/// display name, without the Workflows.Tests. namespace) and run (the test's runs of the step, from 1), each with the run's code, stdout, stderr and files: each file the run
+/// A step's recordings are under tests/Workflows.Tests/ClaudeReview/Recorded/&lt;step&gt;, one file per test method,
+/// &lt;method&gt;.jsonl, so each stays within one of Claude Review's diff pieces however many tests the step gets: one JSON line per run,
+/// sorted by test (its display name, without the Workflows.Tests. namespace) and run (the test's runs of the step, from 1), each with the run's code, stdout, stderr and files: each file the run
 /// created or changed, by path, as its text, or {"base64": ...} when it isn't UTF-8, and null for each it removed. The files looked at are
 /// those under the working directory (work), and each env value that is an absolute path outside the checkout (named for its variable);
 /// a .git folder is left out. Two things differ from run to run, so both are written with them replaced, by order of first appearance:
@@ -43,7 +44,7 @@ internal sealed partial class StepRecordings
 	// Each display name's test, so two tests that share one (whose runs would share recordings) fail instead.
 	static readonly ConcurrentDictionary<string, string> TestsByName = new(StringComparer.Ordinal);
 
-	// The recordings as read, by step, then by test and run.
+	// The recordings as read, by file, then by test and run.
 	static readonly ConcurrentDictionary<string, Lazy<Dictionary<(string Test, int Run), string>>> Read = new(StringComparer.Ordinal);
 
 	// The tests whose earlier runs this process has dropped from a recording, by step and test, and the lock for writing one.
@@ -106,7 +107,15 @@ internal sealed partial class StepRecordings
 		return new StepRecordings(name, test, RunsByTest.AddOrUpdate($"{name}/{test}", 1, (_, n) => n + 1));
 	}
 
-	string File => Path.Combine(Folder, name + ".jsonl");
+	string File => Path.Combine(Folder, name, FileName(test));
+
+	/// <summary>The name of the recording that holds a test's runs: its method's, from its name, without the class or a theory's data.</summary>
+	internal static string FileName(string test)
+	{
+		ArgumentNullException.ThrowIfNull(test);
+		var method = test.IndexOf('(', StringComparison.Ordinal) is var data and >= 0 ? test[..data] : test;
+		return method[(method.LastIndexOf('.', StringComparison.Ordinal) + 1)..] + ".jsonl";
+	}
 
 	/// <summary>Takes what the files under roots hold before a run, to tell what it changed.</summary>
 	public static Before Take(IReadOnlyDictionary<string, string> env, string? stdin, string workingDirectory)
@@ -168,7 +177,7 @@ internal sealed partial class StepRecordings
 	void Check(string line, string which)
 	{
 		var recorded = Recording ? Load(File)
-			: Read.GetOrAdd(name, _ => new(() => Load(File))).Value;
+			: Read.GetOrAdd(File, file => new(() => Load(file))).Value;
 		if (!recorded.TryGetValue((test, run), out var expected))
 			Assert.Fail($"No recording of run {run} of {test} in {File}. Record one with WORKFLOWS_TESTS_RECORD=1.");
 		Assert.True(expected == line, $"{which} differs from run {run} of its recording in {File}:\n{Differences(expected, line)}");
@@ -198,7 +207,7 @@ internal sealed partial class StepRecordings
 					lines.Remove(key);
 			}
 			lines[(test, run)] = line;
-			Directory.CreateDirectory(Folder);
+			Directory.CreateDirectory(Path.GetDirectoryName(File)!);
 			System.IO.File.WriteAllText(File, string.Concat(lines.OrderBy(pair => pair.Key.Test, StringComparer.Ordinal).ThenBy(pair => pair.Key.Run)
 				.Select(pair => pair.Value + "\n")), StrictUtf8);
 		}

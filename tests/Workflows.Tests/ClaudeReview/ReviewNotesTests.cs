@@ -465,6 +465,22 @@ public partial class ReviewNotesTests
 		Assert.Contains("::warning::Couldn't read the PR's description (AttributeError)", ran.Stdout, StringComparison.Ordinal);
 	}
 
+	// A string with an unpaired surrogate escape: Python's json takes it as a string holding that surrogate and goes on, so the C# reads
+	// it too (#7). Each answer is gh's, raw, so the escape reaches the step as it is.
+	[Theory]
+	[InlineData("OWNER", "o/r", "R3")] // outside the section: the section is read
+	[InlineData("CONTRIBUTOR", "o/r", "isn't taken as decisions")] // inside it, but not honoured: nothing reads it
+	[InlineData("\\ud800", "o/r", "isn't taken as decisions")] // the association
+	[InlineData("OWNER", "\\ud800", "isn't taken as decisions")] // the head's repository
+	public void NotesStep_ALoneSurrogateEscape_IsReadAsPythonDid(string association, string headRepository, string expected)
+	{
+		var inside = association == "OWNER" && headRepository == "o/r" ? "" : " \\ud800";
+		var body = $"Cut \\ud83d\\n{Start}\\n- R3: kept{inside}\\n{End}\\n\\ud800 after";
+		var pull = $"{{\"body\": \"{body}\", \"author_association\": \"{association}\", \"head\": {{\"repo\": {{\"full_name\": \"{headRepository}\"}}}}}}";
+
+		Assert.Contains(expected, NotesOf(null, pull: pull), StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void NotesStep_AGhThatHangs_IsCutOffWithAWarning()
 	{

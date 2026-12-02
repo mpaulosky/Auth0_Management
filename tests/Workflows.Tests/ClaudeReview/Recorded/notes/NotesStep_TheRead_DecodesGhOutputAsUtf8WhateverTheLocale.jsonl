@@ -1,0 +1,1 @@
+{"test":"ClaudeReview.ReviewNotesTests.NotesStep_TheRead_DecodesGhOutputAsUtf8WhateverTheLocale","run":1,"code":0,"stdout":"The PR's Review notes go to the prompt (22 bytes).\n","stderr":"","files":{"FAKE_CALLS":"[\"api\",\"repos/o/r/pulls/7\"]\n","GITHUB_OUTPUT":"notes<<EOF_<R1>\nREVIEW-NOTES-<R2>\n  - R3: é € \uD83D\uDE00 kept\nREVIEW-NOTES-<R2>\nEOF_<R1>\n"}}

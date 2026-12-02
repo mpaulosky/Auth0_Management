@@ -30,6 +30,14 @@ public class StepRecordingsTests
 	public void TestName_ANameInAnotherNamespace_IsKeptWhole() =>
 		Assert.Equal("Other.Tests.Warn_X", StepRecordings.TestName("Other.Tests.Warn_X"));
 
+	// A test's runs are in its method's file: a theory's data, which may hold a dot or a bracket, and its class are left out.
+	[Theory]
+	[InlineData("ClaudeReview.WarnStepTests.Warn_X", "Warn_X.jsonl")]
+	[InlineData("ClaudeReview.WarnStepTests.Warn_X(a: \"x.y(z)\")", "Warn_X.jsonl")]
+	[InlineData("Warn_X", "Warn_X.jsonl")]
+	public void FileName_IsTheTestsMethod(string test, string file) =>
+		Assert.Equal(file, StepRecordings.FileName(test));
+
 	// The steps a later part of #7 ports are recorded in that part.
 	[Theory]
 	[InlineData("claude-review.yml", "check", null)]
@@ -268,7 +276,7 @@ public class StepRecordingsTests
 	[Fact]
 	public void Recordings_EachFitsInOneOfClaudeReviewsDiffPieces()
 	{
-		var recordings = Directory.GetFiles(StepRecordings.Folder, "*.jsonl")
+		var recordings = Directory.GetFiles(StepRecordings.Folder, "*.jsonl", SearchOption.AllDirectories)
 			.Select(file => Path.GetRelativePath(Repo.Root, file).Replace('\\', '/')).Order(StringComparer.Ordinal).ToList();
 		Assert.NotEmpty(recordings);
 		using var repo = new ClaudeReview.DiffRepo();

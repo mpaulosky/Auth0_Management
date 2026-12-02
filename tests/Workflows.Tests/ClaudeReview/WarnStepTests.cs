@@ -230,6 +230,31 @@ public class WarnStepTests
 		Assert.Equal(signIn, log.Contains("Claude never reached the model", StringComparison.Ordinal));
 	}
 
+	// A string with an unpaired surrogate escape, as Node's JSON.stringify writes a message cut in the middle of an emoji: Python's json
+	// takes it as a string holding that surrogate and goes on, so the C# reads it too, wherever it reads a string or a key (#7).
+	[Theory]
+	[InlineData("\"result\": \"\\ud800 Invalid API key\"", true)]
+	[InlineData("\"result\": \"Invalid API key \\udc00\"", true)]
+	[InlineData("\"result\": \"\\ud800 usage limit reached\"", false)]
+	[InlineData("\"result\": \"\\ud800 HTTP 401\\ud835\\udfce\"", false)] // a pair of escapes is one character, a bold zero: 401 isn't a word
+	[InlineData("\"result\": [\"\\ud800\", \"Invalid API key\"]", true)] // ['\ud800', 'Invalid API key']
+	[InlineData("\"result\": {\"\\ud800\": \"Invalid API key\"}", true)] // {'\ud800': 'Invalid API key'}
+	[InlineData("\"\\ud800\": 1, \"result\": \"Invalid API key\"", true)] // a key that isn't the one looked for
+	[InlineData("\"result\": \"Invalid API key\", \"is_error\": \"\\ud800\"", true)] // a string that isn't empty is true
+	[InlineData("\"result\": \"Invalid API key\", \"subtype\": \"\\ud800\"", true)]
+	[InlineData("\"result\": \"Invalid API key\", \"type\": \"\\ud800\"", false)] // the last type isn't result, so nothing is found
+	public void WarnStep_ALoneSurrogateEscape_IsReadAsPythonDid(string fields, bool signIn)
+	{
+		using var tmp = new TempFolder();
+		var execution = tmp.File("execution.json");
+		File.WriteAllText(execution, $"[{{\"type\": \"result\", \"is_error\": true, \"total_cost_usd\": 0, {fields}}}]");
+
+		var log = Warn(new() { ["OUTCOME_1"] = "failure", ["EXECUTION_FILE_1"] = execution });
+
+		Assert.Equal(signIn, log.Contains("Claude never reached the model", StringComparison.Ordinal));
+		Assert.Equal(!signIn, log.Contains("once a usage limit has reset", StringComparison.Ordinal));
+	}
+
 	// Python's truthiness: a cost of 0.0, -0.0 or 0e5 is no cost, and a turn count is an int only without a fraction or exponent.
 	[Theory]
 	[InlineData("\"total_cost_usd\": 0.0", "never reached the model")]
