@@ -192,14 +192,32 @@ public partial class ReleaseSummaryJobTests
 		var names = steps.Select(step => Text(step["id"]) is { Length: > 0 } id ? id : Text(step["name"])).ToList();
 		var upload = steps[^1];
 
-		Assert.Equal(["Download the prompts", "Install Claude Code", "claude", "check", "Upload the summaries"], names);
+		Assert.Equal(["prompts", "Install Claude Code", "claude", "check", "Upload the summaries"], names);
 		Assert.StartsWith("actions/upload-artifact@", Uses(upload), StringComparison.Ordinal);
 		Assert.Equal("release-summaries", Text(upload["with"]?["name"]));
 		Assert.Equal("${{ runner.temp }}/summaries", Text(upload["with"]?["path"]));
 		Assert.Equal(1, upload["with"]?["retention-days"]?.GetValue<long>());
-		Assert.Equal("steps.check.outputs.summaries != '0'", Text(upload["if"]));
+		Assert.Equal("steps.prompts.outcome == 'success' && steps.check.outputs.summaries != '0'", Text(upload["if"]));
 		Assert.Equal("${{ steps.check.outputs.summaries }}", Text(Job(workflow, "summarize")["outputs"]?["summaries"]));
 		Assert.Null(StepNamed(workflow, "summarize", "Download the prompts")["with"]?["run-id"]);
+	}
+
+	// The prompts artifact keeps a day, and a run's job outputs outlive it. A later "Re-run failed jobs" that takes summarize in can't
+	// download it: summarize then skips every step after the download and keeps no summary, so the job goes green with nothing for the
+	// posts job to download, and the posts go out without their summaries. Nothing a re-run does can bring the artifact back, so a red
+	// summarize would only be noise; the download's own error annotation still names the cause.
+	[Theory]
+	[MemberData(nameof(WorkflowNames))]
+	public void Summarize_SkipsCleanly_WhenThePromptsArtifactIsGone(string workflow)
+	{
+		var steps = StepsOf(workflow, "summarize");
+		var download = steps[0];
+
+		Assert.Equal("Download the prompts", Text(download["name"]));
+		Assert.Equal("prompts", Text(download["id"]));
+		Assert.True(download["continue-on-error"] is JsonValue value && Text(value) == "true",
+			$"{workflow}'s \"Download the prompts\" doesn't set continue-on-error: true");
+		Assert.All(steps.Skip(1), step => Assert.StartsWith("steps.prompts.outcome == 'success'", Text(step["if"]), StringComparison.Ordinal));
 	}
 
 	// One copy of the job in both workflows, so a fix to one can't miss the other.
@@ -241,6 +259,10 @@ public partial class ReleaseSummaryJobTests
 		Assert.Equal("${{ runner.temp }}/summaries", Text(with["path"]));
 		Assert.Equal("needs.summarize.result == 'success' && needs.summarize.outputs.summaries != '0' && needs.summarize.outputs.summaries != ''",
 			Text(download["if"]));
+		// The summaries artifact keeps a day, but summarize's outputs outlive it: a "Re-run failed jobs" of this job a day later finds no
+		// artifact. That costs the summaries, never the posts, and the script reads a missing folder as no summaries.
+		Assert.True(download["continue-on-error"] is JsonValue value && Text(value) == "true",
+			$"{workflow}'s {job} job's \"Download the summaries\" doesn't set continue-on-error: true");
 	}
 
 	[Theory]
