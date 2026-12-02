@@ -235,6 +235,8 @@ public sealed partial class PrSizeTests
 		Assert.All(run.Batches, batch => Assert.Equal(DiffStep.MaxReadPieces, batch.Count));
 		Assert.Equal([("033.diff", "docs/f32.md"), ("034.diff", "docs/f33.md")], run.Unread.Select(row => (row[0], row[2])));
 		Assert.Contains("34 piece(s)", run.Summary, StringComparison.Ordinal);
+		Assert.Contains($"Claude Review cuts this PR's diff into 34 piece(s); its reviews read {DiffStep.MaxReadPieces * DiffStep.MaxBatches} of them.",
+			run.Log, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -334,12 +336,17 @@ public sealed partial class PrSizeTests
 		+ "      - name: Write the PR's diff\n        id: diff\n        run: |\n"
 		+ string.Concat(run.Select(line => $"          {line}\n"));
 
-	/// <summary>A repo whose base's diff step writes index (printf's format, so \t and \n escapes) as its diff/INDEX.</summary>
-	static DiffRepo RepoWritingIndex(string index) => SizeRepo(new()
+	/// <summary>
+	/// A repo whose base's diff step runs first (if any) and then writes index (printf's format, so \t and \n escapes) as its diff/INDEX.
+	/// </summary>
+	static DiffRepo RepoWritingIndex(string index, string? first = null) => SizeRepo(new()
 	{
 		[ClaudeReview] = ReviewWithDiffStep(
-			"mkdir -p \"$RUNNER_TEMP/claude-review/diff\"",
-			$"printf '{index.Replace("'", @"'\''", StringComparison.Ordinal)}' > \"$RUNNER_TEMP/claude-review/diff/INDEX\""),
+			[
+				"mkdir -p \"$RUNNER_TEMP/claude-review/diff\"",
+				.. first is null ? Array.Empty<string>() : new[] { first },
+				$"printf '{index.Replace("'", @"'\''", StringComparison.Ordinal)}' > \"$RUNNER_TEMP/claude-review/diff/INDEX\"",
+			]),
 		[Script] = File.ReadAllText(Repo.Path(Script)),
 	});
 
@@ -358,6 +365,21 @@ public sealed partial class PrSizeTests
 			[ClaudeReview] = ReviewWithDiffStep("exit 3"),
 			[Script] = File.ReadAllText(Repo.Path(Script)),
 		});
+		var head = repo.Commit(Pieces(1));
+
+		var run = Check(repo, head);
+
+		AssertToolFailure(run, "Claude Review's diff step failed");
+	}
+
+	// The step runs stricter than the runner's default (bash -e {0}): with -e, a command that fails mid-step fails it, and with pipefail,
+	// so does one that fails inside a pipe. Without either, the later commands' INDEX would be counted, and a broken step could pass.
+	[Theory]
+	[InlineData("false")]
+	[InlineData("false | cat")]
+	public void SizeCheck_ADiffStepWhoseEarlierCommandFails_FailsAsAToolFailureThoughItsIndexIsValid(string first)
+	{
+		using var repo = RepoWritingIndex(@"The PR's diff.\n001.diff\t800 lines\tread\n\tdocs\tdocs/f00.md\n", first);
 		var head = repo.Commit(Pieces(1));
 
 		var run = Check(repo, head);

@@ -7,10 +7,12 @@
 #   - Over CAP (32): fails, unless SIZE_EXCEPTION is true (the PR has the owner's size:exception label), when it warns.
 #
 # The pieces are Claude Review's own: this takes .github/workflows/claude-review.yml from BASE_SHA, cuts out its "Write the PR's diff"
-# step (id: diff), and runs that step whole as the runner does, with bash -e -o pipefail, its own RUNNER_TEMP and GITHUB_OUTPUT, and
-# BASE_SHA and HEAD_SHA. So the count is the review's for the same diff: the same piece limits, read order and Copilot exclusion list,
-# with nothing copied that could drift. It then reads the step's diff/INDEX: one row per piece (its name, lines and which batch reads
-# it), each file's diff in it, and the files Copilot code review excludes, which are in no piece and don't count.
+# step (id: diff), and runs that step whole with its own RUNNER_TEMP and GITHUB_OUTPUT, and BASE_SHA and HEAD_SHA. It runs it with
+# bash -e -o pipefail: the runner's default, with no shell: set, is bash -e {0}, and pipefail is deliberately stricter, so a command
+# that fails inside a pipe fails the step and the check (exit 2) rather than leave an INDEX that's counted. So the count is the
+# review's for the same diff: the same piece limits, read order and Copilot exclusion list, with nothing copied that could drift. It then
+# reads the step's diff/INDEX: one row per piece (its name, lines and which batch reads it), each file's diff in it, and the files
+# Copilot code review excludes, which are in no piece and don't count.
 #
 # pr-size.yml runs the base's copy of this file, never the PR's, and this file runs the base's diff step, so a PR can't change its limit.
 #
