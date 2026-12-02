@@ -32,11 +32,12 @@ public partial class CiScriptStepsTests
 	}
 
 	// ci.yml runs detect_changes, discover_tests, load_test_env and check_central_pins; release.yml release_queue, draft_release and
-	// backfill_blog_posts; backfill-blog-posts.yml backfill_blog_posts; security-audit.yml security_audit, twice (--audit, then --track).
+	// backfill_blog_posts twice (the prompts job's --prompts-dir, then the docs job's posts); backfill-blog-posts.yml backfill_blog_posts
+	// twice, the same way; security-audit.yml security_audit, twice (--audit, then --track).
 	[Theory]
 	[InlineData("ci.yml", 4)]
-	[InlineData("release.yml", 3)]
-	[InlineData("backfill-blog-posts.yml", 1)]
+	[InlineData("release.yml", 4)]
+	[InlineData("backfill-blog-posts.yml", 2)]
 	[InlineData("security-audit.yml", 2)]
 	public void Workflow_EachScriptItRuns_IsBuiltFirstInAStepWithoutTestEnv(string workflow, int expected)
 	{

@@ -18,7 +18,7 @@ this paragraph.
 | `ci` | `main`, `refs/pull/*/merge` | `TEST_ENV` |
 | `security-audit` | `main` | `SECURITY_AUDIT_TOKEN` |
 
-`EnvironmentSecretsTests` in `tests/Scripts.Tests.Unit/Ci/` holds the same map, and the exception below. It fails when a job reads a secret
+`EnvironmentSecretsTests` in `tests/Scripts.Tests.Unit/Ci/` holds the same map. It fails when a job reads a secret
 its environment doesn't hold, reads one outside any environment, or names an environment through an expression. It reads a secret's name in
 any case, as GitHub does (`SECRETS.X` and `secrets.x` are `secrets.X`). It also fails when this table and its map differ, so change both
 together.
@@ -33,7 +33,9 @@ together.
   - code-metrics.yml's `publish` job, to open the metrics PR
 - **`CLAUDE_CODE_OAUTH_TOKEN`**:
   - claude-review.yml's `review` job, from `review`
-  - from `release`: nothing yet. #52's PR B moves the release blog summary to it.
+  - release.yml's and backfill-blog-posts.yml's `summarize` jobs, from `release`, for the blog posts' AI summaries (#52). Only the step
+    that runs Claude Code names it. The job checks nothing out, builds nothing and runs no action but the artifact ones, and
+    `ReleaseSummaryJobTests` pins that.
 - **`COPILOT_ASSIGN_TOKEN`** (`release`): squad-issue-assign.yml's `assign-work` job, to assign an issue to Copilot's coding agent. It isn't
   set, so a `squad:copilot` assignment fails with a message saying so.
 - **`TEST_ENV`** (`ci`): ci.yml's `test` job, which `load_test_env.cs` reads. The job loads it only for a test project that opts in with
@@ -43,9 +45,7 @@ together.
   an opt-in runs with the secret in that PR's own CI run, and the pin fails the run, so the PR can't merge.
 - **`SECURITY_AUDIT_TOKEN`** (`security-audit`): security-audit.yml's `audit` job (#9).
 
-**The one exception:** release.yml's `docs` job and backfill-blog-posts.yml's `backfill` job still read `ANTHROPIC_API_KEY`. No environment
-holds it and it isn't set anywhere, so their posts have no AI summary. The test lists these two reads, and no others, as exceptions. #52's
-PR B removes the reads and the exceptions.
+No workflow reads `ANTHROPIC_API_KEY` since #52's PR B, which moved the blog summary to `CLAUDE_CODE_OAUTH_TOKEN`.
 
 ## What each environment admits
 
