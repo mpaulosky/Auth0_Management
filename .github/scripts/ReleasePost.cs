@@ -513,7 +513,8 @@ static class ReleasePost
 
 	// Email redaction (#57). check-blog-posts.sh runs config-pins' pin_email over every post before the blog branch is pushed, so one address its
 	// allowlist doesn't cover would stop every release. Nobody reviews the AI summary, so its addresses are removed here; the title, description
-	// and commit subjects are left as written, for the PR description check to fail while the PR is open.
+	// and commit subjects are for the PR description check to fail while the PR is open, and a line of them that still holds one when the post
+	// is written goes with RedactTerms (#204).
 
 	// The shell script pin_email is defined in, under the run's root; its pattern is read from there, not copied, so the two can't drift.
 	public const string EmailPinFile = ".github/ci/tests/config-pins.test.sh";
@@ -589,6 +590,214 @@ static class ReleasePost
 		if (count > 0)
 			Log(log, $"::notice::Replaced {count} email address{(count == 1 ? "" : "es")} in the AI summary.");
 		return redacted;
+	}
+
+	// Forbidden terms (#204). check-blog-posts.sh runs config-pins' term pins over every post before the blog branch is pushed, and a post that
+	// fails stops every post in the run, on every run, since a merged PR's text can't change. check-pr-description.sh checks a PR's title,
+	// description and commit subjects while it's open, but the post also lists the files it changed, and a path may name a term the pins forbid
+	// in a file's text (#165's parity fixture .../dot-<term>/x.sh.fixture). So WritePost removes each line of the post that names one, found by
+	// the pins themselves, not a copy of them, and drops an AI summary that fails check-blog-posts.sh. Neither changes what the check reads or
+	// how: the docs job still runs it over every post, and a post this can't fix still fails it.
+
+	// The script the docs job checks the posts with, under the run's root.
+	public const string BlogCheckFile = ".github/ci/check-blog-posts.sh";
+
+	// What a removed line becomes, after the markers that hold the post's structure. It names no term, holds no link and starts no block.
+	public const string RemovedLine = "(line removed: it names a term the config pins forbid)";
+
+	// A pin's hit list: config-pins.test.sh prints "     named in: " or "     matched in: " and git grep -l's paths, joined by single spaces, on the
+	// line before the pin's "FAIL - " line. The scratch repo holds only docs/blogs/<n>.md, so each path is one of the line files TermLines
+	// writes, and no other form is read as one.
+	static readonly Regex HitLine = R(@"^ {5}(?:named|matched) in: (.*)$", RegexOptions.Multiline);
+	static readonly Regex LineFile = Whole(@"docs/blogs/([0-9]+)\.md");
+
+	// The indexes of the lines that name a term the pins forbid, each line read as a post of its own in a scratch repo, as check-blog-posts.sh
+	// reads a post; config-pins' pins are git grep's, which match within a line, so a line holds a hit exactly when its post would. Null when
+	// the pins couldn't run: an exit other than 0, or 1 without a FAIL line, as check-blog-posts.sh reads them. missed is true when the pins
+	// failed but their hit lists don't account for every hit: fewer hit lists than FAIL lines, or one with an entry that isn't a line file
+	// (an empty list's one entry included).
+	static HashSet<int>? TermLines(IReadOnlyList<string> lines, string pins, out int code, out bool missed)
+	{
+		code = -1;
+		missed = false;
+		string? scratch = null;
+		try
+		{
+			scratch = Directory.CreateTempSubdirectory("release-post-terms.").FullName;
+			var blogs = Path.Combine(scratch, "docs", "blogs");
+			Directory.CreateDirectory(blogs);
+			for (var index = 0; index < lines.Count; index++)
+				WriteText(Path.Combine(blogs, $"{index}.md"), lines[index] + "\n");
+			if (Script.Capture(["git", "init", "-q"], scratch).Code != 0 || Script.Capture(["git", "add", "-A", "--", "docs/blogs"], scratch).Code != 0)
+				return null;
+			var ran = Script.Capture(["bash", pins, "--terms-only", scratch]);
+			code = ran.Code;
+			var output = SurrogateEscape.Decode(ran.Stdout);
+			if (ran.Code == 0)
+				return [];
+			var fails = output.Split('\n').Count(line => line.StartsWith("FAIL - ", StringComparison.Ordinal));
+			if (ran.Code != 1 || fails == 0)
+				return null;
+			var hitLists = HitLine.Matches(output).Select(hit => hit.Groups[1].Value.Split(' ')).ToList();
+			var files = hitLists.SelectMany(list => list).Select(path => Match(LineFile, path)).ToList();
+			missed = hitLists.Count < fails || files.Any(file => file is null);
+			// A number too big for an int names no line the post has, so it goes with the others past its end.
+			return [.. files.OfType<Match>()
+					.Select(file => int.TryParse(file.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var index) ? index : lines.Count)
+					.Where(index => index < lines.Count)];
+		}
+		catch (Exception error) when (ScratchFailure(error))
+		{
+			return null;
+		}
+		finally
+		{
+			DeleteScratch(scratch);
+		}
+	}
+
+	// What a scratch folder's work can fail with: a temp folder, file or link it can't make, a folder it can't list or delete (a missing one
+	// included), and a process that can't start (FileNotFoundException, an IOException, when the program isn't on PATH).
+	static bool ScratchFailure(Exception error) => error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception;
+
+	// Deletes a scratch folder, if one was made, as best it can: one left behind in the temp folder fails nothing, so it never throws.
+	static void DeleteScratch(string? scratch)
+	{
+		if (scratch is null)
+			return;
+		try
+		{
+			Directory.Delete(scratch, true);
+		}
+		catch (Exception error) when (ScratchFailure(error))
+		{
+		}
+	}
+
+	// A removed line keeps what holds the post's structure: a front matter line its key, a fence its marker (with the note in the info
+	// string's place, so an opener still opens and nothing new closes), and any other line its quote, list and heading markers.
+	static readonly Regex FrontMatterKey = At("[A-Za-z_][A-Za-z0-9_]*:");
+	// Only a line check-blog-posts.sh reads as a fence: a tilde run, or a backtick run with no backtick after it on the line. ```js `x` isn't
+	// one (a backtick info string can't hold a backtick); it is a code span in a paragraph, and keeping its marker would open a fence.
+	static readonly Regex FenceMarker = At(" {0,3}(?:`{3,}(?!.*`)|~{3,})");
+	static readonly Regex BlockMarkers = At(@"(?:[ \t]*(?:>|(?:[-+*]|[0-9]{1,9}[.)]|#{1,6})(?=[ \t])))*[ \t]*");
+
+	static string RemoveLine(string line, bool frontMatter)
+	{
+		if (frontMatter)
+			return Match(FrontMatterKey, line) is { } key ? $"{key.Value} \"{RemovedLine}\"" : $"# {RemovedLine}";
+		if (Match(FenceMarker, line) is { } fence)
+			return fence.Value + RemovedLine;
+		return Match(BlockMarkers, line)!.Value + RemovedLine;
+	}
+
+	// The post with each line that names a term the pins forbid removed (RemoveLine), logging only how many. The pins are config-pins.test.sh's
+	// under root; with none there (a test's folder, a parity case's tree), the post is returned as it is, and when they can't run, after a
+	// warning: either way check-blog-posts.sh, which the docs job runs next, still checks it. A hit the pins' hit lists don't name a line for
+	// (TermLines' missed) warns too, after the lines that were found are removed. Never throws.
+	public static string RedactTerms(string post, string root, long prNumber, TextWriter log)
+	{
+		var pins = Path.GetFullPath(Path.Combine(root, EmailPinFile));
+		if (!File.Exists(pins))
+			return post;
+		var lines = post.Split('\n');
+		var hits = TermLines(lines, pins, out var code, out var missed);
+		if (hits is null)
+		{
+			Log(log, $"::warning::config-pins.test.sh --terms-only couldn't run (exit {code}), so no line of PR #{prNumber}'s post was removed; check-blog-posts.sh still checks it.");
+			return post;
+		}
+		if (hits.Count > 0)
+		{
+			var frontEnd = lines[0] == "---" ? Array.IndexOf(lines, "---", 1) : -1;
+			foreach (var index in hits)
+				lines[index] = RemoveLine(lines[index], index > 0 && index < frontEnd);
+			Log(log, $"::warning::Removed {hits.Count} line{(hits.Count == 1 ? "" : "s")} from PR #{prNumber}'s post: each names a term the config pins forbid.");
+		}
+		// The pins' output isn't quoted: it may name the term.
+		if (missed)
+			Log(log, $"::warning::config-pins.test.sh --terms-only named a term in PR #{prNumber}'s post that no line could be found for, "
+					+ "so it was left in; check-blog-posts.sh still checks it.");
+		return string.Join("\n", lines);
+	}
+
+	// Whether a PR's title names a term the pins forbid where WritePost writes it: the post's title lines, its file name and its row in
+	// docs/blogs/README.md, which check-blog-posts.sh reads too. Both the title as given, which post_title holds, and the row are checked.
+	// The row holds the file name, and its title is sanitized, which drops an HTML comment, so a term split by one names a term there and
+	// not in the title as given. False when root has no config-pins.test.sh or the pins can't run; RedactTerms then warns for the post.
+	public static bool TitleNamesATerm(string titleLine, string mergedDate, long prNumber, string root)
+	{
+		var pins = Path.GetFullPath(Path.Combine(root, EmailPinFile));
+		if (!File.Exists(pins))
+			return false;
+		var postName = $"{mergedDate}-pr-{prNumber}-{Slugify(titleLine)}.md";
+		// A FAIL whose hit lists don't parse still means one of the two named a term, as nothing else is in the scratch repo.
+		return TermLines([titleLine, BlogIndexRow(mergedDate, titleLine, postName)], pins, out _, out var missed) is { } hits
+				&& (hits.Count > 0 || missed);
+	}
+
+	// Whether the AI summary, written as the post holds it (SummaryAsWritten), passes check-blog-posts.sh: its terms, links and ADR paths. It
+	// is checked as a post of its own in a scratch root that links every other entry of root, docs/ and docs/blogs/, so its links resolve as
+	// the post's do; check-blog-posts.sh lists only regular files, so it checks the summary's posts alone. True when root has no
+	// check-blog-posts.sh (a test's folder, a parity case's tree). A failure of any kind, the script's own included, drops the summary: the
+	// post goes out without it, after a warning that names neither the summary's text nor the check's output, which quotes it. Never throws.
+	// The card in docs/index.html reads the summary as plain text, which drops emphasis, code spans, escapes and links and decodes entities,
+	// so a term the written summary holds only in pieces, with markup between them, can be put together there, and the term pins scan
+	// docs/index.html as they scan every tracked file. So the card, as docs/index.html writes it (PostExcerpt, which SummaryAsWritten gives
+	// the same card as the post, and Html.Escape), is checked too, as a post of its own beside the summary's, under a heading so a card that
+	// is only "---" opens no front matter, and the summary is dropped when either fails (Claude's review of #206). The post and the card are
+	// the only files that publish the summary: its front matter, the blog index row and the README tables hold none of it. RedactSummary
+	// reads more (SummaryReadings, every paragraph as plain text among them); this reads only what is published, so markup that joins a term
+	// in no published file, such as in a paragraph after the card's, costs the summary nothing.
+	public static bool SummaryPassesPostChecks(string summary, string root, long prNumber, TextWriter log, string? repoUrl = null)
+	{
+		var check = Path.GetFullPath(Path.Combine(root, BlogCheckFile));
+		if (!File.Exists(check))
+			return true;
+		string? scratch = null;
+		var passes = false;
+		try
+		{
+			scratch = Directory.CreateTempSubdirectory("release-post-summary.").FullName;
+			var full = Path.GetFullPath(root);
+			static void LinkEntries(string from, string to, string skip)
+			{
+				Directory.CreateDirectory(to);
+				if (!Directory.Exists(from))
+					return;
+				foreach (var entry in Directory.EnumerateFileSystemEntries(from))
+				{
+					var name = Path.GetFileName(entry);
+					if (name != skip && name != ".git")
+						File.CreateSymbolicLink(Path.Combine(to, name), entry);
+				}
+			}
+			LinkEntries(full, scratch, "docs");
+			LinkEntries(Path.Combine(full, "docs"), Path.Combine(scratch, "docs"), "blogs");
+			LinkEntries(Path.Combine(full, "docs", "blogs"), Path.Combine(scratch, "docs", "blogs"), "");
+			void WriteScratchPost(string name, string text)
+			{
+				var post = Path.Combine(scratch, "docs", "blogs", name);
+				if (File.Exists(post) || Directory.Exists(post))
+					File.Delete(post);
+				WriteText(post, text);
+			}
+			var written = SummaryAsWritten(summary, root, repoUrl);
+			WriteScratchPost("ai-summary-check.md", written);
+			WriteScratchPost("ai-summary-check-card.md", $"# Card\n\n{Html.Escape(PostExcerpt(written))}\n");
+			passes = Script.Capture(["bash", check, scratch]).Code == 0;
+		}
+		catch (Exception error) when (ScratchFailure(error))
+		{
+			passes = false;
+		}
+		finally
+		{
+			DeleteScratch(scratch);
+		}
+		if (!passes)
+			Log(log, $"::warning::PR #{prNumber}'s AI summary fails check-blog-posts.sh once written; writing the post without it.");
+		return passes;
 	}
 
 	// The ways a generated file reads the summary's ## Summary section: as written, which the post holds; with its HTML entities decoded, so an
@@ -2154,6 +2363,10 @@ static class ReleasePost
 
 	static readonly Regex LinkedPost = R(@"\]\(([^)]+\.md)\)");
 
+	// A post's row in docs/blogs/README.md.
+	public static string BlogIndexRow(string mergedDate, string titleLine, string postName) =>
+			$"| {mergedDate} | [{LinkLabel(SanitizeInline(titleLine, liquid: true)).Replace("|", "\\|", StringComparison.Ordinal)}]({postName}) | release,automation |";
+
 	public static void UpdateBlogIndex(string blogDir, string mergedDate, string titleLine, string postName)
 	{
 		var blogIndex = Path.Combine(blogDir, "README.md");
@@ -2182,9 +2395,8 @@ static class ReleasePost
 			return !linked.Success || Exists(Path.Combine(blogDir, linked.Groups[1].Value));
 		}
 
-		var rowTitle = LinkLabel(SanitizeInline(titleLine, liquid: true)).Replace("|", "\\|", StringComparison.Ordinal);
 		rows = [.. rows.Where(r => !r.Contains($"({postName})", StringComparison.Ordinal) && LinkedPostExists(r))];
-		rows.Insert(0, $"| {mergedDate} | [{rowTitle}]({postName}) | release,automation |");
+		rows.Insert(0, BlogIndexRow(mergedDate, titleLine, postName));
 
 		// Stable sort by date only, so same-day rows keep their merge order.
 		static string RowDate(string row) => Py.Strip(row.Trim('|').Split('|')[0]);
@@ -2887,9 +3099,20 @@ static class ReleasePost
 		else if (summaries is null)
 			Log(log, "::notice::No AI summaries were given; writing the post without an AI summary.");
 		else if (summaries.TryGetValue(prNumber, out var given))
+		{
 			summary = RedactSummary(given, root, log, RepoUrlOf(pr));
+			if (!string.IsNullOrEmpty(summary) && !SummaryPassesPostChecks(summary, root, prNumber, log, RepoUrlOf(pr)))
+				summary = null;
+		}
 		else
 			Log(log, $"::notice::PR #{prNumber} has no AI summary; writing the post without one.");
+
+		// A title that names a term would fail the post, its file name and its blog index row, and so the run: all three use "PR #<n>" (#206).
+		if (TitleNamesATerm(titleLine, mergedDate, prNumber, root))
+		{
+			titleLine = $"PR #{prNumber}";
+			Log(log, $"::warning::PR #{prNumber}'s title names a term the config pins forbid; its post, file name and blog index row use \"{titleLine}\" instead.");
+		}
 
 		var blogDir = Path.Combine(root, "docs", "blogs");
 		Directory.CreateDirectory(blogDir);
@@ -2903,7 +3126,7 @@ static class ReleasePost
 				Log(log, $"Removed docs/blogs/{Path.GetFileName(oldPost)}");
 			}
 		}
-		WriteText(Path.Combine(blogDir, postName), RenderPost(pr, titleLine, tag, mergedDate, commits, files, summary, model, root));
+		WriteText(Path.Combine(blogDir, postName), RedactTerms(RenderPost(pr, titleLine, tag, mergedDate, commits, files, summary, model, root), root, prNumber, log));
 		Log(log, $"Wrote docs/blogs/{postName}");
 		UpdateBlogIndex(blogDir, mergedDate, titleLine, postName);
 		return (mergedDate, titleLine);
