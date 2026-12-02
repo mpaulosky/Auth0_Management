@@ -24,8 +24,9 @@ namespace Workflows.Tests.Support;
 /// created or changed, by path, as its text, or {"base64": ...} when it isn't UTF-8, and null for each it removed. The files looked at are
 /// those under the working directory (work), and each env value that is an absolute path outside the checkout (named for its variable);
 /// a .git folder is left out. Two things differ from run to run, so both are written with them replaced, by order of first appearance:
-/// a temp folder (&lt;TMP1&gt;, ...), and a random token (the hex of an EOF_ or REVIEW-NOTES- delimiter, &lt;R1&gt;, ...) that appears in
-/// none of the run's inputs. A part over <see cref="MaxKept"/> bytes is kept as {"sha256": ..., "length": ..., "runs": ...}: the hash and
+/// a temp folder (&lt;TMP1&gt;, ...), and a random token (the hex of an EOF_, REVIEW-NOTES- or RESOLVED-THREADS- delimiter, &lt;R1&gt;,
+/// ...) that appears in none of the run's inputs. A Python traceback in stderr keeps its first and last lines (<see cref="WithoutFrames"/>):
+/// its frames name the interpreter's files, which change with its version. A part over <see cref="MaxKept"/> bytes is kept as {"sha256": ..., "length": ..., "runs": ...}: the hash and
 /// length still pin every byte, and the runs (<see cref="Runs"/>) are its text with each long run of one character as {c*count}, so a
 /// reviewer can read it and a run that differs is shown at the first line of the runs that does.
 /// </para>
@@ -35,6 +36,8 @@ internal sealed partial class StepRecordings
 	/// <summary>The ported steps, by id, or name for one with no id, and the name of each one's recording.</summary>
 	static readonly Dictionary<string, string> Recorded = new(StringComparer.Ordinal)
 	{
+		["check"] = "check",
+		["resolved"] = "resolved",
 		["notes"] = "notes",
 		["Warn when Claude didn't review"] = "warn",
 	};
@@ -171,17 +174,47 @@ internal sealed partial class StepRecordings
 		Check(line, "The Python's run");
 	}
 
-	/// <summary>The C#'s run, held to the recording (the Python's run just written, when recording).</summary>
-	public void CSharp(Before before, ProcessResult result) => Check(Line(before, result), "The C#'s run");
+	/// <summary>
+	/// The C#'s run, held to the recording (the Python's run just written, when recording). With exceptStderr, every part but stderr: for
+	/// a run whose recorded stderr is a Python traceback, which the C# doesn't print (<see cref="Steps.RunStepExceptStderr"/>).
+	/// </summary>
+	public void CSharp(Before before, ProcessResult result, bool exceptStderr = false) =>
+		Check(Line(before, result), "The C#'s run", exceptStderr);
 
-	void Check(string line, string which)
+	void Check(string line, string which, bool exceptStderr = false)
 	{
 		var recorded = Recording ? Load(File)
 			: Read.GetOrAdd(File, file => new(() => Load(file))).Value;
 		if (!recorded.TryGetValue((test, run), out var expected))
 			Assert.Fail($"No recording of run {run} of {test} in {File}. Record one with WORKFLOWS_TESTS_RECORD=1.");
+		if (exceptStderr)
+		{
+			expected = WithoutStderr(expected);
+			line = WithoutStderr(line);
+		}
 		Assert.True(expected == line, $"{which} differs from run {run} of its recording in {File}:\n{Differences(expected, line)}");
 	}
+
+	/// <summary>A recording's line with its stderr left out, so the rest can be compared without it.</summary>
+	internal static string WithoutStderr(string line)
+	{
+		using var document = JsonDocument.Parse(line);
+		using var buffer = new MemoryStream();
+		using (var json = new Utf8JsonWriter(buffer, Compact))
+		{
+			json.WriteStartObject();
+			foreach (var property in document.RootElement.EnumerateObject().Where(property => property.Name != "stderr"))
+				property.WriteTo(json);
+			json.WriteEndObject();
+		}
+		return Encoding.UTF8.GetString(buffer.ToArray());
+	}
+
+	/// <summary>stderr with each Python traceback's frames left out, so it holds whatever the interpreter's version.</summary>
+	internal static string WithoutFrames(string stderr) => Frames().Replace(stderr, "$1  (frames left out)\n");
+
+	[GeneratedRegex(@"^(Traceback \(most recent call last\):\n)(?: .*\n)+", RegexOptions.Multiline)]
+	private static partial Regex Frames();
 
 	static Dictionary<(string Test, int Run), string> Load(string file)
 	{
@@ -224,7 +257,7 @@ internal sealed partial class StepRecordings
 		// One normalizer across every part, in a fixed order, so a token is numbered where it first appears in the run as a whole.
 		var normalizer = new Normalizer(before.Inputs);
 		var stdout = normalizer.Apply(Encoding.UTF8.GetBytes(result.Stdout));
-		var stderr = normalizer.Apply(Encoding.UTF8.GetBytes(result.Stderr));
+		var stderr = normalizer.Apply(Encoding.UTF8.GetBytes(WithoutFrames(result.Stderr)));
 		var files = changed.Select(file => (file.Key, normalizer.Apply(file.Value))).ToList();
 
 		using var buffer = new MemoryStream();
@@ -521,7 +554,7 @@ internal sealed partial class StepRecordings
 		}
 
 		// A delimiter's random hex.
-		[GeneratedRegex(@"(?:EOF_|REVIEW-NOTES-)(?<hex>[0-9a-f]{16})(?![0-9a-f])")]
+		[GeneratedRegex(@"(?:EOF_|REVIEW-NOTES-|RESOLVED-THREADS-)(?<hex>[0-9a-f]{16})(?![0-9a-f])")]
 		private static partial Regex RandomToken();
 	}
 }

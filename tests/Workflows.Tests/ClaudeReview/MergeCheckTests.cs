@@ -67,6 +67,8 @@ public partial class MergeCheckTests
 		{
 			Path = folder.Folder("repo");
 			env = GitEnvironment.Isolated(folder.Folder("home"));
+			// One date for every commit, so each commit's hash, which the step prints, is the same on every run (its recording, #7).
+			env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = "2026-01-01T00:00:00Z";
 			Git("init", "-q", "-b", "main");
 			Base = Commit(new()
 			{
@@ -139,11 +141,12 @@ public partial class MergeCheckTests
 
 		/// <summary>
 		/// Runs the step for a pull_request synchronize event at head. reviewed: commits Claude Review reviewed; reviews: any other reviews; current: the PR's head by now (head when not given);
-		/// runs: how the check job went in each Claude Review run for current; action: the event's action.
+		/// runs: how the check job went in each Claude Review run for current; action: the event's action. traceback: the run fails
+		/// with a Python traceback, so the C#'s stderr is held to naming the same error, not to the recording (Steps.RunStepExceptStderr).
 		/// </summary>
 		public Checked Check(string head, IEnumerable<string>? reviewed = null, string? current = null, IEnumerable<string>? runs = null,
 			IEnumerable<JsonObject>? reviews = null, string action = "synchronize",
-			IEnumerable<string>? failing = null)
+			IEnumerable<string>? failing = null, bool traceback = false)
 		{
 			Git("update-ref", "refs/remotes/origin/main", "main");
 			var all = new JsonArray([
@@ -203,7 +206,16 @@ public partial class MergeCheckTests
 				["FAKE_GH_LOG"] = log,
 			};
 
-			var result = Steps.RunStep(WorkflowFiles.Step("claude-review.yml", "check"), stepEnv, workingDirectory: Path);
+			var step = WorkflowFiles.Step("claude-review.yml", "check");
+			ProcessResult result;
+			if (traceback)
+			{
+				var (python, csharp) = Steps.RunStepExceptStderr(step, stepEnv, workingDirectory: Path);
+				Steps.AssertTheSameError(python, csharp);
+				result = csharp;
+			}
+			else
+				result = Steps.RunStep(step, stepEnv, workingDirectory: Path);
 
 			var outputs = StepOutputs.Read(output);
 			var listed = runner.File("reviewed.txt");
@@ -274,6 +286,18 @@ public partial class MergeCheckTests
 		var head = repo.Merge("main", edit: new() { ["app"] = "app 2\n" });
 
 		AssertSkip("false", repo.Check(head, [repo.Rev]));
+	}
+
+	// The Python read git's output in text mode, so a \r in a path read as \n: "x\r" and "x\n" are one path to it, the later one's
+	// entry (git lists "x\r" after "x\n"). A merge that adds "x\n" as "x\r" already is then clean to it, and the C# reads it the same.
+	[Fact]
+	public void Check_APathWithACarriageReturn_IsReadAsThePythonsTextModeReadIt()
+	{
+		using var repo = new History();
+		var reviewed = repo.Commit(new() { ["x\r"] = "same\n" }, "x");
+		var head = repo.Merge("main", edit: new() { ["x\n"] = "same\n" });
+
+		AssertSkip("true", repo.Check(head, [reviewed]));
 	}
 
 	[Fact]
@@ -357,7 +381,7 @@ public partial class MergeCheckTests
 	{
 		using var repo = new History();
 
-		var check = repo.Check(Unfetched, [repo.Rev]);
+		var check = repo.Check(Unfetched, [repo.Rev], traceback: true);
 
 		Assert.NotEqual(0, check.ExitCode);
 		Assert.Null(check.SkipOutput);

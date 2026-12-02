@@ -23,6 +23,11 @@ public partial class ResolvedThreadsTests
 
 	static WorkflowStep Step => WorkflowFiles.Step("claude-review.yml", "resolved");
 
+	// The line of the step's run that runs the base's build of the step.
+	const string RunsResolved = "exec dotnet \"$steps\" resolved";
+
+	static string Script => File.ReadAllText(Repo.Path(".github", "scripts", "claude_review_steps.cs"));
+
 	/// <summary>A review comment as GraphQL gives it; kind is the author's __typename (Bot for the reviewers by default).</summary>
 	static JsonObject Comment(string body, string login = "github-actions", string association = "NONE", string review = ClaudeReview,
 		string at = "2026-10-20T01:00:00Z", string? kind = null) => new()
@@ -59,8 +64,11 @@ public partial class ResolvedThreadsTests
 
 	sealed record Ran(int ExitCode, string? Threads, string Output, List<List<string>> Calls);
 
-	/// <summary>Runs the step against pages (a list of pages, or "fail" or "hang"). author: the PR's author as the event names it.</summary>
-	static Ran Run(JsonNode pages, string? author = "author", WorkflowStep? step = null, string? authorType = null)
+	/// <summary>
+	/// Runs the step against pages (a list of pages, or "fail" or "hang"). author: the PR's author as the event names it. traceback: the
+	/// run fails with a Python traceback, so the C#'s stderr is held to naming the same error, not to the recording.
+	/// </summary>
+	static Ran Run(JsonNode pages, string? author = "author", WorkflowStep? step = null, string? authorType = null, bool traceback = false)
 	{
 		using var folder = new TempFolder();
 		var pagesFile = folder.File("pages.json");
@@ -87,7 +95,15 @@ public partial class ResolvedThreadsTests
 			["FAKE_AUTHOR"] = graphqlAuthor?.ToJsonString() ?? "null",
 		};
 
-		var result = Steps.RunStep(step ?? Step, env);
+		ProcessResult result;
+		if (traceback)
+		{
+			var (python, csharp) = Steps.RunStepExceptStderr(step ?? Step, env);
+			Steps.AssertTheSameError(python, csharp);
+			result = csharp;
+		}
+		else
+			result = Steps.RunStep(step ?? Step, env);
 
 		return new Ran(result.ExitCode, StepOutputs.Read(output).GetValueOrDefault("threads"), result.Stdout + result.Stderr,
 			[.. File.ReadAllLines(calls).Select(line => JsonSerializer.Deserialize<List<string>>(line)!)]);
@@ -217,6 +233,25 @@ public partial class ResolvedThreadsTests
 		Assert.Contains("    " + new string('x', 3_000) + " [cut]", Lines(ran.Threads));
 	}
 
+	// The limit counts code points, as Python's len does: 2,000 emoji are 4,000 UTF-16 units but aren't cut.
+	[Fact]
+	public void ResolvedStep_ACommentOfAstralCharacters_IsCutByCodePoints()
+	{
+		var ran = Run(Pages(Page(false, Thread([Comment(string.Concat(Enumerable.Repeat("\U0001F600", 2_000)))]))));
+
+		Assert.Contains("    " + string.Concat(Enumerable.Repeat("\U0001F600", 2_000)), Lines(ran.Threads));
+	}
+
+	// Newest first in Python's string order, by code point: an astral character sorts after U+FFFF, where UTF-16 puts it before.
+	[Fact]
+	public void ResolvedStep_TheThreadsOrder_ComparesTimesByCodePoint()
+	{
+		var threads = Run(Pages(Page(false, Thread([Comment("Plane zero.", at: "2026-10-01T\uFFFF")]),
+			Thread([Comment("Astral.", at: "2026-10-01T\U0001F600")])))).Threads!;
+
+		Assert.True(threads.IndexOf("Astral.", StringComparison.Ordinal) < threads.IndexOf("Plane zero.", StringComparison.Ordinal));
+	}
+
 	[Fact]
 	public void ResolvedStep_PastTheSizeLimit_KeepsTheNewestThreads()
 	{
@@ -275,7 +310,7 @@ public partial class ResolvedThreadsTests
 	[Fact]
 	public void ResolvedStep_AFailedRead_WarnsAndFailsTheStep()
 	{
-		var ran = Run(JsonValue.Create("fail"));
+		var ran = Run(JsonValue.Create("fail"), traceback: true);
 
 		Assert.NotEqual(0, ran.ExitCode);
 		Assert.Null(ran.Threads);
@@ -406,11 +441,16 @@ public partial class ResolvedThreadsTests
 	[Fact]
 	public void ResolvedStep_AHungRead_TimesOutAndWarns()
 	{
-		// The step's 15 s per call, shortened so the test doesn't wait for it.
+		// The step's 15 s per call, shortened so the test doesn't wait for it, in the Python and the C#.
 		var step = Step;
 		Assert.Single(Regex.Matches(step.Run, Regex.Escape("CALL_TIMEOUT = 15")));
+		Assert.Single(Regex.Matches(step.Run, Regex.Escape(RunsResolved)));
 
-		var ran = Run(JsonValue.Create("hang"), step: step with { Run = step.Run.Replace("CALL_TIMEOUT = 15", "CALL_TIMEOUT = 1", StringComparison.Ordinal) });
+		var ran = Run(JsonValue.Create("hang"), step: step with
+		{
+			Run = step.Run.Replace("CALL_TIMEOUT = 15", "CALL_TIMEOUT = 1", StringComparison.Ordinal)
+				.Replace(RunsResolved, RunsResolved + " --call-timeout 1", StringComparison.Ordinal),
+		}, traceback: true);
 
 		Assert.NotEqual(0, ran.ExitCode);
 		Assert.Null(ran.Threads);
@@ -470,6 +510,10 @@ public partial class ResolvedThreadsTests
 		Assert.True(resolved + notes + review + grep + 2 <= job, $"{resolved} + {notes} + {review} + {grep} + 2 > {job}");
 		var script = Step.Run;
 		Assert.True(Number(script, @"CALL_TIMEOUT = (\d+)") * Number(script, @"MAX_PAGES = (\d+)") < resolved * 60);
+		// The C#'s limits are the Python's.
+		var resolvedClass = Script[Script.IndexOf("static class Resolved", StringComparison.Ordinal)..];
+		Assert.Equal(Number(script, @"CALL_TIMEOUT = (\d+)"), Number(resolvedClass, @"public const int CallTimeout = (\d+);"));
+		Assert.Equal(Number(script, @"MAX_PAGES = (\d+)"), Number(resolvedClass, @"const int MaxPages = (\d+);"));
 	}
 
 	static int Number(string text, string pattern)

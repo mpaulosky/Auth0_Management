@@ -81,7 +81,38 @@ internal static partial class Steps
 	/// </summary>
 	public static ProcessResult RunStep(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin = null,
 		string? workingDirectory = null, TimeSpan? deadline = null) =>
-		Execute(step, env, stdin, workingDirectory, deadline, check: null);
+		Execute(step, env, stdin, workingDirectory, deadline, check: null, exceptStderr: false).CSharp;
+
+	/// <summary>
+	/// Runs a step #7 ports as <see cref="RunStep"/> does, for a run whose Python fails with a traceback: the Python's run is held to the
+	/// whole recording (its traceback as its first and last lines), and the C#'s to every part but stderr. Both runs are returned, so the
+	/// test checks the C#'s stderr itself. Whether the C# must print the traceback too is the owner's open question on #7; until it is
+	/// answered, this is the one place that leaves stderr out, and RunStep in its place holds stderr as well.
+	/// </summary>
+	public static (ProcessResult Python, ProcessResult CSharp) RunStepExceptStderr(WorkflowStep step, IReadOnlyDictionary<string, string> env,
+		string? stdin = null, string? workingDirectory = null, TimeSpan? deadline = null)
+	{
+		if (StepRecordings.StepName(step) is null)
+			throw new ArgumentException($"{step?.Workflow}'s \"{step?.Id ?? step?.Name}\" isn't a step #7 ports, so it has no C# to run", nameof(step));
+		var (python, csharp) = Execute(step, env, stdin, workingDirectory, deadline, check: null, exceptStderr: true);
+		return (python!, csharp);
+	}
+
+	/// <summary>
+	/// The separate check of a <see cref="RunStepExceptStderr"/> run's stderr: the C#'s first line names the error the Python's traceback
+	/// ends with (CalledProcessError for subprocess.CalledProcessError, say). Drop it, or hold stderr byte for byte, by the owner's answer.
+	/// </summary>
+	public static void AssertTheSameError(ProcessResult python, ProcessResult csharp)
+	{
+		ArgumentNullException.ThrowIfNull(python);
+		ArgumentNullException.ThrowIfNull(csharp);
+		var lines = python.Stderr.TrimEnd('\n').Split('\n');
+		Assert.True(lines[0] == "Traceback (most recent call last):", $"the Python's stderr isn't a traceback:\n{python.Stderr}");
+		var last = lines[^1];
+		var type = last[..last.IndexOf(':', StringComparison.Ordinal)];
+		var name = type[(type.LastIndexOf('.', StringComparison.Ordinal) + 1)..];
+		Assert.True(csharp.Stderr.StartsWith(name + ": ", StringComparison.Ordinal), $"the C#'s stderr doesn't start with {name}:\n{csharp.Stderr}");
+	}
 
 	/// <summary>
 	/// Runs a step #7 ports, its Python and then the C#, as <see cref="RunStep"/> does, but holds neither to the recording: check sees
@@ -92,11 +123,12 @@ internal static partial class Steps
 		string? stdin = null, string? workingDirectory = null, TimeSpan? deadline = null)
 	{
 		ArgumentNullException.ThrowIfNull(check);
-		Execute(step, env, stdin, workingDirectory, deadline, check);
+		Execute(step, env, stdin, workingDirectory, deadline, check, exceptStderr: false);
 	}
 
-	static ProcessResult Execute(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin, string? workingDirectory,
-		TimeSpan? deadline, Action<string, ProcessResult>? check)
+	// The C#'s run (the only run, for a step that isn't ported), and the Python's for a ported step.
+	static (ProcessResult? Python, ProcessResult CSharp) Execute(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin,
+		string? workingDirectory, TimeSpan? deadline, Action<string, ProcessResult>? check, bool exceptStderr)
 	{
 		ArgumentNullException.ThrowIfNull(step);
 		ArgumentNullException.ThrowIfNull(env);
@@ -124,7 +156,7 @@ internal static partial class Steps
 			throw new ArgumentException($"{step.Workflow}'s \"{step.Id ?? step.Name}\" isn't a step #7 ports, so it has no C# to run", nameof(step));
 		var recording = check is null ? StepRecordings.For(step) : null;
 		if (check is null && recording is null)
-			return Run();
+			return (null, Run());
 
 		// A ported step: its Python, with no build in RUNNER_TEMP, then the C#, with the checkout's build where the base's would be,
 		// each from the same files and each held to the step's recording, or handed to check.
@@ -148,10 +180,10 @@ internal static partial class Steps
 			before = StepRecordings.Take(recorded, stdin, folder);
 			var result = Run();
 			if (recording is not null)
-				recording.CSharp(before, result);
+				recording.CSharp(before, result, exceptStderr);
 			else
 				check!("C#", result);
-			return result;
+			return (python, result);
 		}
 		finally
 		{
