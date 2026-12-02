@@ -258,6 +258,19 @@ for path in .squad/orchestration-log/a.md .squad/log/a.md .squad/decisions/inbox
   git -C "$ROOT" check-ignore -q --no-index -- "$path"
   result "D11: .gitignore ignores $path" $?
 done
+# Q37 a commits the team state Squad writes on this machine, and Q38 a writes its home paths as ~/: a /home/<name>/ path
+# names the machine's user. So no tracked file, .squad/ and .claude/ included, names one but CI's runner or a placeholder.
+home_path_files() {
+  local hits
+  hits="$(git -C "$ROOT" grep -lIP -- '/home/(?!(?:runner|user|username|u)(?![\w.-]))[\w.-]' -- .)" \
+    || grep_failed $? -lIP "a /home/<name> path" || return
+  [[ -z "$hits" ]] || {
+    echo "     matched in: ${hits//$'\n'/ }"
+    return 1
+  }
+}
+home_path_files
+result "Q38: no tracked file names a /home/ path but /home/runner or a placeholder" $?
 has .markdownlint-cli2.jsonc '    ".squad/**",' '    ".github/skills/**",' '    ".github/agents/**",' '    ".claude/agents/**",'
 result "D11: markdownlint ignores the files Squad writes" $?
 has .markdownlint-cli2.jsonc '    "CLAUDE.md",'
