@@ -7,7 +7,8 @@ using static Workflows.Tests.ClaudeReview.AnswerCheck;
 namespace Workflows.Tests.ClaudeReview;
 
 // claude-review.yml's "Warn when Claude didn't review" step, run as the workflow runs it, with bash -e -o pipefail -c, over execution
-// files a test writes.
+// files a test writes: its Python heredoc, then the build of claude_review_steps.cs whose warn ports it (#7), each held to the Python's
+// recorded runs (Steps.RunStep).
 //
 // Ported from .github/scripts/tests/test_claude_review_workflow.py (#4); docs/migration/pytest-map-claude-review.tsv maps each case.
 public class WarnStepTests
@@ -205,6 +206,95 @@ public class WarnStepTests
 
 		Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(log, "::warning::"));
 		Assert.Contains("Claude never reached the model", log, StringComparison.Ordinal);
+	}
+
+	// The result's text as Python's str() and lower() give it, searched with Python's \b: a word character is any Unicode letter or
+	// number, or _. Each case was recorded from the Python step before claude_review_steps.cs took it over (#7).
+	[Theory]
+	[InlineData("\"Invalid API key (ref x429)\"", true)] // x429 is no whole word, so no limit
+	[InlineData("\"HTTP 401\u00b2\"", false)] // superscript two is a number, so 401 isn't a whole word
+	[InlineData("\"\u0130NVALID API KEY\"", false)] // lower() makes the dotted I two characters, i and a dot above
+	[InlineData("401", true)] // str(401)
+	[InlineData("[\"401\"]", true)] // ['401']
+	[InlineData("[\"a\\n401\"]", false)] // ['a\\n401']: repr escapes the line break, so n401 is one word
+	[InlineData("null", false)] // None
+	[InlineData("{\"code\": 403, \"code\": 1}", false)] // {'code': 1}: the last value of a repeated key
+	public void WarnStep_TheSignInSearch_ReadsTheResultAsPythonDid(string result, bool signIn)
+	{
+		using var tmp = new TempFolder();
+		var execution = tmp.File("execution.json");
+		File.WriteAllText(execution, $"[{{\"type\": \"result\", \"is_error\": true, \"result\": {result}, \"total_cost_usd\": 0}}]");
+
+		var log = Warn(new() { ["OUTCOME_1"] = "failure", ["EXECUTION_FILE_1"] = execution });
+
+		Assert.Equal(signIn, log.Contains("Claude never reached the model", StringComparison.Ordinal));
+	}
+
+	// A string with an unpaired surrogate escape, as Node's JSON.stringify writes a message cut in the middle of an emoji: Python's json
+	// takes it as a string holding that surrogate and goes on, so the C# reads it too, wherever it reads a string or a key (#7).
+	[Theory]
+	[InlineData("\"result\": \"\\ud800 Invalid API key\"", true)]
+	[InlineData("\"result\": \"Invalid API key \\udc00\"", true)]
+	[InlineData("\"result\": \"\\ud800 usage limit reached\"", false)]
+	[InlineData("\"result\": \"\\ud800 HTTP 401\\ud835\\udfce\"", false)] // a pair of escapes is one character, a bold zero: 401 isn't a word
+	[InlineData("\"result\": [\"\\ud800\", \"Invalid API key\"]", true)] // ['\ud800', 'Invalid API key']
+	[InlineData("\"result\": {\"\\ud800\": \"Invalid API key\"}", true)] // {'\ud800': 'Invalid API key'}
+	[InlineData("\"\\ud800\": 1, \"result\": \"Invalid API key\"", true)] // a key that isn't the one looked for
+	[InlineData("\"result\": \"Invalid API key\", \"is_error\": \"\\ud800\"", true)] // a string that isn't empty is true
+	[InlineData("\"result\": \"Invalid API key\", \"subtype\": \"\\ud800\"", true)]
+	[InlineData("\"result\": \"Invalid API key\", \"type\": \"\\ud800\"", false)] // the last type isn't result, so nothing is found
+	public void WarnStep_ALoneSurrogateEscape_IsReadAsPythonDid(string fields, bool signIn)
+	{
+		using var tmp = new TempFolder();
+		var execution = tmp.File("execution.json");
+		File.WriteAllText(execution, $"[{{\"type\": \"result\", \"is_error\": true, \"total_cost_usd\": 0, {fields}}}]");
+
+		var log = Warn(new() { ["OUTCOME_1"] = "failure", ["EXECUTION_FILE_1"] = execution });
+
+		Assert.Equal(signIn, log.Contains("Claude never reached the model", StringComparison.Ordinal));
+		Assert.Equal(!signIn, log.Contains("once a usage limit has reset", StringComparison.Ordinal));
+	}
+
+	// Python's truthiness: a cost of 0.0, -0.0 or 0e5 is no cost, and a turn count is an int only without a fraction or exponent.
+	[Theory]
+	[InlineData("\"total_cost_usd\": 0.0", "never reached the model")]
+	[InlineData("\"total_cost_usd\": -0.0", "never reached the model")]
+	[InlineData("\"total_cost_usd\": 0e5", "never reached the model")]
+	[InlineData("\"total_cost_usd\": 1e-400", "never reached the model")] // 0.0 once read
+	[InlineData("\"total_cost_usd\": 0.01", "once a usage limit has reset")]
+	[InlineData("\"num_turns\": 31.0", "never reached the model")] // a float, which the turn cap ignores
+	[InlineData("\"num_turns\": 31", "hit its spending or turn cap")]
+	public void WarnStep_ACostOrTurnCount_IsReadAsPythonDid(string field, string expected)
+	{
+		using var tmp = new TempFolder();
+		var execution = tmp.File("execution.json");
+		File.WriteAllText(execution, $"[{{\"type\": \"result\", \"is_error\": true, \"result\": \"Invalid API key\", {field}}}]");
+
+		Assert.Contains(expected, Warn(new() { ["OUTCOME_1"] = "failure", ["EXECUTION_FILE_1"] = execution }), StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("3_0", "hit its spending or turn cap")]
+	[InlineData(" 31\t", "never reached the model")]
+	[InlineData("+31", "never reached the model")]
+	public void WarnStep_MaxTurns_IsReadAsPythonsIntReadsIt(string maxTurns, string expected)
+	{
+		using var tmp = new TempFolder();
+		var execution = Write(tmp, "execution.json", Arr(Result(("is_error", true), ("result", "Invalid API key"), ("num_turns", 31))));
+
+		Assert.Contains(expected, Warn(new() { ["OUTCOME_1"] = "failure", ["EXECUTION_FILE_1"] = execution, ["MAX_TURNS"] = maxTurns }),
+			StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void WarnStep_AnExecutionFileThatStartsWithABom_IsUnreadable()
+	{
+		using var tmp = new TempFolder();
+		var execution = tmp.File("execution.json");
+		File.WriteAllText(execution, "\uFEFF[{\"type\": \"result\", \"is_error\": true, \"result\": \"Invalid API key\"}]");
+
+		Assert.Contains("once a usage limit has reset", Warn(new() { ["OUTCOME_1"] = "failure", ["EXECUTION_FILE_1"] = execution }),
+			StringComparison.Ordinal);
 	}
 
 	[Fact]
