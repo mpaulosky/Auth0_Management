@@ -6,8 +6,15 @@
 # FAKE_PAGES names a JSON file: a list of pages, each [threads, has_previous_page], the newest first; or "fail", which fails
 # as a 502 does; or "hang", which never answers in time. A call with before=N reads page N (the cursor this fake hands out
 # is the next page's index), one without reads page 0. FAKE_AUTHOR is the PR's author as GraphQL gives it (JSON, null for a
-# deleted account). Each call's arguments go to FAKE_CALLS as a JSON list, one per line.
+# deleted account). Each call's arguments go to FAKE_CALLS as a JSON list, one per line. FAKE_RESPONSE, when set, names a file
+# whose text is every call's answer as it is, for an answer jq can't write (NaN); FAKE_PAGES and FAKE_AUTHOR are then unread.
 set -uo pipefail
+
+if [[ -n ${FAKE_RESPONSE:-} ]]; then
+  jq -cn '$ARGS.positional' --args -- "$@" >> "$FAKE_CALLS"
+  cat -- "$FAKE_RESPONSE"
+  exit 0
+fi
 
 pages=$(jq -c . "$FAKE_PAGES")
 if [[ $pages == '"fail"' ]]; then
