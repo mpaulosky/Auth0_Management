@@ -40,9 +40,11 @@ jobs:
       # config-pins.test.sh it calls, never the PR's, so a PR can't rewrite the
       # checker that judges it (#256, Q91 G6). A PR that changes the checker
       # is judged by main's copy until it merges. On a push to main or a
-      # dispatch there is no PR, and the commit checked out is the base. Any
-      # other event fails, and so does a PR with no base SHA: neither falls
-      # back to the commit checked out, which could be the PR's. Written
+      # dispatch from main there is no PR, and the commit checked out is the
+      # base. A dispatch from any other branch fails: that branch could be a
+      # PR's, and its run would report on the PR's head. Any other event
+      # fails, and so does a PR with no base SHA: none falls back to the
+      # commit checked out, which could be the PR's. Written
       # outside the checkout; only a commit SHA is read (an empty one would
       # make git show read the index, the PR's files).
       - name: Take the base's checker
@@ -51,7 +53,13 @@ jobs:
         run: |
           case "$GITHUB_EVENT_NAME" in
             pull_request) BASE_SHA="$PR_BASE_SHA" ;;
-            push | workflow_dispatch) BASE_SHA="$GITHUB_SHA" ;;
+            push | workflow_dispatch)
+              if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+                echo "::error::Only main's commit can judge itself, and this ${GITHUB_EVENT_NAME} run is on ${GITHUB_REF}."
+                exit 1
+              fi
+              BASE_SHA="$GITHUB_SHA"
+              ;;
             *)
               echo "::error::This job has no base to read the checker from on a ${GITHUB_EVENT_NAME} event."
               exit 1

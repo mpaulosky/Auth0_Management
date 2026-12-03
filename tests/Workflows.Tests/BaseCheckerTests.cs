@@ -11,7 +11,7 @@ namespace Workflows.Tests;
 // (#256, owner decision Q91 1, G6), so a PR can't rewrite the checker that judges it. Each job takes the checker's files from
 // github.event.pull_request.base.sha with git show into RUNNER_TEMP/base, outside the checkout, in a step of its own ("Take the base's
 // checker"), and the required step runs that copy over the PR's data. markdownlint also runs on a push to main and on a dispatch, where
-// there is no PR: there the commit checked out (github.sha) is the base, and any other event fails. A PR that changes a checker is
+// there is no PR: from main the commit checked out (github.sha) is the base; any other ref, and any other event, fails. A PR that changes a checker is
 // judged by main's copy until it merges; Hook tests still runs the PR's own copy against its own tests.
 //
 // No GitHub: the two steps are read out of the YAML and run with Steps.RunStep in a throwaway repo whose base commit holds this tree's
@@ -154,6 +154,9 @@ public sealed partial class BaseCheckerTests
 	[InlineData("ok; :")]
 	[InlineData("set +e")]
 	[InlineData("set +o errexit")]
+	[InlineData("ok; true\nnext line")]
+	[InlineData("ok; :\nnext")]
+	[InlineData("set -e\nok || true\nmore")]
 	public void TheIgnoredExitCodeScan_FindsEachForm(string run) => Assert.Matches(IgnoredExitCode(), run);
 
 	[Theory]
@@ -161,6 +164,7 @@ public sealed partial class BaseCheckerTests
 	[InlineData("ok || exit 1")]
 	[InlineData("a::b")]
 	[InlineData("ok; true-ish thing")]
+	[InlineData("a;\ntrue_thing")]
 	public void TheIgnoredExitCodeScan_LeavesTheRestAlone(string run) => Assert.DoesNotMatch(IgnoredExitCode(), run);
 
 	[Theory]
@@ -226,7 +230,8 @@ public sealed partial class BaseCheckerTests
 
 	// Malformed input: a base SHA that isn't one. An empty one would make git show read the index (the PR's files), and a ref name or an
 	// abbreviation would read whatever it names, so each fails on its shape before git reads anything, even for a PR whose own checker
-	// passes everything. The short prefix and the lengths around 40 name real objects git would resolve.
+	// passes everything. The 7- and 39-character prefixes name a real commit git would resolve; the 41-character, padded and
+	// newline-ended forms fail on their shape alone.
 	[Theory]
 	[MemberData(nameof(CheckNames))]
 	public void AMalformedBaseSha_Fails(string name)
@@ -288,7 +293,7 @@ public sealed partial class BaseCheckerTests
 		Assert.Equal("", pr.Git("status", "--porcelain", "--ignored"));
 	}
 
-	// On a push to main or a dispatch there is no PR: the commit checked out is main, so its own checker judges it.
+	// On a push to main or a dispatch from main there is no PR: the commit checked out is main's, so its own checker judges it.
 	[Theory]
 	[MemberData(nameof(PushedCheckNames))]
 	public void OnAPushOrADispatch_TheCommitCheckedOutJudges(string name)
@@ -309,7 +314,30 @@ public sealed partial class BaseCheckerTests
 		}
 	}
 
-	// An event the job wasn't written for has no known base, so it fails rather than guess one: its checkout could be a PR's.
+	// A dispatch can be started on any branch, a PR's too, and its check run lands on that branch's head: there the commit checked out
+	// is the PR's, so the step fails rather than let it judge itself. The push trigger is main's alone; the guard holds it all the same.
+	[Theory]
+	[MemberData(nameof(PushedCheckNames))]
+	public void OnAPushOrADispatchFromAnotherRef_TheTakeStepFails(string name)
+	{
+		var check = Checks[name];
+		using var pr = new PullRequest(check, With(check.Bad.Files, check.Files, Passes));
+
+		foreach (var eventName in (string[])["push", "workflow_dispatch"])
+		{
+			foreach (var gitRef in (string[])["refs/heads/fix/7-a-pr", "refs/heads/main-x", "refs/heads/mainline", "refs/tags/main",
+				"refs/pull/7/merge", "main", " refs/heads/main", "refs/heads/main\n", ""])
+			{
+				var (code, output) = pr.Run(check.Bad.Event, eventName: eventName, gitRef: gitRef);
+
+				Assert.True(code != 0, $"{eventName} on \"{gitRef}\":\n{output}");
+				Assert.Contains("::error::Only main's commit can judge itself", output, StringComparison.Ordinal);
+			}
+		}
+	}
+
+	// An event the job wasn't written for has no known base, so it fails rather than guess one: its checkout could be a PR's. A
+	// pull_request_target carries the PR, base SHA and all, so only the event's own arm can refuse it.
 	[Theory]
 	[MemberData(nameof(PushedCheckNames))]
 	public void OnAnyOtherEvent_TheTakeStepFails(string name)
@@ -322,7 +350,7 @@ public sealed partial class BaseCheckerTests
 			var (code, output) = pr.Run(check.Bad.Event, eventName: eventName);
 
 			Assert.True(code != 0, $"event \"{eventName}\":\n{output}");
-			Assert.Contains("::error::", output, StringComparison.Ordinal);
+			Assert.Contains("::error::This job has no base to read the checker from", output, StringComparison.Ordinal);
 		}
 	}
 
@@ -342,7 +370,7 @@ public sealed partial class BaseCheckerTests
 		return all;
 	}
 
-	[GeneratedRegex(@"\A\$\{\{\s*(?<path>[\w.]+)(\s*\|\|\s*(?<path>[\w.]+))*\s*\}\}\z")]
+	[GeneratedRegex(@"\A\$\{\{\s*(?<path>[\w.]+)\s*\}\}\z")]
 	private static partial Regex Expression();
 
 	/// <summary>A repo whose base commit holds this tree's copy of the check's files, and whose head commit, checked out, is the PR.</summary>
@@ -411,12 +439,14 @@ public sealed partial class BaseCheckerTests
 
 		/// <summary>
 		/// Runs the take step, then the check's step, until one fails, for an <paramref name="eventName"/> event whose fields are
-		/// <paramref name="fields"/>: its exit code (0 when none did) and all they printed. A pull_request's base is the base commit (or
-		/// <paramref name="baseSha"/>); any other event has no pull_request. github.sha is the head commit either way.
+		/// <paramref name="fields"/>: its exit code (0 when none did) and all they printed. A pull_request's (and a pull_request_target's)
+		/// base is the base commit (or <paramref name="baseSha"/>); any other event has no pull_request. github.sha is the head commit
+		/// either way, and github.ref is <paramref name="gitRef"/>, else the PR's merge ref on a PR event and main's on any other.
 		/// </summary>
-		public (int Code, string Output) Run(Dictionary<string, string> fields, string? baseSha = null, string eventName = "pull_request")
+		public (int Code, string Output) Run(Dictionary<string, string> fields, string? baseSha = null, string eventName = "pull_request",
+			string? gitRef = null)
 		{
-			var pullRequest = eventName == "pull_request";
+			var pullRequest = eventName is "pull_request" or "pull_request_target";
 			var context = new Dictionary<string, string>(StringComparer.Ordinal) { ["github.sha"] = HeadSha };
 			foreach (var (path, value) in fields)
 			{
@@ -437,6 +467,7 @@ public sealed partial class BaseCheckerTests
 					["RUNNER_TEMP"] = runner,
 					["GITHUB_EVENT_NAME"] = eventName,
 					["GITHUB_SHA"] = HeadSha,
+					["GITHUB_REF"] = gitRef ?? (pullRequest ? "refs/pull/7/merge" : "refs/heads/main"),
 				};
 				foreach (var (variable, value) in step.Env)
 					env[variable] = Evaluate(name, variable, value, context, pullRequest);
@@ -450,26 +481,20 @@ public sealed partial class BaseCheckerTests
 
 		const string PullRequestField = "github.event.pull_request.";
 
-		// ${{ a || b }}: the first field that is set and not empty, as GitHub does. On any event but a pull_request, the event has no
-		// pull_request, so its fields are empty. Any other field the test doesn't give fails it, so a step that reads the wrong field fails.
+		// ${{ field }}: the field's value. On an event with no pull_request its fields are empty, as GitHub does. Any other field the
+		// test doesn't give fails it, so a step that reads the wrong field fails. Any other expression fails too: the pins allow none.
 		string Evaluate(string step, string variable, string value, Dictionary<string, string> context, bool pullRequest)
 		{
-			var match = Expression().Match(value);
-			if (!match.Success)
-			{
-				Assert.DoesNotContain("${{", value, StringComparison.Ordinal);
+			if (!value.Contains("${{", StringComparison.Ordinal))
 				return value;
-			}
-			foreach (var path in match.Groups["path"].Captures.Select(capture => capture.Value))
-			{
-				if (context.TryGetValue(path, out var given))
-				{
-					if (given.Length > 0)
-						return given;
-				}
-				else if (pullRequest || !path.StartsWith(PullRequestField, StringComparison.Ordinal))
-					Assert.Fail($"{check.Workflow}'s \"{step}\" sets {variable} to {value}, which this test doesn't give");
-			}
+			var match = Expression().Match(value);
+			Assert.True(match.Success, $"{check.Workflow}'s \"{step}\" sets {variable} to {value}, an expression this test can't read");
+			var path = match.Groups["path"].Value;
+			if (context.TryGetValue(path, out var given))
+				return given;
+			if (!pullRequest && path.StartsWith(PullRequestField, StringComparison.Ordinal))
+				return "";
+			Assert.Fail($"{check.Workflow}'s \"{step}\" sets {variable} to {value}, which this test doesn't give");
 			return "";
 		}
 	}
