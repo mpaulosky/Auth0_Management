@@ -100,12 +100,21 @@ public sealed class ReleasePostTimingTests
 				throw new InvalidOperationException($"QueryThreadCycleTime failed: error {Marshal.GetLastPInvokeError()}");
 			return cycles;
 		}
-		if (ClockGetTime(OperatingSystem.IsMacOS() ? 16 : 3, out var time) != 0)
-			throw new InvalidOperationException($"clock_gettime failed: errno {Marshal.GetLastPInvokeError()}");
-		return ToNanoseconds(time.Seconds, time.Nanoseconds);
+		return CpuTime(() =>
+		{
+			var result = ClockGetTime(OperatingSystem.IsMacOS() ? 16 : 3, out var time);
+			return (result, Marshal.GetLastPInvokeError(), time);
+		});
 	}
 
-	static double ToNanoseconds(long seconds, long nanoseconds) => seconds * 1e9 + nanoseconds;
+	// One clock_gettime read, in nanoseconds. The read is a seam, so a test can hand it any timespec, or a failure and its errno.
+	static double CpuTime(Func<(int Result, int Errno, TimeSpec Time)> read)
+	{
+		var (result, errno, time) = read();
+		if (result != 0)
+			throw new InvalidOperationException($"clock_gettime failed: errno {errno}");
+		return time.Seconds * 1e9 + time.Nanoseconds;
+	}
 
 	// Keeps the thread on the CPU it's on until disposed, then lets it go where it could before. A machine with fast and slow cores
 	// (Intel's P- and E-cores) runs the same scan 2 to 3 times slower on a slow one, and the scheduler moves an idle machine's thread
@@ -579,8 +588,15 @@ public sealed class ReleasePostTimingTests
 	[InlineData(0, 5, 5)]
 	[InlineData(1, 0, 1e9)]
 	[InlineData(2, 999_999_999, 2_999_999_999)]
-	public void ToNanoseconds_AddsTheSecondsInNanoseconds(long seconds, long nanoseconds, double total) =>
-		Assert.Equal(total, ToNanoseconds(seconds, nanoseconds));
+	public void CpuTime_ReadsTheSecondsAndNanoseconds(long seconds, long nanoseconds, double total) =>
+		Assert.Equal(total, CpuTime(() => (0, 0, new TimeSpec { Seconds = (nint)seconds, Nanoseconds = (nint)nanoseconds })));
+
+	[Fact]
+	public void CpuTime_ReadFails_ThrowsWithTheErrno()
+	{
+		var thrown = Assert.Throws<InvalidOperationException>(() => CpuTime(() => (-1, 22, new TimeSpec { Seconds = 1 })));
+		Assert.Equal("clock_gettime failed: errno 22", thrown.Message);
+	}
 
 	// On the real kernel: a thread held to one CPU in a process allowed more is a pin that leaked, on CI or off it, so the check the
 	// real-kernel tests start with fails them. What it throws is read as text, as in Enforce's test.
