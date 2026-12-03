@@ -238,15 +238,16 @@ REASONS_JQ="$OURS_JQ"'
       # failure. A check is its kind, app, workflow (by its id: two workflow files can share a name), event and name (a status context:
       # its context), so a passing run of a same-named check from another workflow does not hide a failure. Limit: two jobs of the same
       # name in one workflow are one check here, as GitHub gives no field that tells such siblings from a re-run of one job (a re-run
-      # keeps its workflow run, and runAttempt is of the run, not of a job), so the newer of the two decides. Newest is by completedAt,
-      # else startedAt (a status context: createdAt). A failed run with no time is not known to be replaced, so it ranks above every
-      # timed run; a run with no time that did not fail sorts oldest. On a tie the failed run wins, so doubt keeps a failure reported.
+      # keeps its workflow run, and runAttempt is of the run, not of a job), so the newer of the two decides. Newest is the run that
+      # started last (the owner, Q104): by startedAt, else completedAt, else createdAt (a status context). So a run that started first
+      # but ends last never hides the result of a run started after it. A failed run with no time is not known to be replaced, so it
+      # ranks above every timed run; a run with no time that did not fail sorts oldest. On a tie the failed run wins.
       ([($pr.statusCheckRollup.contexts.nodes // [])
         | map(select(.conclusion as $c | ["CANCELLED", "STALE"] | index($c) | not))
         | map(. + {failed: ((.conclusion as $c | ["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"] | index($c))
                              or (.state as $s | ["FAILURE", "ERROR"] | index($s)))})
         | group_by([.__typename, .checkSuite.app.slug, .checkSuite.workflowRun.workflow.databaseId, .checkSuite.workflowRun.event, (.name // .context)])
-        | map(max_by((.completedAt // .startedAt // .createdAt // "") as $t | [($t == "" and .failed), $t, .failed]))[]
+        | map(max_by((.startedAt // .completedAt // .createdAt // "") as $t | [($t == "" and .failed), $t, .failed]))[]
         | select(.failed)
         | (.name // .context)]
        | if length > 0 then line("check-failed"; join(", "); "") else empty end),

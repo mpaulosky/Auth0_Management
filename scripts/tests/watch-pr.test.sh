@@ -396,10 +396,26 @@ run --once 7
 woken check-failed
 check "a newer failed run after an older passing run is named once" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
 
+# Newest is the run that started last (#284 P4, the owner's Q104): a run that started first but ends last doesn't hide a newer run's result.
+# A starts at T0, B starts at T1 and fails at T2, A passes at T3: B is newest, so its failure is reported, in either input order.
+new_repo
+checks "[$(cr Lint SUCCESS "$T0" "$T3"),$(cr Lint FAILURE "$T1" "$T2")]"
+run --once 7
+check "P4: a newer-started failure is reported though an older-started run passed after it" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
+new_repo
+checks "[$(cr Lint FAILURE "$T1" "$T2"),$(cr Lint SUCCESS "$T0" "$T3")]"
+run --once 7
+check "P4: a newer-started failure listed first is reported though an older-started run passed after it" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
+# The mirror: A starts at T0 and fails at T3, B starts at T1 and passes at T2: B is newest, so A's later-ending failure is replaced.
 new_repo
 checks "[$(cr Lint FAILURE "$T0" "$T3"),$(cr Lint SUCCESS "$T1" "$T2")]"
 run --once 7
-check "newest is by completedAt: a run that started first but ended last and failed is reported" out_has "watch-pr: check-failed: Lint"
+quiet "P4: an older-started run that failed after a newer-started run passed"
+# A run with no startedAt falls back to its completedAt: a pass completed at T2 is newer than a failure that started at T1.
+new_repo
+checks "[$(cr Lint SUCCESS "" "$T2"),$(cr Lint FAILURE "$T1" "$T3")]"
+run --once 7
+quiet "P4: a run with no startedAt is ordered by its completedAt"
 
 new_repo
 checks "[$(cr Lint FAILURE "$T0" "$T1"),$(cr Lint "" "$T2" "")]"
