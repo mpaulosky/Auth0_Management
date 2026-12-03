@@ -17,14 +17,17 @@ namespace Architecture.Tests.Rules;
 // test goes through tests/Workflows.Tests/Support/Executables.cs's Write, which has a child process make the file, or links a
 // checked-in file. So the rule reports every File.SetUnixFileMode call, and every assignment to a FileSystemInfo's UnixFileMode (=
 // or any compound one but &=, which only clears bits), whose mode isn't a set of UnixFileMode flags written out with no execute bit
-// among them, and every UnixCreateMode, except a call this list exempts by its file and first argument: one that sets a folder's
-// mode, or marks a file nothing runs. An exemption covers each such call in its file. The list is checked too: an exemption that matches no call, or is listed twice, is reported, so it can't outlive
-// its call and let a new one through.
+// among them, and every UnixCreateMode, except a call this list exempts by its file, first argument and mode (R12): one that sets a
+// folder's mode, or marks a file nothing runs. An exemption covers each call in its file with that target and that mode, so a second
+// such call there passes too; a call that gives the target another mode is reported. The list is checked too: an exemption that
+// matches no call, or is listed twice, is reported, so it can't outlive its call and let a new one through.
 //
 // It reads text, not syntax: a line whose first text is // is skipped, and anything else that names the call is read as one (a call in
 // a string or a /* */ comment is reported). It doesn't see a mode set by a chmod or install the test starts, a P/Invoke, or File.Copy
 // of a file that already has one; a test that copies an executable in the host (Folders.Copy does) starts the copy through bash, never
-// itself.
+// itself. Nor does it see a write in the host over a file that is already executable (File.WriteAllText on a fake a test made
+// through Executables.Write, then runs again): that write sets no mode, so nothing here names it, and it races the same way. #310
+// tracks finding those writes and the copies.
 internal static partial class ExecutableWriteRule
 {
 	internal sealed record Exemption(string Path, string Target, string Mode, string Reason);
@@ -35,6 +38,9 @@ internal static partial class ExecutableWriteRule
 	internal static readonly IReadOnlyList<Exemption> Exemptions =
 	[
 		new("tests/Scripts.Tests.Unit/ClaudeReviewSteps/DiffTempFileTests.cs", "folder.FullName", Rwx,
+			"a scratch folder, made searchable again before it's deleted"),
+		// That file's own constant, which its call names as Rwx.
+		new("tests/Scripts.Tests.Unit/ClaudeReviewSteps/DiffTempFileTests.cs", "folder.FullName", "Rwx",
 			"a scratch folder, made searchable again before it's deleted"),
 		new("tests/Scripts.Tests.Unit/ClaudeReviewSteps/DiffTempFileTests.cs", "folder", "mode",
 			"Folder() sets the mode of the folder it makes"),
@@ -50,7 +56,8 @@ internal static partial class ExecutableWriteRule
 		new("tests/Workflows.Tests/ClaudeReview/DiffParityTests.EdgeCases.cs", "locked", Rwx,
 			"a folder, made searchable again after the test"),
 		new("tests/Workflows.Tests/ClaudeReview/DiffParityTests.EdgeCases.cs", "readOnly", "UnixFileMode.UserRead | UnixFileMode.UserExecute",
-			"a folder the step can't write to, then can"),
+			"a folder the step can't write to"),
+		new("tests/Workflows.Tests/ClaudeReview/DiffParityTests.EdgeCases.cs", "readOnly", Rwx, "the same folder, made writable again"),
 	];
 
 	// The rule's own files, which name the calls it looks for in their text and comments.
@@ -79,8 +86,8 @@ internal static partial class ExecutableWriteRule
 		ArgumentNullException.ThrowIfNull(files);
 		ArgumentNullException.ThrowIfNull(exemptions);
 		List<string> violations = [];
-		// An exemption is its file and target; its reason only explains it.
-		HashSet<(string Path, string Target)> used = [];
+		// An exemption is its file, target and mode; its reason only explains it.
+		HashSet<(string Path, string Target, string Mode)> used = [];
 		foreach ((string path, string text) in files)
 		{
 			if (Skipped.Contains(path))
@@ -91,6 +98,7 @@ internal static partial class ExecutableWriteRule
 					continue;
 				int line = Lines(text.AsSpan(0, match.Index)) + 1;
 				string? target;
+				string? mode = null;
 				string shown;
 				if (match.Value.StartsWith("UnixCreateMode", StringComparison.Ordinal))
 				{
@@ -103,9 +111,9 @@ internal static partial class ExecutableWriteRule
 					string op = match.Groups["op"].Value;
 					if (op == "&")
 						continue;
-					string mode = Value(text, match.Index + match.Length);
-					shown = $"UnixFileMode {op}= {mode}";
-					if (mode.Split('|').All(flag => NoExecuteFlag().IsMatch(flag.Trim())))
+					string value = Value(text, match.Index + match.Length);
+					shown = $"UnixFileMode {op}= {value}";
+					if (value.Split('|').All(flag => NoExecuteFlag().IsMatch(flag.Trim())))
 						continue;
 					target = null;
 				}
@@ -116,21 +124,22 @@ internal static partial class ExecutableWriteRule
 					if (args is { Count: 2 } && args[1].Split('|').All(flag => NoExecuteFlag().IsMatch(flag.Trim())))
 						continue;
 					target = args is { Count: 2 } ? args[0] : null;
+					mode = args is { Count: 2 } ? args[1] : null;
 				}
-				Exemption? exemption = exemptions.FirstOrDefault(e => e.Path == path && e.Target == target);
+				Exemption? exemption = exemptions.FirstOrDefault(e => e.Path == path && e.Target == target && e.Mode == mode);
 				if (exemption is not null)
 				{
-					used.Add((exemption.Path, exemption.Target));
+					used.Add((exemption.Path, exemption.Target, exemption.Mode));
 					continue;
 				}
 				violations.Add($"{path}:{line}: {shown} may make an executable in the test host; use Executables.Write or a link to a "
 					+ "checked-in file (#283)");
 			}
 		}
-		violations.AddRange(exemptions.GroupBy(e => (e.Path, e.Target)).Where(group => group.Count() > 1)
-			.Select(group => $"{group.Key.Path}: the exemption for {group.Key.Target} is listed more than once; remove one"));
-		violations.AddRange(exemptions.DistinctBy(e => (e.Path, e.Target)).Where(e => !used.Contains((e.Path, e.Target)))
-			.Select(e => $"{e.Path}: the exemption for {e.Target} matches no call; remove it"));
+		violations.AddRange(exemptions.GroupBy(e => (e.Path, e.Target, e.Mode)).Where(group => group.Count() > 1)
+			.Select(group => $"{group.Key.Path}: the exemption for {group.Key.Target} with {group.Key.Mode} is listed more than once; remove one"));
+		violations.AddRange(exemptions.DistinctBy(e => (e.Path, e.Target, e.Mode)).Where(e => !used.Contains((e.Path, e.Target, e.Mode)))
+			.Select(e => $"{e.Path}: the exemption for {e.Target} with {e.Mode} matches no call; remove it"));
 		return violations;
 	}
 

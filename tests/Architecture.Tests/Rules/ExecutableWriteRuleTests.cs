@@ -232,6 +232,20 @@ public class ExecutableWriteRuleTests
 		violations.Should().BeEmpty();
 	}
 
+	// Each mode's exemption must match a call of its own: another mode's call on the same target doesn't keep it.
+	[Fact]
+	public void FindViolations_AnExemptionForAModeTheTargetNoLongerGets_IsReported()
+	{
+		// Act
+		IReadOnlyList<string> violations = Violations($"File.SetUnixFileMode(locked, {HookMode});\n",
+			new(Source, "locked", "UnixFileMode.UserRead | UnixFileMode.UserExecute", "a folder the step can't write to"),
+			new(Source, "locked", HookMode, "a folder, made writable again"));
+
+		// Assert
+		violations.Should().ContainSingle().Which.Should()
+			.Be($"{Source}: the exemption for locked with UnixFileMode.UserRead | UnixFileMode.UserExecute matches no call; remove it");
+	}
+
 	[Fact]
 	public void FindViolations_ASetter_IsShownWithItsOperatorAndValue()
 	{
