@@ -586,6 +586,10 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("](")]
 	[InlineData("<!-- ")]
 	[InlineData("&#")]
+	[InlineData("<!--\n")]
+	[InlineData("```a\n")]
+	[InlineData("~~~a\n")]
+	[InlineData("````a\n```\n")]
 	public void FindViolations_AnUnclosedConstructRepeated_ScalesLinearly(string unit)
 	{
 		static double Fastest(string process)
@@ -730,7 +734,8 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 
 	// The refusals read SurelyHidden, which errs toward showing (G2 on #249's round 6): a shape a reader may see, though Hidden takes it
 	// for hidden, has its math, footnote and image refused. Each block holds all three. A fence indented a space opens a code block on
-	// GitHub, but only one at a line's start hides anything from the refusals: over-refusing, which the doc can live with.
+	// GitHub, but only one at a line's start hides anything from the refusals: over-refusing, which the doc can live with. A comment
+	// block's closing line is HTML to its end, so a fence after "-->" opens nothing.
 	[Theory]
 	[InlineData("`<!--` $x$ [^a] ![b](c) `-->`", 7)]
 	[InlineData("\\<!-- $x$ [^a] ![b](c) -->", 7)]
@@ -744,6 +749,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("```\n$x$ [^a] ![b](c)", 8)]
 	[InlineData("    <!--\n$x$ [^a] ![b](c)\n-->", 8)]
 	[InlineData(" ~~~\n$x$ [^a] ![b](c)\n~~~", 8)]
+	[InlineData("<!-- a -->```\n$x$ [^a] ![b](c)\n```", 8)]
 	public void Run_AShapeAReaderMaySee_HasItsMarkupRefused(string block, int line)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");

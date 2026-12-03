@@ -155,30 +155,61 @@ internal static partial class RequiredChecksRule
 	// HTML comment block opening with "<!--" at a line's start and closed by "-->" ("<!-->" and "<!--->" aside), and a fenced code block
 	// opening and closing at a line's start, read in order so a fence inside a comment, or a comment inside a fence, hides nothing of
 	// its own. A backtick fence whose info string holds a backtick is inline code, and opens nothing. Anything else is shown: a comment
-	// mid-line or in a code span, an unclosed comment or fence, an indented one. The refusals read this mask, so text Hidden takes for
-	// hidden can't escape them, and MentionCount reads both masks.
+	// mid-line or in a code span, an unclosed comment or fence, an indented one, and the rest of a comment's closing line. The refusals
+	// read this mask, so text Hidden takes for hidden can't escape them, and MentionCounts reads both masks.
 	static bool[] SurelyHidden(string text)
 	{
 		var hidden = new bool[text.Length];
+
+		// Each line that could close a fence (3 or more of one fence character, then only spaces and tabs), in order, and the longest
+		// run of each character at or after each, so an opener with no closer is answered at once: a doc of unclosed openers is read in
+		// linear time, not quadratic.
+		var closers = new List<(int Start, int End, char Fence, int Run)>();
+		for (var start = 0; start < text.Length; start = LineEnd(text, start))
+		{
+			var row = text.AsSpan(start, LineEnd(text, start) - start).TrimEnd('\n');
+			if (row.Length >= 3 && row[0] is '`' or '~')
+			{
+				var run = row.Length - row.TrimStart(row[0]).Length;
+				if (run >= 3 && row[run..].TrimEnd(" \t").IsEmpty)
+					closers.Add((start, LineEnd(text, start), row[0], run));
+			}
+		}
+
+		var longest = new int[closers.Count + 1, 2];
+		for (var at = closers.Count - 1; at >= 0; at--)
+		{
+			for (var kind = 0; kind < 2; kind++)
+				longest[at, kind] = Math.Max(longest[at + 1, kind], closers[at].Fence == "`~"[kind] ? closers[at].Run : 0);
+		}
+
+		var searchComments = true;
+		var first = 0;
 		for (var start = 0; start < text.Length;)
 		{
 			var end = LineEnd(text, start);
 			var line = text[start..end].TrimEnd('\n');
-			var close = -1;
+			int to = -1, close = -1;
 			if (line.StartsWith("<!--", StringComparison.Ordinal) && !line.StartsWith("<!-->", StringComparison.Ordinal) && !line.StartsWith("<!--->", StringComparison.Ordinal))
 			{
-				var shut = text.IndexOf("-->", start + 4, StringComparison.Ordinal);
-				close = shut < 0 ? -1 : shut + 3;
+				// Once no "-->" follows a comment, none follows a later one. The closing line is HTML to its end, so the scan goes on
+				// at the next line, and the rest of this one stays shown.
+				var shut = searchComments ? text.IndexOf("-->", start + 4, StringComparison.Ordinal) : -1;
+				searchComments = shut >= 0;
+				(to, close) = shut < 0 ? (-1, -1) : (shut + 3, LineEnd(text, shut));
 			}
 			else if (FenceOpen().Match(line) is { Success: true, Index: 0 } open && line.StartsWith(open.Groups["fence"].Value, StringComparison.Ordinal)
 				&& !(open.Groups["fence"].Value[0] == '`' && line[open.Groups["fence"].Length..].Contains('`')))
 			{
 				var fence = open.Groups["fence"].Value;
-				for (var next = end; next < text.Length && close < 0; next = LineEnd(text, next))
+				while (first < closers.Count && closers[first].Start < end)
+					first++;
+				if (longest[first, fence[0] == '`' ? 0 : 1] >= fence.Length)
 				{
-					var row = text[next..LineEnd(text, next)].TrimEnd('\n');
-					if (row.StartsWith(fence, StringComparison.Ordinal) && row.TrimEnd(' ', '\t').Trim(fence[0]).Length == 0)
-						close = LineEnd(text, next);
+					var at = first;
+					while (closers[at].Fence != fence[0] || closers[at].Run < fence.Length)
+						at++;
+					to = close = closers[at].End;
 				}
 			}
 
@@ -186,7 +217,7 @@ internal static partial class RequiredChecksRule
 				start = end;
 			else
 			{
-				Array.Fill(hidden, true, start, close - start);
+				Array.Fill(hidden, true, start, to - start);
 				start = close;
 			}
 		}
