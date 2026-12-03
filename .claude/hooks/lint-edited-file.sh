@@ -4,7 +4,7 @@
 #
 #   .claude/hooks/lint-edited-file.sh      (Claude Code passes the tool call as JSON on stdin)
 #
-# The repo ships this script, not the settings file that runs it: wire it in .claude/settings.json with this entry under
+# The repo's .claude/settings.json runs this script as a PostToolUse hook on Write, Edit and MultiEdit, with this entry under
 # "hooks":
 #
 #   "PostToolUse": [
@@ -14,8 +14,8 @@
 #     }
 #   ]
 #
-# Until it is wired, nothing runs this script, and .claude/rules/markdown-and-yaml-edits.md and script-edits.md tell a session
-# to run the linters for each kind of file on each file it edits.
+# Where a session runs without that entry, nothing runs this script, and .claude/rules/markdown-and-yaml-edits.md and
+# script-edits.md tell it to run the linters for each kind of file on each file it edits.
 #
 # Markdown: markdownlint-cli2 with the repo's .markdownlint-cli2.jsonc, which the pre-commit and pre-push hooks and CI use too.
 # YAML: yamllint with the repo's .yamllint.yml. A workflow (.github/workflows/*.yml, at the repo root or under any folder) also goes
