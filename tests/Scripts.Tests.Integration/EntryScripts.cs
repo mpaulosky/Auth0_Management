@@ -11,13 +11,30 @@ static class EntryScripts
 
 	// Builds the entry once per test run (ScriptBuilds), then runs `dotnet run --no-build --file <entry> -- <args>` in cwd. Pass a cwd
 	// outside the repository only with a copy of its global.json in it or above it (CopyGlobalJson), so dotnet picks the SDK that built it.
-	public static async Task<Ran> RunAsync(string script, IEnumerable<string> args, string cwd, CancellationToken cancellation)
+	// The run's environment is ScriptBuilds.BuildEnvironment() unless the caller gives one (GitIsolated, for an entry that runs git).
+	public static async Task<Ran> RunAsync(string script, IEnumerable<string> args, string cwd, CancellationToken cancellation,
+		IReadOnlyDictionary<string, string>? environment = null)
 	{
 		var entry = await ScriptBuilds.EntryAsync(script);
-		var ran = await Tool.RunAsync(ScriptBuilds.Dotnet, ["run", "--no-build", "--file", entry, "--", .. args], cwd, ScriptBuilds.BuildEnvironment(),
-			timeout: Limit, cancellation: cancellation);
+		var ran = await Tool.RunAsync(ScriptBuilds.Dotnet, ["run", "--no-build", "--file", entry, "--", .. args], cwd,
+			environment ?? ScriptBuilds.BuildEnvironment(), timeout: Limit, cancellation: cancellation);
 		Assert.False(ran.TimedOut, $"{script}.cs didn't exit in {Limit}");
 		return ran;
+	}
+
+	// BuildEnvironment() without any GIT_* variable (a hook's GIT_DIR or GIT_INDEX_FILE would point git at this repository), with no
+	// global or system config and no repository looked for above ceiling, so a git the entry runs, and a fixture's, see only the
+	// fixture (#2).
+	public static Dictionary<string, string> GitIsolated(string ceiling)
+	{
+		var environment = ScriptBuilds.BuildEnvironment();
+		foreach (var name in environment.Keys.Where(name => name.StartsWith("GIT_", StringComparison.Ordinal)).ToList())
+			environment.Remove(name);
+		environment["GIT_CONFIG_GLOBAL"] = "/dev/null";
+		environment["GIT_CONFIG_NOSYSTEM"] = "1";
+		environment["GIT_CEILING_DIRECTORIES"] = ceiling;
+		environment["GIT_TERMINAL_PROMPT"] = "0";
+		return environment;
 	}
 
 	// The repository's global.json, copied into folder.
