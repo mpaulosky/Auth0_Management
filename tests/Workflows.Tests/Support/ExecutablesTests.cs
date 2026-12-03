@@ -196,25 +196,41 @@ public class ExecutablesTests
 		}
 	}
 
-	// A ps that answers about this process but gives the sleep anything but a line or procps's "gone" (exit 1, no output) throws too.
+	// Each answer a ps can give, from a fake that gives one answer for the sleep's pid and another for this process's. A zombie, or a
+	// pid that is now another program's, has ended; procps's "gone" (exit 1, no output) counts only once ps has answered, with a line,
+	// about this process; anything else that isn't a line throws, never "ended" (R38).
 	[Theory]
-	[InlineData(0)]
-	[InlineData(2)]
-	public void Ended_WhenPsAnswersForThisProcessButNotTheSleep_Throws(int exit)
+	[InlineData("echo 'S sleep'", "echo 'S dotnet'", "running")]
+	[InlineData("echo 'Z sleep'", "echo 'S dotnet'", "ended")]
+	[InlineData("echo 'S bash'", "echo 'S dotnet'", "ended")]
+	[InlineData("exit 1", "echo 'S dotnet'", "ended")]
+	[InlineData("exit 1", "exit 0", "can't answer: it exited 0 with \"\"")]
+	[InlineData("exit 1", "exit 1", "can't answer: it exited 1 with \"\"")]
+	[InlineData("exit 1", "echo 'S dotnet'; exit 1", "can't answer: it exited 1 with \"S dotnet\"")]
+	[InlineData("exit 0", "echo 'S dotnet'", "exited 0 with \"\"")]
+	[InlineData("exit 2", "echo 'S dotnet'", "exited 2 with \"\"")]
+	[InlineData("echo 'S sleep'; exit 1", "echo 'S dotnet'", "exited 1 with \"S sleep\"")]
+	public void Ended_ReadsEachAnswerOfPs(string forTheSleep, string forThisProcess, string expected)
 	{
 		using var folder = new TempFolder();
 		var self = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
-		var ps = Executables.Write(folder.File("ps"), $"#!/bin/sh\nif [ \"$4\" = {self} ]; then echo 'S dotnet'; exit 0; fi\nexit {exit}\n");
-		var sleep = Sleep();
-		try
-		{
-			var thrown = Assert.Throws<InvalidOperationException>(() => Ended(sleep.Id, ps, TimeSpan.FromSeconds(1)));
+		var ps = Executables.Write(folder.File("ps"),
+			$"#!/bin/sh\nif [ \"$4\" = {self} ]; then\n{forThisProcess}\nelse\n{forTheSleep}\nfi\n");
+		// A pid the fake reads only as "not this process".
+		var sleep = Environment.ProcessId == 1 ? 2 : 1;
 
-			Assert.StartsWith($"{ps} exited {exit} ", thrown.Message, StringComparison.Ordinal);
-		}
-		finally
+		switch (expected)
 		{
-			Stop(sleep);
+			case "running":
+				Assert.False(Ended(sleep, ps, TimeSpan.FromMilliseconds(300)));
+				break;
+			case "ended":
+				Assert.True(Ended(sleep, ps, TimeSpan.FromSeconds(10)));
+				break;
+			default:
+				var thrown = Assert.Throws<InvalidOperationException>(() => Ended(sleep, ps, TimeSpan.FromSeconds(10)));
+				Assert.StartsWith($"{ps} {expected} ", thrown.Message, StringComparison.Ordinal);
+				break;
 		}
 	}
 
@@ -236,10 +252,18 @@ public class ExecutablesTests
 		Assert.True(Ended(pid, ps, TimeSpan.FromSeconds(10)));
 	}
 
+	// A sleep that outlives the longest wait of Ended (10 s) by far, but not by much if a test host that dies leaves it, with its
+	// streams its own so a leaked one can't hold the test runner's open.
 	static Process Sleep()
 	{
-		var start = new ProcessStartInfo(RequiredTools.Require("sleep")) { UseShellExecute = false };
-		start.ArgumentList.Add("600");
+		var start = new ProcessStartInfo(RequiredTools.Require("sleep"))
+		{
+			UseShellExecute = false,
+			RedirectStandardInput = true,
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+		};
+		start.ArgumentList.Add("60");
 		return Process.Start(start)!;
 	}
 
