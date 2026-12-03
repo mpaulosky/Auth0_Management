@@ -351,6 +351,9 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("> **Required checks** Build Solution and Test Suite.")]
 	[InlineData("Required checks are Build Solution and Test Suite.")]
 	[InlineData("<p>Required checks</p> Build Solution and Test Suite.")]
+	// A comment's HTML block runs to the end of the line that closes it, and GitHub shows the rest of that line as a block of its own:
+	// the comment's hidden line breaks stay, so that line still opens a block.
+	[InlineData("Note.\n<!--\nx\n-->Required checks are Build Solution and Test Suite.")]
 	public void Run_ABlockOpeningWithTheLabel_WithNoColon_Fails(string block)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");

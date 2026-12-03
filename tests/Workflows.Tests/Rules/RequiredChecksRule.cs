@@ -208,10 +208,10 @@ internal static partial class RequiredChecksRule
 
 	// text as a reader sees it, as far as a label goes, its lines joined (#249, Mal's F4, River's round-3 F1-F4). Tags dropped when
 	// dropTags (attributes included), images and link targets dropped, escapes and entities decoded, each line's block markers dropped,
-	// then NFKC. Then only letters, digits, marks and ":" are kept, letters folded to lower case: so emphasis, code, link and escape
-	// punctuation, whitespace, and format, control, unassigned and private-use characters all go. With signsAsColons, a non-ASCII
-	// punctuation mark or symbol (U+2236 RATIO, an em dash) reads as ":"; without it, such a sign is dropped like a space, as
-	// U+2800 BRAILLE BLANK shows.
+	// then NFKC. Then only letters, digits and ":" are kept, letters folded to lower case: so emphasis, code, link and escape
+	// punctuation, whitespace, marks (FirstNonAscii fails on any), and format, control, unassigned and private-use characters all
+	// go. With signsAsColons, a non-ASCII punctuation mark or symbol (U+2236 RATIO, an em dash) reads as ":"; without it, such a
+	// sign is dropped like a space, as U+2800 BRAILLE BLANK shows.
 	// BlockStarts holds the offset where each block's first line begins: a line with a block marker, or one after a blank line.
 	static (string Folded, HashSet<int> BlockStarts) Fold(string text, bool dropTags, bool signsAsColons)
 	{
@@ -229,7 +229,7 @@ internal static partial class RequiredChecksRule
 			blank = line.Trim().Length == 0;
 			foreach (var rune in line[marker.Length..].Normalize(NormalizationForm.FormKC).EnumerateRunes())
 			{
-				if (rune.Value == ':' || Rune.IsLetterOrDigit(rune) || IsMark(Rune.GetUnicodeCategory(rune)))
+				if (rune.Value == ':' || Rune.IsLetterOrDigit(rune))
 					folded.Append(Rune.ToLowerInvariant(rune));
 				else if (signsAsColons && !rune.IsAscii && (Rune.IsPunctuation(rune) || Rune.IsSymbol(rune)))
 					folded.Append(':');
