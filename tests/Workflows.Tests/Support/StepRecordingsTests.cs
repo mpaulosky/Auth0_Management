@@ -284,6 +284,8 @@ public class StepRecordingsTests
 	[Theory]
 	[InlineData(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute, true)]
 	[InlineData(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherExecute, true)]
+	[InlineData(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, true)]
+	[InlineData(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupExecute, true)]
 	[InlineData(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead, false)]
 	public void Restore_AFileTheRunChanged_ComesBackWithItsMode_AnExecutableAsANewFile(UnixFileMode mode, bool replaced)
 	{
@@ -300,6 +302,27 @@ public class StepRecordingsTests
 		Assert.Equal(mode, File.GetUnixFileMode(tool));
 		Assert.Equal(replaced ? "new\n" : "old\n", new StreamReader(runs).ReadToEnd());
 		Assert.Equal([tool], Directory.GetFileSystemEntries(work));
+	}
+
+	// A link the run points at another executable is written over in place, so it stays a link rather than becoming the file
+	// Executables.Write would make. What goes through it is its snapshot, the text "-> target", which doesn't put the old link back: a
+	// gap older than #283, which this pins rather than fixes.
+	[Fact]
+	public void Restore_ALinkTheRunRetargeted_StaysALink()
+	{
+		using var tmp = new TempFolder();
+		var work = tmp.Folder("work");
+		var first = Executables.Write(tmp.File("first"), "#!/bin/sh\n");
+		var second = Executables.Write(tmp.File("second"), "#!/bin/sh\n");
+		var tool = Path.Combine(work, "tool");
+		File.CreateSymbolicLink(tool, first);
+		var before = StepRecordings.Take(new Dictionary<string, string>(), null, work);
+		File.Delete(tool);
+		File.CreateSymbolicLink(tool, second);
+
+		before.Restore();
+
+		Assert.NotNull(new FileInfo(tool).LinkTarget);
 	}
 
 	// A live run (Steps.RunAlike) has no recording: the C#'s run is held to the Python's, so one that differs must fail.

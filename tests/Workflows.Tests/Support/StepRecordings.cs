@@ -170,7 +170,8 @@ internal sealed partial class StepRecordings
 		/// Writes content back over the file at path. An executable goes back through
 		/// <see cref="Executables.Write(string, byte[], UnixFileMode)"/> with the mode it has, so the test host never holds a write handle on a
 		/// file the next run may start (#283): a fake that rewrote itself in the Python's run is put back before the C#'s starts it. Any
-		/// other file, and a link (whose snapshot is the text of its target), is written over in place as before.
+		/// other file is written over in place as before, and so is a link: its snapshot is the text "-> target", which the write puts
+		/// through the link into the file it points at. That doesn't put a retargeted link back; it is older than #283.
 		/// </summary>
 		static void WriteBack(string path, byte[] content)
 		{

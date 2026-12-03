@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using System.Text;
 
 namespace Workflows.Tests.Support;
@@ -37,13 +38,16 @@ internal static class Executables
 	}
 
 	/// <summary>
-	/// Write, with the source in a folder of its own under scratch, made by install, which is given until deadline: what its tests set.
+	/// Write with its seams open for tests: the source goes in a new folder under scratch that only the owner can open, install is the
+	/// program that makes the file from it, and install is ended, with any process it started, if it hasn't finished by deadline.
 	/// </summary>
+	[UnsupportedOSPlatform("windows")]
 	internal static string Write(string path, byte[] bytes, UnixFileMode mode, string scratch, string install, TimeSpan deadline)
 	{
 		if (Directory.Exists(path))
 			throw new IOException($"{path} is a folder, so install would make the file inside it");
-		var folder = Directory.CreateDirectory(Path.Combine(scratch, $"executable-source-{Guid.NewGuid():N}"));
+		var folder = Directory.CreateDirectory(Path.Combine(scratch, $"executable-source-{Guid.NewGuid():N}"),
+			UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 		try
 		{
 			var source = Path.Combine(folder.FullName, "source");
@@ -62,7 +66,14 @@ internal static class Executables
 			var stderr = child.StandardError.ReadToEndAsync();
 			if (!child.WaitForExit(deadline))
 			{
-				child.Kill(entireProcessTree: true);
+				try
+				{
+					child.Kill(entireProcessTree: true);
+				}
+				catch (InvalidOperationException) when (child.HasExited)
+				{
+					// It finished between the deadline and the kill; it still missed the deadline.
+				}
 				child.WaitForExit();
 				throw new IOException($"install didn't finish making {path} in {deadline}, so it was ended");
 			}

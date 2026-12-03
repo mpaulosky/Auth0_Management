@@ -15,8 +15,8 @@ namespace Architecture.Tests.Rules;
 // runs it, or has git or a script run it, races every process the host forks for a parallel test: the forked child holds the host's
 // write handle until its own exec, and starting the file in that window fails with ETXTBSY ("Text file busy", errno 26) (#280). Such a
 // test goes through tests/Workflows.Tests/Support/Executables.cs's Write, which has a child process make the file, or links a
-// checked-in file. So the rule reports every File.SetUnixFileMode call, and every assignment to a FileSystemInfo's UnixFileMode, whose
-// mode isn't a set of UnixFileMode flags written out with no execute bit among them, and every UnixCreateMode, except a call this list
+// checked-in file. So the rule reports every File.SetUnixFileMode call, and every =, |= or ^= to a FileSystemInfo's UnixFileMode (an &=
+// only clears bits), whose mode isn't a set of UnixFileMode flags written out with no execute bit among them, and every UnixCreateMode, except a call this list
 // exempts by its file and first argument: one that sets a folder's mode, or marks a file nothing runs. An exemption covers each such
 // call in its file. The list is checked too: an exemption that matches no call, or is listed twice, is reported, so it can't outlive
 // its call and let a new one through.
@@ -51,7 +51,8 @@ internal static partial class ExecutableWriteRule
 		"tests/Architecture.Tests/ExecutableWriteTests.cs",
 	};
 
-	[GeneratedRegex(@"\bSetUnixFileMode\s*\(|\bUnixCreateMode\b|(?<=[.{,]\s*)\bUnixFileMode\s*=(?!=)")]
+	// A setter is UnixFileMode after a . { or , with =, |=, ^= or &= (not == or =>); op is the operator's first character when it has two.
+	[GeneratedRegex(@"\bSetUnixFileMode\s*\(|\bUnixCreateMode\b|(?<=[.{,]\s*)\bUnixFileMode\s*(?<op>[|^&])?=(?![=>])")]
 	private static partial Regex Call();
 
 	[GeneratedRegex(@"^\(*\s*UnixFileMode\.(None|UserRead|UserWrite|GroupRead|GroupWrite|OtherRead|OtherWrite)\s*\)*$")]
@@ -67,7 +68,8 @@ internal static partial class ExecutableWriteRule
 		ArgumentNullException.ThrowIfNull(files);
 		ArgumentNullException.ThrowIfNull(exemptions);
 		List<string> violations = [];
-		HashSet<Exemption> used = [];
+		// An exemption is its file and target; its reason only explains it.
+		HashSet<(string Path, string Target)> used = [];
 		foreach ((string path, string text) in files)
 		{
 			if (Skipped.Contains(path))
@@ -86,8 +88,12 @@ internal static partial class ExecutableWriteRule
 				}
 				else if (match.Value.StartsWith("UnixFileMode", StringComparison.Ordinal))
 				{
+					// &= only clears bits, so it can't add an execute bit.
+					string op = match.Groups["op"].Value;
+					if (op == "&")
+						continue;
 					string mode = Value(text, match.Index + match.Length);
-					shown = $"UnixFileMode = {mode}";
+					shown = $"UnixFileMode {op}= {mode}";
 					if (mode.Split('|').All(flag => NoExecuteFlag().IsMatch(flag.Trim())))
 						continue;
 					target = null;
@@ -103,16 +109,16 @@ internal static partial class ExecutableWriteRule
 				Exemption? exemption = exemptions.FirstOrDefault(e => e.Path == path && e.Target == target);
 				if (exemption is not null)
 				{
-					used.Add(exemption);
+					used.Add((exemption.Path, exemption.Target));
 					continue;
 				}
 				violations.Add($"{path}:{line}: {shown} may make an executable in the test host; use Executables.Write or a link to a "
 					+ "checked-in file (#283)");
 			}
 		}
-		violations.AddRange(exemptions.GroupBy(e => e).Where(group => group.Count() > 1)
+		violations.AddRange(exemptions.GroupBy(e => (e.Path, e.Target)).Where(group => group.Count() > 1)
 			.Select(group => $"{group.Key.Path}: the exemption for {group.Key.Target} is listed more than once; remove one"));
-		violations.AddRange(exemptions.Distinct().Where(e => !used.Contains(e))
+		violations.AddRange(exemptions.DistinctBy(e => (e.Path, e.Target)).Where(e => !used.Contains((e.Path, e.Target)))
 			.Select(e => $"{e.Path}: the exemption for {e.Target} matches no call; remove it"));
 		return violations;
 	}
@@ -127,7 +133,7 @@ internal static partial class ExecutableWriteRule
 	// The line breaks in text: \n, \r\n and a lone \r each count once.
 	private static int Lines(ReadOnlySpan<char> text) => text.Count('\n') + text.Count('\r') - text.Count("\r\n");
 
-	// The value assigned from start up to the ; , } or ) that ends it at its depth, with its whitespace collapsed.
+	// The value assigned from start up to the ; , ) ] or } that ends it at its depth, with its whitespace collapsed.
 	private static string Value(string text, int start)
 	{
 		int depth = 0;

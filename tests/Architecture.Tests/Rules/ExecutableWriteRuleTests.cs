@@ -54,6 +54,11 @@ public class ExecutableWriteRuleTests
 	[InlineData("new FileInfo(tool).UnixFileMode = UnixFileMode.UserRead | UnixFileMode.UserExecute;")]
 	[InlineData("info.UnixFileMode=mode;")]
 	[InlineData("var info = new FileInfo(tool) { UnixFileMode = UnixFileMode.UserExecute };")]
+	[InlineData("var x = new X { A = 1, UnixFileMode = UnixFileMode.UserExecute };")]
+	[InlineData("info.UnixFileMode = (UnixFileMode.UserRead) | UnixFileMode.UserExecute;")]
+	[InlineData("info.UnixFileMode |= UnixFileMode.UserExecute;")]
+	[InlineData("info.UnixFileMode ^= UnixFileMode.GroupExecute;")]
+	[InlineData("info.UnixFileMode|=mode;")]
 	public void FindViolations_AModeThatMayHoldAnExecuteBit_IsReported(string call)
 	{
 		// Act
@@ -73,6 +78,13 @@ public class ExecutableWriteRuleTests
 	[InlineData("var mode = File.GetUnixFileMode(tool);")]
 	[InlineData("new FileInfo(tool).UnixFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;")]
 	[InlineData("if (info.UnixFileMode == UnixFileMode.None) return;")]
+	[InlineData("UnixFileMode Mode(X x) => x.UnixFileMode => UnixFileMode.UserExecute;")]
+	[InlineData("info.UnixFileMode &= UnixFileMode.UserExecute;")]
+	[InlineData("info.UnixFileMode |= UnixFileMode.UserRead;")]
+	[InlineData("var info = new FileInfo(tool) { UnixFileMode = UnixFileMode.UserRead } ?? Fallback(UnixFileMode.UserExecute);")]
+	[InlineData("var x = new X { UnixFileMode = UnixFileMode.UserRead, Other = (UnixFileMode.UserExecute) };")]
+	[InlineData("Set((info.UnixFileMode = UnixFileMode.UserRead)) ?? Fallback(UnixFileMode.UserExecute);")]
+	[InlineData("var y = x[0, UnixFileMode = UnixFileMode.UserRead] | UnixFileMode.UserExecute;")]
 	[InlineData("Executables.Write(tool, \"#!/bin/sh\\n\");")]
 	public void FindViolations_NoExecuteBit_IsNotReported(string call)
 	{
@@ -146,5 +158,42 @@ public class ExecutableWriteRuleTests
 
 		// Assert
 		violations.Should().ContainSingle().Which.Should().Be($"{Source}: the exemption for hook is listed more than once; remove one");
+	}
+
+	// An exemption is its file and target: the same pair with another reason is still listed twice.
+	[Fact]
+	public void FindViolations_AnExemptionListedTwiceWithTwoReasons_IsReported()
+	{
+		// Act
+		IReadOnlyList<string> violations = Violations(WriteThenRun, new(Source, "hook", "one"), new(Source, "hook", "two"));
+
+		// Assert
+		violations.Should().ContainSingle().Which.Should().Be($"{Source}: the exemption for hook is listed more than once; remove one");
+	}
+
+	[Fact]
+	public void FindViolations_AnUnusedExemptionListedTwice_IsReportedOnceAsEach()
+	{
+		// Arrange
+		ExecutableWriteRule.Exemption gone = new(Source, "gone", "listed twice");
+
+		// Act
+		IReadOnlyList<string> violations = Violations("var x = 1;\n", gone, gone);
+
+		// Assert
+		violations.Should().Equal(
+			$"{Source}: the exemption for gone is listed more than once; remove one",
+			$"{Source}: the exemption for gone matches no call; remove it");
+	}
+
+	[Fact]
+	public void FindViolations_ASetter_IsShownWithItsOperatorAndValue()
+	{
+		// Act
+		IReadOnlyList<string> violations = Violations("info.UnixFileMode |=\n\tUnixFileMode.UserExecute;\n");
+
+		// Assert
+		violations.Should().ContainSingle().Which.Should()
+			.StartWith($"{Source}:1: UnixFileMode |= UnixFileMode.UserExecute may make an executable in the test host");
 	}
 }

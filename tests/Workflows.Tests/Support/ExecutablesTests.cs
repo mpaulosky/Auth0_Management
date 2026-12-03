@@ -100,6 +100,37 @@ public class ExecutablesTests
 		Assert.Equal(5, args.Length);
 	}
 
+	// The source sits in /tmp until install has read it, so its folder is the owner's only, as Directory.CreateTempSubdirectory makes one.
+	[Fact]
+	public void Write_KeepsTheSourceInAFolderOnlyTheOwnerCanOpen()
+	{
+		using var folder = new TempFolder();
+		var scratch = folder.Folder("scratch");
+		var log = folder.File("mode");
+		var install = Executables.Write(folder.File("install"),
+			$"#!/bin/sh\nd=$(dirname \"$4\")\nstat -c %a \"$d\" > '{log}' 2>/dev/null || stat -f %Lp \"$d\" > '{log}'\n");
+
+		Executables.Write(folder.File("tool"), "x"u8.ToArray(), Executables.Rwx, scratch, install, Minute);
+
+		Assert.Equal("700", File.ReadAllText(log).Trim());
+	}
+
+	// install unlinks a link at path and makes a file there, so the link's target is left as it was.
+	[Fact]
+	public void Write_OverALink_ReplacesTheLink_AndLeavesItsTarget()
+	{
+		using var folder = new TempFolder();
+		var target = Executables.Write(folder.File("target"), "#!/bin/sh\nexit 1\n");
+		var path = folder.File("tool");
+		File.CreateSymbolicLink(path, target);
+
+		Executables.Write(path, "#!/bin/sh\nexit 0\n");
+
+		Assert.Null(new FileInfo(path).LinkTarget);
+		Assert.Equal("#!/bin/sh\nexit 0\n", File.ReadAllText(path));
+		Assert.Equal("#!/bin/sh\nexit 1\n", File.ReadAllText(target));
+	}
+
 	// install would put the file inside a folder at path, and Write would say it made path.
 	[Fact]
 	public void Write_OverAFolder_Throws_AndLeavesTheFolderAsItWas()
@@ -113,27 +144,54 @@ public class ExecutablesTests
 		Assert.Empty(Directory.GetFileSystemEntries(path));
 	}
 
-	// An install that never exits would hang the test host: Write ends it at the deadline and fails.
+	// An install that never exits would hang the test host: Write ends it, and the process it started, at the deadline and fails. The
+	// fake writes its sleep's pid before it waits, well inside the 300 ms deadline.
 	[Fact]
-	public void Write_AnInstallThatHangs_IsEndedAtTheDeadline_AndThrows()
+	public void Write_AnInstallThatHangs_IsEndedWithItsChildrenAtTheDeadline_AndThrows()
 	{
 		using var folder = new TempFolder();
 		var scratch = folder.Folder("scratch");
-		var install = Executables.Write(folder.File("install"), "#!/bin/sh\nexec sleep 60\n");
+		var pidFile = folder.File("pid");
+		var install = Executables.Write(folder.File("install"), $"#!/bin/sh\nsleep 60 &\necho $! > '{pidFile}'\nwait\n");
 		var clock = Stopwatch.StartNew();
 
 		var thrown = Assert.Throws<IOException>(() =>
 			Executables.Write(folder.File("tool"), "x"u8.ToArray(), Executables.Rwx, scratch, install, TimeSpan.FromMilliseconds(300)));
 
 		Assert.Contains("didn't finish", thrown.Message, StringComparison.Ordinal);
+		// The deadline is 300 ms, so 30 s is 100 times it: only a Write that waited for the 60 s sleep goes over.
 		Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"took {clock.Elapsed}");
 		Assert.Empty(Directory.GetFileSystemEntries(scratch));
+		Assert.True(Ended(int.Parse(File.ReadAllText(pidFile).Trim(), System.Globalization.CultureInfo.InvariantCulture)),
+			"install's sleep outlived it");
+	}
+
+	// Whether the process with pid has gone within 10 seconds: the kill is sent, but the reaping that ends it isn't waited for.
+	static bool Ended(int pid)
+	{
+		var clock = Stopwatch.StartNew();
+		while (clock.Elapsed < TimeSpan.FromSeconds(10))
+		{
+			try
+			{
+				using var process = Process.GetProcessById(pid);
+				if (process.HasExited || process.ProcessName != "sleep")
+					return true;
+			}
+			catch (ArgumentException)
+			{
+				return true;
+			}
+			Thread.Sleep(50);
+		}
+		return false;
 	}
 
 	// The #280 reproduction, a stress test: a thread forks as a parallel test does while the test makes an executable and starts it at
-	// once. With the write in the test host (File.WriteAllText, then File.SetUnixFileMode, in place of Executables.Write below) this
-	// loop failed 19 of its 1000 starts with ETXTBSY on the author's machine, at b6885da; how often depends on the machine and its load,
-	// so a pass with the in-host write is unlikely but possible. Through Executables.Write the host never holds a write handle on the
+	// once. With the write in the test host this loop failed 19 of its 1000 starts with ETXTBSY, a one-off measurement on the author's
+	// machine at b6885da: the Executables.Write line below replaced by File.WriteAllText(path, text) and File.SetUnixFileMode(path,
+	// Executables.Rwx), then dotnet test --project tests/Workflows.Tests -- --filter-class Workflows.Tests.Support.ExecutablesTests. How
+	// often depends on the machine and its load, so a pass with the in-host write is unlikely but possible. Through Executables.Write the host never holds a write handle on the
 	// file, and none fails.
 	[Fact]
 	public void Write_ThenStartAtOnceWhileAnotherThreadForks_NeverFailsWithTextFileBusy()
@@ -155,14 +213,14 @@ public class ExecutablesTests
 			}
 			catch (Exception e) when (e is Win32Exception or InvalidOperationException or IOException)
 			{
-				forkFailed = ExceptionDispatchInfo.Capture(e);
+				Volatile.Write(ref forkFailed, ExceptionDispatchInfo.Capture(e));
 			}
 		});
 		forker.Start();
 		var busy = 0;
 		try
 		{
-			for (var i = 0; i < 1000 && forkFailed is null; i++)
+			for (var i = 0; i < 1000 && Volatile.Read(ref forkFailed) is null; i++)
 			{
 				var path = Executables.Write(folder.File($"tool{i}"), "#!/bin/sh\nexit 0\n");
 				try
