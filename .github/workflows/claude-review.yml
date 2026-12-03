@@ -468,10 +468,11 @@ jobs:
     # merge refs (refs/pull/*/merge) can deploy to. A fork's PR gets no
     # secrets, so the check below skips the review, as before.
     environment: review
-    # Four Review steps of 25 minutes each, one per batch of the diff, and the
-    # rest of the job's steps, Setup .NET and the build of the base's
-    # claude_review_steps.cs among them.
-    timeout-minutes: 110
+    # Four Review steps of 25 minutes each, one per batch of the diff, the
+    # base's two builds (5 and 3 minutes), and the rest of the job's steps,
+    # Setup .NET among them. "Read the PR's resolved review threads" adds it
+    # up.
+    timeout-minutes: 120
     # Job-level, so a run skipped above (by the merge-from-main job's
     # condition, or a merge from main) can't cancel a review in progress. A
     # stale head's review has a group of its own: it mustn't cancel the newer
@@ -560,8 +561,13 @@ jobs:
       # step's Python instead, until #7's last part removes it. A base .cs
       # with no global.json, or one that doesn't build, fails the job, which
       # holds the merge.
+      #
+      # Its own limit (#268), the 5 minutes merge-from-main gives the same
+      # build: it took 2 to 26 seconds in 40 recent runs, and a hung build
+      # fails the step, which holds the merge, long before the job's limit.
       - name: Build the base's review steps
         if: steps.secret.outputs.enabled == 'true'
+        timeout-minutes: 5
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -590,8 +596,12 @@ jobs:
       # same way in RUNNER_TEMP/claude-review-post. A step of its own, so the
       # merge-from-main job, which builds the review steps as this job does,
       # doesn't build it. A base with no post script runs the check's Python.
+      #
+      # Its own limit (#268): it runs after the review steps' build, with the
+      # SDK warm, and took 2 to 3 seconds in 12 recent runs.
       - name: Build the base's post script
         if: steps.sdk.outputs.needed == 'true'
+        timeout-minutes: 3
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -1494,9 +1504,10 @@ jobs:
       #
       # A failed read warns, and the review goes on without them, as before.
       # It has a minute, and each GraphQL call CALL_TIMEOUT seconds. A job
-      # past its 110 minutes fails "Review with Claude", which leaves the PR
+      # past its 120 minutes fails "Review with Claude", which leaves the PR
       # UNSTABLE, and PR Auto-Merge never merges it. With this step's minute, the notes step's
-      # minute, the four Review steps' 25 each and the diff step's 4, 4
+      # minute, the four Review steps' 25 each, the diff step's 4 and the
+      # base's two builds' 5 and 3 (#268), 6
       # minutes are left for what has no limit of its own: job setup, the full-history
       # checkout and the answer check. That
       # they fit is an assumption, which holds for this repo's size; the
