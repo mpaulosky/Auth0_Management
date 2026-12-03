@@ -59,10 +59,7 @@ public sealed class ReleasePostTimingTests
 	}
 
 	// The CPU time one run takes on this thread (nanoseconds, or cycles on Windows), started on a collected heap so the run's own
-	// collections are the same each time.
-	static double Cost(Action run) => Cost(run, ThreadCpuTime);
-
-	// The clock is a seam so a test can see what the heap is like when it's first read.
+	// collections are the same each time. The clock is a seam so a test can see what the heap is like when it's first read.
 	static double Cost(Action run, Func<double> clock)
 	{
 		GC.Collect();
@@ -105,8 +102,10 @@ public sealed class ReleasePostTimingTests
 		}
 		if (ClockGetTime(OperatingSystem.IsMacOS() ? 16 : 3, out var time) != 0)
 			throw new InvalidOperationException($"clock_gettime failed: errno {Marshal.GetLastPInvokeError()}");
-		return time.Seconds * 1e9 + time.Nanoseconds;
+		return ToNanoseconds(time.Seconds, time.Nanoseconds);
 	}
+
+	static double ToNanoseconds(long seconds, long nanoseconds) => seconds * 1e9 + nanoseconds;
 
 	// Keeps the thread on the CPU it's on until disposed, then lets it go where it could before. A machine with fast and slow cores
 	// (Intel's P- and E-cores) runs the same scan 2 to 3 times slower on a slow one, and the scheduler moves an idle machine's thread
@@ -427,12 +426,16 @@ public sealed class ReleasePostTimingTests
 	static ulong[] RealMaskOfTwoCpusOrMore()
 	{
 		Assert.SkipUnless(OperatingSystem.IsLinux(), "pinning is Linux only");
-		var (outcome, reason, mask) = RealCheck(OnCi);
-		if (outcome == Outcome.Skip)
-			Assert.Skip(reason);
-		if (outcome == Outcome.Fail)
-			Assert.Fail(reason);
-		return mask;
+		return Enforce(RealCheck(OnCi));
+	}
+
+	// Turns a check into the test's skip or failure; on Run it hands back this thread's mask.
+	static ulong[] Enforce((Outcome Outcome, string Reason, ulong[] Mask) check)
+	{
+		Assert.SkipWhen(check.Outcome == Outcome.Skip, check.Reason);
+		if (check.Outcome == Outcome.Fail)
+			Assert.Fail(check.Reason);
+		return check.Mask;
 	}
 
 	static (Outcome Outcome, string Reason, ulong[] Mask) RealCheck(bool onCi) =>
@@ -492,7 +495,6 @@ public sealed class ReleasePostTimingTests
 	[InlineData("1", true)]
 	public void IsCi_SetAndNotEmpty(string? value, bool ci) => Assert.Equal(ci, IsCi(value));
 
-	// The first count of CPUs is this thread's mask, the second the process's. refused names the call that returns -1 with errno.
 	const int EACCES = 13;
 
 	static ulong[] FirstCpus(int count)
@@ -503,25 +505,27 @@ public sealed class ReleasePostTimingTests
 		return mask;
 	}
 
+	// threadCpus is this thread's mask, processCpus the process's. refused names the call that returns -1 with errno.
 	[Theory]
-	[InlineData(4, 4, "", 0, false, Outcome.Run)]
-	[InlineData(4, 4, "", 0, true, Outcome.Run)]
-	[InlineData(1, 4, "", 0, false, Outcome.Fail)]
-	[InlineData(1, 4, "", 0, true, Outcome.Fail)]
-	[InlineData(4, 1, "", 0, true, Outcome.Run)]
-	[InlineData(1, 1, "", 0, false, Outcome.Skip)]
-	[InlineData(1, 1, "", 0, true, Outcome.Fail)]
-	[InlineData(4, 4, "get", EPERM, false, Outcome.Skip)]
-	[InlineData(4, 4, "get", ENOSYS, false, Outcome.Skip)]
-	[InlineData(4, 4, "get", EPERM, true, Outcome.Fail)]
-	[InlineData(4, 4, "get", EACCES, false, Outcome.Fail)]
-	[InlineData(4, 4, "set", EPERM, false, Outcome.Skip)]
-	[InlineData(4, 4, "set", EPERM, true, Outcome.Fail)]
-	[InlineData(4, 4, "set", EACCES, false, Outcome.Fail)]
-	[InlineData(4, 4, "process", EPERM, false, Outcome.Skip)]
-	[InlineData(4, 4, "process", EPERM, true, Outcome.Fail)]
-	[InlineData(4, 4, "process", EACCES, false, Outcome.Fail)]
-	public void CheckPinning_OnAFakeKernel_RunsSkipsOrFails(int threadCpus, int processCpus, string refused, int errno, bool onCi, Outcome outcome)
+	[InlineData(4, 4, "", 0, false, Outcome.Run, "")]
+	[InlineData(4, 4, "", 0, true, Outcome.Run, "")]
+	[InlineData(1, 4, "", 0, false, Outcome.Fail, "this thread is held to one CPU: an earlier pin wasn't let go")]
+	[InlineData(1, 4, "", 0, true, Outcome.Fail, "this thread is held to one CPU: an earlier pin wasn't let go")]
+	[InlineData(4, 1, "", 0, true, Outcome.Run, "")]
+	[InlineData(1, 1, "", 0, false, Outcome.Skip, "this process may run on one CPU only")]
+	[InlineData(1, 1, "", 0, true, Outcome.Fail, "this process may run on one CPU only, so on CI the pin would check nothing")]
+	[InlineData(4, 4, "get", EPERM, false, Outcome.Skip, "the kernel refuses sched_getaffinity here (errno 1)")]
+	[InlineData(4, 4, "get", ENOSYS, false, Outcome.Skip, "the kernel refuses sched_getaffinity here (errno 38)")]
+	[InlineData(4, 4, "get", EPERM, true, Outcome.Fail, "sched_getaffinity failed: errno 1")]
+	[InlineData(4, 4, "get", EACCES, false, Outcome.Fail, "sched_getaffinity failed: errno 13")]
+	[InlineData(4, 4, "set", EPERM, false, Outcome.Skip, "the kernel refuses sched_setaffinity here (errno 1)")]
+	[InlineData(4, 4, "set", EPERM, true, Outcome.Fail, "sched_setaffinity failed: errno 1")]
+	[InlineData(4, 4, "set", EACCES, false, Outcome.Fail, "sched_setaffinity failed: errno 13")]
+	[InlineData(4, 4, "process", EPERM, false, Outcome.Skip, "the kernel refuses sched_getaffinity on the process here (errno 1)")]
+	[InlineData(4, 4, "process", EPERM, true, Outcome.Fail, "sched_getaffinity on the process failed: errno 1")]
+	[InlineData(4, 4, "process", EACCES, false, Outcome.Fail, "sched_getaffinity on the process failed: errno 13")]
+	public void CheckPinning_OnAFakeKernel_RunsSkipsOrFails(int threadCpus, int processCpus, string refused, int errno, bool onCi, Outcome outcome,
+		string reason)
 	{
 		List<ulong[]> sets = [];
 		var last = 0;
@@ -541,7 +545,7 @@ public sealed class ReleasePostTimingTests
 			() => 0,
 			mask => Call("set", () => sets.Add((ulong[])mask.Clone())));
 		var check = CheckPinning(thread, mask => Call("process", () => FirstCpus(processCpus).CopyTo(mask, 0)), () => last, onCi);
-		Assert.Equal(outcome, check.Outcome);
+		Assert.Equal((outcome, reason), (check.Outcome, check.Reason));
 		if (outcome == Outcome.Run)
 		{
 			Assert.Equal(FirstCpus(threadCpus), check.Mask);
@@ -549,23 +553,56 @@ public sealed class ReleasePostTimingTests
 		}
 	}
 
-	// On the real kernel: a thread held to one CPU in a process allowed more is a pin that leaked, off CI too.
+	// Run hands back the mask; Skip and Fail throw the test's skip and failure with the reason. The test reads what was thrown as text,
+	// so a caught skip can't be reported as this test's own.
+	[Theory]
+	[InlineData(Outcome.Run, "returned the mask")]
+	[InlineData(Outcome.Skip, "SkipException: why")]
+	[InlineData(Outcome.Fail, "FailException: why")]
+	public void Enforce_EachOutcome_ReachesTheTest(Outcome outcome, string reached)
+	{
+		var mask = FirstCpus(2);
+		string result;
+		try
+		{
+			result = ReferenceEquals(Enforce((outcome, "why", mask)), mask) ? "returned the mask" : "returned another mask";
+		}
+		catch (Exception thrown)
+		{
+			result = $"{thrown.GetType().Name}: {thrown.Message.Replace("$XunitDynamicSkip$", "")}";
+		}
+		Assert.Equal(reached, result);
+	}
+
+	// A timespec's seconds and nanoseconds, in nanoseconds.
+	[Theory]
+	[InlineData(0, 5, 5)]
+	[InlineData(1, 0, 1e9)]
+	[InlineData(2, 999_999_999, 2_999_999_999)]
+	public void ToNanoseconds_AddsTheSecondsInNanoseconds(long seconds, long nanoseconds, double total) =>
+		Assert.Equal(total, ToNanoseconds(seconds, nanoseconds));
+
+	// On the real kernel: a thread held to one CPU in a process allowed more is a pin that leaked, on CI or off it, so the check the
+	// real-kernel tests start with fails them. What it throws is read as text, as in Enforce's test.
 	[Fact]
-	public void RealCheck_ThisThreadHeldToOneCpu_FailsAsALeakedPin()
+	public void RealMaskOfTwoCpusOrMore_ThisThreadHeldToOneCpu_FailsAsALeakedPin()
 	{
 		var before = RealMaskOfTwoCpusOrMore();
-		(Outcome Outcome, string Reason, ulong[] Mask) check;
+		string result;
 		try
 		{
 			Assert.Equal(0, CpuPin.Kernel.SetAffinity(Mask(Cpus(before)[^1])));
-			check = RealCheck(onCi: false);
+			result = $"returned {Cpus(RealMaskOfTwoCpusOrMore()).Count} CPUs";
+		}
+		catch (Exception thrown)
+		{
+			result = $"{thrown.GetType().Name}: {thrown.Message.Replace("$XunitDynamicSkip$", "")}";
 		}
 		finally
 		{
 			_ = CpuPin.Kernel.SetAffinity(before);
 		}
-		Assert.Equal(Outcome.Fail, check.Outcome);
-		Assert.Contains("an earlier pin wasn't let go", check.Reason);
+		Assert.Equal("FailException: this thread is held to one CPU: an earlier pin wasn't let go", result);
 	}
 
 	static ulong[] RealMask()
