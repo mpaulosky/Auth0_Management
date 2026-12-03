@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 using Workflows.Tests.Support;
 
@@ -31,9 +32,10 @@ public sealed class GhCaptureTests
 	}
 
 	// DefaultDeadline is the tests' seam alone (the #7 part C ruling: a test that production never uses it). In the C# under .github, it
-	// is named outside a comment only where Gh.cs, and its copy in post_claude_review.cs, declare it and where DeadlineOf reads it. So no
-	// script sets it, and Capture has no fallback of its own past DeadlineOf's: the tests that set it hold what a caller naming no
-	// deadline gets when it is unset too. A line that names it in code and in a comment after the code counts as code.
+	// is named outside a comment only where Gh.cs, and its copy in post_claude_review.cs, declare it and where DeadlineOf reads it, so no
+	// script sets it. With ScriptCapture_InTheScripts_WaitsOnDeadlineOfsDeadlineAlone and ScriptCapture_TheScriptsCalls_NameNoDeadline,
+	// the tests that set it hold what a caller naming no deadline gets when it is unset too. A line that names it in code and in a comment
+	// after the code counts as code.
 	[Fact]
 	public void DefaultDeadline_InTheScripts_IsNamedOnlyInItsDeclarationAndDeadlineOf()
 	{
@@ -58,6 +60,117 @@ public sealed class GhCaptureTests
 		Assert.Equal(["Gh.cs", "post_claude_review.cs"], named.Keys.Order(StringComparer.Ordinal));
 		Assert.Equal(expected, named["Gh.cs"]);
 		Assert.Equal(expected, named["post_claude_review.cs"]);
+	}
+
+	// Capture waits on DeadlineOf's deadline, unchanged, and nothing else. In Gh.cs and its copy, the code lines in Capture's body that
+	// name deadline, limit or Deadline are these three, and CheckOutput calls Capture with no deadline; no other line in either file calls
+	// Capture unqualified. So no fallback, one that reads the stand-in without naming it included, and no stretched or shortened wait can
+	// come between the caller and DeadlineOf. The wait isn't held by the clock: a tighter bound than Hung would break the ×10 margin.
+	[Fact]
+	public void ScriptCapture_InTheScripts_WaitsOnDeadlineOfsDeadlineAlone()
+	{
+		foreach (var name in new[] { "Gh.cs", "post_claude_review.cs" })
+		{
+			var lines = File.ReadAllLines(Repo.Path(".github", "scripts", name));
+
+			Assert.Equal(["var limit = DeadlineOf(deadline);", "if (!done.Wait(limit))", "throw new TimeoutExpired(argv, limit);"],
+				Body(lines, "public static Ran Capture(IReadOnlyList<string> argv, string? cwd = null, TimeSpan? deadline = null)")
+					.Where(line => Regex.IsMatch(line, @"\b(deadline|limit|Deadline)\b")));
+			var checkOutput = Body(lines, "public static byte[] CheckOutput(IReadOnlyList<string> argv, string? cwd = null)");
+			Assert.Equal(["var ran = Capture(argv, cwd);"], checkOutput.Where(line => line.Contains("Capture", StringComparison.Ordinal)));
+			Assert.DoesNotMatch(@"\b(deadline|limit|Deadline)\b", string.Join("\n", checkOutput));
+			Assert.Equal(
+				["public static Ran Capture(IReadOnlyList<string> argv, string? cwd = null, TimeSpan? deadline = null)", "var ran = Capture(argv, cwd);"],
+				Code(lines).Where(line => Regex.IsMatch(line, @"(?<![\w.])Capture\(")));
+		}
+	}
+
+	// No script names a deadline: each call to Script.Capture or Script.CheckOutput in the C# under .github passes the command and, at
+	// most, a folder (Capture's second parameter, a string), never deadline:, and neither is taken as a method group a script could call
+	// with one. Every caller in production gets DeadlineOf's default, so the tests' default holds for them all.
+	[Fact]
+	public void ScriptCapture_TheScriptsCalls_NameNoDeadline()
+	{
+		var calls = 0;
+		foreach (var file in Directory.EnumerateFiles(Repo.Path(".github"), "*.cs", SearchOption.AllDirectories))
+		{
+			var text = string.Join("\n", Code(File.ReadAllLines(file)));
+			foreach (Match use in Regex.Matches(text, @"\bScript\.(Capture|CheckOutput)\b"))
+			{
+				var at = use.Index + use.Length;
+				Assert.True(at < text.Length && text[at] == '(', $"{Path.GetFileName(file)} takes Script.{use.Groups[1].Value} as a method group");
+				var args = Arguments(text, at + 1);
+				Assert.True(args.Count is 1 or 2, $"{Path.GetFileName(file)} passes Script.{use.Groups[1].Value} {args.Count} arguments: {string.Join(", ", args)}");
+				Assert.DoesNotContain(args, arg => arg.StartsWith("deadline", StringComparison.Ordinal));
+				calls++;
+			}
+		}
+
+		// The scan reached the calls the scripts make today: 1 each in CheckWindowsPaths, DetectChanges and SecurityAudit, and 5 each in
+		// ReleasePost and ReleaseQueue.
+		Assert.True(calls >= 13, $"found {calls} calls, fewer than the 13 the scripts make");
+	}
+
+	// The program's outputs past a pipe's buffer (64 KiB on Linux), the first one written before the second: Capture reads both at once, as
+	// the program writes them, so a program that fills one while the other is unread still finishes, and every byte comes back.
+	[Theory]
+	[InlineData(">&2", "")]
+	[InlineData("", ">&2")]
+	public void ScriptCapture_OutputsPastAPipesBuffer_ReturnsThemWhole(string first, string second)
+	{
+		if (OperatingSystem.IsWindows())
+			Assert.Skip("sh isn't on Windows' PATH");
+		const int size = 300_000;
+
+		var ran = Script.Capture(["sh", "-c", $"head -c {size} /dev/zero {first}; head -c {size + 1} /dev/zero {second}"], deadline: TimeSpan.FromSeconds(30));
+
+		Assert.Equal(0, ran.Code);
+		Assert.Equal(first == "" ? size : size + 1, ran.Stdout.Length);
+		Assert.Equal(first == "" ? size + 1 : size, ran.Stderr.Length);
+		Assert.All(ran.Stdout.Concat(ran.Stderr), b => Assert.Equal(0, b));
+	}
+
+	// The lines of a file that aren't comment lines, trimmed.
+	static IEnumerable<string> Code(IEnumerable<string> lines) =>
+		lines.Select(line => line.Trim()).Where(line => !line.StartsWith("//", StringComparison.Ordinal));
+
+	// The code lines of the method whose signature is that line, between its braces (the closing one at the signature's indent).
+	static string[] Body(string[] lines, string signature)
+	{
+		var start = Array.FindIndex(lines, line => line.Trim() == signature);
+		Assert.True(start >= 0, $"no line is {signature}");
+		var indent = lines[start][..^lines[start].TrimStart().Length];
+		var end = Array.FindIndex(lines, start + 1, line => line == indent + "}");
+		return [.. Code(lines[(start + 2)..end])];
+	}
+
+	// The arguments of a call, from just past its opening parenthesis: split at the commas outside brackets and strings, each trimmed.
+	static List<string> Arguments(string text, int at)
+	{
+		List<string> args = [];
+		var depth = 0;
+		var from = at;
+		for (var i = at; ; i++)
+		{
+			var c = text[i];
+			if (c == '"')
+			{
+				i++;
+				while (text[i] != '"')
+					i += text[i] == '\\' ? 2 : 1;
+			}
+			else if (c is '(' or '[' or '{')
+				depth++;
+			else if (c is ')' or ']' or '}' && depth > 0)
+				depth--;
+			else if ((c == ',' && depth == 0) || c == ')')
+			{
+				args.Add(text[from..i].Trim());
+				from = i + 1;
+				if (c == ')')
+					return args;
+			}
+		}
 	}
 
 	// DefaultDeadline, once set, stands in for Deadline when no deadline is named, and a named one still wins. It reaches a task started

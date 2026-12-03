@@ -2471,7 +2471,7 @@ namespace Baseline.PostReview
 			return limit;
 		}
 
-		// Runs argv (the program first, found by Which) in cwd, or the current folder, with stdin from /dev/null and both outputs read whole,
+		// Runs argv (the program first, found by Which) in cwd, or the current folder, with an empty stdin and both outputs read whole,
 		// as subprocess.run(capture_output=True, timeout=) does. One deadline, DeadlineOf's (checked before the program starts), covers the
 		// program's exit and both its outputs closing (its stdin is closed before anything waits). Past it, the program and every process still
 		// under it are killed, and it throws TimeoutExpired, naming the command. That holds when the program has exited but a process it left
@@ -2506,7 +2506,8 @@ namespace Baseline.PostReview
 			return new Ran(run.ExitCode, output.ToArray(), err.ToArray());
 		}
 
-		// Capture, and a CalledProcessError when the program fails, as subprocess.run(check=True) raises.
+		// Capture, at DeadlineOf's deadline (it names none), and a CalledProcessError when the program fails, as subprocess.run(check=True)
+		// raises. A program still running at the deadline is Capture's TimeoutExpired.
 		public static byte[] CheckOutput(IReadOnlyList<string> argv, string? cwd = null)
 		{
 			var ran = Capture(argv, cwd);
