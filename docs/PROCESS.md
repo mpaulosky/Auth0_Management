@@ -219,8 +219,10 @@ in order, the next started from `main` once the one before it merges. Say in eac
   only from this bullet as a reader sees it. It fails when this file holds this bullet's two label words more than once: it
   drops tags, comments, images, link targets and every mark, separator, space and line break, decodes entities and escapes,
   keeps letters and digits, and counts each place the two words meet, in a table, a heading or a sentence alike, inside a
-  longer word too, and hidden in a comment or a code block. It also fails on any non-ASCII letter or mark in this file and on
-  an entity it doesn't decode.
+  longer word too, and hidden in a comment or a code block. It counts again with no image or link target dropped and takes
+  the higher count. It also fails on any non-ASCII letter or mark in this file, on an entity it doesn't decode, and on TeX
+  math (any dollar sign, or a `math` fenced block), a footnote (a bracket and caret) or an image (an exclamation mark and
+  bracket, or an `img` tag) outside comments and code blocks, naming the feature and its line, so this file uses none.
 - **Copilot's review stands in for Claude's** (#217, decision Q61 a): a PR whose current head Copilot code review has
   reviewed (a review by `copilot-pull-request-reviewer[bot]` of the head commit that carries Copilot's overview) gets no
   Claude review, and Claude Review is the fallback for a head Copilot hasn't reviewed. A Copilot review of an older head

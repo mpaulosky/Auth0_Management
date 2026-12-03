@@ -48,16 +48,34 @@ internal static partial class RequiredChecksRule
 	// backtracking a run of unclosed openers ("<?a ", "<!a ", "<![CDATA[ " or "![" repeated) took quadratic time, 1 MB of "<?a "
 	// 29.9 s against Hook tests' 5-minute timeout (River's round-4 finding on #249). NonBacktracking finds every match in linear time,
 	// with the same matches here: neither uses a lookaround or a backreference. HtmlComment and LinkTarget are linear as they are.
+	// Both are internal so a unit test can pin the option, which a timing test alone shows only by chance (River's R2 on #249).
 	[GeneratedRegex(@"</?[A-Za-z][A-Za-z0-9-]*(?:[^<>""']|""[^""]*""|'[^']*')*>|<\?[\s\S]*?\?>|<![A-Za-z][^>]*>|<!\[CDATA\[[\s\S]*?\]\]>", RegexOptions.NonBacktracking)]
-	private static partial Regex Tag();
+	internal static partial Regex Tag();
 
 	// An image, which shows as a picture and none of its text: ![alt](target) or ![alt][ref].
 	[GeneratedRegex(@"!\[[^\]]*\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\])", RegexOptions.NonBacktracking)]
-	private static partial Regex Image();
+	internal static partial Regex Image();
 
 	// A link's target, which GitHub doesn't show: "(url)" or "[ref]" after a link's text, one level of nested parentheses included.
 	[GeneratedRegex(@"\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\])")]
 	private static partial Regex LinkTarget();
+
+	// Markdown the guard refuses rather than decodes in the text a reader sees (Q97 1 on #249, Mal's F10-F12): each turns source letters
+	// into something else on screen, so a mention could hide in it, or text Fold keeps could vanish. TeX math is any "$" ("$...$",
+	// "$$...$$" and "$`...`$" all start with one); a footnote is "[^", a reference or a definition; an image is "![" or an <img> tag.
+	[GeneratedRegex(@"\$")]
+	private static partial Regex MathSign();
+
+	[GeneratedRegex(@"\[\^")]
+	private static partial Regex Footnote();
+
+	[GeneratedRegex(@"!\[|<img\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	private static partial Regex ImageMarkup();
+
+	// A math block's opening fence: up to 3 spaces, 3 or more backticks or tildes, then "math" as the info string's first word. GitHub
+	// renders it as math, though Hidden takes it for a code block (Mal's F10).
+	[GeneratedRegex(@"^ {0,3}(?:`{3,}|~{3,})[ \t]*math(?![A-Za-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	private static partial Regex MathFence();
 
 	// In one pass, so a decoded "&amp;colon;" stays "&colon;": a backslash escape (a backslash before ASCII punctuation, which GitHub
 	// shows as the punctuation) or an entity, decimal, hex or named, ";" required as CommonMark requires it.
@@ -261,15 +279,17 @@ internal static partial class RequiredChecksRule
 	const string Word = "requiredchecks";
 
 	// text as a reader sees it, as far as the words go, its lines joined (#249, Mal's F4 and F7, River's round-3 F1-F4). Tags dropped
-	// when dropTags (attributes included), images and link targets dropped, escapes and entities decoded, then NFKC. Then only letters
-	// and digits are kept, letters folded to lower case: so markup, emphasis, code, link, table and escape punctuation, every separator,
-	// whitespace and line break, marks (FirstNonAscii fails on any), symbols, and format, control, unassigned and private-use
-	// characters all go. A digit stays, so "required 2 checks" isn't the words.
-	static string Fold(string text, bool dropTags)
+	// when dropTags (attributes included), images and link targets dropped when dropTargets, escapes and entities decoded, then NFKC.
+	// Then only letters and digits are kept, letters folded to lower case: so markup, emphasis, code, link, table and escape
+	// punctuation, every separator, whitespace and line break, marks (FirstNonAscii fails on any), symbols, and format, control,
+	// unassigned and private-use characters all go. A digit stays, so "required 2 checks" isn't the words.
+	static string Fold(string text, bool dropTags, bool dropTargets)
 	{
 		if (dropTags)
 			text = Tag().Replace(text, "");
-		text = Decode(LinkTarget().Replace(Image().Replace(text, ""), "]"));
+		if (dropTargets)
+			text = LinkTarget().Replace(Image().Replace(text, ""), "]");
+		text = Decode(text);
 		var folded = new StringBuilder(text.Length);
 		foreach (var rune in text.Normalize(NormalizationForm.FormKC).EnumerateRunes())
 		{
@@ -282,22 +302,53 @@ internal static partial class RequiredChecksRule
 
 	// How many times text holds the words as a reader sees them, anywhere (Q93 1 on #249): a bullet, a table cell, a heading, a
 	// sentence, with any separator or none after them. A fold that holds them inside a longer word ("requiredchecksum",
-	// "check_required_checks_docs") counts too: the fold has no word boundaries, so the guard fails closed there. Each reading (tags
-	// dropped or kept) is counted, and the most of either is the count: the right bullet is one mention in both, so any other mention
-	// either reading sees fails the guard.
+	// "check_required_checks_docs") counts too: the fold has no word boundaries, so the guard fails closed there. Each reading is
+	// counted, tags dropped or kept and images and link targets dropped or kept, and the most of any is the count: the right bullet is
+	// one mention in each, so any other mention a reading sees fails the guard. The readings that drop no image or link target are
+	// there because Image and LinkTarget are looser than CommonMark (they span blank lines and take a destination with spaces), so a
+	// drop can take text a reader sees (River's R1 on #249, Q97 1).
 	static int MentionCount(string text)
 	{
 		var most = 0;
 		foreach (var dropTags in (bool[])[true, false])
 		{
-			var folded = Fold(text, dropTags);
-			var count = 0;
-			for (var at = folded.IndexOf(Word, StringComparison.Ordinal); at >= 0; at = folded.IndexOf(Word, at + Word.Length, StringComparison.Ordinal))
-				count++;
-			most = Math.Max(most, count);
+			foreach (var dropTargets in (bool[])[true, false])
+			{
+				var folded = Fold(text, dropTags, dropTargets);
+				var count = 0;
+				for (var at = folded.IndexOf(Word, StringComparison.Ordinal); at >= 0; at = folded.IndexOf(Word, at + Word.Length, StringComparison.Ordinal))
+					count++;
+				most = Math.Max(most, count);
+			}
 		}
 
 		return most;
+	}
+
+	// Each Markdown feature the guard refuses in the text a reader sees, as "TeX math ($) on line 3", first use only (Q97 1 on #249). A
+	// line is read as written and decoded, so "&#36;" and "\[^" count. A math fence is looked for in the whole doc, since Hidden takes
+	// it for a code block.
+	static List<string> RefusedMarkup(string shown, string text)
+	{
+		(string Feature, Regex Pattern)[] features =
+		[
+			("TeX math ($)", MathSign()),
+			("a footnote ([^)", Footnote()),
+			("an image (![ or <img>)", ImageMarkup()),
+		];
+		var found = new List<string>();
+		var shownLines = shown.Split('\n');
+		foreach (var (feature, pattern) in features)
+		{
+			var line = Array.FindIndex(shownLines, row => pattern.IsMatch(row) || pattern.IsMatch(Decode(row)));
+			if (line >= 0)
+				found.Add($"{feature} on line {line + 1}");
+		}
+
+		var fence = Array.FindIndex(text.Split('\n'), row => MathFence().IsMatch(row) || MathFence().IsMatch(Decode(row)));
+		if (fence >= 0)
+			found.Add($"a math block (```math) on line {fence + 1}");
+		return found;
 	}
 
 	// The first letter or mark outside ASCII, as "U+0435 on line 3", or null. docs/PROCESS.md has none, and a lookalike (a Cyrillic е in
@@ -363,6 +414,9 @@ internal static partial class RequiredChecksRule
 			violations.Add($"{ProcessDoc} has {labels} Required checks labels, counting any in an HTML comment or a code block; keep one");
 
 		var text = Lf(processText);
+		violations.AddRange(RefusedMarkup(shown, text)
+			.Select(use => $"{ProcessDoc} uses {use}, which the guard doesn't decode, so it could hide a Required checks label; write the doc without it"));
+
 		var unknown = new List<(int Index, string Entity)>();
 		if (FirstNonAscii(Normalize(Decode(text, unknown))) is string first)
 			violations.Add($"{ProcessDoc} has a non-ASCII letter or mark, {first}, so a lookalike could spell a label; write the doc in ASCII");

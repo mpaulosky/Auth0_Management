@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Workflows.Tests.Rules;
 
 namespace Baseline.Tests;
@@ -570,9 +571,11 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		Assert.Equal("", stdout.ToString());
 	}
 
-	// A construct left unclosed, repeated, costs the rule linear time, never quadratic: 4 times the text takes well under 16 times as
+	// A construct left unclosed, repeated, costs the rule linear time, never quadratic: 16 times the text takes well under 256 times as
 	// long (River's round-4 finding on #249: 1 MB of "<?a " took 29.9 s, and Hook tests has a 5-minute timeout). Each size is timed
-	// as the fastest of 3 runs, after a warm-up; a linear rule gives a ratio near 4, a quadratic one near 16.
+	// as the fastest of 3 runs, after a warm-up; a linear rule gives a ratio near 16, a quadratic one near 256, and the bar of 64 sits
+	// 4 times from each (River's R2 on #249: a 4x step with a bar of 8 sat 2 times from each, and flaked in the parallel suite).
+	// Tag_And_Image_RunNonBacktracking pins the cause without a clock.
 	[Theory]
 	[InlineData("<?a ")]
 	[InlineData("<!a ")]
@@ -601,9 +604,82 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		Fastest(Doc(4096));
 
 		var small = Fastest(Doc(64 * 1024));
-		var large = Fastest(Doc(256 * 1024));
+		var large = Fastest(Doc(1024 * 1024));
 
-		Assert.True(large < 8 * small + 25, $"{unit}: 64 KB took {small:F1} ms, 256 KB took {large:F1} ms");
+		Assert.True(large < 64 * small + 25, $"{unit}: 64 KB took {small:F1} ms, 1 MB took {large:F1} ms");
+	}
+
+	// Tag and Image, whose unclosed openers took quadratic time with backtracking, run NonBacktracking: the regression the timing test
+	// above catches, pinned with no clock (River's R2 on #249).
+	[Fact]
+	public void Tag_And_Image_RunNonBacktracking()
+	{
+		Assert.True(RequiredChecksRule.Tag().Options.HasFlag(RegexOptions.NonBacktracking));
+		Assert.True(RequiredChecksRule.Image().Options.HasFlag(RegexOptions.NonBacktracking));
+	}
+
+	static string Refused(string use) =>
+		$"::error::docs/PROCESS.md uses {use}, which the guard doesn't decode, so it could hide a Required checks label; write the doc without it\n";
+
+	// TeX math, a footnote and an image, in the text a reader sees, fail the guard naming the feature and the line: each turns source
+	// letters into something else on screen, and the guard refuses them rather than decoding them (Q97 1 on #249; Mal's F10 math, F11
+	// a footnote between the words, F12 image alt text). Line 7 is the first line after Process's bullet.
+	[Theory]
+	[InlineData("$\\text{Required}\\ \\text{checks}$: Build Solution.", "TeX math ($) on line 7")]
+	[InlineData("$$\n\\text{Required checks}\n$$", "TeX math ($) on line 7")]
+	[InlineData("$`\\text{Required checks}`$", "TeX math ($) on line 7")]
+	[InlineData("It costs &#36;5 or &dollar;6.", "TeX math ($) on line 7")]
+	[InlineData("```math\n\\text{Required}\\ \\text{checks}\n```", "a math block (```math) on line 7")]
+	[InlineData("~~~ MATH\nx\n~~~", "a math block (```math) on line 7")]
+	[InlineData("```&#109;ath\nx\n```", "a math block (```math) on line 7")]
+	[InlineData("**Required[^a] checks:** Build Solution.\n\n[^a]: x", "a footnote ([^) on line 7")]
+	[InlineData("Text.\n\n[^note]: A note.", "a footnote ([^) on line 9")]
+	[InlineData("![Required checks: Build Solution](x.png)", "an image (![ or <img>) on line 7")]
+	[InlineData("<img alt=\"Required checks\" src=\"x.png\">", "an image (![ or <img>) on line 7")]
+	[InlineData("<IMG src=x.png>", "an image (![ or <img>) on line 7")]
+	[InlineData("&#33;[x](x.png)", "an image (![ or <img>) on line 7")]
+	public void Run_TexMathAFootnoteOrAnImage_FailsNamingItAndItsLine(string block, string use)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Refused(use), stdout, StringComparison.Ordinal);
+	}
+
+	// The refused features where a reader can't see them, in a comment or a code block other than a math one, render as nothing or as
+	// written, so the guard passes them.
+	[Theory]
+	[InlineData("<!-- $x$ ![a](b.png) [^c] <img src=d> -->")]
+	[InlineData("```bash\necho \"$HOME\" ![a](b.png) [^c]\n```")]
+	[InlineData("```mathematics\nx\n```")]
+	public void Run_TexMathAFootnoteOrAnImage_HiddenFromAReader_Passes(string block)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(0, code);
+		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
+	}
+
+	// River's R1 probes on #249: Image and LinkTarget span blank lines and take a destination with spaces, so dropping them took text a
+	// reader sees. GitHub renders each probe's words as text, and the reading that drops nothing counts them (Q97 1). I1 and I2 are also
+	// refused as images; the count is asserted apart, so the reading that drops nothing is tested on its own.
+	[Theory]
+	[InlineData("I1", "![\n\n**Required checks:** wrong\n\n](x)")]
+	[InlineData("I2", "![x](Required checks: wrong)")]
+	[InlineData("L1", "[this](\n\n**Required checks:** wrong\n\n)")]
+	[InlineData("L2", "[1](Required checks: wrong)")]
+	public void Run_RiversR1Probe_CountsTheVisibleMention(string probe, string block)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.True(code == 1, probe);
+		Assert.Contains(Count(2), stdout, StringComparison.Ordinal);
 	}
 
 	// This repository's own files pass.

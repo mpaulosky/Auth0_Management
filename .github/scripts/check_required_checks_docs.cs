@@ -24,7 +24,9 @@
 // decoded, NFKC, then only letters and digits kept, lower-cased. "requiredchecks" anywhere in that text is a mention: in a table, a
 // heading or a sentence, after any separator or none, and inside a longer word ("requiredchecksum"), which fails closed. The text a
 // reader can't see, in comments and code blocks, is folded the same way and its mentions count too. Each reading (tags dropped or
-// kept) is counted, and the higher count wins.
+// kept, images and link targets dropped or kept) is counted, and the highest count wins (River's R1, Q97 1). It refuses TeX math (any
+// "$", or a ```math block), a footnote ("[^") and an image ("![" or <img>) in the text a reader sees, naming the feature and its line,
+// rather than decoding them (Mal's F10-F12, Q97 1).
 //
 // Exit 0 when both agree with the list; 1 on any finding, or when a file can't be read; 2 on a usage error (argparse's: --root is
 // required). The standard library only.
