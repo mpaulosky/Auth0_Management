@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-03 | [chore(skills): Add the pre-push-review skill adapted to this repo](2026-12-03-pr-276-chore-skills-add-the-pre-push-review-skill-adapted-to-this-repo.md) | release,automation |
 | 2026-12-03 | [docs: Write the owner's reviewer rules into PROCESS.md and the reviewer charters](2026-12-03-pr-270-docs-write-the-owner-s-reviewer-rules-into-process-md-and-the-reviewer-charters.md) | release,automation |
 | 2026-12-03 | [chore(ci): Port claude-review.yml's answer check to post_claude_review.cs (#7 part D)](2026-12-03-pr-262-chore-ci-port-claude-review-yml-s-answer-check-to-post-claude-review-cs-7-part-d.md) | release,automation |
 | 2026-12-03 | [fix(ci): Cut PR Auto-Merge's script under Linux's 128 KiB env string limit](2026-12-03-pr-261-fix-ci-cut-pr-auto-merge-s-script-under-linux-s-128-kib-env-string-limit.md) | release,automation |
