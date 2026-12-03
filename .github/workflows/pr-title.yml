@@ -30,8 +30,30 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      # The base's copy of check-pr-title.sh, never the PR's, so a PR can't
+      # rewrite the checker that judges it (#256, Q91 G6). A PR that changes
+      # the checker is judged by main's copy until it merges. Written outside
+      # the checkout; only a commit SHA is read (an empty one would make git
+      # show read the index, the PR's files).
+      - name: Take the base's checker
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The base commit isn't a commit SHA, so the base's checker can't be read."
+            exit 1
+          fi
+          for file in scripts/check-pr-title.sh; do
+            mkdir -p "$RUNNER_TEMP/base/${file%/*}"
+            if ! git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
+              echo "::error::Can't read ${file} at the base commit ${BASE_SHA}, so the base's checker can't run."
+              exit 1
+            fi
+          done
 
       - name: Check the PR title
         env:
           TITLE: ${{ github.event.pull_request.title }}
-        run: bash scripts/check-pr-title.sh "$TITLE"
+        run: bash "$RUNNER_TEMP/base/scripts/check-pr-title.sh" "$TITLE"

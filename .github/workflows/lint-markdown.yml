@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Run markdownlint
         uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
@@ -34,5 +35,30 @@ jobs:
       # hook. This job is a required check on every PR, so a post that names
       # a term the config pins forbid, or links a file it can't reach, fails
       # its own blog PR instead of reaching main.
+      #
+      # It runs the base's copy of check-blog-posts.sh and the
+      # config-pins.test.sh it calls, never the PR's, so a PR can't rewrite the
+      # checker that judges it (#256, Q91 G6). A PR that changes the checker
+      # is judged by main's copy until it merges. On a push or a dispatch the
+      # "base" is the commit checked out. Written outside the checkout; only a
+      # commit SHA is read (an empty one would make git show read the index,
+      # the PR's files).
+      - name: Take the base's checker
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: |
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The base commit isn't a commit SHA, so the base's checker can't be read."
+            exit 1
+          fi
+          for file in .github/ci/check-blog-posts.sh .github/ci/tests/config-pins.test.sh; do
+            mkdir -p "$RUNNER_TEMP/base/${file%/*}"
+            if ! git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
+              echo "::error::Can't read ${file} at the base commit ${BASE_SHA}, so the base's checker can't run."
+              exit 1
+            fi
+          done
+
+      # The PR's tree is the root: its posts, and the files they link to.
       - name: Check the release blog posts
-        run: bash .github/ci/check-blog-posts.sh
+        run: bash "$RUNNER_TEMP/base/.github/ci/check-blog-posts.sh" "$GITHUB_WORKSPACE"

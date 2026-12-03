@@ -10,6 +10,12 @@ name: PR Description
 # and the job has no if:, so the required check reports on every PR.
 # Its own workflow, not a ci.yml job, so editing a description reruns only
 # this. "PR description" is meant to be a required status check.
+#
+# It runs the base's copy of the checker (check-pr-description.sh and the
+# config-pins.test.sh it calls), never the PR's, so a PR can't rewrite the
+# checker that judges it (#256, Q91 G6). A PR that changes the checker is
+# judged by main's copy until it merges; Hook tests runs the PR's own copy
+# against its own tests.
 "on":
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
@@ -35,6 +41,26 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      # The checker's files at the base commit, written outside the checkout.
+      # Only a commit SHA is read: an empty one would make git show read the
+      # index (the PR's files), so it fails, as does a file git can't read.
+      - name: Take the base's checker
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The base commit isn't a commit SHA, so the base's checker can't be read."
+            exit 1
+          fi
+          for file in .github/ci/check-pr-description.sh .github/ci/tests/config-pins.test.sh; do
+            mkdir -p "$RUNNER_TEMP/base/${file%/*}"
+            if ! git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
+              echo "::error::Can't read ${file} at the base commit ${BASE_SHA}, so the base's checker can't run."
+              exit 1
+            fi
+          done
 
       # The subjects reach GITHUB_ENV safely because the delimiter holds 128
       # random bits, made in this step after the commits were pushed, so no
@@ -56,4 +82,6 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: bash .github/ci/check-pr-description.sh
+        # The PR's tree is the root, for its docs/adr: an ADR the PR adds is a
+        # record once it merges.
+        run: bash "$RUNNER_TEMP/base/.github/ci/check-pr-description.sh" "$GITHUB_WORKSPACE"

@@ -250,6 +250,13 @@ in order, the next started from `main` once the one before it merges. Say in eac
   left angle bracket), and a link target with a space or a bracket in it. Only a comment or a fenced code
   block that opens at a line's start and closes hides these last ones; inline and indented code, a comment mid-line and
   anything left open count as text a reader sees.
+- **The base's checker judges the PR** (#256, decision Q91 1, G6): a check main-rules requires that judges a PR's content with
+  a script from the repo runs the base commit's copy of that script, taken with `git show` into `RUNNER_TEMP`, outside the
+  checkout, never the PR's copy. These are **PR description**, **PR title**, **Branch name** and the blog post step of
+  **markdownlint**, and **PR size** already did. So a PR that changes one of those checkers is judged by `main`'s rules until it
+  merges; Hook tests still runs the PR's own copy against its own tests. A base commit that isn't a SHA, or one git can't read
+  the checker from, fails the check. The workflow that runs the checker still comes from the PR, so a PR that edits it needs
+  River's final review, as any change under `.github/workflows/` does.
 - **Copilot's review stands in for Claude's** (#217, decision Q61 a): a PR whose current head Copilot code review has
   reviewed (a review by `copilot-pull-request-reviewer[bot]` of the head commit that carries Copilot's overview) gets no
   Claude review, and Claude Review is the fallback for a head Copilot hasn't reviewed. A Copilot review of an older head
