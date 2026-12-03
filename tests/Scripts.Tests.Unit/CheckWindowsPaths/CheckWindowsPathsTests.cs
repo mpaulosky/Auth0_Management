@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 
 using Workflows.Tests.Support;
 
-// RequiredTools, linked from Workflows.Tests for Processes.Run, reads a file's Unix mode. Workflows.Tests is marked Linux and macOS
+// RequiredTools, linked from Workflows.Tests for Processes.Run and Executables.Write, reads a file's Unix mode. Workflows.Tests is marked Linux and macOS
 // only, as Processes.Run is (python3's setsid, libc's kill); this assembly isn't, so the warning is suppressed on that one type.
 [assembly: SuppressMessage("Interoperability", "CA1416:Validate platform compatibility",
 	Scope = "type", Target = "~T:Workflows.Tests.Support.RequiredTools",

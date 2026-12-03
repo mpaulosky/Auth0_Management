@@ -15,10 +15,16 @@ namespace Architecture.Tests.Rules;
 // runs it, or has git or a script run it, races every process the host forks for a parallel test: the forked child holds the host's
 // write handle until its own exec, and starting the file in that window fails with ETXTBSY ("Text file busy", errno 26) (#280). Such a
 // test goes through tests/Workflows.Tests/Support/Executables.cs's Write, which has a child process make the file, or links a
-// checked-in file. So the rule reports every File.SetUnixFileMode call whose mode isn't a set of UnixFileMode flags written out with no
-// execute bit among them, and every UnixCreateMode, except a call this list exempts by its file and first argument: one that sets a
-// folder's mode, or marks a file nothing runs. The list is checked too: an exemption that matches no call is reported, so it can't
-// outlive its call and let a new one through.
+// checked-in file. So the rule reports every File.SetUnixFileMode call, and every assignment to a FileSystemInfo's UnixFileMode, whose
+// mode isn't a set of UnixFileMode flags written out with no execute bit among them, and every UnixCreateMode, except a call this list
+// exempts by its file and first argument: one that sets a folder's mode, or marks a file nothing runs. An exemption covers each such
+// call in its file. The list is checked too: an exemption that matches no call, or is listed twice, is reported, so it can't outlive
+// its call and let a new one through.
+//
+// It reads text, not syntax: a line whose first text is // is skipped, and anything else that names the call is read as one (a call in
+// a string or a /* */ comment is reported). It doesn't see a mode set by a chmod or install the test starts, a P/Invoke, or File.Copy
+// of a file that already has one; a test that copies an executable in the host (Folders.Copy does) starts the copy through bash, never
+// itself.
 internal static partial class ExecutableWriteRule
 {
 	internal sealed record Exemption(string Path, string Target, string Reason);
@@ -45,7 +51,7 @@ internal static partial class ExecutableWriteRule
 		"tests/Architecture.Tests/ExecutableWriteTests.cs",
 	};
 
-	[GeneratedRegex(@"\bSetUnixFileMode\s*\(|\bUnixCreateMode\b")]
+	[GeneratedRegex(@"\bSetUnixFileMode\s*\(|\bUnixCreateMode\b|(?<=[.{,]\s*)\bUnixFileMode\s*=(?!=)")]
 	private static partial Regex Call();
 
 	[GeneratedRegex(@"^\(*\s*UnixFileMode\.(None|UserRead|UserWrite|GroupRead|GroupWrite|OtherRead|OtherWrite)\s*\)*$")]
@@ -54,8 +60,8 @@ internal static partial class ExecutableWriteRule
 	[GeneratedRegex(@"\s+")]
 	private static partial Regex Space();
 
-	// Each call in files (path as git ls-files prints it, and text) that may make an executable and that exemptions doesn't exempt, as
-	// "path:line: call", then each exemption that matched no call.
+	// Each call in files (path from the repository root with / between folders, and text) that may make an executable and that
+	// exemptions doesn't exempt, as "path:line: call", then each exemption listed twice and each that matched no call.
 	internal static IReadOnlyList<string> FindViolations(IEnumerable<(string Path, string Text)> files, IReadOnlyList<Exemption> exemptions)
 	{
 		ArgumentNullException.ThrowIfNull(files);
@@ -70,13 +76,21 @@ internal static partial class ExecutableWriteRule
 			{
 				if (InComment(text, match.Index))
 					continue;
-				int line = text.AsSpan(0, match.Index).Count('\n') + 1;
+				int line = Lines(text.AsSpan(0, match.Index)) + 1;
 				string? target;
 				string shown;
 				if (match.Value.StartsWith("UnixCreateMode", StringComparison.Ordinal))
 				{
 					target = "UnixCreateMode";
 					shown = "UnixCreateMode";
+				}
+				else if (match.Value.StartsWith("UnixFileMode", StringComparison.Ordinal))
+				{
+					string mode = Value(text, match.Index + match.Length);
+					shown = $"UnixFileMode = {mode}";
+					if (mode.Split('|').All(flag => NoExecuteFlag().IsMatch(flag.Trim())))
+						continue;
+					target = null;
 				}
 				else
 				{
@@ -96,16 +110,38 @@ internal static partial class ExecutableWriteRule
 					+ "checked-in file (#283)");
 			}
 		}
-		violations.AddRange(exemptions.Where(e => !used.Contains(e))
+		violations.AddRange(exemptions.GroupBy(e => e).Where(group => group.Count() > 1)
+			.Select(group => $"{group.Key.Path}: the exemption for {group.Key.Target} is listed more than once; remove one"));
+		violations.AddRange(exemptions.Distinct().Where(e => !used.Contains(e))
 			.Select(e => $"{e.Path}: the exemption for {e.Target} matches no call; remove it"));
 		return violations;
 	}
 
-	// Whether index is in a // comment: the line holds // before it (good enough for test code, where no string holds the call).
+	// Whether index is on a line whose first text is // (or ///). A // later on a line may be in a string, so it isn't read as a comment.
 	private static bool InComment(string text, int index)
 	{
-		int start = text.AsSpan(0, index).LastIndexOf('\n') + 1;
-		return text.AsSpan(start, index - start).Contains("//", StringComparison.Ordinal);
+		int start = text.AsSpan(0, index).LastIndexOfAny('\n', '\r') + 1;
+		return text.AsSpan(start, index - start).TrimStart().StartsWith("//", StringComparison.Ordinal);
+	}
+
+	// The line breaks in text: \n, \r\n and a lone \r each count once.
+	private static int Lines(ReadOnlySpan<char> text) => text.Count('\n') + text.Count('\r') - text.Count("\r\n");
+
+	// The value assigned from start up to the ; , } or ) that ends it at its depth, with its whitespace collapsed.
+	private static string Value(string text, int start)
+	{
+		int depth = 0;
+		for (int i = start; i < text.Length; i++)
+		{
+			char c = text[i];
+			if (c is '(' or '[' or '{')
+				depth++;
+			else if ((c is ')' or ']' or '}') && depth > 0)
+				depth--;
+			else if (c is ';' or ',' or ')' or ']' or '}')
+				return Collapse(text[start..i]);
+		}
+		return Collapse(text[start..]);
 	}
 
 	// The arguments of the call whose ( ends just before start, each with its whitespace collapsed to one space; null when the

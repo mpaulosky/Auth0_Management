@@ -279,6 +279,29 @@ public class StepRecordingsTests
 		Assert.False(File.Exists(output));
 	}
 
+	// An executable the run changed goes back through Executables.Write (#283): install makes a new file with the old mode, so a handle
+	// opened on the run's file still reads the run's text. A file with no execute bit is written over in place, as before.
+	[Theory]
+	[InlineData(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute, true)]
+	[InlineData(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherExecute, true)]
+	[InlineData(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead, false)]
+	public void Restore_AFileTheRunChanged_ComesBackWithItsMode_AnExecutableAsANewFile(UnixFileMode mode, bool replaced)
+	{
+		using var tmp = new TempFolder();
+		var work = tmp.Folder("work");
+		var tool = Executables.Write(Path.Combine(work, "tool"), "old\n", mode);
+		var before = StepRecordings.Take(new Dictionary<string, string>(), null, work);
+		File.WriteAllText(tool, "new\n");
+		using var runs = new FileStream(tool, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+		before.Restore();
+
+		Assert.Equal("old\n", File.ReadAllText(tool));
+		Assert.Equal(mode, File.GetUnixFileMode(tool));
+		Assert.Equal(replaced ? "new\n" : "old\n", new StreamReader(runs).ReadToEnd());
+		Assert.Equal([tool], Directory.GetFileSystemEntries(work));
+	}
+
 	// A live run (Steps.RunAlike) has no recording: the C#'s run is held to the Python's, so one that differs must fail.
 	[Theory]
 	[InlineData(0, "b\n", "")]

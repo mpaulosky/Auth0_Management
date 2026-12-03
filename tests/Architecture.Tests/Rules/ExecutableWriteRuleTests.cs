@@ -11,7 +11,7 @@ namespace Architecture.Tests.Rules;
 
 public class ExecutableWriteRuleTests
 {
-	private const string Source ="tests/Workflows.Tests/Support/StepsTests.cs";
+	private const string Source = "tests/Workflows.Tests/Support/StepsTests.cs";
 
 	// The hook StepsTests wrote and git then ran before #283.
 	private const string WriteThenRun = """
@@ -45,6 +45,15 @@ public class ExecutableWriteRuleTests
 	[InlineData("File.SetUnixFileMode(handle, tool, UnixFileMode.UserRead);")]
 	[InlineData("File.SetUnixFileMode(tool, UnixFileMode.UserRead")]
 	[InlineData("new FileStreamOptions { Mode = FileMode.Create, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserExecute }")]
+	[InlineData("var u = \"https://x\"; File.SetUnixFileMode(tool, UnixFileMode.UserExecute);")]
+	[InlineData("File.SetUnixFileMode(tool, mode); // set it")]
+	[InlineData("/* note */ File.SetUnixFileMode(tool, UnixFileMode.UserExecute);")]
+	[InlineData("File.SetUnixFileMode(tool);")]
+	[InlineData("File.SetUnixFileMode(path: tool, mode: UnixFileMode.UserRead);")]
+	[InlineData("File.SetUnixFileMode(\"a)b\", UnixFileMode.UserExecute);")]
+	[InlineData("new FileInfo(tool).UnixFileMode = UnixFileMode.UserRead | UnixFileMode.UserExecute;")]
+	[InlineData("info.UnixFileMode=mode;")]
+	[InlineData("var info = new FileInfo(tool) { UnixFileMode = UnixFileMode.UserExecute };")]
 	public void FindViolations_AModeThatMayHoldAnExecuteBit_IsReported(string call)
 	{
 		// Act
@@ -58,7 +67,12 @@ public class ExecutableWriteRuleTests
 	[InlineData("File.SetUnixFileMode(tool, UnixFileMode.None);")]
 	[InlineData("File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite);")]
 	[InlineData("File.SetUnixFileMode(tool, (UnixFileMode.UserRead | UnixFileMode.GroupRead) | UnixFileMode.OtherRead);")]
+	[InlineData("File.SetUnixFileMode(tool, UnixFileMode.GroupWrite | UnixFileMode.OtherWrite);")]
 	[InlineData("// File.SetUnixFileMode(tool, UnixFileMode.UserExecute);")]
+	[InlineData("\t\t/// File.SetUnixFileMode(tool, UnixFileMode.UserExecute);")]
+	[InlineData("var mode = File.GetUnixFileMode(tool);")]
+	[InlineData("new FileInfo(tool).UnixFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;")]
+	[InlineData("if (info.UnixFileMode == UnixFileMode.None) return;")]
 	[InlineData("Executables.Write(tool, \"#!/bin/sh\\n\");")]
 	public void FindViolations_NoExecuteBit_IsNotReported(string call)
 	{
@@ -73,7 +87,7 @@ public class ExecutableWriteRuleTests
 	public void FindViolations_AnExemptCall_IsNotReported_ButTheSameFilesOtherTargetsAre()
 	{
 		// Arrange
-		ExecutableWriteRule.Exemption folder = new(Source,"Path.Combine(root, \"a b\")", "a folder");
+		ExecutableWriteRule.Exemption folder = new(Source, "Path.Combine(root, \"a b\")", "a folder");
 		string text = "File.SetUnixFileMode(Path.Combine(root,\n   \"a b\"), UnixFileMode.UserExecute);\n"
 			+ "File.SetUnixFileMode(tool, UnixFileMode.UserExecute);\n";
 
@@ -105,5 +119,32 @@ public class ExecutableWriteRuleTests
 
 		// Assert
 		violations.Should().BeEmpty();
+	}
+
+	// A line break is \n, \r\n or a lone \r: a comment ends at each, and the line a call is reported on counts each once.
+	[Theory]
+	[InlineData("// a\nb\nFile.SetUnixFileMode(tool, mode);")]
+	[InlineData("// a\r\nb\r\nFile.SetUnixFileMode(tool, mode);")]
+	[InlineData("// a\rb\rFile.SetUnixFileMode(tool, mode);")]
+	public void FindViolations_EachLineBreak_EndsAComment_AndCountsAsALine(string text)
+	{
+		// Act
+		IReadOnlyList<string> violations = Violations(text);
+
+		// Assert
+		violations.Should().ContainSingle().Which.Should().StartWith($"{Source}:3: ");
+	}
+
+	[Fact]
+	public void FindViolations_AnExemptionListedTwice_IsReported()
+	{
+		// Arrange
+		ExecutableWriteRule.Exemption hook = new(Source, "hook", "listed twice");
+
+		// Act
+		IReadOnlyList<string> violations = Violations(WriteThenRun, hook, hook);
+
+		// Assert
+		violations.Should().ContainSingle().Which.Should().Be($"{Source}: the exemption for hook is listed more than once; remove one");
 	}
 }

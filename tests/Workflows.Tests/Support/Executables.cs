@@ -20,8 +20,9 @@ internal static class Executables
 	public static string Write(string path, string text, UnixFileMode mode = Rwx) => Write(path, new UTF8Encoding(false).GetBytes(text), mode);
 
 	/// <summary>
-	/// Makes path a file holding bytes with mode, replacing any file there, and returns path. On Windows, where a running file can be
-	/// written and there are no Unix modes, it writes the bytes and leaves the mode.
+	/// Makes path a file holding bytes with mode, replacing any file there (or a link: install replaces it rather than writing through
+	/// it), and returns path. On Windows, where a running file can be written and there are no Unix modes, it writes the bytes and leaves
+	/// the mode. It fails when path is a folder, when install fails, and when install hasn't finished in a minute.
 	/// </summary>
 	public static string Write(string path, byte[] bytes, UnixFileMode mode = Rwx)
 	{
@@ -32,29 +33,45 @@ internal static class Executables
 			File.WriteAllBytes(path, bytes);
 			return path;
 		}
-		var scratch = Directory.CreateTempSubdirectory("executable-source-");
+		return Write(path, bytes, mode, Path.GetTempPath(), RequiredTools.Require("install"), TimeSpan.FromMinutes(1));
+	}
+
+	/// <summary>
+	/// Write, with the source in a folder of its own under scratch, made by install, which is given until deadline: what its tests set.
+	/// </summary>
+	internal static string Write(string path, byte[] bytes, UnixFileMode mode, string scratch, string install, TimeSpan deadline)
+	{
+		if (Directory.Exists(path))
+			throw new IOException($"{path} is a folder, so install would make the file inside it");
+		var folder = Directory.CreateDirectory(Path.Combine(scratch, $"executable-source-{Guid.NewGuid():N}"));
 		try
 		{
-			var source = Path.Combine(scratch.FullName, "source");
+			var source = Path.Combine(folder.FullName, "source");
 			File.WriteAllBytes(source, bytes);
-			var start = new ProcessStartInfo(RequiredTools.Require("install"))
+			var start = new ProcessStartInfo(install)
 			{
 				RedirectStandardOutput = true,
 				RedirectStandardError = true,
 				UseShellExecute = false,
 			};
-			foreach (var arg in (string[])["-m", Convert.ToString((int)mode, 8), source, path])
+			// The files after --, so a path that starts with - is never read as an option.
+			foreach (var arg in (string[])["-m", Convert.ToString((int)mode, 8), "--", source, path])
 				start.ArgumentList.Add(arg);
-			using var install = Process.Start(start)!;
-			var stdout = install.StandardOutput.ReadToEndAsync();
-			var stderr = install.StandardError.ReadToEndAsync();
-			install.WaitForExit();
-			if (install.ExitCode != 0)
-				throw new IOException($"install couldn't make {path} (exit {install.ExitCode}): {stdout.Result}{stderr.Result}");
+			using var child = Process.Start(start)!;
+			var stdout = child.StandardOutput.ReadToEndAsync();
+			var stderr = child.StandardError.ReadToEndAsync();
+			if (!child.WaitForExit(deadline))
+			{
+				child.Kill(entireProcessTree: true);
+				child.WaitForExit();
+				throw new IOException($"install didn't finish making {path} in {deadline}, so it was ended");
+			}
+			if (child.ExitCode != 0)
+				throw new IOException($"install couldn't make {path} (exit {child.ExitCode}): {stdout.Result}{stderr.Result}");
 		}
 		finally
 		{
-			scratch.Delete(recursive: true);
+			folder.Delete(recursive: true);
 		}
 		return path;
 	}

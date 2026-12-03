@@ -167,18 +167,18 @@ internal sealed partial class StepRecordings
 		}
 
 		/// <summary>
-		/// Writes content back over the file at path, through any link to the file it names. An executable goes back through
+		/// Writes content back over the file at path. An executable goes back through
 		/// <see cref="Executables.Write(string, byte[], UnixFileMode)"/> with the mode it has, so the test host never holds a write handle on a
-		/// file the next run may start (#283): a fake that rewrote itself in the Python's run is put back before the C#'s starts it.
+		/// file the next run may start (#283): a fake that rewrote itself in the Python's run is put back before the C#'s starts it. Any
+		/// other file, and a link (whose snapshot is the text of its target), is written over in place as before.
 		/// </summary>
 		static void WriteBack(string path, byte[] content)
 		{
-			var file = new FileInfo(path).LinkTarget is null ? path : System.IO.File.ResolveLinkTarget(path, returnFinalTarget: true)!.FullName;
-			var mode = System.IO.File.GetUnixFileMode(file);
-			if ((mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
-				Executables.Write(file, content, mode);
+			const UnixFileMode Execute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+			if (!OperatingSystem.IsWindows() && new FileInfo(path).LinkTarget is null && (System.IO.File.GetUnixFileMode(path) & Execute) != 0)
+				Executables.Write(path, content, System.IO.File.GetUnixFileMode(path));
 			else
-				System.IO.File.WriteAllBytes(file, content);
+				System.IO.File.WriteAllBytes(path, content);
 		}
 
 		string Full(string key)
