@@ -8,7 +8,7 @@
 #      and an ancestor of SHA, so the push is a fast-forward the lease then holds.
 #   3. List every object in SHA ^BASE. A missing one refuses. Every blob is written out, and their count is checked.
 #   4. Write what a push publishes besides content: every commit object in the range as git stores it (its headers,
-#      names and message, which git log would re-encode or leave out, R8), and every path name in every commit in the
+#      names and message, which git log would re-encode or leave out), and every path name in every commit in the
 #      range (git ls-tree -r per commit, S1; rev-list --objects names a blob once, and not at all when the remote
 #      already has it).
 #   5. Scan the tree at SHA, the blobs and the names with git grep -a -P for each pattern: a home path, an address
@@ -19,7 +19,7 @@
 #
 # Every git read runs with GIT_NO_REPLACE_OBJECTS=1 (S2): a replace ref would show the scans an object pack-objects
 # doesn't send. The variables that would point git at another repository are unset, and so is CDPATH. The scans run in
-# a UTF-8 locale, whatever the caller's (R3): \w in the home pattern is Unicode only there, as in CI's pin. The home and
+# a UTF-8 locale, whatever the caller's: \w in the home pattern is Unicode only there, as in CI's pin. The home and
 # email patterns are the ones .github/ci/tests/config-pins.test.sh pins the repository with: each is read from its one
 # assignment line there, and the script refuses if it can't read exactly one. Output names a pattern and a place, never
 # the text that matched.
@@ -82,7 +82,7 @@ locals="$(git for-each-ref --format='%(refname)' 'refs/heads/squad-state/')" || 
 [[ -z $locals ]] || die "a local squad-state/* sub-branch exists: $(tr '\n' ' ' <<< "$locals")"
 
 # remote_ref <ref>: the remote's id for exactly <ref>, or nothing. ls-remote matches its pattern as a path tail, so
-# refs/heads/a/refs/heads/squad-state matches it too (R18): only the line naming <ref> itself counts.
+# refs/heads/a/refs/heads/squad-state matches it too: only the line naming <ref> itself counts.
 remote_ref() {
   local out
   out="$(git ls-remote "$REMOTE" "$1")" || die "git ls-remote $REMOTE failed"
@@ -129,7 +129,7 @@ written="$(find "$work/blobs" -type f | wc -l)"
 [[ $written -eq $nblobs ]] || die "the extracted blob count ($written) doesn't match the object list ($nblobs)"
 
 # 4. Every commit object as stored, and every path name in every commit in the range (S1). cat-file prints the raw
-# object: no encoding setting re-encodes it, and no header is left out (R8).
+# object: no encoding setting re-encodes it, and no header is left out.
 commits="$(git rev-list "${RANGE[@]}")" || die "git rev-list failed"
 : > "$work/meta/commits"
 : > "$work/meta/paths"
@@ -139,7 +139,7 @@ while read -r c; do
   [[ ${PIPESTATUS[0]} -eq 0 ]] || die "git ls-tree $c failed"
 done <<< "$commits"
 
-# The scans' locale (R3): the first UTF-8 one in which git grep -P itself reads a non-ASCII letter as \w.
+# The scans' locale: the first UTF-8 one in which git grep -P itself reads a non-ASCII letter as \w.
 printf '\303\211\n' > "$work/probe"
 SCAN_LC=
 for loc in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do

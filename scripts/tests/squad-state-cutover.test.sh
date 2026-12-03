@@ -92,7 +92,7 @@ make_cli() {
   cat > "$PKG/dist/cli-entry.js" << 'EOF'
 #!/usr/bin/env node
 import fs from 'node:fs';
-// FAKE_TOUCH: a state file that changes while the cutover runs the entry's --version, after the pre-scan (R14).
+// FAKE_TOUCH: a state file that changes while the cutover runs the entry's --version, after the pre-scan.
 if (process.env.FAKE_TOUCH) fs.appendFileSync(process.env.FAKE_TOUCH, 'changed after the pre-scan\n');
 if (process.argv.includes('--version')) console.log(process.env.FAKE_VERSION || '2.0.0');
 EOF
@@ -176,7 +176,7 @@ export function liftInitMutableStateOntoOrphan(dest) {
   // Any throw after the ref has moved. 2.0.0 itself catches its per-file "Source changed after import" and returns a
   // shorter list (the 'short' knob); a throw here stands for a failure in a later step.
   if (knob === 'throw') throw new Error('Source changed after import: fixture');
-  // A tracked state file written again after the lift took it (R13).
+  // A tracked state file written again after the lift took it.
   if (knob === 'rewrite') fs.writeFileSync(path.join(sq, 'decisions.md'), 'written after the lift\n');
   if (knob === 'short') files.pop();
   if (knob === 'hook') fs.writeFileSync(path.join(dest, '.github/hooks/extra'), '#!/bin/sh\n');
@@ -400,13 +400,13 @@ RUN_PATH="$BASE_PATH"
 HOME="$D/fake-home" refused "a .squad/cli.json in HOME isn't a way to name the CLI: with no squad on PATH it refuses (A6)" \
   "no squad"
 
-# R11: Node's own environment can preload code into the cutover and into the --version child.
+# Node's own environment can preload code into the cutover and into the --version child.
 fresh node-options
 NODE_OPTIONS="--no-warnings" refused "NODE_OPTIONS set refuses" "NODE_OPTIONS"
 fresh node-path
 NODE_PATH="$D" refused "NODE_PATH set refuses" "NODE_PATH"
 
-# R12: the SDK resolves as Node resolves it from migrate-backend.js, whose directory comes before the package's.
+# The SDK resolves as Node resolves it from migrate-backend.js, whose directory comes before the package's.
 fresh sdk-nearer
 sdk="$D/cli/store/node_modules/@bradygaster/squad-sdk"
 mkdir -p "$PKG/dist/cli/node_modules/@bradygaster"
@@ -436,7 +436,7 @@ rm -rf "$D/cli/store/node_modules/@bradygaster/squad-sdk"
 refused "an SDK that doesn't resolve from the package refuses" "squad-sdk"
 fresh rehash
 FAKE_LIFT=rehash refused "a pinned file that changes while the module loads refuses before the lift" "after the import"
-fresh changed-after-scan # R14: the backup, and so the lift, must hold what the pre-scan read.
+fresh changed-after-scan # The backup, and so the lift, must hold what the pre-scan read.
 FAKE_TOUCH="$W/.squad/agents/zoe/history.md" refused "a state file that changes after the pre-scan refuses" \
   "agents/zoe/history.md changed after the pre-scan"
 
@@ -516,7 +516,7 @@ printf '* binary\n' > "$D/attributes"
 printf 'token %s\n' "$TOKEN_PLANT" >> "$W/.squad/decisions.md"
 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.attributesFile GIT_CONFIG_VALUE_0="$D/attributes" \
   refused "a token in a file an attributes file calls binary refuses (N2)" "token pattern"
-fresh scan-non-ascii # R3: the scan's locale is UTF-8, whatever the caller's
+fresh scan-non-ascii # The scan's locale is UTF-8, whatever the caller's
 printf 'see %s\n' "/home""/"$'\xc3\x89'"mile/x" >> "$W/.squad/decisions.md"
 LC_ALL=C refused "a non-ASCII home path refuses under LC_ALL=C" "home pattern"
 fresh scan-invalid-line
@@ -577,12 +577,12 @@ else
     "work tree: $(ls "$W/.squad/decisions/inbox" 2>&1)" "backup: $backup" "output: $OUT"
 fi
 if [[ $OUT == *"late.md"*"inbox-left"* ]]; then
-  pass "... and the run names the entry the lift didn't take (R13)"
+  pass "... and the run names the entry the lift didn't take"
 else
-  fail "... and the run names the entry the lift didn't take (R13)" "output: $OUT"
+  fail "... and the run names the entry the lift didn't take" "output: $OUT"
 fi
 
-# R15: the backup can be on another filesystem than the checkout; a rename can't cross one.
+# The backup can be on another filesystem than the checkout; a rename can't cross one.
 shm=/dev/shm
 if [[ -d $shm && -w $shm && "$(stat -c %d "$shm")" != "$(stat -c %d "$WORK")" ]]; then
   fresh straggler-xdev
@@ -590,13 +590,13 @@ if [[ -d $shm && -w $shm && "$(stat -c %d "$shm")" != "$(stat -c %d "$WORK")" ]]
   FAKE_LIFT=straggler TMPDIR="$xdev" cutover
   backup="$(find "$xdev" -maxdepth 1 -name 'squad-state-backup-*' | head -1)"
   if [[ $STATUS -eq 0 && ! -e "$W/.squad/decisions/inbox/late.md" && -f "$backup/inbox-left/late.md" ]]; then
-    pass "an inbox entry moves to a backup on another filesystem (R15)"
+    pass "an inbox entry moves to a backup on another filesystem"
   else
-    fail "an inbox entry moves to a backup on another filesystem (R15)" "exit $STATUS" "output: $OUT"
+    fail "an inbox entry moves to a backup on another filesystem" "exit $STATUS" "output: $OUT"
   fi
   rm -rf "$xdev"
 else
-  echo "skip - no writable /dev/shm on another filesystem than $WORK: the cross-device case needs one (R15)"
+  echo "skip - no writable /dev/shm on another filesystem than $WORK: the cross-device case needs one"
 fi
 
 # Copying an inbox entry to the backup fails after the lift: the run stops, says where squad-state is, what moved and
@@ -635,7 +635,7 @@ else
   fail "... and that write is still in the work tree" "decisions.md: $(cat "$W/.squad/decisions.md" 2>&1)"
 fi
 
-# R13: a tracked state file written after the lift took it isn't on squad-state, and git restore would discard it.
+# A tracked state file written after the lift took it isn't on squad-state, and git restore would discard it.
 fresh rewrite
 FAKE_LIFT=rewrite undone "a tracked state file written again after the lift fails" ".squad/decisions.md was written after the lift"
 if [[ "$(cat "$W/.squad/decisions.md")" == "written after the lift" ]]; then
@@ -644,20 +644,20 @@ else
   fail "... and the late write is still in the work tree" "decisions.md: $(cat "$W/.squad/decisions.md" 2>&1)"
 fi
 
-# R16: the post-check reads each blob back whole, past spawnSync's default 1 MiB maxBuffer too. Node enforces that cap
+# The post-check reads each blob back whole, past spawnSync's default 1 MiB maxBuffer too. Node enforces that cap
 # only at its 64 KiB reads, so 1 MiB + 1 still fits under it and 2 MiB + 1 is what overflows it.
 for size in 1048576 1048577 2097153; do
   fresh "big-$size"
   head -c "$size" /dev/zero | tr '\0' 'a' > "$W/.squad/memory/big.md"
   cutover
   if [[ $STATUS -eq 0 && "$(git -C "$W" cat-file -s squad-state:memory/big.md 2> /dev/null)" == "$size" ]]; then
-    pass "a $size-byte state file lifts and checks (R16)"
+    pass "a $size-byte state file lifts and checks"
   else
-    fail "a $size-byte state file lifts and checks (R16)" "exit $STATUS" "output: ${OUT:0:400}"
+    fail "a $size-byte state file lifts and checks" "exit $STATUS" "output: ${OUT:0:400}"
   fi
 done
 
-# R17: the lift throws after it has moved the ref. The undo the run prints must work as printed.
+# The lift throws after it has moved the ref. The undo the run prints must work as printed.
 fresh throw
 FAKE_LIFT=throw undone "a lift that throws after moving squad-state fails" "Source changed after import"
 mapfile -t undo < <(sed -n 's/^  \(git .*\)$/\1/p' <<< "$OUT")
@@ -667,9 +667,9 @@ for cmd in "${undo[@]}"; do
   (cd "$W" && "${argv[@]}") && ran=$((ran + 1))
 done
 if [[ ${#undo[@]} -eq 2 && $ran -eq 2 && -z "$(local_branch)" && -f "$W/.squad/decisions.md" ]]; then
-  pass "... and the printed undo commands remove squad-state and bring the state back (R17)"
+  pass "... and the printed undo commands remove squad-state and bring the state back"
 else
-  fail "... and the printed undo commands remove squad-state and bring the state back (R17)" \
+  fail "... and the printed undo commands remove squad-state and bring the state back" \
     "commands: ${undo[*]}" "ran: $ran" "branch: $(local_branch)"
 fi
 

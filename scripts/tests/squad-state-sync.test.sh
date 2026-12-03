@@ -606,7 +606,7 @@ scan_case "clientsecret= with 8 characters" refuse "client""secret=$(rep a 8)"
 scan_case "/home/user/ and /home/u/" clean "see /home/user/x and /home/u/y"
 scan_case "a home directory named users" refuse "see /home""/users/x"
 
-# R3: \w in HOME_PATH_PATTERN is Unicode only in a UTF-8 locale; the script picks one whatever the caller's is.
+# \w in HOME_PATH_PATTERN is Unicode only in a UTF-8 locale; the script picks one whatever the caller's is.
 fresh locale-c
 state decisions.md "see /home""/"$'\xc3\x89'"mile/x"
 LC_ALL=C expect_refused "a non-ASCII home path refuses under LC_ALL=C" "home (tree at" --scan-only
@@ -707,7 +707,7 @@ GIT_AUTHOR_EMAIL="k@""example.com" state decisions.md "a"
 state decisions.md "b"
 expect_refused "an earlier commit authored without a noreply address refuses" "noreply"
 
-# R8: what the push sends is the raw commit object, not git log's rendering of it.
+# What the push sends is the raw commit object, not git log's rendering of it.
 fresh raw-header
 state decisions.md "clean"
 raw="$(git -C "$W" cat-file commit "$(local_tip)")"
@@ -722,7 +722,7 @@ expect_refused "i18n.logOutputEncoding can't re-encode a message past the scan" 
 
 # ── Identities ───────────────────────────────────────────────────────────────
 
-# The raw commits are scanned for addresses too (R8), so these use ones the allowlist passes: only the noreply check,
+# The raw commits are scanned for addresses too, so these use ones the allowlist passes: only the noreply check,
 # and its anchors, can refuse them.
 fresh author
 state decisions.md "a"

@@ -192,7 +192,7 @@ loop="$(new_repo loop)"
 mkdir -p "$loop/.github/hooks/d"
 ln -s .. "$loop/.github/hooks/d/up"
 
-# The depth cap: a file under 8 nested directories is read, one under 9 is beyond the cap and unread (R26).
+# The depth cap: a file under 8 nested directories is read, one under 9 is beyond the cap and unread.
 deep_repo() {
   local dir d i
   dir="$(new_repo "deep-$1")"
@@ -206,7 +206,7 @@ deep7="$(deep_repo 7)"
 deep8="$(deep_repo 8)"
 deep9="$(deep_repo 9)"
 
-# Names a careless glob or loop would miss or split (R27): dotfiles, a leading dash, a space, a newline, a glob
+# Names a careless glob or loop would miss or split: dotfiles, a leading dash, a space, a newline, a glob
 # character. Each repository holds the marker in that one file only.
 odd_names=(".hidden" "..dotdot" "-n" "a b" $'new\nline' "*")
 odd_repos=()
@@ -215,7 +215,7 @@ for i in "${!odd_names[@]}"; do
   installer_hook "${odd_repos[i]}/.github/hooks/${odd_names[i]}"
 done
 
-# Two markers and an unreadable entry: every problem is reported, not the first (R28).
+# Two markers and an unreadable entry: every problem is reported, not the first.
 several="$(new_repo several)"
 installer_hook "$several/.github/hooks/pre-push"
 installer_hook "$several/.github/hooks/post-merge"
@@ -263,21 +263,21 @@ for port in bash node; do
   expect "$port" "a dangling symlink is a problem: the check can't read it" "$dangling" problem "couldn't" "post-merge"
   expect "$port" "a FIFO is a problem, read without blocking" "$fifo" problem "couldn't" "post-commit"
   expect "$port" "a link loop is a problem once the depth cap is reached" "$loop" problem "couldn't"
-  expect "$port" "a marker under 7 directories is found (R26)" "$deep7" problem "Squad sync hook found" "d7/hook"
-  expect "$port" "a marker under 8 directories, the cap, is found (R26)" "$deep8" problem "Squad sync hook found" \
+  expect "$port" "a marker under 7 directories is found" "$deep7" problem "Squad sync hook found" "d7/hook"
+  expect "$port" "a marker under 8 directories, the cap, is found" "$deep8" problem "Squad sync hook found" \
     "d8/hook"
-  expect "$port" "a directory under 9 is past the cap: unread, a problem (R26)" "$deep9" problem "couldn't" "d8/d9"
+  expect "$port" "a directory under 9 is past the cap: unread, a problem" "$deep9" problem "couldn't" "d8/d9"
   if [[ $OUTPUT != *"Squad sync hook found"* ]]; then
-    pass "$port: ... and nothing past the cap is read (R26)"
+    pass "$port: ... and nothing past the cap is read"
   else
-    fail "$port: ... and nothing past the cap is read (R26)" "output: $OUTPUT"
+    fail "$port: ... and nothing past the cap is read" "output: $OUTPUT"
   fi
   # The bash port reports line by line, so it names a file with a newline by the name's first line: still found.
   for i in "${!odd_names[@]}"; do
-    expect "$port" "a marker in a file named $(printf '%q' "${odd_names[i]}") is found (R27)" "${odd_repos[i]}" problem \
+    expect "$port" "a marker in a file named $(printf '%q' "${odd_names[i]}") is found" "${odd_repos[i]}" problem \
       "Squad sync hook found" "${odd_names[i]%%$'\n'*}"
   done
-  expect "$port" "two markers and an unreadable entry are all reported in one run (R28)" "$several" problem \
+  expect "$port" "two markers and an unreadable entry are all reported in one run" "$several" problem \
     "couldn't" "post-commit" "pre-push" "post-merge"
   if [[ $can_lock -eq 1 ]]; then
     expect "$port" "an unreadable hook is a problem" "$unreadable_file" problem "couldn't"

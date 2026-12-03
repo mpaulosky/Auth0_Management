@@ -268,7 +268,7 @@ function pinPattern(name) {
 }
 
 // scanLocale(work): the first UTF-8 locale in which git grep -P itself reads a non-ASCII letter as \w, as the sync
-// script picks it (R3): in the caller's C locale, \w in the home pattern is ASCII only.
+// script picks it: in the caller's C locale, \w in the home pattern is ASCII only.
 function scanLocale(work) {
   const probe = path.join(work, 'probe');
   fs.mkdirSync(probe);
@@ -284,7 +284,7 @@ function scanLocale(work) {
 }
 
 // preScan(top, files, work): scans a copy of each file the lift takes, and returns each copy's sha256: what the backup
-// and the lift must hold (R14).
+// and the lift must hold.
 function preScan(top, files, work) {
   const stage = path.join(work, 'stage');
   const scanned = {};
@@ -332,7 +332,7 @@ function preScan(top, files, work) {
 // another.
 export function resolveCli(top, env) {
   if (env.SQUAD_CLI) refuse('SQUAD_CLI is set: the plugin would run that CLI, not the pinned one');
-  // R11: Node's own variables can load code no pin covers, into this process and into the --version child.
+  // Node's own variables can load code no pin covers, into this process and into the --version child.
   for (const v of ['NODE_OPTIONS', 'NODE_PATH']) {
     if (env[v]) refuse(`${v} is set: Node would load code no pin covers. Unset it and run again`);
   }
@@ -407,7 +407,7 @@ export function verifyPins({ entry, pkgDir }, pins) {
     if (!fs.existsSync(f) || sha256(f) !== want) refuse(`${rel} in ${pkgDir} isn't the reviewed one (sha256 differs)`);
     files[f] = want;
   }
-  // Node's bare-specifier lookup, from the directory of the file that imports the SDK upward (R12): a node_modules
+  // Node's bare-specifier lookup, from the directory of the file that imports the SDK upward: a node_modules
   // under dist/ comes before the package's own.
   const from = path.dirname(path.join(pkgDir, 'dist/cli/commands/migrate-backend.js'));
   let sdkDir = null;
@@ -539,7 +539,7 @@ export async function main(cwd = process.cwd(), env = process.env) {
     postChecks(top, files, returned, manifest, before);
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err);
-    // R17: the lift may have moved the ref before it threw; the undo must name where it is now.
+    // The lift may have moved the ref before it threw; the undo must name where it is now.
     try {
       sha = gitLine(top, ['rev-parse', '--verify', 'refs/heads/squad-state']);
     } catch {
@@ -555,7 +555,7 @@ export async function main(cwd = process.cwd(), env = process.env) {
   git(top, ['restore', '.squad']);
   // A4: the gitignored inbox entries are on squad-state and in the backup; none may stay to trip the tripwire.
   const inbox = path.join(top, '.squad', 'decisions', 'inbox');
-  // Copy, then remove: the backup can be on another filesystem, where a rename fails (R15).
+  // Copy, then remove: the backup can be on another filesystem, where a rename fails.
   const moved = [];
   if (fs.existsSync(inbox)) {
     const left = path.join(dir, 'inbox-left');

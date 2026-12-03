@@ -118,7 +118,7 @@ run() {
   STATUS=$?
 }
 
-# Each hook in a repository where only it has the block (R31): the refusal names that hook and no other, so a guard
+# Each hook in a repository where only it has the block: the refusal names that hook and no other, so a guard
 # that named every hook, or none, fails here.
 for h in "${PRE_HOOKS[@]}"; do
   run "$(scratch "appended-$h" "$h")" "$h"
@@ -165,7 +165,7 @@ for h in "${POST_HOOKS[@]}"; do
   fi
 done
 
-# post-rewrite reads all of what git pipes to it (R29): a hook that exits without reading leaves git writing to a closed
+# post-rewrite reads all of what git pipes to it: a hook that exits without reading leaves git writing to a closed
 # pipe. Five megabytes, far past a pipe's buffer, and the writer must finish without SIGPIPE.
 # shellcheck disable=SC2016 # the inner shell expands it
 OUTPUT="$(cd "$clean" && bash -c 'head -c 5000000 /dev/zero | bash .github/hooks/post-rewrite; echo "codes ${PIPESTATUS[*]}"' 2>&1)"
