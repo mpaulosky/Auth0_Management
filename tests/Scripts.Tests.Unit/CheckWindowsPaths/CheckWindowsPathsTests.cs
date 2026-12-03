@@ -215,9 +215,7 @@ public sealed class CheckWindowsPathsTests : IDisposable
 		{
 			var marker = Path.Combine(hostile, "fsmonitor-ran");
 			var monitor = Path.Combine(hostile, "fsmonitor.sh");
-			File.WriteAllText(monitor, $"#!/bin/sh\ntouch '{marker}'\nexit 1\n");
-			if (!OperatingSystem.IsWindows())
-				File.SetUnixFileMode(monitor, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+			Executables.Write(monitor, $"#!/bin/sh\ntouch '{marker}'\nexit 1\n");
 			File.WriteAllText(Path.Combine(hostile, "ignore-all"), "*\n");
 			var config = $"[core]\n\texcludesFile = {hostile}/ignore-all\n\tfsmonitor = {monitor}\n";
 			File.WriteAllText(Path.Combine(hostile, ".gitconfig"), config);

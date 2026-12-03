@@ -370,9 +370,8 @@ public class BuildStepsTests
 		using var tmp = new TempFolder();
 		var bin = tmp.Folder("bin");
 		var calls = tmp.File("calls");
-		File.WriteAllText(Path.Combine(bin, "dotnet"),
+		Executables.Write(Path.Combine(bin, "dotnet"),
 			$"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> '{calls}'\necho 'post_claude_review.cs: error: unrecognized arguments: has answer' >&2\nexit 2\n");
-		File.SetUnixFileMode(Path.Combine(bin, "dotnet"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 		var dll = Path.Combine(tmp.Folder("runner"), "claude-review-post", "out", "post_claude_review.dll");
 		Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
 		File.WriteAllText(dll, "");
@@ -403,8 +402,7 @@ public class BuildStepsTests
 		using var tmp = new TempFolder();
 		var bin = tmp.Folder("bin");
 		var calls = tmp.File("calls");
-		File.WriteAllText(Path.Combine(bin, "dotnet"), $"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> '{calls}'\nexit 1\n");
-		File.SetUnixFileMode(Path.Combine(bin, "dotnet"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		Executables.Write(Path.Combine(bin, "dotnet"), $"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> '{calls}'\nexit 1\n");
 		var dll = Path.Combine(tmp.Folder("runner"), "claude-review-steps", "out", "claude_review_steps.dll");
 		Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
 		File.WriteAllText(dll, "");
@@ -432,8 +430,7 @@ public class BuildStepsTests
 		var head = repo.Commit(new() { ["src/app.py"] = "a = 1\n" });
 		var bin = repo.Folder("bin");
 		var calls = Path.Combine(repo.Folder("calls"), "calls");
-		File.WriteAllText(Path.Combine(bin, "dotnet"), $"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> '{calls}'\nexit 1\n");
-		File.SetUnixFileMode(Path.Combine(bin, "dotnet"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		Executables.Write(Path.Combine(bin, "dotnet"), $"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> '{calls}'\nexit 1\n");
 		var runner = repo.Folder("runner");
 		var dll = Path.Combine(runner, "claude-review-steps", "out", "claude_review_steps.dll");
 		Directory.CreateDirectory(Path.GetDirectoryName(dll)!);

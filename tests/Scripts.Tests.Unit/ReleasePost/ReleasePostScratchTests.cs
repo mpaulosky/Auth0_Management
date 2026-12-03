@@ -139,12 +139,7 @@ public sealed class ReleasePostScratchTests : IDisposable
 		var bin = Path.Join(tmp, "bin");
 		Directory.CreateDirectory(bin);
 		foreach (var name in new[] { "git", "bash" })
-		{
-			var program = Path.Join(bin, name);
-			File.WriteAllText(program, "not a program\n");
-			if (!OperatingSystem.IsWindows())
-				File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-		}
+			Workflows.Tests.Support.Executables.Write(Path.Join(bin, name), "not a program\n");
 		return bin;
 	}
 

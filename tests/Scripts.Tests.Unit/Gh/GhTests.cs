@@ -397,8 +397,7 @@ public class GhTests
 		try
 		{
 			var here = Directory.CreateDirectory(Path.Combine(root.FullName, folder.Length == 0 ? "." : folder)).FullName;
-			File.WriteAllText(Path.Combine(here, "git"), "#!/bin/sh\n");
-			File.SetUnixFileMode(Path.Combine(here, "git"), UnixFileMode.UserRead | UnixFileMode.UserExecute);
+			Workflows.Tests.Support.Executables.Write(Path.Combine(here, "git"), "#!/bin/sh\n", UnixFileMode.UserRead | UnixFileMode.UserExecute);
 
 			// The relative folder is read from the test's own current folder, where it names nothing: so the absolute one is the copy that counts.
 			Assert.Throws<FileNotFoundException>(() => Script.Which("git", folder));

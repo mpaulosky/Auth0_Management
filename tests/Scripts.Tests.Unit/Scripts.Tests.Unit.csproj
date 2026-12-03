@@ -47,6 +47,8 @@
 		<Compile Include="../Workflows.Tests/Rules/RequiredChecksRule.cs" Link="scripts/%(Filename)%(Extension)" />
 		<!-- Workflows.Tests' isolated git environment (#2's rule), its only copy, which IsolatedGit puts on this process. -->
 		<Compile Include="../Workflows.Tests/Support/GitEnvironment.cs" Link="Support/%(Filename)%(Extension)" />
+		<!-- Workflows.Tests' maker of executables, its only copy, for the tests that write a fake and run it (#283). -->
+		<Compile Include="../Workflows.Tests/Support/Executables.cs" Link="Support/%(Filename)%(Extension)" />
 		<!-- Workflows.Tests' process runner, its only copy, and what it uses: CheckWindowsPathsTests runs its fixture's git
 		     through it, under one deadline that kills the process tree. -->
 		<Compile Include="../Workflows.Tests/Support/Processes.cs;../Workflows.Tests/Support/RequiredTools.cs;../Workflows.Tests/Support/Repo.cs;../Workflows.Tests/Support/TempFolder.cs"

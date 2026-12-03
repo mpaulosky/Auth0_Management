@@ -158,12 +158,27 @@ internal sealed partial class StepRecordings
 				if (!Files.TryGetValue(path, out var old))
 					System.IO.File.Delete(Full(path));
 				else if (!old.AsSpan().SequenceEqual(content))
-					System.IO.File.WriteAllBytes(Full(path), old);
+					WriteBack(Full(path), old);
 			}
 			foreach (var (path, content) in Files.Where(file => !after.ContainsKey(file.Key)))
 				System.IO.File.WriteAllBytes(Full(path), content);
 			foreach (var folder in StepRecordings.Folders(Roots).Except(Folders).OrderByDescending(path => path.Length))
 				Directory.Delete(folder, recursive: true);
+		}
+
+		/// <summary>
+		/// Writes content back over the file at path, through any link to the file it names. An executable goes back through
+		/// <see cref="Executables.Write(string, byte[], UnixFileMode)"/> with the mode it has, so the test host never holds a write handle on a
+		/// file the next run may start (#283): a fake that rewrote itself in the Python's run is put back before the C#'s starts it.
+		/// </summary>
+		static void WriteBack(string path, byte[] content)
+		{
+			var file = new FileInfo(path).LinkTarget is null ? path : System.IO.File.ResolveLinkTarget(path, returnFinalTarget: true)!.FullName;
+			var mode = System.IO.File.GetUnixFileMode(file);
+			if ((mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
+				Executables.Write(file, content, mode);
+			else
+				System.IO.File.WriteAllBytes(file, content);
 		}
 
 		string Full(string key)

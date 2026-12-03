@@ -12,8 +12,6 @@ internal static class PrPrograms
 	/// <summary>Each relative form of a PATH folder: empty (the current folder), ".", and a name, each a folder of the checkout.</summary>
 	public static readonly string[] RelativeFolders = ["", ".", "relative"];
 
-	const UnixFileMode Executable = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-
 	/// <summary>
 	/// Puts the PR's name at the checkout's top and in its folder "relative": each appends its arguments to marker, then runs real, so a
 	/// run that starts it still works and leaves the marker behind.
@@ -23,8 +21,7 @@ internal static class PrPrograms
 		foreach (var folder in (string[])["", "relative"])
 		{
 			var program = Path.Combine(Directory.CreateDirectory(Path.Combine(checkout, folder)).FullName, name);
-			File.WriteAllText(program, $"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{marker}'\nexec '{real}' \"$@\"\n");
-			File.SetUnixFileMode(program, Executable);
+			Executables.Write(program, $"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{marker}'\nexec '{real}' \"$@\"\n");
 		}
 	}
 
@@ -32,9 +29,7 @@ internal static class PrPrograms
 	public static string CantStart(string folder, string name)
 	{
 		Directory.CreateDirectory(folder);
-		var program = Path.Combine(folder, name);
-		File.WriteAllText(program, "#!/bin/sh\nexit 0\n");
-		File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+		Executables.Write(Path.Combine(folder, name), "#!/bin/sh\nexit 0\n", UnixFileMode.UserRead | UnixFileMode.UserWrite);
 		return folder;
 	}
 

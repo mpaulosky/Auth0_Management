@@ -420,9 +420,7 @@ public partial class CodeMetricsTests
 			};
 			var path = Environment.GetEnvironmentVariable("PATH") ?? "";
 			var stubs = Directory.CreateDirectory(Path.Join(runner, "bin")).FullName;
-			File.WriteAllText(Path.Join(stubs, "docker"), DockerStub);
-			if (!OperatingSystem.IsWindows())
-				File.SetUnixFileMode(Path.Join(stubs, "docker"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+			Workflows.Tests.Support.Executables.Write(Path.Join(stubs, "docker"), DockerStub);
 			start.Environment.Clear();
 			start.Environment["PATH"] = $"{stubs}{Path.PathSeparator}{path}";
 			start.Environment["HOME"] = Directory.CreateDirectory(Path.Join(runner, "home")).FullName;
