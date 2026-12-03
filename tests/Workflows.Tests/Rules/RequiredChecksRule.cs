@@ -62,7 +62,8 @@ internal static partial class RequiredChecksRule
 
 	// Markdown the guard refuses rather than decodes in the text a reader sees (Q97 1 on #249, Mal's F10-F12): each turns source letters
 	// into something else on screen, so a mention could hide in it, or text Fold keeps could vanish. TeX math is any "$" ("$...$",
-	// "$$...$$" and "$`...`$" all start with one); a footnote is "[^", a reference or a definition; an image is "![" or an <img> tag.
+	// "$$...$$" and "$`...`$" all start with one); a footnote is "[^", a reference or a definition; an image is "![", or an <img> or
+	// <image> tag (HTML5 reads <image> as <img>).
 	[GeneratedRegex(@"\$")]
 	private static partial Regex MathSign();
 
@@ -91,8 +92,9 @@ internal static partial class RequiredChecksRule
 	private static partial Regex AnyOpener();
 
 	// A line that may start an HTML block (H2 on #249's round 6 re-review): GitHub reads the lines after it as HTML to a blank line or an
-	// end tag, so a fence or comment opener there opens nothing, and SurelyHidden would hide what GitHub shows. A shown "<!--" counts too:
-	// it can only be a comment left open, which hides the rest on GitHub, so refusing an opener after it only over-refuses.
+	// end tag, so a fence or comment opener there opens nothing, and SurelyHidden would hide what GitHub shows. Any shown line starting
+	// with "<" and a letter, "/", "?" or "!" counts, an autolink or a shown "<!--" included: refusing an opener after one that starts no
+	// HTML block only over-refuses.
 	[GeneratedRegex("^" + BlockPrefix + @"*<[A-Za-z/?!]")]
 	private static partial Regex HtmlBlockStart();
 
@@ -107,13 +109,20 @@ internal static partial class RequiredChecksRule
 	// a code block (Mal's F10). Anywhere errs toward refusing: a code span that holds one is refused too. A run starts only at its first
 	// character, so a long run of backticks or tildes is read in linear time, not tried from each of its characters (H8 on #249's
 	// round 6 re-review: 64 KB of backticks took 257 ms, 16 KB 16 ms).
-	[GeneratedRegex(@"(?:(?<!`)`{3,}|(?<!~)~{3,})[ \t]*math(?![A-Za-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	// Any whitespace may come before the word, a line break from "&#10;" included: cmark-gfm decodes the info string and trims 9-13 and
+	// 32 from it (J1 on #249's round 7 re-review, Q111 1).
+	[GeneratedRegex(@"(?:(?<!`)`{3,}|(?<!~)~{3,})\s*math(?![A-Za-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
 	private static partial Regex MathFence();
 
 	// A Mermaid diagram's opening fence, found as MathFence is: GitHub draws its node labels as text, though Hidden takes it for a code
 	// block (G11 on #249's round 6, the owner's Q107 1).
-	[GeneratedRegex(@"(?:(?<!`)`{3,}|(?<!~)~{3,})[ \t]*mermaid(?![A-Za-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	[GeneratedRegex(@"(?:(?<!`)`{3,}|(?<!~)~{3,})\s*mermaid(?![A-Za-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
 	private static partial Regex MermaidFence();
+
+	// A map's or a model's opening fence, found as MathFence is: GitHub draws geojson and topojson as a map, where a feature's property
+	// may show as text, and stl as a 3D model (J4 on #249's round 7 re-review, the owner's Q112 1).
+	[GeneratedRegex(@"(?:(?<!`)`{3,}|(?<!~)~{3,})\s*(?:geojson|topojson|stl)(?![A-Za-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	private static partial Regex MapFence();
 
 	// In one pass, so a decoded "&amp;colon;" stays "&colon;": a backslash escape (a backslash before ASCII punctuation, which GitHub
 	// shows as the punctuation) or an entity, decimal, hex or named, ";" required as CommonMark requires it.
@@ -452,10 +461,11 @@ internal static partial class RequiredChecksRule
 	}
 
 	// Each Markdown feature the guard refuses in the text SurelyHidden shows, as "TeX math ($) on line 3", first use only (Q97 1 on
-	// #249). A line is read as written and decoded, so "&#36;" and "\[^" count. A math or Mermaid fence is looked for in the whole doc,
-	// comments and code included, since a mask takes it for a code block; line-start hiding covers only the other refusals. So are a
-	// fence or comment opener after an indent, a quote or a list marker, and one after a shown HTML block's start (H1, H2 on #249's
-	// round 6 re-review). A Tag match that isn't StrictTag, or that follows an odd run of backslashes (GitHub shows "\<" as "<"), or
+	// #249). A line is read as written and decoded, so "&#36;" and "\[^" count. A math, Mermaid, map or model fence is looked for in
+	// the whole doc, comments and code included, since a mask takes it for a code block; line-start hiding covers only the other
+	// refusals. So are a fence or comment opener after an indent, a quote or a list marker, and one after a shown line that may start
+	// an HTML block (H1, H2 on #249's round 6 re-review), each on the raw line only; a control character, or an entity for one; a
+	// "--!>"; and a first line starting "---" (J1, J2, J4 and J5 on #249's round 7 re-review, Q111 1 and Q112 1). A Tag match that isn't StrictTag, or that follows an odd run of backslashes (GitHub shows "\<" as "<"), or
 	// holds a "<" or a backtick past its first character (a code span or a second tag may cut it), and a link target holding
 	// whitespace or "[", are refused too (G3 on #249's round 6, H3): a reading that drops either could drop text a reader sees.
 	static List<string> RefusedMarkup(string shown, string text)
@@ -483,6 +493,16 @@ internal static partial class RequiredChecksRule
 		if (diagram >= 0)
 			found.Add($"a Mermaid diagram (```mermaid) on line {diagram + 1}");
 		var lines = text.Split('\n');
+		var map = Array.FindIndex(lines, row => MapFence().IsMatch(row) || MapFence().IsMatch(Decode(row)));
+		if (map >= 0)
+			found.Add($"a map or a model (```geojson, ```topojson or ```stl) on line {map + 1}");
+		if (FirstControl(text) is var (what, at))
+			found.Add($"a control character, or an entity for one ({what}) on line {LineOf(text, at)}");
+		var bang = Array.FindIndex(lines, row => row.Contains("--!>", StringComparison.Ordinal) || Decode(row).Contains("--!>", StringComparison.Ordinal));
+		if (bang >= 0)
+			found.Add($"a comment end HTML5 reads (--!>) on line {bang + 1}");
+		if (lines[0].StartsWith("---", StringComparison.Ordinal))
+			found.Add("front matter (---) on line 1");
 		var indented = Array.FindIndex(lines, row => IndentedOpener().IsMatch(row));
 		if (indented >= 0)
 			found.Add($"a fence or comment opener after an indent, a quote or a list marker (``` or <!--) on line {indented + 1}");
@@ -497,6 +517,36 @@ internal static partial class RequiredChecksRule
 			found.Add($"a link target with a space or a bracket in it (]) on line {LineOf(shown, target.Index)}");
 		return found;
 	}
+
+	// The first control character other than a tab or a line feed, as "U+000C", or the first entity for any control character, tab,
+	// line feed and NUL included, as written ("&#10;", "&NewLine;"), with its index; null when there is none (J1 on #249's round 7
+	// re-review, Q111 1). A numeric entity counts by its number, so "&#0;" and "&#133;" count though Decode shows other characters.
+	static (string What, int Index)? FirstControl(string text)
+	{
+		var raw = -1;
+		for (var at = 0; at < text.Length && raw < 0; at++)
+		{
+			if (char.IsControl(text[at]) && text[at] is not ('\t' or '\n'))
+				raw = at;
+		}
+
+		foreach (Match match in EscapeOrEntity().Matches(text))
+		{
+			if (raw >= 0 && match.Index > raw)
+				break;
+			if (match.Groups["escaped"].Success)
+				continue;
+			var control = match.Groups["decimal"].Success ? IsControl(int.Parse(match.Groups["decimal"].Value, CultureInfo.InvariantCulture))
+				: match.Groups["hex"].Success ? IsControl(int.Parse(match.Groups["hex"].Value, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture))
+				: Decode(match.Value).Any(char.IsControl);
+			if (control)
+				return (match.Value, match.Index);
+		}
+
+		return raw < 0 ? null : ($"U+{(int)text[raw]:X4}", raw);
+	}
+
+	static bool IsControl(int value) => value is < 0x20 or (>= 0x7F and <= 0x9F);
 
 	// Whether text's character at index follows an odd run of backslashes, so GitHub shows it as written.
 	static bool Escaped(string text, int index)

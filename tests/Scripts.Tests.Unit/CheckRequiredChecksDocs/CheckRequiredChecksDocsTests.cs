@@ -663,6 +663,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("<pre lang=\"mermaid\">\ngraph TD\n</pre>", "a pre tag with an attribute (<pre ...>) on line 7")]
 	[InlineData("a <PRE LANG=math>x</PRE> b", "a pre tag with an attribute (<pre ...>) on line 7")]
 	[InlineData("<pre\nlang=\"stl\">\nsolid\n</pre>", "a pre tag with an attribute (<pre ...>) on line 7")]
+	[InlineData("<pre/lang=\"mermaid\">graph TD</pre>", "a pre tag with an attribute (<pre ...>) on line 7")]
 	public void Run_TexMathAFootnoteOrAnImage_FailsNamingItAndItsLine(string block, string use)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
@@ -674,8 +675,8 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	}
 
 	// The features refused only in shown text (TeX math, a footnote, an image), where a reader can't see them, in a comment or a code
-	// block at a line's start, render as nothing or as written, so the guard passes them. A math or Mermaid fence is refused anywhere,
-	// comments and code included, so line-start hiding covers only these. A fence line with text after it closes nothing, nor does a
+	// block at a line's start, render as nothing or as written, so the guard passes them. A math, Mermaid, map or model fence, a control
+	// character and "--!>" are refused anywhere, comments and code included, so line-start hiding covers only these. A fence line with text after it closes nothing, nor does a
 	// shorter one or one of the other character: GitHub reads each as code. A plain <pre>, and <imagex> and <prex>, are no refused tag.
 	[Theory]
 	[InlineData("<!-- $x$ ![a](b.png) [^c] <img src=d> -->")]
@@ -732,6 +733,9 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("    ```math\n    x")]
 	[InlineData("````math\nx\n````")]
 	[InlineData("~~~~math\nx\n~~~~")]
+	[InlineData("```\vmath\nx\n```")]
+	[InlineData("```&#10;math\nx\n```")]
+	[InlineData("~~~&NewLine;math\nx\n~~~")]
 	public void Run_AMathFenceAnywhereOnALine_Fails(string block)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
@@ -955,6 +959,11 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("<!-- a -->\n```\nb\n```")]
 	[InlineData("```html\n<div>\n```\n<!--\nx\n-->")]
 	[InlineData("```\nb\n```\n<b>x</b>")]
+	[InlineData("  ``a``\n  ~~a~~")]
+	[InlineData("<b>x</b>\n``a``\n~~a~~\na ``` b")]
+	[InlineData("<1\n```\nx\n```")]
+	[InlineData("< a\n```\nx\n```")]
+	[InlineData("<!-- x")]
 	public void Run_AnOpenerGitHubReadsAsSurelyHiddenDoes_Passes(string block)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
@@ -976,6 +985,10 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("```&#109;ermaid\ngraph TD\n```")]
 	[InlineData("``` mermaid\ngraph TD\n```")]
 	[InlineData("~~~\tmermaid\ngraph TD\n~~~")]
+	[InlineData("```\fmermaid\ngraph TD\n```")]
+	[InlineData("```&#12;mermaid\ngraph TD\n```")]
+	[InlineData("```&#10;mermaid\ngraph TD\n```")]
+	[InlineData("```&NewLine;mermaid\ngraph TD\n```")]
 	public void Run_AMermaidFence_Fails(string block)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
@@ -991,9 +1004,123 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("```mermaids\ngraph TD\n```")]
 	[InlineData("```text\nmermaid\n```")]
 	[InlineData("Run ``mermaid`` here.")]
+	[InlineData("Run ~~mermaid~~ here.")]
+	[InlineData("Run ``math`` and ~~math~~ here.")]
 	public void Run_AFenceThatIsntMermaid_Passes(string block)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(0, code);
+		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
+	}
+
+	// A control character other than a tab or a line break, raw or as an entity, is refused anywhere (J1 on #249's round 7
+	// re-review, Q111 1): cmark-gfm trims a fence's info string of 9-13 and 32, so "```&#10;mermaid" draws a diagram, and the guard
+	// refuses them rather than read each as CommonMark does. Its entity form is refused for a tab and a line break too, and for NUL.
+	const string Control = "a control character, or an entity for one";
+
+	[Theory]
+	[InlineData("a\fb", "U+000C", 7)]
+	[InlineData("a\vb", "U+000B", 7)]
+	[InlineData("x\n<!-- a\u0001b -->", "U+0001", 8)]
+	[InlineData("```\na\u007fb\n```", "U+007F", 8)]
+	[InlineData("a\u0085b", "U+0085", 7)]
+	[InlineData("a&#12;b", "&#12;", 7)]
+	[InlineData("a&#10;b", "&#10;", 7)]
+	[InlineData("a&#x9;b", "&#x9;", 7)]
+	[InlineData("a&#0;b", "&#0;", 7)]
+	[InlineData("a&#133;b", "&#133;", 7)]
+	[InlineData("a&NewLine;b", "&NewLine;", 7)]
+	[InlineData("a&Tab;b", "&Tab;", 7)]
+	public void Run_AControlCharacter_IsRefused(string block, string what, int line)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Refused($"{Control} ({what}) on line {line}"), stdout, StringComparison.Ordinal);
+	}
+
+	// HTML5 ends a comment at "--!>" as well as "-->", and GitHub shows what follows, so "--!>" is refused anywhere (J2 on #249's round 7
+	// re-review, Q111 1; gh api markdown renders the <img> and draws the <pre lang> after it), raw or as entities.
+	[Theory]
+	[InlineData("<!-- a --!><pre lang=\"mermaid\">graph TD; A[\"Requ&#105;red checks\"]</pre>\n-->", 7)]
+	[InlineData("<!-- a --!><img src=\"x.png\" alt=\"Required checks\">\n-->", 7)]
+	[InlineData("<!-- a\nb --!><pre lang=\"mermaid\">graph TD</pre>\n-->", 8)]
+	[InlineData("<!-- a\nb --!><img src=x.png>\n-->", 8)]
+	[InlineData("```\n--!>\n```", 8)]
+	[InlineData("a --!&gt; b", 7)]
+	public void Run_ABangCommentEnd_IsRefused(string block, int line)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Refused($"a comment end HTML5 reads (--!>) on line {line}"), stdout, StringComparison.Ordinal);
+	}
+
+	// A geojson, topojson or stl fence is refused anywhere on a line, raw or decoded, as a Mermaid one is (J4 on #249's round 7
+	// re-review, Q112 1): GitHub draws a map or a model, and a feature's property may show as text. Another info word passes.
+	const string MapOrModel = "a map or a model (```geojson, ```topojson or ```stl) on line 7";
+
+	[Theory]
+	[InlineData("```geojson\n{\"type\":\"Point\",\"coordinates\":[0,0]}\n```")]
+	[InlineData("~~~topojson\n{}\n~~~")]
+	[InlineData("````STL\nsolid a\n````")]
+	[InlineData("> ```stl\n> solid a\n> ```")]
+	[InlineData("- ```geojson\n  {}\n  ```")]
+	[InlineData("``` \tgeojson\n{}\n```")]
+	[InlineData("```&#103;eojson\n{}\n```")]
+	[InlineData("```&#10;topojson\n{}\n```")]
+	public void Run_AMapOrAModelFence_Fails(string block)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Refused(MapOrModel), stdout, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("```geojsonx\n{}\n```")]
+	[InlineData("```stl-x\nsolid a\n```")]
+	[InlineData("```text\ngeojson topojson stl\n```")]
+	[InlineData("Run ``geojson`` and ~~stl~~ here.")]
+	public void Run_AFenceThatIsntAMapOrAModel_Passes(string block)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(0, code);
+		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
+	}
+
+	// A doc whose first line starts "---" may open YAML front matter, which GitHub's file view shows as a table and the guard doesn't
+	// read, so it is refused (J5 on #249's round 7 re-review, Q111 1). A "---" further down is a rule or a heading's underline, and passes.
+	[Theory]
+	[InlineData("---\n<!--: a\n---\n![x](y.png) $x$\n-->\n")]
+	[InlineData("--- \ntitle: a\n---\n")]
+	[InlineData("----\n")]
+	public void Run_FrontMatter_IsRefused(string front)
+	{
+		Write(front + Process(RequiredChecksRule.RequiredChecks));
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Refused("front matter (---) on line 1"), stdout, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Run_ARuleBelowTheFirstLine_Passes()
+	{
+		Write($"\n---\n{Process(RequiredChecksRule.RequiredChecks)}\nText.\n\n---\n");
 
 		var (code, stdout, _) = Run();
 
