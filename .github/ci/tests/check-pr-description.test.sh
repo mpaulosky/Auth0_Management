@@ -554,6 +554,14 @@ expect_pass "a Final row indented 3 spaces passes, as the parser reads it" "$TIT
   "$(table "   | Final | Mal | Approved at 1a2b3c4 | none | n/a |")" ""
 expect_fail "a header row indented 4 spaces fails" "$TITLE" \
   "$(rounds "    $HEAD_ROW" "$DELIM" "| Final | Mal | Approved at 1a2b3c4 | none | n/a |")" "" "$SHAPE" "header row"
+# The delimiter row is read through cells() too, so its indent counts (#272 round 4, Zoe's F11: mutant C2, which strips
+# its indent before cells(), passed both cases): under a header and a Final row that are not indented, a delimiter row
+# indented 4 columns is no delimiter row to the parser, which then reads no table.
+for indent in "    " $'\t'; do
+  expect_fail "a delimiter row indented $(printf '%q' "$indent") alone fails, as the parser's cells() reads no row in it" \
+    "$TITLE" "$(rounds "$HEAD_ROW" "$indent$DELIM" "| Final | Mal | Approved at 1a2b3c4 | none | n/a |")" "" \
+    "$SHAPE" "no delimiter row"
+done
 expect_fail "a table indented 4 spaces whole fails, as the parser reads it as code" "$TITLE" \
   "$(rounds "    $HEAD_ROW" "    $DELIM" "    | Final | Mal | Approved at 1a2b3c4 | none | n/a |")" "" "$SHAPE" "header row"
 # A heading with NBSP after it is no section to the parser (/^## Review rounds[ \t]*$/), so the check names it rather
