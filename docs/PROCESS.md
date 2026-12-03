@@ -256,14 +256,15 @@ in order, the next started from `main` once the one before it merges. Say in eac
   a script from the repo runs the base commit's copy of that script, taken with `git show` into `RUNNER_TEMP`, outside the
   checkout, never the PR's copy. These are **PR description**, **PR title**, **Branch name**, the blog post step of
   **markdownlint**, the central package pins check in **Build Solution**, and the Windows path check in **Hook tests**;
-  **PR size** already did. Hook tests' docs guard runs the PR's copy, by decision 8939a41e, as it checks the
-  docs against a list the ruleset mirrors and calls no API, so a PR that guts it can only let its docs misstate the list,
-  while the base's copy would fail every PR that changes the list. The C# checkers are built in `RUNNER_TEMP` from the base's files alone, with the
-  base's `global.json`. So a PR that changes one of those checkers is judged by `main`'s rules until it merges. The take step
+  **PR size** already did. The base's C# checkers, the pins check and the Windows path check, are built in `RUNNER_TEMP`
+  from the base's files alone, with the base's `global.json`. So a PR that changes one of those checkers is judged by
+  `main`'s rules until it merges. Hook tests' docs guard is the exception and runs the PR's copy, by Mal's ruling on #313,
+  as it checks the docs against a list the ruleset mirrors and calls no API, so a PR that guts it can only let its docs
+  misstate the list, while the base's copy would fail every PR that changes the list. The take step
   runs before any step that runs the PR's code, and runs git by its path. A base commit that isn't a SHA, or one git can't read
   the checker from, fails the check. On a push to `main` or a dispatch from `main`, markdownlint's base is the commit checked
-  out; a dispatch from any other branch fails. `ci.yml` runs on PRs into any branch and not again on a retarget, so its checks
-  read `main`'s copy alone: the event's base commit on a PR into `main`, `main`'s tip on anything else. The take step
+  out; a dispatch from any other branch fails. `ci.yml` runs on PRs into any branch and not again on a retarget, so its
+  base-judged checks read `main`'s copy alone: the event's base commit on a PR into `main`, `main`'s tip on anything else. The take step
   names each file it reads, so a checker that starts to include a new file needs two PRs: the first adds the file, and
   the second, once the first has merged, includes it and adds it to the take step. The
   workflow that runs the checker still comes from the PR, so a PR that edits it needs River's final review, as any change under

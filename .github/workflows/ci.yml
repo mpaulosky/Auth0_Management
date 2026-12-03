@@ -457,7 +457,7 @@ jobs:
       # on anything else. It's a C# file-based app; its files (with the rules it includes from Architecture.Tests), the empty
       # Directory.* files beside them that stop MSBuild looking further up, and the base's global.json are written outside
       # the checkout with git run by its path, before any step runs the PR's code. The required-checks docs guard (#239)
-      # runs the PR's own copy, by decision 8939a41e: see its step. The suites below run the PR's own scripts against its own
+      # runs the PR's own copy, by Mal's ruling on #313: see its step. The suites below run the PR's own scripts against its own
       # tests, on purpose.
       - name: Take the base's checker
         env:
@@ -509,7 +509,7 @@ jobs:
       # The docs guard, before the suites for the same reason. The test matrix runs RequiredChecksDocsTests, but a docs-only
       # PR skips it (Q58 b), and a docs-only PR that edits docs/PROCESS.md is the one most likely to change its Required
       # checks list. It takes the list from tests/Workflows.Tests/Rules/RequiredChecksRule.cs, the only copy of it, and reads
-      # the PR's docs/PROCESS.md and this file. It runs the PR's own copy, by decision 8939a41e: it checks docs against a
+      # the PR's docs/PROCESS.md and this file. It runs the PR's own copy, by Mal's ruling on #313: it checks docs against a
       # list the ruleset mirrors and calls no API, so a PR that guts its own copy can only let its docs misstate the list,
       # and main-rules enforces the ruleset either way, while the base's copy would fail every PR that changes the list.
       # So it's built in the checkout with the SDK the PR's global.json pins, after the base's Windows path check has run.

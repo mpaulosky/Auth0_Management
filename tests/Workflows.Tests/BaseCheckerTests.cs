@@ -15,10 +15,13 @@ namespace Workflows.Tests;
 // judged by main's copy until it merges.
 //
 // ci.yml's checks (Branch name, and the C# checkers Build Solution and Hook tests run: check_central_pins.cs and check_windows_paths.cs)
-// read main's copy only; Hook tests' docs guard, check_required_checks_docs.cs, runs the PR's copy by decision 8939a41e. On a PR into main that's the event's base commit; on anything
-// else (a PR into another branch, a push, a dispatch) it's main's tip, refs/remotes/origin/main as the checkout fetched it. ci.yml runs on
-// PRs into any branch and not on a retarget, so a pass judged by another branch's copy would stay on the head. The C#
-// checkers are built from the base's files alone, with the base's global.json, in RUNNER_TEMP, and run as a dll over the PR's tree.
+// read main's copy only. For them, main's copy is the event's base commit on a PR into main, and main's tip,
+// refs/remotes/origin/main as the checkout fetched it, on anything else (a PR into another branch, a push, a dispatch). ci.yml runs
+// on PRs into any branch and not on a retarget, so a pass judged by another branch's copy would stay on the head. These C# checkers
+// are built from the base's files alone, with the base's global.json, in RUNNER_TEMP, and run as a dll over the PR's tree.
+//
+// Hook tests' docs guard, check_required_checks_docs.cs, is the exception: it runs the PR's copy, by Mal's ruling on #313, as it
+// checks docs against a list the ruleset mirrors and calls no API, so a PR's own copy can only let its docs misstate the list.
 //
 // No step the PR controls runs before a check's own steps, and the take step runs git by its absolute path, so nothing the PR's code did
 // (a fake git first on PATH, a stub written where the checker goes) can stand in for the base's checker.
@@ -459,30 +462,34 @@ public sealed partial class BaseCheckerTests
 		Assert.DoesNotContain("refused by the PR's checker", output, StringComparison.Ordinal);
 	}
 
-	// ci.yml's take step reads the event's base commit only when the PR's base is main itself, even a base commit behind main's tip
-	// (River's ruling R4); any other base, one that only looks like main included, reads main's tip.
+	// ci.yml's take step reads the event's base commit only when the PR's base is main itself, even when main has moved on since
+	// the event and that base is behind main's tip (#256): the event's base is what the PR was opened against. Any other base, one
+	// that only looks like main included, reads main's tip. Here main's tip is a commit past the base whose checker refuses.
 	[Theory]
 	[MemberData(nameof(MainCheckNames))]
 	public void TheTakeStep_ReadsTheEventsBase_OnAPrIntoMainAlone(string name)
 	{
 		var check = Checks[name];
 		using var pr = new PullRequest(check, check.Good.Files);
-		var other = pr.Branch("other", Rewrite(check, [], Refuses));
+		var tip = pr.Branch("tip", Rewrite(check, [], Refuses));
+		pr.Git("update-ref", "refs/remotes/origin/main", tip);
 		var file = check.Files[0];
+		var tipFile = pr.Git("show", $"{tip}:{file}");
+		Assert.True(tipFile != pr.Base(file), "main's tip must hold another copy of the checker than the base");
 
 		foreach (var baseRef in (string[])["mainline", "main-x", "Main", "main/x", "refs/heads/main", " main", "main ", "main\n", ""])
 		{
-			var (code, output, runner) = pr.Take(check.Good.Event, pathFirst: null, baseSha: other, baseRef: baseRef);
+			var (code, output, runner) = pr.Take(check.Good.Event, pathFirst: null, baseSha: pr.BaseSha, baseRef: baseRef);
 
 			Assert.True(code == 0, $"base \"{baseRef}\":\n{output}");
-			Assert.True(pr.Base(file) == File.ReadAllText(Path.Join(runner, "base", file)), $"base \"{baseRef}\" took {file} from another commit than main's tip");
+			Assert.True(tipFile == File.ReadAllText(Path.Join(runner, "base", file)), $"base \"{baseRef}\" took {file} from another commit than main's tip");
 		}
 
-		var (mainCode, mainOutput, mainRunner) = pr.Take(check.Good.Event, pathFirst: null, baseSha: other, baseRef: "main");
+		var (mainCode, mainOutput, mainRunner) = pr.Take(check.Good.Event, pathFirst: null, baseSha: pr.BaseSha, baseRef: "main");
 
 		Assert.True(mainCode == 0, mainOutput);
-		Assert.True(pr.Git("show", $"{other}:{file}") == File.ReadAllText(Path.Join(mainRunner, "base", file)),
-			$"a PR into main took {file} from another commit than the event's base");
+		Assert.True(pr.Base(file) == File.ReadAllText(Path.Join(mainRunner, "base", file)),
+			$"a PR into main whose base is behind main's tip took {file} from another commit than the event's base");
 	}
 
 	// ci.yml's checks on a push or a dispatch (or any event without a pull_request): main's tip judges, never the commit checked out.
@@ -625,7 +632,7 @@ public sealed partial class BaseCheckerTests
 		return all;
 	}
 
-	// Hook tests' docs guard runs the PR's own copy, by decision 8939a41e on #313: built in the checkout with the SDK the PR's global.json
+	// Hook tests' docs guard runs the PR's own copy, by Mal's ruling on #313: built in the checkout with the SDK the PR's global.json
 	// pins, after the base's Windows path check, and its files left out of the take step. It checks docs against a list the ruleset
 	// mirrors and calls no API, so a PR that guts its own copy can only let its docs misstate the list, and main-rules enforces the
 	// ruleset either way; the base's copy would fail every PR that changes the list.
