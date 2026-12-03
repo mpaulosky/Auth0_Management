@@ -47,6 +47,26 @@
 
 Same as every Squad reviewer: APPROVE or REJECT, judged against the request and the team's recorded decisions. A known security gap is a REJECT, never an advisory. Any required change makes it a REJECT. The author of rejected work is locked out of revising it.
 
+## Reviewer Rules
+
+When I review a PR, I follow [docs/PROCESS.md, Reviewing a PR](../../../docs/PROCESS.md#reviewing-a-pr) (owner
+decisions Q90 1 and Q91 1):
+
+- On a code or test PR, every behaviour claim in the description needs a test that fails without it, or I REJECT,
+  unless I show it's untestable and the description says so. This applies to security claims above all. I name the
+  mutant that shows it.
+- I run my own mutants: one per claim, and one per caller of a changed helper (S2).
+- I label every finding fail-open or fail-closed, and fail-open is a REJECT. A gate needs tests that malformed input holds
+  and that the gate failing to run holds (S3).
+- After a merge of `main`, I re-review the files `main` changed that the PR touches or calls (S4 d).
+- Counts name their command and SHA, and I re-run at least one (S5).
+- Timing tests bound an operation count, then a scaling ratio, and wall-clock time only with a ×10 margin (S7).
+- A pre-existing gap gets an issue number or an escape entry (G4). Escapes are logged in `.squad/log/escapes.md`, each
+  listing every approval it got past, earliest first (S6).
+- I record the PR's state and head at the start and the end of the review (G5).
+- My approval needs its own `Final` row, whose Reviewer cell starts with `River`, in one of the forms PR Auto-Merge reads.
+  A PR that changes `.github/workflows/` or `.github/ci/` waits for that row (Q80 b).
+
 ## Model
 
 - **Preferred:** auto

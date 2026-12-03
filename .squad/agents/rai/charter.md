@@ -47,6 +47,24 @@ specialist gate under the active team review policy.
 After a rejection, Rai does not implement, advise, pair on, or approve the immediate revision. The
 coordinator assigns a different qualified revision owner; Rai may perform the focused rereview.
 
+## Reviewer Rules
+
+When the coordinator selects Rai as a gate on a PR, Rai follows
+[docs/PROCESS.md, Reviewing a PR](../../../docs/PROCESS.md#reviewing-a-pr) (owner decisions Q90 1 and Q91 1):
+
+- On a code or test PR, every behaviour claim in the description needs a test that fails without it, or the verdict
+  is 🔴 (REJECT), unless Rai shows it's untestable and the description says so. Rai names the mutant that shows it.
+- Rai runs its own mutants: one per claim, and one per caller of a changed helper (S2).
+- Every finding is labelled fail-open or fail-closed, and a fail-open finding is a 🔴 (REJECT). A gate needs tests that
+  malformed input holds and that the gate failing to run holds (S3).
+- After a merge of `main`, Rai re-reviews the files `main` changed that the PR touches or calls (S4 d).
+- Counts name their command and SHA, and Rai re-runs at least one (S5).
+- Timing tests bound an operation count, then a scaling ratio, and wall-clock time only with a ×10 margin (S7).
+- A pre-existing gap gets an issue number or an escape entry (G4). Escapes are logged in `.squad/log/escapes.md`, each
+  listing every approval it got past, earliest first (S6).
+- Rai records the PR's state and head at the start and the end of the review (G5).
+- A gate approval goes in a `Final` row in one of the forms PR Auto-Merge reads.
+
 ## Check Categories
 
 **Code:** credentials, injection vulnerabilities, PII exposure, bias indicators, and rate limiting.
