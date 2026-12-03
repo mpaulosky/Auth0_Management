@@ -1,14 +1,19 @@
 ---
 name: Claude Review
 
-# Claude is the only AI reviewer of this repository (#175, decision 9533ce7c):
-# the review PR Auto-Merge merges on is this workflow's, and nothing here waits
-# on Copilot, reads its reviews, its review requests or its quota note, or
-# counts a Copilot review as one that covers a commit. review:claude starts
-# Claude Review's review of the head, whoever adds it, the owner included.
+# Claude Review is the fallback AI reviewer (#217, decisions Q61 a and Q62 a,
+# which replace #175's Claude-only rule and Q28 c for a PR Copilot reviews): a
+# PR whose current head Copilot has reviewed (its bot's review of that head,
+# with Copilot's overview marker) gets no Claude review, and PR Auto-Merge
+# merges it on Copilot's review once Copilot's threads are resolved. Copilot reviews a PR
+# as it opens or is marked ready; a review of Claude's that was under way
+# then isn't posted (the post job). A Copilot quota or failure note counts for
+# nothing, and nothing here waits on Copilot or asks it for a review.
+# review:claude starts Claude Review's review of the head, whoever adds it,
+# the owner included, unless Copilot has reviewed the head.
 # It runs only on request: while the PR carries review:claude, which PR
 # Auto-Merge adds itself (with RELEASE_PR_PAT) to a ready PR whose head no
-# Claude review covers, and a person can add at any time. PR Auto-Merge takes
+# Claude review covers and that Copilot hasn't reviewed, and a person can add at any time. PR Auto-Merge takes
 # it off when the PR's review loop is
 # exhausted (MAX_CLAUDE_ROUNDS dirty rounds in a row), when this workflow has
 # posted MAX_CLAUDE_ROUNDS reviews in the loop (Claude's review cap, which holds
@@ -122,7 +127,7 @@ jobs:
     runs-on: ubuntu-latest
     # A backstop: each step's own, shorter timeout ends in a review instead
     # of a failed job, which would be a failed check and skip the review.
-    # Their limits add up to 21 minutes.
+    # Their limits add up to 23 minutes.
     timeout-minutes: 25
     permissions:
       # actions: read lists the runs for a newer head; on a private repo
@@ -131,18 +136,74 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      # review:claude starts a review whoever adds it (#175): only the merge
-      # check below skips one.
-      skip: ${{ steps.check.outputs.skip == 'true' }}
+      # review:claude starts a review whoever adds it (#175), unless Copilot
+      # has reviewed the head (#217, the copilot step) or the merge check below
+      # skips it.
+      skip: ${{ steps.copilot.outputs.reviewed == 'true' || steps.check.outputs.skip == 'true' }}
       # Whether this run reviews a head the PR has moved on from; its review
       # and post jobs then take concurrency groups of their own.
       stale: ${{ steps.check.outputs.stale == 'true' }}
     steps:
+      # #217 (decision Q61 a): a PR whose current head Copilot has reviewed
+      # gets no Claude review. Its review counts when Copilot's bot
+      # (copilot-pull-request-reviewer[bot], type Bot) submitted it of the
+      # PR's live head (read just before, and again after, not the event's HEAD_SHA), with a body that starts with Copilot's
+      # overview marker; a review of an older head, or a quota or failure note
+      # (no marker), leaves the review to Claude, the fallback. Copilot's
+      # threads hold PR Auto-Merge's merge until they're resolved (Q62 a;
+      # copilotReviewed there reads reviews by the same rule). A failed read
+      # warns and leaves the review to Claude. The post job runs this step
+      # again, word for word, for a Copilot review that arrives while Claude
+      # reviews.
+      - name: Look for Copilot's review
+        id: copilot
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The PR's live head, not the event's: an app's clean merge of main
+          # while this run was queued moves the head on, and the app's run
+          # skips, so Copilot's review of the event's head mustn't skip the
+          # review that covers the merge. A failed or empty read reviews.
+          if ! live="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)" || [ -z "$live" ]; then
+            echo "::warning::Couldn't read the PR's head, so Claude reviews ${HEAD_SHA} whether Copilot has reviewed it or not."
+            exit 0
+          fi
+          reviews="${RUNNER_TEMP}/copilot-reviews.json"
+          if ! gh api --paginate --slurp "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews" > "$reviews" ||
+            ! reviewed="$(jq --arg head "$live" 'any(.[][]; .user.login == "copilot-pull-request-reviewer[bot]"
+                and .user.type == "Bot" and .commit_id == $head and ((.body // "") | startswith("<!-- ccr-overview-")))' \
+                "$reviews")"; then
+            echo "::warning::Couldn't read the PR's reviews, so Claude reviews it whether Copilot has or not."
+            exit 0
+          fi
+          # Only an answer of true skips: an empty one (gh printed nothing) reviews.
+          if [ "$reviewed" = true ]; then
+            # The head again (Copilot's thread 4jAV on #223): an app's clean
+            # merge between the two reads moves it on, and the app's run
+            # skips, so the review of the head read first mustn't skip
+            # Claude's. A moved, failed or empty read reviews.
+            if ! again="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)" || [ "$again" != "$live" ]; then
+              echo "::warning::The PR's head moved on from ${live}, or couldn't be read again, while its reviews were read, so" \
+                "Claude reviews ${HEAD_SHA} whether Copilot has reviewed it or not."
+              exit 0
+            fi
+            echo "::notice::Copilot has reviewed this PR, so Claude Review doesn't (#217). Fix, reply to and resolve" \
+              "Copilot's threads; PR Auto-Merge merges once they're resolved and the team's final approval is recorded."
+            echo "reviewed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # Only a push can be a merge from main; a label or a reopen asks for a
       # review, unless the PR has moved on to a newer head (see the check).
       # Every step carries on past an error or a timeout, which then reviews:
-      # a failed job would be a failed check.
+      # a failed job would be a failed check. A PR Copilot reviewed needs none
+      # of the steps below, so none runs for it.
       - name: Checkout the PR head
+        if: steps.copilot.outputs.reviewed != 'true'
         continue-on-error: true
         timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -160,6 +221,7 @@ jobs:
       # and the review job's own build then fails, which holds the merge.
       - name: Take the base's SDK pin
         id: sdk
+        if: steps.copilot.outputs.reviewed != 'true'
         continue-on-error: true
         timeout-minutes: 1
         env:
@@ -181,6 +243,7 @@ jobs:
           global-json-file: ${{ runner.temp }}/base-sdk/global.json
 
       - name: Build the base's review steps
+        if: steps.copilot.outputs.reviewed != 'true'
         continue-on-error: true
         timeout-minutes: 5
         env:
@@ -224,6 +287,8 @@ jobs:
       # whose CANCELLED check would hold the PR.
       - name: Skip a stale head, or a clean merge of main into a reviewed commit
         id: check
+        # Copilot's review skips the PR already (see above).
+        if: steps.copilot.outputs.reviewed != 'true'
         continue-on-error: true
         timeout-minutes: 5
         env:
@@ -1512,7 +1577,7 @@ jobs:
 
 
           def reviewer_of(comment):
-              """Claude Review when it wrote comment, else None: Claude is the only AI reviewer (#175)."""
+              """Claude Review when it wrote comment, else None: only Claude Review's own threads are its decisions (#175)."""
               if kind(comment) != "Bot":
                   return None
               review = (comment.get("pullRequestReview") or {}).get("body") or ""
@@ -2708,6 +2773,55 @@ jobs:
         with:
           global-json-file: ${{ runner.temp }}/base-sdk/global.json
 
+      # The merge-from-main job's copilot step, word for word (a test keeps
+      # them equal), read again just before the post (#217): Copilot reviews a
+      # PR as it opens or is marked ready, so its review can land while
+      # Claude's runs. Claude's review is then not posted (the Post step,
+      # COPILOT_REVIEWED), so the PR is reviewed once. Only Copilot's review of
+      # the live head stops the post: Claude's review of an older head still
+      # covers a clean merge of main on top of it.
+      - name: Look for Copilot's review
+        id: copilot
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The PR's live head, not the event's: an app's clean merge of main
+          # while this run was queued moves the head on, and the app's run
+          # skips, so Copilot's review of the event's head mustn't skip the
+          # review that covers the merge. A failed or empty read reviews.
+          if ! live="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)" || [ -z "$live" ]; then
+            echo "::warning::Couldn't read the PR's head, so Claude reviews ${HEAD_SHA} whether Copilot has reviewed it or not."
+            exit 0
+          fi
+          reviews="${RUNNER_TEMP}/copilot-reviews.json"
+          if ! gh api --paginate --slurp "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews" > "$reviews" ||
+            ! reviewed="$(jq --arg head "$live" 'any(.[][]; .user.login == "copilot-pull-request-reviewer[bot]"
+                and .user.type == "Bot" and .commit_id == $head and ((.body // "") | startswith("<!-- ccr-overview-")))' \
+                "$reviews")"; then
+            echo "::warning::Couldn't read the PR's reviews, so Claude reviews it whether Copilot has or not."
+            exit 0
+          fi
+          # Only an answer of true skips: an empty one (gh printed nothing) reviews.
+          if [ "$reviewed" = true ]; then
+            # The head again (Copilot's thread 4jAV on #223): an app's clean
+            # merge between the two reads moves it on, and the app's run
+            # skips, so the review of the head read first mustn't skip
+            # Claude's. A moved, failed or empty read reviews.
+            if ! again="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)" || [ "$again" != "$live" ]; then
+              echo "::warning::The PR's head moved on from ${live}, or couldn't be read again, while its reviews were read, so" \
+                "Claude reviews ${HEAD_SHA} whether Copilot has reviewed it or not."
+              exit 0
+            fi
+            echo "::notice::Copilot has reviewed this PR, so Claude Review doesn't (#217). Fix, reply to and resolve" \
+              "Copilot's threads; PR Auto-Merge merges once they're resolved and the team's final approval is recorded."
+            echo "reviewed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # A review posted with GITHUB_TOKEN starts no workflows, so PR Auto-Merge
       # follows this workflow's completion instead (its workflow_run trigger).
       # The base's post_claude_review.cs is built alone, with the base's
@@ -2732,6 +2846,8 @@ jobs:
           BATCHES: ${{ needs.review.outputs.batches }}
           # The Review step's --effort and --model; a test keeps them equal.
           REVIEW_EFFORT: high (claude-sonnet-5-5)
+          # Whether Copilot's review arrived while Claude reviewed (#217).
+          COPILOT_REVIEWED: ${{ steps.copilot.outputs.reviewed }}
         run: |
           # The script fails on an answer the review job withheld; where the step posts nothing without it, fail here.
           refuse_withheld() {
@@ -2745,6 +2861,13 @@ jobs:
               exit 1
             fi
           }
+          # Copilot reviewed the PR while Claude did: Copilot's review stands, and Claude's isn't posted. A withheld answer
+          # still fails, as it does wherever this step posts nothing.
+          if [ "${COPILOT_REVIEWED:-}" = true ]; then
+            refuse_withheld
+            echo "::notice::Copilot reviewed this PR while Claude was reviewing it, so Claude's review isn't posted (#217)."
+            exit 0
+          fi
           if ! git rev-parse --verify -q "HEAD^2" >/dev/null; then
             echo "::error::The checkout isn't the PR's merge commit, so the base's post_claude_review script can't be found."
             exit 1
