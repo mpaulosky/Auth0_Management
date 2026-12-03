@@ -4,9 +4,10 @@ using Workflows.Tests.Support;
 
 namespace Workflows.Tests.ClaudeReview;
 
-// #175: Claude is the only AI reviewer (decision 9533ce7c). review:claude starts a Claude review of the head whoever adds it,
-// and nothing in claude-review.yml waits on Copilot, reads its reviews, its requests or its quota note, or counts a Copilot
-// review as one that covers a commit. PR Auto-Merge's side is pinned in pr-automerge.test.mjs ("#175: ...").
+// #175 (decision 9533ce7c), as #217 (decision Q50 a) changed it: review:claude starts a Claude review of the head whoever adds
+// it, unless Copilot has reviewed its head. Only the merge-from-main and post jobs' copilot step reads Copilot's reviews
+// (CopilotSkipTests); the merge check never counts a Copilot review as one that covers a commit, and nothing waits on Copilot or
+// reads its requests. PR Auto-Merge's side is pinned in pr-automerge.test.mjs ("#175: ..." and "#217: ...").
 public partial class MergeCheckTests
 {
 	static string MergeFromMainJob => Before(After(Workflow, "  merge-from-main:"), "\n  review:");
@@ -20,26 +21,32 @@ public partial class MergeCheckTests
 	static string ClaudeReviewHeader => Workflow.Split("\n\"on\":", 2)[0];
 
 	[Fact]
-	public void ClaudeOnly_TheSkipOutput_IsTheMergeChecksAlone()
+	public void ClaudeOnly_TheSkipOutput_IsCopilotsReviewOrTheMergeChecks()
 	{
 		var skip = Regex.Match(MergeFromMainJob, "^      skip: (.*)$", RegexOptions.Multiline);
 
 		Assert.True(skip.Success, "merge-from-main has no skip output");
-		Assert.Equal("${{ steps.check.outputs.skip == 'true' }}", skip.Groups[1].Value.Trim());
+		Assert.Equal("${{ steps.copilot.outputs.reviewed == 'true' || steps.check.outputs.skip == 'true' }}", skip.Groups[1].Value.Trim());
 	}
 
 	[Fact]
-	public void ClaudeOnly_NoStepOfTheMergeFromMainJob_ReadsCopilot()
+	public void ClaudeOnly_NoStepOfTheMergeFromMainJob_ButTheCopilotStep_ReadsCopilot()
 	{
-		Assert.DoesNotMatch(new Regex("copilot", RegexOptions.IgnoreCase), MergeFromMainSteps);
+		var others = Regex.Split(MergeFromMainSteps, "^      - name: ", RegexOptions.Multiline)
+			.Skip(1)
+			.Where(step => !step.StartsWith("Look for Copilot's review\n", StringComparison.Ordinal))
+			.ToList();
+
+		Assert.NotEmpty(others);
+		Assert.All(others, step => Assert.DoesNotMatch(new Regex("copilot-pull-request-reviewer|ccr-overview", RegexOptions.IgnoreCase), step));
 		Assert.DoesNotContain("can_review", Workflow, StringComparison.Ordinal);
 	}
 
-	[Theory]
-	[InlineData("actions/checkout")]
-	[InlineData("id: check")]
-	public void ClaudeOnly_TheCheckoutAndTheMergeCheck_RunOnEveryEventTheJobTakes(string fragment)
+	// The checkout runs on every event the job takes, unless Copilot has reviewed the head (#217, CopilotSkipTests).
+	[Fact]
+	public void ClaudeOnly_TheCheckout_RunsOnEveryEventTheJobTakes_ButForACopilotReviewedPr()
 	{
+		const string fragment = "actions/checkout";
 		// Split at each step's start of line, so the first piece is whatever precedes the first step (comments, or nothing)
 		// and Skip(1) drops only that, never a step.
 		var steps = Regex.Split(MergeFromMainSteps, "^      - name: ", RegexOptions.Multiline)
@@ -48,7 +55,8 @@ public partial class MergeCheckTests
 			.ToList();
 
 		var step = Assert.Single(steps);
-		Assert.DoesNotMatch(new Regex("^        if:", RegexOptions.Multiline), step);
+		var conditions = Regex.Matches(step, "^        if: (.*)$", RegexOptions.Multiline);
+		Assert.Equal("steps.copilot.outputs.reviewed != 'true'", Assert.Single(conditions).Groups[1].Value.Trim());
 	}
 
 	[Fact]
@@ -56,7 +64,7 @@ public partial class MergeCheckTests
 	{
 		var header = ClaudeReviewHeader;
 
-		Assert.Contains("Claude is the only AI reviewer", header, StringComparison.Ordinal);
+		Assert.Contains("Claude Review is the fallback AI reviewer", header, StringComparison.Ordinal);
 		Assert.Contains("whoever adds it", header, StringComparison.Ordinal);
 		Assert.DoesNotMatch(new Regex("ignored while Copilot|backup to Copilot|in place of Copilot's|Copilot's note", RegexOptions.IgnoreCase), header);
 	}
@@ -102,7 +110,7 @@ public partial class MergeCheckTests
 	}
 
 	[Fact]
-	public void ClaudeOnly_ACopilotReviewOfTheCommitAMergeFromMainSitsOn_DoesNotSkipTheReview()
+	public void ClaudeOnly_TheMergeCheckAlone_DoesNotSkipForACopilotReviewOfTheCommitAMergeFromMainSitsOn()
 	{
 		using var repo = new History();
 		var head = repo.Merge("main");
@@ -114,7 +122,7 @@ public partial class MergeCheckTests
 	}
 
 	[Fact]
-	public void ClaudeOnly_ACopilotReviewOfTheHead_DoesNotSkipTheReview()
+	public void ClaudeOnly_TheMergeCheckAlone_DoesNotSkipForACopilotReviewOfTheHead()
 	{
 		using var repo = new History();
 
@@ -206,7 +214,8 @@ public partial class MergeCheckTests
 	[Fact]
 	public void ClaudeOnly_NoRemainingReadOfCopilotsReviewState_InTheWorkflow()
 	{
-		foreach (var gone in new[] { "requested_reviewers", "copilot-asked", "Copilot was unable to review", "copilot-pull-request-reviewer" })
+		// #217's copilot step reads Copilot's reviews by its bot login; nothing reads its requests, its ask or its quota note.
+		foreach (var gone in new[] { "requested_reviewers", "copilot-asked", "Copilot was unable to review" })
 			Assert.DoesNotContain(gone, Workflow, StringComparison.Ordinal);
 	}
 }

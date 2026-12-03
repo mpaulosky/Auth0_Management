@@ -11,7 +11,7 @@ namespace Workflows.Tests;
 // and branch name. judge-pr-event takes those runs. It names no environment, holds no secret but GITHUB_TOKEN, and leaves every call
 // the PAT makes (the merge, update-branch, `@dependabot rebase` and adding review:claude) to
 // merge-when-ready's next run. merge-when-ready runs in release on every other event: a push to main, a workflow_run, the schedule and
-// a dispatch from main. auto_merge_enabled and synchronize run disarm-auto-merge alone, which only turns a person's auto-merge off (#175). All three
+// a dispatch from main. auto_merge_enabled, synchronize and edited run disarm-auto-merge alone, which only turns a person's auto-merge off (#175). All three
 // run one script, the step's `script:` anchored in merge-when-ready and aliased in the other two, so the
 // three run the same code; the script tells the event apart (pr-automerge.test.mjs covers how). The split keeps the PAT out of
 // pull_request_target runs only: merge-when-ready still reads the PR's author-controlled data through the API while it holds the PAT,
@@ -62,26 +62,37 @@ public partial class PrAutomergeJobsTests
 	public void TheJobs_AreTheOneThatJudgesAPrEvent_ThePatsOne_AndTheOneThatDisarms() =>
 		Assert.Equal([Merge, Judge, Disarm], Jobs.Select(pair => pair.Key));
 
+	// #223 round 5 (River's advisory at 1614ae8): merge-when-ready holds RELEASE_PR_PAT, so a hung run mustn't hold it for
+	// GitHub's default 360 minutes. 83 recent runs of it took 4 to 16 seconds; a sweep waits up to 20 seconds on each PR whose
+	// merge state is UNKNOWN, so 15 minutes leaves room for dozens of them. A number, as a YAML reader types it: the runner
+	// rejects a string.
 	[Fact]
-	public void JudgePrEvent_RunsOnPullRequestTargetOnly_ForEveryTypeButAutoMergeEnabledSynchronizeAndALabelOtherThanReviewClaude() =>
+	public void MergeWhenReady_TimesOutAfter15Minutes() =>
+		Assert.True(JsonNode.DeepEquals(Job(Merge)["timeout-minutes"], JsonValue.Create(15)), Job(Merge)["timeout-minutes"]?.ToJsonString() ?? "no timeout-minutes");
+
+	[Fact]
+	public void JudgePrEvent_RunsOnPullRequestTargetOnly_ForEveryTypeButAutoMergeEnabledSynchronizeEditedAndALabelOtherThanReviewClaude() =>
 		Assert.Equal(
 			"github.event_name == 'pull_request_target' && github.event.action != 'auto_merge_enabled' && " +
-			"github.event.action != 'synchronize' && " +
+			"github.event.action != 'synchronize' && github.event.action != 'edited' && " +
 			"(github.event.action != 'labeled' || github.event.label.name == 'review:claude')",
 			Condition(Judge));
 
 	// #175: GitHub refuses disablePullRequestAutoMerge to a GITHUB_TOKEN without contents: write, which judge-pr-event
 	// doesn't hold, so auto_merge_enabled runs disarm-auto-merge alone, and only on a same-repo PR. So does synchronize:
-	// native auto-merge stays armed across a push and would merge the new head once its required checks pass.
+	// native auto-merge stays armed across a push and would merge the new head once its required checks pass. So does edited
+	// (#223, Copilot's thread z2X3): a body edit can withdraw the final approval of a PR already armed.
 	[Fact]
-	public void DisarmAutoMerge_RunsOnASameRepoPrsAutoMergeEnabledAndSynchronizeOnly() =>
+	public void DisarmAutoMerge_RunsOnASameRepoPrsAutoMergeEnabledSynchronizeAndEditedOnly() =>
 		Assert.Equal(
 			"github.event_name == 'pull_request_target' && " +
-			"(github.event.action == 'auto_merge_enabled' || github.event.action == 'synchronize') && " +
+			"(github.event.action == 'auto_merge_enabled' || github.event.action == 'synchronize' || " +
+			"github.event.action == 'edited') && " +
 			"github.event.pull_request.head.repo.full_name == github.repository",
 			Condition(Disarm));
 
-	// Exactly the turn-off's two write scopes and the PR query's two reads; judge-pr-event keeps contents: read.
+	// Exactly the turn-off's two write scopes, the PR query's two reads, and issues: read for the review loop's label events
+	// (the exhausted-loop hold over Copilot's review, #223); judge-pr-event keeps contents: read.
 	[Fact]
 	public void DisarmAutoMerge_HoldsTheTurnOffsScopes_AndJudgePrEventKeepsContentsRead()
 	{
@@ -89,6 +100,7 @@ public partial class PrAutomergeJobsTests
 		{
 			["contents"] = "write",
 			["pull-requests"] = "write",
+			["issues"] = "read",
 			["checks"] = "read",
 			["statuses"] = "read",
 		};

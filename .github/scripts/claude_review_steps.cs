@@ -409,7 +409,7 @@ namespace Baseline.ReviewSteps
 			return ([.. first, .. read], BigInteger.Max(0, PyJson.Count(total) - first.Count - read.Count));
 		}
 
-		/// <summary>Claude Review when it wrote comment, else null: Claude is the only AI reviewer (#175).</summary>
+		/// <summary>Claude Review when it wrote comment, else null: only Claude Review's own threads are its decisions (#175).</summary>
 		static string? ReviewerOf(JsonElement comment)
 		{
 			if (!PyJson.IsText(Kind(comment), "Bot"))
