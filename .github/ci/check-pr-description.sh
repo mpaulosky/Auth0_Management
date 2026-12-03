@@ -70,6 +70,17 @@ rounds_script='
     if (!match(rest, /^`?[0-9a-f]+`?/)) return 0
     return sha(substr(rest, 1, RLENGTH)) && substr(rest, RLENGTH + 1) ~ /^[:;,.]?([ \t].*)?$/
   }
+  # approval(finding, fixed, verdict): whether a Final row approves as PR Auto-Merge reads it (#267; pr-automerge.yml'"'"'s
+  # finalApproval, whose regexes check-pr-description.test.sh pins): its Re-review is Approved at <SHA>, or its Finding is
+  # exactly Approved at <SHA>, with " (decision <id>)" after it or not, its Fix commit none and its Re-review n/a. Not
+  # fix or rereview, which POSIX awk refuses as parameters, being functions.
+  function approval(finding, fixed, verdict,    rest) {
+    if (verdict ~ /^Approved at / && sha(substr(verdict, 13))) return 1
+    if (fixed != "none" || verdict != "n/a") return 0
+    if (!match(finding, /^Approved at `?[0-9a-f]+`?/)) return 0
+    rest = substr(finding, RLENGTH + 1)
+    return sha(substr(finding, 13, RLENGTH - 12)) && rest ~ /^( \(decision [0-9A-Za-z-]+\))?$/
+  }
   # check(): the section held in L[1..count], its non-blank lines.
   function check(    i, n, row) {
     # An empty section is the record before any finding, as None yet. is: nothing before the next heading or the end,
@@ -100,6 +111,16 @@ rounds_script='
       if (C[3] == "") bad(row "the Finding is empty")
       if (!fix(C[4])) bad(row "the Fix commit is not a lowercase commit SHA (7 to 40 hex characters) or body edit, either with an optional (name), or none")
       if (!rereview(C[5])) bad(row "the Re-review is not Approved at <SHA>, Rejected at <SHA>, pending or n/a")
+      if (C[1] != "Final") continue
+      # A Final row whose Finding reads as an approval (approved, in any case, after any * or _) must be one PR
+      # Auto-Merge reads, or the PR waits with its approvals in, as #262 did.
+      if (tolower(C[3]) ~ /^[*_]*approved([^a-z]|$)/ && !approval(C[3], C[4], C[5])) {
+        bad(row "the Finding reads as an approval PR Auto-Merge won'"'"'t read. A Final row approves with Approved at <SHA> in the Re-review, or with a Finding of exactly Approved at <SHA> or Approved at <SHA> (decision <id>), none as its Fix commit and n/a as its Re-review; put anything else in another row")
+      }
+      # River'"'"'s approval counts only on a Final row whose Reviewer starts with River (RIVER_REVIEWER, decision Q80 b).
+      if (tolower(C[2]) ~ /(^|[^a-z0-9_])river([^a-z0-9_]|$)/ && tolower(C[2]) !~ /^[*_ \t]*river([^a-z0-9_]|$)/) {
+        bad(row "the Reviewer names River but doesn'"'"'t start with River; PR Auto-Merge counts River'"'"'s approval only on a Final row whose Reviewer starts with River, so give River a Final row of its own")
+      }
     }
   }
   # take(): a non-blank line of the section, numbered in it. The record is the first block: a line after it is free
