@@ -158,9 +158,9 @@ in order, the next started from `main` once the one before it merges. Say in eac
   `.github/hooks/pre-push < /dev/null`; a real push with either set is refused.
 - **Merge `main` rather than rebase** a pushed branch: a rebase needs `git push --force-with-lease`, and its rebased commits are new
   to Claude Review and PR Auto-Merge (each counts as a new round to review, where a merge of `main` never does).
-- **Required checks:** Build Solution, Test Suite, Branch name, PR title, actionlint, zizmor, shellcheck, markdownlint
-  and yamllint. A docs-only PR skips the build and tests, and so does a Dependabot GitHub Actions bump; a skipped check
-  counts as passing.
+- **Required checks:** Build Solution, Test Suite, Hook tests, Cleanup script tests, PR watcher script tests, Auto-merge tests,
+  Branch name, PR title, PR description, PR size, actionlint, zizmor, shellcheck, markdownlint and yamllint. A docs-only PR
+  skips the build and tests, and so does a Dependabot GitHub Actions bump; a skipped check counts as passing.
 - **Copilot's review stands in for Claude's** (#217, decision Q61 a): a PR whose current head Copilot code review has
   reviewed (a review by `copilot-pull-request-reviewer[bot]` of the head commit that carries Copilot's overview) gets no
   Claude review, and Claude Review is the fallback for a head Copilot hasn't reviewed. A Copilot review of an older head
