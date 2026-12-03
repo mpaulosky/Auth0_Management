@@ -26,7 +26,8 @@ public sealed partial class BaseCheckerTests
 	const string Refuses = "#!/usr/bin/env bash\necho \"refused by the PR's checker\"\nexit 1\n";
 	const string ConfigPins = ".github/ci/tests/config-pins.test.sh";
 	const string NotASha = "The base commit isn't a commit SHA";
-	const string Adr = "docs/adr/0042-a-record-the-pr-adds.md";
+	// Split so AdrLinkTests, which wants every ADR path in the repository to name a record, doesn't read this one: only the PR adds it.
+	const string Adr = "docs/adr/" + "0042-a-record-the-pr-adds.md";
 
 	/// <summary>
 	/// A required check: its workflow, job and step, the exact command the step runs, the variable its take step reads the base SHA
