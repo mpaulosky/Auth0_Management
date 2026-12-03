@@ -11,3 +11,11 @@ Scope: AI trust boundary of claude_review_steps.cs (notes, warn) and the claude-
 - Honesty: warnings still say unreviewed pieces hold the merge for a person; capped/unreached/unknown causes are kept apart; nothing is claimed as reviewed.
 - Decisions: none moved to the AI. The author's accepted findings stay a human, owner-only input; the merge hold stays.
 - Advisory only: the Python fallback (base without the .cs) stays until part B; ensure it is removed there. Escaping/token safety left to River.
+
+## 2026-12-02: PR #262 (#7 part D, answer check ported to C#): 🟡 Yellow
+
+- Head at the start and the end: a0d5926fcfc6f028edff8f46902a86050b59e109. Read from a worktree under /tmp.
+- Checked: findings are written only after the leak and schema checks and redaction. Exceptions, an unread answer and build failures all fail closed. The base's script is built, never the PR's. The three divergences are disclosed and acceptable. The posted review is unchanged (recordings, live parity tests).
+- F1 (fail-closed today, advisory): a failed `has answer` probe falls back to the Python without a notice. Part E (#7) must make it fail the step.
+- F2 (fail-open, pre-existing): PII in the AI answer isn't redacted. No issue tracks it; one is needed.
+- No secrets or harmful content recorded here.

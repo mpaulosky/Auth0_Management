@@ -132,6 +132,7 @@
   - Shorten can turn an allowed address into a pin_email match ("x@users.norep…") when a paragraph opens with a token of 199 or more characters.
   - To probe the fail-closed paths, write a broken pin file into the run root: an unparsable pattern, two definitions, a double-quoted assignment, bad UTF-8, an empty file, a directory.
 
+
 - 2026-11-30: #52 PR B plan (Kaylee) APPROVE (0c50b621). Learnings:
   - The claude CLI 2.1.332 has `--safe-mode`, which turns off CLAUDE.md, hooks, plugins, MCP and skills and keeps OAuth. That's a stronger alternative to `--bare` when the auth is an OAuth token. `--restricted` and `--include-hook-events` exist too.
   - Managed settings apply whatever `--setting-sources` says. On a hosted runner that's acceptable, and the structure test should pin runs-on to hosted.
@@ -349,3 +350,240 @@
   - A sandboxed container with a writable .git isn't sandboxed: actions/checkout's post step always runs `git submodule foreach --recursive`. That fires a
     planted core.fsmonitor with process.env, runtime token included. Plain `git config --get-regexp` doesn't fire it. Check every host step and post step after the container.
   - Verify an MCR digest without credentials: GET /v2/<repo>/manifests/<tag> asking for an index, then compare Docker-Content-Digest with sha256sum of the body.
+
+- 2026-12-02, #208 revision (successor to Zoe after Wash's round-1 REJECT at c2045a5): heads 696ba2e (#208, 14 pieces) and bb927f9 (#216, decisions-archive.md alone, 33 pieces, needs the owner's size:exception). The owner-approved `squad nap` took decisions.md from 1,290,380 to 20,313 bytes, but it archives rather than deletes (.squad/ grew 2,671,857 to 2,671,908 bytes), so the archive alone was still over the cap. I pinned every line of the Squad runtime block and added check-ignore --no-index per entry: Wash's mutant now fails 3 and a `!.squad/backend/` re-include fails 2. I rewrote the 14 /home/<user>/ paths to ~/ and added a pin, which reads .squad/ and .claude/ too, rejecting any /home/<name> path but runner and the placeholders. Learnings:
+  - `squad nap` moves bytes into *-archive.md files and deletes nothing. Before counting on it to cut a PR's size, measure the archive's piece count with check-pr-size.sh (BASE_SHA/HEAD_SHA, run locally).
+  - config-pins' unmatched/unnamed helpers exclude .squad/ and .claude/, so the existing pins never scan committed team state. A pin meant to cover snapshots needs its own git grep.
+  - A `!dir/file` re-include under an excluded directory is an equivalent mutant: git can't re-include a file whose parent directory is excluded. Only a `!dir/` re-include undoes the rule.
+  - To sweep emails without printing them, classify in Python: domain class, on origin/main, author/committer match, owner-name tokens, and masked context with the address replaced.
+
+- 2026-12-02, #210 (#7 C1) final at 866f601, in Mal's place under Q55 a: REJECT. Simon's `:1233 prints Cs` is must-fix: os.walk's surrogateescape names from a pinned action reach printable(). The input is in schema (git allows any bytes), the PR author controls it, and a natural .NET port would drop the file from Claude's context. Learnings:
+  - For a Q55 a call, test "in schema?" against what git/GitHub can produce, not against what the probe tried. Then ask who controls the input. If a PR author does, it's must-fix in a security-sensitive step.
+  - Python's str-path os APIs decode with surrogateescape, while subprocess/decode("replace") give U+FFFD. Check every caller of a printer, not just the git one.
+
+- 2026-12-02, #210 final re-review at f18bf30: APPROVE (all 4 pending rows). Learnings:
+  - Prove a merge from main is pure with `git merge-tree --write-tree <branch-parent> <main-parent>` and compare the tree with the merge commit's `^{tree}`.
+  - Prove a recording came from the unchanged code: re-record it with WORKFLOWS_TESTS_RECORD=1 and check the file's mtime moved while `git status` stays clean.
+  - Mutating a heredoc step: check the step's own imports (claude-review.yml's diff step has no unicodedata), and wrap generators in parentheses before adding key=. Otherwise every test fails and the mutant looks killed when it never ran.
+
+- 2026-12-02, #228 (#219, Zoe, .squad/-only PRs skip the build) final at b2960c8: APPROVE (a815d539). Six classifier mutants were killed in unit tests and parity.
+  WindowsPathTests ruled an advisory: #219 and Q58 b skip the matrix by name. Follow-up p1: run WindowsPathRule in an always-on job. Learnings:
+  - When a probe PR targets a feature branch, the workflows limited to `branches: [main]` never run. Prove those required checks by reading their triggers
+    (no paths filter, no job `if` on files), plus a merged PR on the same skip path (docs-only #211 reported all 14).
+  - MTP `--filter-class` takes the concrete class. The parity classes are `<Script>ParityTests`, and a filter on the abstract base runs zero tests, which looks like a pass.
+  - `rm` here goes to gio trash, which fails on /tmp. Use /bin/rm for scratch files.
+
+- 2026-12-02, #233 (#229, Zoe, Windows path check in Hook tests) final at c6b6bf6: APPROVE (2cf3680e). Six TargetFrameworkTests plants and eight check/workflow mutants were killed. Learnings:
+  - To plant a `#:` file for TargetFrameworkTests, put it outside every compiled project (docs/). A plant under tests/<Project>/ breaks that project's build (CS9298), and the run looks killed when the test never ran.
+  - A job's own tests can miss `continue-on-error` and step `if: false`. Run the full Workflows suite before calling such a mutant a survivor (CiHookTestsLayoutTests caught both).
+  - A probe PR based on a feature branch still runs ci.yml, whose pull_request trigger has no branch filter. Check that the probe's parent equals the PR head.
+
+- 2026-12-02, #233 final re-review at 8af8ac5: REJECT (3d6bc623). 1) Live main-rules now also requires "PR description" (ruleset updated 14:24, after the commit), and PROCESS.md's bullet and the RequiredChecksDocsTests list both leave it out. 2) The CheckWindowsPathsTests fixture's git isn't isolated (#2 rule). This was already there at c6b6bf6, and I missed it in that approval. RequiredChecksDocsTests killed 5/5 mutants. Learnings:
+  - Re-read the live ruleset at review time, not the list in the brief. Rulesets change between commit and review; compare `updated_at` with the commit time.
+  - To probe test isolation, point GIT_CONFIG_GLOBAL at a file with core.excludesFile and core.fsmonitor=touch <marker>. Failures plus the marker prove the fixture reads user config. Scripts.Tests.Unit's own Git helpers (DetectChanges, CheckWindowsPaths) don't use GitEnvironment.
+  - A pre-push hook in a linked worktree gets GIT_DIR. This repo's pre-push strips it per step (env -u), but a fixture shouldn't depend on that.
+
+- 2026-12-02, #223 (#217, Zoe) security re-review at 4794e09: REJECT. riverHolds accepts a River Final row that approves a stale SHA when a later Final row approves the head (probe merged), which is a Q80 b gap. issues: read on disarm is fine. Nine mutants were killed. Learnings:
+  - With a "some row by X" rule, check what that row approves, not only that it exists. Another reviewer's later row can carry the head past X's review.
+  - In JS, `.` stops at \r and U+2028, so a `(x{3,})(.*)$` pattern on one line backtracks quadratically when either follows a long run. Time it with node at 65k characters (the PR body cap).
+  - To probe a parser inside a workflow script, slice the source from one function to the next and build it with new Function. That's faster than the full fake-client harness.
+
+- 2026-12-02, #223 security re-review at 3b58556 (Kaylee's revision): APPROVE. The cb7c6694 REJECT is cleared. riverHolds now requires a River row whose SHA covers the head through reviewCovering. Mutants: 7 of 11 killed. M7 and M10 are equivalent. M9 (a local swallow of the new merge-check throw) survives, so it's an advisory, with a probe test that kills it. Learnings:
+  - When a fix adds a new throw path inside a gate, mutate it with a local `.catch(() => <pass>)`. Then check the caller-level catch separately. A pinned caller catch doesn't pin each new throw source under it.
+  - To trigger a getCommit failure in the pr-automerge harness, pass `commits: {}`. The fake getCommit throws a 404 for any SHA missing from the graph.
+  - Check a fix test fails before the fix by checking out the tests-only commit (4aef75a) alone. Its parent is the old code, so this needs no copying.
+
+- 2026-12-02, #233 security re-review at 0040490 (Simon's revision): APPROVE. Both 3d6bc623 conditions are met: live main-rules matches the docs list (15 checks), and the fixture passes under a hostile GIT_CONFIG_GLOBAL with no fsmonitor marker. Simon's GIT_CONFIG_GLOBAL survivor is equivalent. I found a survivor he missed, F (keep the developer's HOME/XDG), and filed it as an advisory. Learnings:
+  - GIT_CONFIG_GLOBAL=/dev/null does not stop git reading the default $XDG_CONFIG_HOME/git/ignore (or ~/.config/git/ignore) and attributes. A hostile-HOME test that plants only a config file is vacuous: plant git/ignore with `*` to make it bite.
+  - When an isolation helper both drops variables and overrides them, mutate each layer on its own. A survivor in one layer is equivalent only if the other layer sets that exact variable.
+  - Don't remove worktrees that aren't yours. `git worktree list` showed Zoe's /tmp/zoe-223-r3, which I left alone.
+
+- 2026-12-02, #237 (#7 C2, Kaylee) final security review at 954416f: APPROVE. The diff step's C# runs only from the base's RUNNER_TEMP build. A hostile-name probe gave diff/, INDEX and context/ byte-identical to the Python's, and no PR content reached stdout commands or GITHUB_OUTPUT. 12 of 13 security mutants were killed. S13 (Which searching relative PATH folders) survives: it's been on main since C1 and is an advisory. Learnings:
+  - To probe a ported step for parity, build the dll as the workflow does (`dotnet build file.cs -o out` beside a copied global.json). Extract the heredoc with awk and run both under `env -i` with a fake RUNNER_TEMP and GITHUB_OUTPUT. Then `diff -r` the outputs: only the delimiter and the temp paths should differ.
+  - Before mutating a workflow line, check how many times it occurs. The steps= dll line appears 5 times in claude-review.yml, so anchor on the next line.
+  - A mutant that leaves unreachable code fails to compile (CS0162 is an error here). Use a condition the compiler can't fold (`folder == "\u0000"`), or the run looks killed when it never ran.
+  - Not every /tmp worktree is mine. Leave the others' (pr233-r3, zoe-223-r4) alone.
+
+- 2026-12-02, #223 security re-review at 1614ae8 (Zoe, Copilot rounds 3–4): REJECT (7704345e). 48Y1's blankBefore is still O(version lines × blank lines): a 1 MB patch takes 6.9 s and a 3 MB patch 68.6 s. The new wholePatch reads a head blob of any size with no check (10 MiB peaks at 1.9 GB RSS). merge-when-ready has no timeout-minutes. Two HTML_OPEN mutants survive (`<?`/`<!` and the 1–3 space indent). 15 of 17 mutants killed. Zoe's emptied-binary flag on Python held() isn't a gap: git prints "Binary files differ". HTML blocks 3 and 5 crossing blank lines hide a record that the gate still reads; I routed that to the coordinator under Q84 c. Learnings:
+  - When a fix says "the cost is now the patch's size", time it with the worst mix of the inputs it loops over (here: many matching lines × many blank lines), not with the single case the thread named.
+  - A new read of whole content (getBlob) turns any existing superlinear classifier into an attacker-sized one. Check whether a size the code already has (entry.size) caps it before the read.
+  - `gh api markdown -f mode=gfm -f text=…` is a stateless render. It shows what GitHub hides: a `<?…?>` block spanning blank lines renders as nothing.
+  - To test a parser like finalApproval on its own, slice it from indentOf to its closing brace and inject the constants it uses (RIVER_REVIEWER) ahead of it in new Function.
+
+- 2026-12-02, #233 security re-review at 3b81d18 (Simon): APPROVE (7d4e3f23). The CR row kills a dropped %0D escape. The planted git/ignore files now kill my earlier HOME/XDG survivor (2 failures). Processes.Run keeps the isolation and kills a hung git through its deadline. 3 of 4 mutants killed; S4 (PATH and HOME only) is equivalent. Scripts.Tests.Unit 3454/3454. Learnings:
+  - A mutant that disables a deadline leaves its hung child behind (here `git … alias.hang=!sleep 60`). Before blaming the real test for orphans, check where a leftover process came from (/proc/<pid>/status PPid) and whether it outlives its sleep.
+  - Make sure a mutant changes behaviour: one that only adds an unused field "survives" without testing anything.
+
+- 2026-12-02, #237 (#7 C2) final security re-review at 2310ce3: APPROVE (f63c85e0). Script.Start tries only absolute PATH folders and never falls back to a bare name. Merge is pure, and claude-review.yml is unchanged. S13 is now killed (M1, M2, M3 and M7 killed). The survivors are advisories: M4 (the check step's git by bare name), M5 (gh by bare name) and M6 (falling back to the bare name after every absolute folder fails). Learnings:
+  - Mutate each call site separately, not only the shared helper. A test that pins the helper through one caller (the diff step) says nothing about the others. Here a bare-name regression at the check step's git or at gh survives every test.
+  - On Unix, .NET's ProcessStartInfo with a bare name looks in the program's folder and then the current folder (the checkout) before PATH. A bare-name mutant is the realistic regression, so check it at every start site.
+  - A "go on past a failed start" loop needs a separate mutant for "after the loop, fall back to the default lookup". Tests that always have a working absolute candidate never reach that branch.
+
+- 2026-12-02, #223 security re-review at 4933b28 (Simon, round 5): APPROVE (c4ae6f53). Both 7704345e conditions are met. blankBefore is linear (3 MB in 0.27 s, was 68.6 s). The 1 MiB cap is checked before getBlob. R7 is killed. R6 now only adds holds. 18 of 24 mutants killed. The advisory is M13/M14: a block 3/5 closer swapped for `>` merges a body with a quote line inside the block, and no test catches it. Learnings:
+  - When a fix gives each block kind its own closer, mutate each closer into another kind's closer. Tests whose bodies contain none of the wrong closer never tell them apart.
+  - Run the head's test file against an older commit's workflow (`git show <sha>:<wf> > <wf>`) to check the body's "failed first" claims for each fix commit.
+  - A mutant named after an earlier one can change meaning once the code moves (R6 here). Re-derive what it does before carrying its "killed" status forward.
+
+- 2026-12-02, #261 (#260 hotfix, Simon) security review at 7cbf0cf: REJECT (94cb03d3). Comment-only is proven at the token level (acorn, 18,676 tokens, 0 diffs) and the local node start is reproduced. Two required changes: the guard has no margin (Q91 1 G1 asks for one), and M1/M2/M3/M4/M6 (drop the NUL, skip the env blocks, skip the with: inputs, limit 131,073, count chars) all survive because only the real workflows feed the test. G4 is fail-closed: runtime-expanded env such as PR_BODY isn't bounded. Learnings:
+  - A guard test that runs only over the repo's real files pins none of its own logic once the repo is compliant. Mutate the guard, then run it against probe files planted in .github/workflows at the boundary (N and N+1 bytes) to show each mutant is testable but unpinned.
+  - Prove "comment-only" with a real tokenizer (acorn 8.x is in ~/.npm/_npx), not by stripping lines: compare token streams and the string, template and regexp tokens separately. The acorn 5.7 in the VS Code extensions hangs on modern syntax.
+  - Run dotnet test from inside the worktree: from anywhere else global.json's MTP runner isn't found, and `--project` fails as an MSBuild switch. `rm` here is aliased to gio trash, which fails on /tmp, so use `command rm`.
+  - To reproduce E2BIG, pass the env from Python's subprocess. bash `$(cat)` strips the trailing newline and changes the size.
+
+- 2026-12-02, #254 (#250, Simon) security review at ace16f8: APPROVE (d10c4c93). All three Script.Start callers are pinned against both a bare-name bypass and a "cwd prepended as an absolute folder" bypass. M4, M5, M6 and M7 are killed. The diff step's timeout-minutes: 4 is fail-closed: the post job needs reviewed, so a timeout posts nothing. 17 of 18 mutants killed; T5 (timeout 3) is equivalent. Learnings:
+  - A per-caller mutant should include "prepend Environment.CurrentDirectory as an absolute folder", not just the bare name. It passes IsPathRooted, so it tests the plant itself, not just the helper's relative-folder skip.
+  - Filter by what each claim depends on. The budget test (ResolvedStep_FitsInTheReviewJobsTime) matched none of *Timeout*/*Budget*, so T2 and T6 looked like survivors until I ran it by name. An empty-PATH bare-name fallback is pinned only in Scripts.Tests.Unit's ScriptStartTests, not Workflows.
+  - Check which job a header rule covers. "Each step's own timeout ends in a review" is the merge-from-main job's backstop, not the review job's.
+  - Run mutants with a script that checks each anchor occurs exactly once and restores the file in a finally block. 18 mutants took about 3 minutes with filtered runs.
+
+- 2026-12-02, #262 (#7 part D, Kaylee) security review at a0d5926: APPROVE. The answer check runs the base's post_claude_review.cs build. It fails closed on a failed build, a crash, deep nesting and malformed input. main's dll answers `has answer` with exit 2 and no side effects, so the run falls back to the trusted Python. All 17 C# mutants and 3 workflow mutants were killed. EQ1 (a list passes no key) and EQ2 (no strip) are confirmed equivalent. Python and C# give identical results on non-UTF-8 env secrets. Learnings:
+  - A workflow test runs a step with `bash -e`, as Actions does, so dropping `exec` and adding `; exit 0` is an equivalent mutant: a failing command exits the shell first. To swallow a failure, mutate with `|| true; exit 0`.
+  - To prove that the tests really run the C# side of a ported step (and not the Python twice), mutate `has <step>` to always return 1. Port-parity tests that hold a C#-only behaviour, such as a traceback exit, then fail.
+  - To get a step's Python out of claude-review.yml, split on the step's `- name:` first. Several steps have a `python3 -I - <<'PY'` heredoc, and the first one in the file isn't the one you want.
+  - To pass non-UTF-8 env bytes, use Python's subprocess with a bytes env (os.environb). Run the step's Python and the dll on the same env and compare GITHUB_OUTPUT with the EOF delimiters normalized.
+
+- 2026-12-02, #261 (#260 hotfix, Zoe's revision) security re-review at e14dee4: APPROVE (a0cc5b6b). All 3 round-1 findings are met. The guard allows at most 122,880 bytes (an 8 KiB margin), and the fixture tests at each level kill all 19 of my mutants, M1–M6 and the 122,881 margin mutant included. The real script is 122,250 bytes, and a byte-exact 122,881 real-workflow mutant fails while 122,880 passes. Comment-only is proven by acorn (0 token diffs) and by no non-comment diff lines. The two security notes are restored and match the code. Runtime-expanded env is fail-closed and tracked in #263. Workflows.Tests 1241/1241, mjs 493/493. Learnings:
+  - A boundary mutant that pads a block scalar has to account for the indentation the YAML strips. My first "+631 B" line added only 619 bytes and looked like a survivor. Measure the padded file with a YAML parser before trusting the boundary.
+  - Fixtures with one big string at each level (workflow, job, step env and with:) that are exactly N and N+1 bytes, with a multibyte char in the value, kill the NUL, chars-vs-bytes, >=, level-skip and name-mangling mutants in a single theory pair. That's the pattern to ask for when a guard only scans the repo's real files.
+  - When a restored comment documents a matcher, read the regex itself: RIVER_REVIEWER is /^[*_\s]*River\b/i, broader than "bold or not". Then ask whether the broadening adds attack surface beyond who can already write the field.
+
+- 2026-12-02, #262 (#7 part D) security re-review at 35f7e6d (Simon's tests plus two merges from main): APPROVE. c42e2de changes only tests and recordings. The PR's own claude-review.yml changes are byte-identical to the ones I approved at a0d5926. 10 of 10 mutants were killed: P1–P6 (the 3 Script.Start callers, each by its bare name and with the current folder prepended), W1 (the PR's post script is built), W2 (the answer step swallows a failure), W3 (a failed build passes) and W4 (the dll is taken from the workspace). Workflows.Tests 1315/1315. Info, fail-closed: the budget comment doesn't list the build steps. Learnings:
+  - To re-review after a merge from main, compare the PR's own +/- lines before and after: `git diff <old-mergebase> <old-head>` against `git diff origin/main...<new-head>`. If they're identical, the merge's risk is only how main's changes interact with the PR. Then check which files both sides touched (`comm -12` of the two --name-only lists).
+  - Make an anchor unique by its context before running a mutant: "can't run.\"\n exit 1" occurs 3 times in claude-review.yml. The mutant script's count check caught that instead of mutating the wrong step.
+
+- 2026-12-02, #249 (#239, Zoe) security review at 22bd38c: REJECT. The entry script's exit code is unpinned: E1 (`Script.Run(...); return 0;`) survives every suite, and the built guard prints ::error:: and exits 0. The rule reads only the first Required checks bullet, so a correct copy in an HTML comment, or a second wrong bullet, passes. Both are fail-open. My 19 claim mutants were all killed. I accepted Zoe's 9kv9 reply. Workflows.Tests 1355/1355. Learnings:
+  - The unit tests for a file-based script call the logic class's Run, not the entry file. Always mutate the entry's `return Script.Run(...)` to drop the exit code, and run the built dll. An `::error::` line alone doesn't fail a step.
+  - Probe a doc guard whose regex takes the first match with a shadow copy, such as the correct text inside `<!-- -->` above a broken visible one, and with a second, later copy.
+  - A dll built in a second worktree goes to its own runfile folder (keyed by the path hash). So probes can run there while mutants change the first worktree.
+
+- 2026-12-02, #249 (#239, Kaylee round 2) security re-review at 341611b: REJECT (881bb022). E1, R7 and both of my old probes (a comment above a broken bullet, a second wrong bullet) are fixed, and the entry test builds the shipped file. The new count matches only the exact bytes "**Required checks:**". So `**Required checks**:` (colon outside the bold), a Cyrillic е, an NBSP or a ZWSP renders the same, passes markdownlint and gets the guard to exit 0 over a wrong visible list. That's fail-open. `__…__` is fail-closed because markdownlint's MD050 catches it. 11 of 11 mutants were killed. Workflows.Tests 1355/1355. Learnings:
+  - When a fix counts a label to stop shadow copies, probe it with spellings that render identically: the colon moved outside the bold, underscores, lookalike letters, NBSP and zero-width characters. Render with `gh api markdown` and run markdownlint to see which ones another required check already catches.
+  - A step-level mutant (continue-on-error, if: false) can survive the PR's own filtered tests and still be killed by an older layout test elsewhere. Run the whole suite on survivors before calling them survivors.
+  - Run the full-suite count in a second worktree while the mutant script changes the first one.
+
+- 2026-12-02, #272 (#267, Simon) security review at ff492b7: REJECT (485121e4). All findings are fail-closed; there's no fail-open.
+  - awk's [ \t] trim differs from JS trim/\s in both directions: #262's row behind a CR or NBSP passes the check while the parser refuses it, and an "<NBSP>River" row fails the check while the parser counts it.
+  - The River-first rule fires on pending Final rows.
+  - R9, R12 and R15 (word-boundary mutants) survive.
+  - 22 of 25 mutants killed. Suite 284/0.
+  Learnings:
+  - To compare a shell check with a JS parser, slice the real parser (from indentOf to the end of finalApproval, plus the const it uses) into `new Function` and feed both the same bodies built with `printf %b`. Every `\u` whitespace JS trim strips (\r \v \f U+00A0 U+2000-200A U+2028 U+3000 U+FEFF) is a parity probe on each side of a trigger.
+  - A rule triggered by a cell's prefix inherits every trim mismatch as a bypass. Probe the trigger with a leading Unicode space, not just the validated form.
+  - Boundary classes ((^|[^a-z0-9_]) and ([^a-z0-9_]|$)) need a mutant on each side. Tests usually pin only one side (here "Riverside").
+  - Keep a second worktree at the same SHA for probes while the mutant script rewrites the first.
+
+- 2026-12-02, #249 (#239, Simon round 3) security re-review at d9ded10: REJECT (5b52f737). All round-2 probes now exit 1. Four new spellings render as the label, pass markdownlint, and get the guard to exit 0 over a wrong visible list (fail-open):
+  - F1 `&colon;`: an HTML5 entity, which .NET's WebUtility.HtmlDecode doesn't know.
+  - F2 `\:`: a backslash escape.
+  - F3 `Req<!-- -->uired`: Hidden() blanks the comment to spaces and splits the word.
+  - F4 `**Required** **checks:**`, plus styled forms such as `_checks_`, a link on a word, or a code span.
+  Simon's stated limit (a tag with attributes) is fail-closed through MD033. 22 of 23 mutants were killed. C4 (ListedChecks, used only by tests) survives as an advisory. The probe count re-ran at 13/13. Learnings:
+  - WebUtility.HtmlDecode is HTML4-only. Probe any .NET entity decode with HTML5-only entities (&colon;, &lpar;, &NewLine;) because GFM decodes them all.
+  - When a guard blanks hidden spans to spaces, put a hidden span inside the matched word. The word splits in the "shown" text, and the "unseen" text has no match.
+  - Regex-on-source label matching loses to inline Markdown: escapes, emphasis split across words, and link or code wrappers. Render each probe with `gh api markdown` and compare the HTML to the real label's.
+  - An `if (false)` mutant can fail the build on a warnings-as-errors build, so the run exits 1 for the build, not the tests. Use a condition the compiler can't fold (`&& start < 0`), and check that the exit code is 2 (tests failed).
+
+- 2026-12-02, #249 (#239, Wash round 4) security re-review at 115a44d: REJECT (2c47b44b). The F1–F4 probes now exit 1. A rule that counts a label only before a colon or at the start of a block misses these, all lint-clean, so they exit 0 over a wrong list (fail-open): a table cell (A1/A16), a bold line followed by a list (A2), a hard break (A3/A15), a heading such as "Main's required checks" (A4), and a mid-paragraph separator (A12). 25 of 28 mutants killed. M3 (the quote marker) and M21 (dropping PI/decl/CDATA) survive; M16 (digits) is advisory. The ReDoS on `<?`/`<!` is quadratic: 1 MB takes 29.9 s, and the 5-minute job timeout makes it fail-closed. Workflows.Tests 1356/1356. Q93 1 (any visible mention counts) makes A1–A21 and M3 moot. Learnings:
+  - Probe a "label = start of block" rule with the block kinds BlockMarker leaves out: table cells (`|` isn't a marker), lazy continuation lines and hard breaks. Also try a label that ends a paragraph followed by a list, and a heading whose first word isn't the label.
+  - Make a mutant that drops a regex alternative remove exactly one group. My first M4 left an extra ")". It failed the build, and the build failure looked like a kill. Read the BUILD lines before counting a kill.
+  - A survivor of the tag-strip regex is only a real gap if some input in that class passes lint. `<?x?>` fails MD033, but `<!X y>` passes it and GitHub hides it.
+  - markdownlint-cli2 hangs on a 1 MB doc full of pathological markup. Time the guard alone, and stop any lint run on a big probe with TaskStop.
+
+- 2026-12-02, #272 (#267, Kaylee's revision) security re-review at 1960ba3: REJECT (a58ec11f). All round-1 findings are fixed.
+  - The WS set equals JS \s/trim exactly (25 code points). It matches under gawk, --posix, --traditional, mawk 1.3.4 and busybox, in the C and UTF-8 locales.
+  - F1 fail-open (pre-existing; I missed it in round 1): a record row indented 4+ columns (spaces or a tab) passes the check, but the parser's indentOf >= 4 returns null.
+  - F2/F3 are unpinned paths to fail-open. P2 (the parser's cell.trim() isn't pinned) survives. So do W8 and W9: adding U+0085 or U+180E to the set makes the check accept a row the parser refuses.
+  - 27 of 35 mutants killed. Suite 368/0.
+  Learnings:
+  - A parity port must copy every refusal in the parser, not just the regexes the issue names. Read the parser's cells() and the layers above it (indentOf, shownMarkdown) line by line and probe each `return null`.
+  - Mutate a character set in both directions. Removing members tests the lower bound; adding near-misses (U+0085, U+180E, U+200B, U+001C, the Python-isspace extras) tests the upper bound, which tests usually leave open.
+  - Pin what the check copies, not just what the issue mentions. If the check mirrors the parser's trim(), mutate the parser's trim to ASCII and see whether the pins test notices.
+  - Exhaustive code-point harness: write every code point except \n and the surrogates one per line. Have awk print NR-1 when both trim("x" $0) and trim($0 "x") equal "x". Under docker, busybox awk misnumbers lines after a NUL line, so drop U+0000 first.
+  - No perf or valgrind here. For an operation count, use gawk --profile statement counts: per-cell counts stay flat, and rows give the 2x ratio. Then wall-clock.
+  - gawk's UTF-8 tolower folds U+0130 (İ) to i; mawk and busybox don't. So a tolower-based name test differs by awk and locale (fail-closed here).
+
+- 2026-12-02, #277 (settings lint hook and Read denies, coordinator's edit) security review at 3097570: REJECT.
+  - R1 fail-open: the PostToolUse hook runs the tracked scripts/lint-edited-file.sh. No Edit/Write rule guards it, so an agent can rewrite it and the next Edit runs it with no Bash prompt.
+  - R2 fail-open: the .env denies list five suffixes where .gitignore has `.env.*`, which leaves `.env.staging` and others readable.
+  - R3: ~/.npmrc and ~/.nuget/NuGet/NuGet.Config exist on this machine and aren't denied. Docker, kube, gnupg and auth0 CLI config are missing too.
+  - The script itself is sound: JSON stdin parsed by node, no eval, `--` before each `./rel`, symlinks, outside files and unvetted configs skipped, project-local PATH entries stripped.
+  Learnings:
+  - A project hook that runs a repo-tracked script turns Edit into Bash. Always ask whether the hook's own file is under an Edit/Write ask or deny. Claude Code's protection covers .claude/, not scripts/.
+  - Diff deny lists against .gitignore. An allowlist of named suffixes such as `.env.production` is narrower than the ignore glob `.env.*`.
+  - Check which home credential files exist with `[ -e ]` only, never by reading them. Existing ones such as .npmrc and NuGet.Config make a missing deny concrete.
+  - Docs facts: `//` is absolute, `/` is relative to the settings source (NOT absolute), and `~/` is home. Deny is checked first, and an allow rule can't carve out of a deny. PostToolUse exit 2 feeds stderr to Claude but can't block.
+
+- 2026-12-02, #249 (#239, Wash round 5) security re-review at a521ec8: REJECT (0b185337).
+  - All three round-4 items are fixed. M21 is pinned by the unit and entry tests. Tag and Image under NonBacktracking are linear: 4 MB in at most 0.68 s, and 0 match differences across 800k fuzz strings. M16 is pinned. 18 of 18 mutants killed.
+  - R1, fail-open under Q93 1: Fold drops Image and LinkTarget in every reading, and both regexes span blank lines and accept a destination with spaces. `![\n\n**Required checks:** wrong\n\n](x)`, `![x](Required checks: wrong)`, `[this](\n\n...\n\n)` and `[1](Required checks: wrong)` all render the list and pass lint, and the guard exits 0.
+  - R2, fail-closed: the 4x-size timing test flaked once in 8 full-suite runs (13x on linear code).
+  Learnings:
+  - When a guard folds text through several "drop what GitHub hides" passes, check that every pass has a reading that keeps it, not only the first one (tags here). A drop regex that's looser than CommonMark (it spans blank lines, or accepts a destination with spaces) hides visible text. Probe each drop regex with an invalid instance of its construct around a wrong list.
+  - A timing test with a 4x size step sits only 2x from the threshold on each side (linear 4, quadratic 16). Run it inside the full parallel suite several times, not just filtered and under artificial load: the filtered test passed 15 of 15 runs under load, and it flaked inside the suite. Ask for a deterministic pin (Regex.Options has NonBacktracking) and a 16x step.
+  - Bash pitfall: `cd X && (loop) & pid=$!` backgrounds the whole `cd && ...` list, so the commands after it run in the old directory. My "1-core" runs hit the main checkout and reported "Zero tests ran" (exit 8). Put load generators in a script and pass absolute paths to `--project`. Check `total:` in every run log before trusting a pass or a fail.
+
+- 2026-12-02, #272 (#267, Simon round 3) security re-review at e0e56a3: APPROVE (965eee69). F1–F3 are fixed.
+  - The new indent() matches indentOf exactly. A 1,050-body probe set agrees with the real finalApproval under all 10 awk and locale configs (gawk, gawk --posix, gawk --traditional, mawk and busybox, each in C and UTF-8). The same set finds 168 fail-opens at 1960ba3.
+  - 7,500 fuzzed bodies gave 0 fail-opens.
+  - 19 of 21 mutants were killed. C4 (a tab adds 4) and C9 (a tab stop of 8) are equivalent.
+  - Suite 390/0. The merge of main touches none of the PR's files.
+  Learnings:
+  - With a ">= N" threshold whose tab stop is also N, any leading tab already reaches N, so the tab-width arithmetic can't change the result. Mutants on it are equivalent; prove that before calling them survivors.
+  - Build a deterministic probe set (each position × prefix × tail × EOL) and run it first at the old head. It should reproduce the old finding (168 fail-opens here), which proves the probes can see the bug, before a 0 at the new head means anything.
+  - Fuzz bodies whose heading has trailing non-JS-whitespace get no section on both sides. Count these as a separate "no section" bucket: they look like fail-opens but are the same as leaving the record out.
+  - busybox awk's substr/length loop is quadratic on UTF-8 input (1 MB of spaces took 170 s). A per-character loop in awk needs a body-size bound, here GitHub's 65,536-character cap.
+  - Make each mutant lane its own worktree (4 lanes) and restore each file in a finally block. 21 full-suite mutants then take about 7 minutes instead of 28.
+
+- 2026-12-02, #272 (#267, Kaylee round 4) security re-review at 5dc8064: APPROVE (f0297c07). Since e0e56a3 the diff is tests and docs only (2 files, +10/-1); the script is unchanged. Suite 392/0. Mutant C2 (delimiter row's indent stripped before cells()) gives 390/2, and exactly the 2 new cases fail. After restoring, the script is cmp-clean and the suite is 392/0. Learnings:
+  - When I restore the file and re-run the suite in the same backgrounded command, the output holds two "passed," lines. Wait for the second one before reading the restore result, or the mutant's count passes for the restored count.
+  - The failure lines of a mutant run are "FAIL - …", not "not ok". Filter with `grep -v '^ok'` to see which cases killed the mutant, not only the count.
+
+- 2026-12-03, #277 round 2 security re-review at 14d991f: REJECT (ef9ea9c2). R2 is closed: the .env.* deny held against a dummy .env.staging.
+  - R1 is still fail-open. In acceptEdits, Bash `sed -i` and `cp` onto scripts/x.sh RAN despite `ask: Edit(/scripts/x.sh)`. An Edit deny falls to a directory rename (mv dir; cp; mv back). Protected `.claude/hooks/` held all four routes.
+  - New required items: ~/.config/github-copilot isn't denied (missed in round 1); gitignore patterns id_rsa*, appsettings.*.local.json and *.publishsettings aren't denied; the Write(path) rule is inert; the body's claim is false.
+  Learnings:
+  - Ask (and even deny) rules on a path aren't a boundary against Bash in acceptEdits, which auto-approves mkdir/touch/rm/mv/cp/sed in the working directory. Only deny rules extend to recognized file commands, and a directory rename beats a file-path deny. Protected paths (.claude, .git, .husky…) are the one control that held for sed, cp, mv and mv-dir.
+  - `Write(path)`, `NotebookEdit(path)` and `MultiEdit(path)` rules never match; use `Edit(path)`. Claude Code prints a startup warning for them.
+  - Probe permission claims empirically: a temp git repo with .claude/settings.json, then `claude -p --model haiku --permission-mode acceptEdits "Use the Bash tool to run exactly: ..." < /dev/null`, then check the file. In -p mode a prompt becomes a denial. Each probe costs about a minute.
+  - Scan the home directory for every credential directory (github-copilot, glab-cli and so on) with -e and ls of names only, not just the ones the last round listed.
+  - Here `rm` is aliased to gio trash, which fails on /tmp; use `command rm`.
+
+- 2026-12-03, #284 (#281, Zoe) security review at 33dc139: APPROVE (663690a0). Posted as a comment because GitHub refused an approval from the PR's own account. Suite 643/0. Mutants killed: noDrop (4 tests fail), noRank (3), key without workflow id (2). A live query of #272 and #284 (115 check runs) had every timestamp as second-precision Z and returned no errors under the repo-scope token. Advisories: A1, string comparison of times breaks on a fractional or offset time; A2, two same-named jobs in one workflow (none here today).
+  Learnings:
+  - On a "newest run wins" filter, look for fail-opens in the ordering key (string comparison of times, fields that can be null), the group key (what makes two runs one check) and the drop list. Probe each with a newer run that passes against an older run that fails.
+  - `gh api graphql` exits 1 when the response has any GraphQL `errors`, even with partial data. So a field the token can't read fails closed in a watcher that checks gh's exit code.
+  - Check runs that publish-unit-test-result-action creates through GITHUB_TOKEN land in another workflow's check suite ("Test Results Summary" sits under the pull_request_target workflow). Their workflow id isn't their own.
+
+- 2026-12-03: PR #277 round 3 at bd0fe38: APPROVE (decision 4e1f8b8e). The hook moved to `.claude/hooks/`. In acceptEdits, Bash cp, mv, a directory rename, ln and a redirect onto `.claude/` were all refused, while cp and mv controls ran. Lesson: in Claude Code 2.1.335 acceptEdits, `sed -i` is refused even on an unprotected file, so a sed probe needs its own control before it counts. Use `--output-format json` and read `permission_denials` to see what was refused. The auto-mode classifier refuses bypassPermissions probes, so don't plan on them. Self-approval is refused on this account's PRs, so post the verdict as a comment.
+
+- 2026-12-03, #290 (#280, Simon) security gate at 405e0f7: APPROVE. The PR checks in 4 inert executable fixtures, which tests reach through symlinks in a 0700 temp dir. The Python now reads stdin first. Mutant json.load→else: the new 1 MiB test failed 3/3. Mutant python-sees-no-input ([:0]): 25 failures. Lost fixture: "is missing". Restored: 376/0.
+  Learnings:
+  - For a test that cross-checks C# against a subprocess, run an "empty input" mutant (slice the parsed stdin to [:0]) to prove the comparisons aren't vacuous. It is one sed and a single run.
+  - Check that the test binary's RepoRoot metadata points at the review worktree (`strings` on the dll), not the live checkout, before trusting a fixture-dependent pass.
+  - Before a mutant, cp the file to a backup, and after it, cp the backup back and check that `git status --short` is empty. Restore a moved fixture with mv, not git mv, so the index is never touched.
+
+- 2026-12-03, #249 (#239, Zoe, round-6 push) security gate at c9a3ef9: REJECT.
+  - My round-5 R1 is closed (7 of 7 probes fail).
+  - Every listed refusal held: G1, G11, J1, J2, J4, J5, H1-H3, H10, H11, F10, F11.
+  - I confirmed K1 and K2 with gh api markdown (guard exit 0), and #291 and Limits record them accurately.
+  - No regex is superlinear: 19 shapes, 4x steps, up to 2.4 MB.
+  - R2, unrecorded fail-open: the list is read through the Hidden mask, whose comment regex runs from `<!-->` or `<!--->` to the next `-->`, while GitHub ends the comment right there. With `yamllint<!--> and Extra check<!-- -->.` the guard exits 0, and GitHub shows "and Extra check".
+  Learnings:
+  - When a guard has two masks, check which mask each *consumer* reads, not just the counts. Here the label count read both masks, but the list itself was read only through the mask that errs toward hiding. Text that mask hides and GitHub shows becomes an unread list item.
+  - If one mask special-cases a construct (SurelyHidden exempts `<!-->`), grep the other mask for the same case. A known edge handled in one place and not the other is a cheap fail-open.
+  - Probe with `gh api markdown -f mode=gfm -F text=@file` to get GitHub's real rendering. It turns "traced by hand" findings into confirmed ones in seconds.
+  - Use EPOCHREALTIME and python for timing arithmetic; bc isn't installed here.
+
+- 2026-12-03, #249 (#239, Simon, round 10, Q113 2) security re-review at 86587f5: REJECT. R2 is closed, and V1's equivalence holds: Decode can't overlap `<!-->`. New R3: two more cases where Hidden's comment reading differs from GitHub's. Each passes the guard while GitHub shows "and Extra check":
+  - R3a, an escaped `\<!--`;
+  - R3b, a `<!--` whose `-->` lies past a blank line.
+  - I required reading the list through both masks.
+  Learnings:
+  - A fix that refuses the exact probe string closes the probe, not the class. After an R-finding on a mask mismatch, list every way GitHub declines to open or close the construct: escapes, paragraph breaks, code spans, attributes, link targets. Probe each.
+  - When a guard has an erring-to-show mask and an erring-to-hide mask, the robust fix for a fail-open in the list reading is to require that both agree. Suggest that before string-specific refusals.
+  - Probe harness: /tmp/<dir>/probe.sh copies ci.yml, edits PROCESS.md through stdin python, runs the built guard with --root, and renders the bullet region with gh api markdown. A probe takes about 5 s.
+
+- 2026-12-03, #249 (#239, Kaylee's body edit under Q115 1) security re-review at 86587f5, body only: APPROVE (decision 79af7aa0, https://github.com/mpaulosky/Auth0_Management/pull/249#issuecomment-7387545382). R3a and R3b are in Limits, fail-open and #291 with my probes and preferred fix, and the "every other fail-open is fixed" line names K1, K2 and R3 as exceptions. Non-blocking: the Limits, fail-open lead-in parenthetical still credits the daff1c1 pre-push review, and #291's title says "two".
+  Learnings:
+  - For a record-only re-review, check three things: the probes are verbatim, the cause is stated, and the exceptions to every "all other X are fixed" line are named. Then check that the head SHA hasn't moved (gh pr view --json commits), so the earlier code verdicts still hold.
+  - When a list gains an item, check that the list's lead-in (its source and decision) still fits every item. If the new item carries its own source, it's a non-blocking note, not a reject.
