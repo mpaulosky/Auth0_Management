@@ -12,16 +12,29 @@ namespace Workflows.Tests;
 // github.event.pull_request.base.sha with git show into RUNNER_TEMP/base, outside the checkout, in a step of its own ("Take the base's
 // checker"), and the required step runs that copy over the PR's data. markdownlint also runs on a push to main and on a dispatch, where
 // there is no PR: from main the commit checked out (github.sha) is the base; any other ref, and any other event, fails. A PR that changes a checker is
-// judged by main's copy until it merges; Hook tests still runs the PR's own copy against its own tests.
+// judged by main's copy until it merges.
 //
-// No GitHub: the two steps are read out of the YAML and run with Steps.RunStep in a throwaway repo whose base commit holds this tree's
+// ci.yml's checks (Branch name, and the C# checkers Build Solution and Hook tests run: check_central_pins.cs, check_windows_paths.cs and
+// check_required_checks_docs.cs, Mal's F1 on #313) read main's copy only. On a PR into main that's the event's base commit; on anything
+// else (a PR into another branch, a push, a dispatch) it's main's tip, refs/remotes/origin/main as the checkout fetched it. ci.yml runs on
+// PRs into any branch and not on a retarget, so a pass judged by another branch's copy would stay on the head (River's F2 on #313). The C#
+// checkers are built from the base's files alone, with the base's global.json, in RUNNER_TEMP, and run as a dll over the PR's tree.
+//
+// No step the PR controls runs before a check's own steps, and the take step runs git by its absolute path, so nothing the PR's code did
+// (a fake git first on PATH, a stub written where the checker goes) can stand in for the base's checker (River's F1 on #313).
+//
+// No GitHub: the steps are read out of the YAML and run with Steps.RunStep in a throwaway repo whose base commit holds this tree's
 // checker and whose head commit is the PR. The head stands in for the merge commit a pull_request checkout (fetch-depth 0) leaves, and
-// for the pushed commit on a push. Each step's env is evaluated from its ${{ }} expression against the event the test models, so a step
-// that reads the wrong field of the event fails.
+// for the pushed commit on a push; refs/remotes/origin/main is the base commit unless a test moves it. Each step's env is evaluated from
+// its ${{ }} expression against the event the test models, so a step that reads the wrong field of the event fails.
 public sealed partial class BaseCheckerTests
 {
 	const string TakeStep = "Take the base's checker";
 	const string BaseShaExpression = "${{ github.event.pull_request.base.sha }}";
+	const string BaseRefExpression = "${{ github.event.pull_request.base.ref }}";
+	const string BaseGlobalJson = "${{ runner.temp }}/base/global.json";
+	const string Scripts = ".github/scripts/";
+	const string NoMainTip = "::error::Can't read main's tip";
 	const string Passes = "#!/usr/bin/env bash\nexit 0\n";
 	const string Refuses = "#!/usr/bin/env bash\necho \"refused by the PR's checker\"\nexit 1\n";
 	const string ConfigPins = ".github/ci/tests/config-pins.test.sh";
@@ -30,11 +43,27 @@ public sealed partial class BaseCheckerTests
 	const string Adr = "docs/adr/" + "0042-a-record-the-pr-adds.md";
 
 	/// <summary>
-	/// A required check: its workflow, job and step, the exact command the step runs, the variable its take step reads the base SHA
-	/// from, the checker's files, and a good and a bad PR for it: the event's fields the steps read, and the files the PR adds.
+	/// A required check: its workflow, job and step, the exact command the step runs, the env its take step reads the base from, the
+	/// checker's files (the ones a test rewrites in the PR), and a good and a bad PR for it: the event's fields the steps read, and the
+	/// files the PR adds. Support is the rest of what the take step reads for it, such as the base's global.json; a C# checker has a
+	/// build step (Build, running BuildRun) between the take step and its own. Between names the other steps that may run before the
+	/// check, none of them the PR's code.
 	/// </summary>
-	sealed record Check(string Workflow, string Job, string Step, string Run, string BaseVariable, string[] Files, Input Good,
-		Input Bad, Dictionary<string, string?>? BaseFiles = null, bool OnPush = false);
+	sealed record Check(string Workflow, string Job, string Step, string Run, Dictionary<string, string> TakeEnv, string[] Files,
+		Input Good, Input Bad, Dictionary<string, string?>? BaseFiles = null, Base Base = Base.Event, string[]? Support = null,
+		string? Build = null, string? BuildRun = null, string[]? Between = null)
+	{
+		public string[] Taken => [.. Files, .. Support ?? []];
+
+		public string[] Steps => Build is null ? [TakeStep, Step] : [TakeStep, Build, Step];
+	}
+
+	/// <summary>
+	/// Where a check's take step reads the checker from. Event: the event's base commit, on a PR alone. EventOrMainsPush: that, or on a
+	/// push or dispatch from main the commit checked out (markdownlint). Main: main's copy only, the event's base commit on a PR into
+	/// main and main's tip on anything else (ci.yml).
+	/// </summary>
+	enum Base { Event, EventOrMainsPush, Main }
 
 	sealed record Input(Dictionary<string, string> Event, Dictionary<string, string?>? Files = null);
 
@@ -45,39 +74,119 @@ public sealed partial class BaseCheckerTests
 		["github.event.pull_request.title"] = "fix: Good title",
 	};
 
+	static Dictionary<string, string> Sha(string variable) => new() { [variable] = BaseShaExpression };
+
+	static Dictionary<string, string> ShaAndRef() => new() { ["BASE_SHA"] = BaseShaExpression, ["BASE_REF"] = BaseRefExpression };
+
+	// What MSBuild reads beside a script in .github/scripts (the folder's empty Directory.* files, which stop it looking further up),
+	// and the base's global.json, which pins the SDK the base's checker is built with.
+	static readonly string[] ScriptsBuild =
+		[Scripts + "Directory.Build.props", Scripts + "Directory.Build.targets", Scripts + "Directory.Packages.props", "global.json"];
+
+	// Hook tests takes both its checkers in one step, so each one's base holds the other's files too.
+	static readonly string[] WindowsPathCheck =
+		CSharpChecker("check_windows_paths", Scripts + "CheckWindowsPaths.cs", "tests/Architecture.Tests/Rules/WindowsPathRule.cs");
+
+	static readonly string[] DocsGuard =
+		CSharpChecker("check_required_checks_docs", Scripts + "CheckRequiredChecksDocs.cs", "tests/Workflows.Tests/Rules/RequiredChecksRule.cs");
+
+	static string[] CSharpChecker(string script, params string[] includes) =>
+		[Scripts + script + ".cs", Scripts + "Gh.cs", .. includes];
+
+	static string BuildRun(string script) =>
+		"cd \"$RUNNER_TEMP/base\"\n" +
+		"NUGET_PACKAGES=\"$RUNNER_TEMP/base-nuget\" MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 \\\n" +
+		$"  dotnet build .github/scripts/{script}.cs -o \"$RUNNER_TEMP/base-out/{script}\" -p:UseSharedCompilation=false";
+
+	static string DllRun(string script) =>
+		"cd \"$RUNNER_TEMP/base\"\n" +
+		$"dotnet \"$RUNNER_TEMP/base-out/{script}/{script}.dll\" --root \"$GITHUB_WORKSPACE\"";
+
+	// A pin no project references, under transitive pinning: check_central_pins.cs fails it.
+	const string UnreferencedPin = """
+		<Project>
+		  <PropertyGroup>
+		    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+		    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+		  </PropertyGroup>
+		  <ItemGroup>
+		    <PackageVersion Include="Unreferenced.Package" Version="1.0.0" />
+		  </ItemGroup>
+		</Project>
+
+		""";
+
+	// docs/PROCESS.md with Hook tests dropped from its list of the checks main-rules requires.
+	static string ProcessDocWithoutHookTests()
+	{
+		var doc = File.ReadAllText(Repo.Path("docs", "PROCESS.md"));
+		var list = doc.IndexOf("**Required checks:**", StringComparison.Ordinal);
+		var cut = doc.IndexOf("Hook tests, ", list, StringComparison.Ordinal);
+		Assert.True(list >= 0 && cut >= 0, "docs/PROCESS.md has no list naming Hook tests");
+		return doc.Remove(cut, "Hook tests, ".Length);
+	}
+
 	static readonly Dictionary<string, Check> Checks = new()
 	{
 		// The good body cites an ADR only the PR adds, so it passes only when the checker's root is the PR's tree.
 		["PR description"] = new("pr-description.yml", "description", "Check the PR description",
-			"bash \"$RUNNER_TEMP/base/.github/ci/check-pr-description.sh\" \"$GITHUB_WORKSPACE\"", "BASE_SHA",
+			"bash \"$RUNNER_TEMP/base/.github/ci/check-pr-description.sh\" \"$GITHUB_WORKSPACE\"", Sha("BASE_SHA"),
 			[".github/ci/check-pr-description.sh", ConfigPins],
 			Good: new(new(DescriptionEvent)
 			{
 				["github.event.pull_request.body"] =
 					$"## Why\n\nSee [the record](https://github.com/mpaulosky/Auth0_Management/blob/main/{Adr}).\n\n## Review rounds\n\nNone yet.\n",
 			}, new() { [Adr] = "# 42. A record the PR adds\n" }),
-			Bad: new(new(DescriptionEvent) { ["github.event.pull_request.body"] = "## Why\n\nA reason.\n\n## Review rounds\n\nnot a record\n" })),
+			Bad: new(new(DescriptionEvent) { ["github.event.pull_request.body"] = "## Why\n\nA reason.\n\n## Review rounds\n\nnot a record\n" }),
+			Between: ["Read the commit subjects"]),
 		["PR title"] = new("pr-title.yml", "title", "Check the PR title",
-			"bash \"$RUNNER_TEMP/base/scripts/check-pr-title.sh\" \"$TITLE\"", "BASE_SHA",
+			"bash \"$RUNNER_TEMP/base/scripts/check-pr-title.sh\" \"$TITLE\"", Sha("BASE_SHA"),
 			["scripts/check-pr-title.sh"],
 			Good: new(new() { ["github.event.pull_request.title"] = "fix: Good title" }),
 			Bad: new(new() { ["github.event.pull_request.title"] = "not a title" })),
 		["Branch name"] = new("ci.yml", "branch-name", "Check the branch name",
-			"bash \"$RUNNER_TEMP/base/scripts/check-branch-name.sh\" --pr --author \"$PR_AUTHOR\" \"$HEAD_REF\"", "BASE_SHA",
+			"bash \"$RUNNER_TEMP/base/scripts/check-branch-name.sh\" --pr --author \"$PR_AUTHOR\" \"$HEAD_REF\"", ShaAndRef(),
 			["scripts/check-branch-name.sh"],
 			Good: new(new() { ["github.head_ref"] = "fix/256-good", ["github.event.pull_request.user.login"] = "someone" }),
-			Bad: new(new() { ["github.head_ref"] = "not-a-branch", ["github.event.pull_request.user.login"] = "someone" })),
+			Bad: new(new() { ["github.head_ref"] = "not-a-branch", ["github.event.pull_request.user.login"] = "someone" }),
+			Base: Base.Main),
 		["markdownlint"] = new("lint-markdown.yml", "markdownlint", "Check the release blog posts",
-			"bash \"$RUNNER_TEMP/base/.github/ci/check-blog-posts.sh\" \"$GITHUB_WORKSPACE\"", "PR_BASE_SHA",
+			"bash \"$RUNNER_TEMP/base/.github/ci/check-blog-posts.sh\" \"$GITHUB_WORKSPACE\"", Sha("PR_BASE_SHA"),
 			[".github/ci/check-blog-posts.sh", ConfigPins],
 			Good: new([], new() { ["docs/blogs/2026-12-03-pr-7-x.md"] = "A post.\n" }),
 			Bad: new([], new() { ["docs/blogs/2026-12-03-pr-7-x.md"] = "A [link](no-such-file.md).\n" }),
-			BaseFiles: new() { ["docs/blogs/2026-12-01-pr-1-x.md"] = "A post.\n" }, OnPush: true),
+			BaseFiles: new() { ["docs/blogs/2026-12-01-pr-1-x.md"] = "A post.\n" }, Base: Base.EventOrMainsPush),
+		["Build Solution: central pins"] = new("ci.yml", "build", "Check central package pins", DllRun("check_central_pins"), ShaAndRef(),
+			CSharpChecker("check_central_pins", Scripts + "CheckCentralPins.cs"),
+			Good: new([]),
+			Bad: new([], new() { ["Directory.Packages.props"] = UnreferencedPin }),
+			Base: Base.Main, Support: ScriptsBuild, Build: "Build the central package pins check", BuildRun: BuildRun("check_central_pins")),
+		["Hook tests: Windows paths"] = new("ci.yml", "hook-tests", "Check every tracked path can be checked out on Windows",
+			DllRun("check_windows_paths"), ShaAndRef(),
+			WindowsPathCheck,
+			Good: new([], new() { ["docs/a-page.md"] = "A page.\n" }),
+			Bad: new([], new() { ["docs/aux.md"] = "A page.\n" }),
+			Base: Base.Main, Support: [.. DocsGuard.Where(file => !WindowsPathCheck.Contains(file)), .. ScriptsBuild], Build: "Build the Windows path check", BuildRun: BuildRun("check_windows_paths")),
+		// The base holds this tree's docs/PROCESS.md and ci.yml, which the guard reads from the PR's tree.
+		["Hook tests: docs guard"] = new("ci.yml", "hook-tests", "Check docs/PROCESS.md names the checks main-rules requires",
+			DllRun("check_required_checks_docs"), ShaAndRef(),
+			DocsGuard,
+			Good: new([]),
+			Bad: new([], new() { ["docs/PROCESS.md"] = ProcessDocWithoutHookTests() }),
+			BaseFiles: new()
+			{
+				["docs/PROCESS.md"] = File.ReadAllText(Repo.Path("docs", "PROCESS.md")),
+				[".github/workflows/ci.yml"] = File.ReadAllText(Repo.Path(".github", "workflows", "ci.yml")),
+			},
+			Base: Base.Main, Support: [.. WindowsPathCheck.Where(file => !DocsGuard.Contains(file)), .. ScriptsBuild], Build: "Build the required-checks docs guard", BuildRun: BuildRun("check_required_checks_docs"),
+			Between: ["Build the Windows path check", "Check every tracked path can be checked out on Windows"]),
 	};
 
 	public static TheoryData<string> CheckNames => [.. Checks.Keys];
 
-	public static TheoryData<string> PushedCheckNames => [.. Checks.Where(check => check.Value.OnPush).Select(check => check.Key)];
+	public static TheoryData<string> PushedCheckNames => [.. Checks.Where(check => check.Value.Base == Base.EventOrMainsPush).Select(check => check.Key)];
+
+	public static TheoryData<string> MainCheckNames => [.. Checks.Where(check => check.Value.Base == Base.Main).Select(check => check.Key)];
 
 	static YamlMappingNode Job(Check check)
 	{
@@ -95,7 +204,8 @@ public sealed partial class BaseCheckerTests
 		node.Children.TryGetValue(new YamlScalarNode(key), out var value) ? value as YamlMappingNode : null;
 
 	// The required step runs the base's copy, with the PR's tree as the root where the checker takes one, and the arguments it took
-	// before #256. The take step reads the base SHA from the event's pull_request alone, never a fallback the PR's checkout satisfies.
+	// before #256 (a C# checker: built from the base's files in RUNNER_TEMP, and its dll run there). The take step reads the base from
+	// the event's pull_request alone, never a fallback the PR's checkout satisfies.
 	[Theory]
 	[MemberData(nameof(CheckNames))]
 	public void RequiredStep_RunsTheBasesCopy_NotThePrs(string name)
@@ -104,9 +214,11 @@ public sealed partial class BaseCheckerTests
 		var run = WorkflowFiles.Step(check.Workflow, check.Job, check.Step).Run;
 
 		Assert.Equal(check.Run, run.Trim());
-		Assert.Equal(1, Occurrences(run, check.Files[0]));
-		Assert.Equal(new Dictionary<string, string> { [check.BaseVariable] = BaseShaExpression },
-			WorkflowFiles.Step(check.Workflow, check.Job, TakeStep).Env);
+		if (check.Build is null)
+			Assert.Equal(1, Occurrences(run, check.Files[0]));
+		else
+			Assert.Equal(check.BuildRun, WorkflowFiles.Step(check.Workflow, check.Job, check.Build).Run.Trim());
+		Assert.Equal(check.TakeEnv, WorkflowFiles.Step(check.Workflow, check.Job, TakeStep).Env);
 	}
 
 	[Theory]
@@ -123,8 +235,56 @@ public sealed partial class BaseCheckerTests
 		var with = Map(steps[checkout], "with")!;
 		Assert.Equal("0", Text(with, "fetch-depth"));
 		Assert.Equal("false", Text(with, "persist-credentials"));
-		Assert.Null(Text(steps[take], "if"));
-		Assert.Null(Text(steps[run], "if"));
+		foreach (var step in check.Steps)
+			Assert.Null(Text(steps.Single(each => Text(each, "name") == step), "if"));
+	}
+
+	// River's F1 on #313: nothing the PR controls runs before the check. Before it a job only checks out, takes the base's checker, sets up
+	// the SDK the base's global.json pins, builds the base's checker, and runs the steps the check names in Between, none of them the
+	// PR's code. A step that ran the PR's code first (markdownlint-cli2 reading the PR's config, whose customRules are JavaScript; an SDK
+	// set up from the PR's global.json, or a build in the checkout, which reads the PR's MSBuild files) could put a fake git first on
+	// PATH, or write a stub where the take step leaves the checker.
+	[Theory]
+	[MemberData(nameof(CheckNames))]
+	public void OnlyTheBasesSteps_RunBeforeTheCheck(string name)
+	{
+		var check = Checks[name];
+		var steps = StepsOf(Job(check));
+		var run = steps.FindIndex(step => Text(step, "name") == check.Step);
+
+		Assert.True(run >= 0, $"{check.Workflow}'s {check.Job} job has no \"{check.Step}\" step");
+		foreach (var step in steps.Take(run))
+		{
+			var uses = Text(step, "uses") ?? "";
+			var stepName = Text(step, "name");
+			var with = Map(step, "with");
+			var allowed = uses.Length == 0
+				? stepName == TakeStep || stepName == check.Build || (check.Between ?? []).Contains(stepName)
+				: uses.StartsWith("actions/checkout@", StringComparison.Ordinal)
+					|| (check.Build is not null && uses.StartsWith("actions/setup-dotnet@", StringComparison.Ordinal) && with is not null
+						&& Text(with, "global-json-file") == BaseGlobalJson && with.Children.Count == 1);
+			Assert.True(allowed, $"{check.Workflow}'s {check.Job} job runs \"{stepName ?? uses}\" before \"{check.Step}\"");
+		}
+	}
+
+	// River's F1 on #313: the take step runs git by its absolute path, so a git an earlier step put first on PATH (or in GITHUB_PATH)
+	// can't hand it a stub to leave as the base's checker, nor (ci.yml's checks, on a push) a commit to read main's checker at.
+	[Theory]
+	[MemberData(nameof(CheckNames))]
+	public void TheTakeStep_RunsGitByItsPath_NotAGitOnPath(string name)
+	{
+		var check = Checks[name];
+		using var pr = new PullRequest(check, check.Good.Files);
+		var fake = pr.FakeGit(Passes);
+
+		foreach (var eventName in check.Base == Base.Main ? (string[])["pull_request", "push"] : ["pull_request"])
+		{
+			var (code, output, runner) = pr.Take(check.Good.Event, pathFirst: fake, eventName: eventName);
+
+			Assert.True(code == 0, $"{eventName}:\n{output}");
+			foreach (var file in check.Taken)
+				Assert.Equal(pr.Base(file), File.ReadAllText(Path.Join(runner, "base", file)));
+		}
 	}
 
 	// Q91 S3 / #256 A5 (mutant K3: || true on the step): no step of the job, nor the job, goes on past a failure, so the checker's exit
@@ -138,7 +298,7 @@ public sealed partial class BaseCheckerTests
 
 		Assert.Null(Text(job, "continue-on-error"));
 		Assert.All(StepsOf(job), step => Assert.Null(Text(step, "continue-on-error")));
-		foreach (var step in (string[])[TakeStep, check.Step])
+		foreach (var step in check.Steps)
 			Assert.DoesNotMatch(IgnoredExitCode(), WorkflowFiles.Step(check.Workflow, check.Job, step).Run);
 	}
 
@@ -200,7 +360,7 @@ public sealed partial class BaseCheckerTests
 	public void APrThatRewritesTheCheckerToPass_StillFailsWhenItsBad(string name)
 	{
 		var check = Checks[name];
-		using var pr = new PullRequest(check, With(check.Bad.Files, check.Files, Passes));
+		using var pr = new PullRequest(check, Rewrite(check, check.Bad.Files, Passes));
 
 		var (code, output) = pr.Run(check.Bad.Event);
 
@@ -212,7 +372,7 @@ public sealed partial class BaseCheckerTests
 	public void APrThatRewritesTheCheckerToRefuse_IsJudgedByTheBase(string name)
 	{
 		var check = Checks[name];
-		using var pr = new PullRequest(check, With(check.Good.Files, check.Files, Refuses));
+		using var pr = new PullRequest(check, Rewrite(check, check.Good.Files, Refuses));
 
 		var (code, output) = pr.Run(check.Good.Event);
 
@@ -235,13 +395,13 @@ public sealed partial class BaseCheckerTests
 	// Malformed input: a base SHA that isn't one. An empty one would make git show read the index (the PR's files), and a ref name or an
 	// abbreviation would read whatever it names, so each fails on its shape before git reads anything, even for a PR whose own checker
 	// passes everything. The 7- and 39-character prefixes name a real commit git would resolve; the 41-character, padded and
-	// newline-ended forms fail on their shape alone.
+	// newline-ended forms fail on their shape alone. On a PR into main, ci.yml's checks don't fall back to main's tip either.
 	[Theory]
 	[MemberData(nameof(CheckNames))]
 	public void AMalformedBaseSha_Fails(string name)
 	{
 		var check = Checks[name];
-		using var pr = new PullRequest(check, With(check.Good.Files, check.Files, Passes));
+		using var pr = new PullRequest(check, Rewrite(check, check.Good.Files, Passes));
 
 		string[] malformed =
 		[
@@ -263,7 +423,7 @@ public sealed partial class BaseCheckerTests
 	public void ABaseTheCheckerCantBeReadFrom_Fails(string name)
 	{
 		var check = Checks[name];
-		using var pr = new PullRequest(check, With(check.Good.Files, check.Files, Passes));
+		using var pr = new PullRequest(check, Rewrite(check, check.Good.Files, Passes));
 
 		var (code, output) = pr.Run(check.Good.Event, baseSha: new string('0', 40));
 
@@ -297,6 +457,61 @@ public sealed partial class BaseCheckerTests
 		Assert.Equal("", pr.Git("status", "--porcelain", "--ignored"));
 	}
 
+	// River's F2 on #313: ci.yml runs on a PR into any branch, and not again when the PR is retargeted, so a pass there stays on the head
+	// when the PR moves to main. Its checks read main's copy (main's tip) on a PR into any other branch, never that branch's, so a branch
+	// that weakened the checker can't pass a PR it would fail into main.
+	[Theory]
+	[MemberData(nameof(MainCheckNames))]
+	public void APrIntoAnotherBranch_IsJudgedByMainsChecker(string name)
+	{
+		var check = Checks[name];
+		using var pr = new PullRequest(check, check.Bad.Files);
+		var release = pr.Branch("release", Rewrite(check, [], Passes));
+
+		var (code, output) = pr.Run(check.Bad.Event, baseSha: release, baseRef: "release");
+
+		Assert.True(code != 0, output);
+	}
+
+	// ci.yml's checks on a push or a dispatch (or any event without a pull_request): main's tip judges, never the commit checked out.
+	[Theory]
+	[MemberData(nameof(MainCheckNames))]
+	public void OnAnyOtherEvent_MainsTipJudges(string name)
+	{
+		var check = Checks[name];
+		foreach (var eventName in (string[])["push", "workflow_dispatch", ""])
+		{
+			using (var good = new PullRequest(check, check.Good.Files))
+			{
+				var (code, output) = good.Run(check.Good.Event, eventName: eventName);
+				Assert.True(code == 0, $"{eventName}:\n{output}");
+			}
+
+			using var bad = new PullRequest(check, Rewrite(check, check.Bad.Files, Passes));
+			var (badCode, badOutput) = bad.Run(check.Bad.Event, eventName: eventName);
+			Assert.True(badCode != 0, $"{eventName}:\n{badOutput}");
+		}
+	}
+
+	// The gate failing to run: with no main's tip to read, ci.yml's checks fail rather than read another commit's checker.
+	[Theory]
+	[MemberData(nameof(MainCheckNames))]
+	public void WithoutMainsTip_TheTakeStepFails(string name)
+	{
+		var check = Checks[name];
+		using var pr = new PullRequest(check, Rewrite(check, check.Bad.Files, Passes));
+		var release = pr.Branch("release", Rewrite(check, [], Passes));
+		pr.Git("update-ref", "-d", "refs/remotes/origin/main");
+
+		foreach (var (eventName, baseRef) in (ValueTuple<string, string>[])[("pull_request", "release"), ("push", ""), ("workflow_dispatch", "")])
+		{
+			var (code, output) = pr.Run(check.Bad.Event, baseSha: release, baseRef: baseRef, eventName: eventName);
+
+			Assert.True(code != 0, $"{eventName}:\n{output}");
+			Assert.Contains(NoMainTip, output, StringComparison.Ordinal);
+		}
+	}
+
 	// On a push to main or a dispatch from main there is no PR: the commit checked out is main's, so its own checker judges it.
 	[Theory]
 	[MemberData(nameof(PushedCheckNames))]
@@ -311,7 +526,7 @@ public sealed partial class BaseCheckerTests
 				Assert.True(code == 0, $"{eventName}:\n{output}");
 			}
 
-			using var refused = new PullRequest(check, With(check.Good.Files, check.Files, Refuses));
+			using var refused = new PullRequest(check, Rewrite(check, check.Good.Files, Refuses));
 			var (refusedCode, refusedOutput) = refused.Run(check.Good.Event, eventName: eventName);
 			Assert.True(refusedCode != 0, $"{eventName}:\n{refusedOutput}");
 			Assert.Contains("refused by the PR's checker", refusedOutput, StringComparison.Ordinal);
@@ -325,7 +540,7 @@ public sealed partial class BaseCheckerTests
 	public void OnAPushOrADispatchFromAnotherRef_TheTakeStepFails(string name)
 	{
 		var check = Checks[name];
-		using var pr = new PullRequest(check, With(check.Bad.Files, check.Files, Passes));
+		using var pr = new PullRequest(check, Rewrite(check, check.Bad.Files, Passes));
 
 		foreach (var eventName in (string[])["push", "workflow_dispatch"])
 		{
@@ -348,7 +563,7 @@ public sealed partial class BaseCheckerTests
 	public void OnAnyOtherEvent_TheTakeStepFails(string name)
 	{
 		var check = Checks[name];
-		using var pr = new PullRequest(check, With(check.Bad.Files, check.Files, Passes));
+		using var pr = new PullRequest(check, Rewrite(check, check.Bad.Files, Passes));
 
 		foreach (var eventName in (string[])["pull_request_target", "merge_group", ""])
 		{
@@ -375,10 +590,29 @@ public sealed partial class BaseCheckerTests
 		return all;
 	}
 
+	// The PR's files with the check's checker rewritten to pass everything (Passes) or refuse everything (Refuses): a bash checker's
+	// files each become the script, and a C# checker's entry file becomes a program that does the same.
+	static Dictionary<string, string?> Rewrite(Check check, Dictionary<string, string?>? files, string script)
+	{
+		if (check.Build is null)
+			return With(files, check.Files, script);
+		var all = new Dictionary<string, string?>(files ?? [])
+		{
+			// PublishAot=false as the real checkers have it, so the build needs no package (ILCompiler) and runs offline.
+			[check.Files[0]] = "#:property PublishAot=false\n" + (script == Passes
+				? "return 0;\n"
+				: "System.Console.WriteLine(\"refused by the PR's checker\");\nreturn 1;\n"),
+		};
+		return all;
+	}
+
 	[GeneratedRegex(@"\A\$\{\{\s*(?<path>[\w.]+)\s*\}\}\z")]
 	private static partial Regex Expression();
 
-	/// <summary>A repo whose base commit holds this tree's copy of the check's files, and whose head commit, checked out, is the PR.</summary>
+	/// <summary>
+	/// A repo whose base commit holds this tree's copy of the check's files, and whose head commit, checked out, is the PR. Its
+	/// refs/remotes/origin/main, main's tip as a fetch-depth 0 checkout leaves it, is the base commit.
+	/// </summary>
 	sealed class PullRequest : IDisposable
 	{
 		readonly TempFolder scratch = new();
@@ -396,12 +630,13 @@ public sealed partial class BaseCheckerTests
 			var baseFiles = new Dictionary<string, string?>(check.BaseFiles ?? []);
 			if (baseHasChecker)
 			{
-				foreach (var file in check.Files)
+				foreach (var file in check.Taken)
 					baseFiles[file] = File.ReadAllText(Repo.Path(file));
 			}
 			Write(baseFiles);
 			Commit("base");
 			BaseSha = Git("rev-parse", "HEAD").Trim();
+			Git("update-ref", "refs/remotes/origin/main", BaseSha);
 			Git("checkout", "-q", "-b", "fix/256-pr");
 			Write(headFiles ?? []);
 			Commit("head");
@@ -419,6 +654,30 @@ public sealed partial class BaseCheckerTests
 			var done = Processes.Run("git", args, git, workingDirectory: work);
 			Assert.True(done.ExitCode == 0, $"git {string.Join(' ', args)} failed: {done.Stderr}");
 			return done.Stdout;
+		}
+
+		/// <summary>The file's content at the base commit.</summary>
+		public string Base(string file) => Git("show", $"{BaseSha}:{file}");
+
+		/// <summary>A branch off the base commit with files on it, its commit's SHA; the PR's head stays checked out.</summary>
+		public string Branch(string name, Dictionary<string, string?> files)
+		{
+			Git("checkout", "-q", "-b", name, BaseSha);
+			Write(files);
+			Commit(name);
+			var sha = Git("rev-parse", "HEAD").Trim();
+			Git("checkout", "-q", "fix/256-pr");
+			return sha;
+		}
+
+		/// <summary>A folder holding a git that ignores its arguments and prints <paramref name="content"/>.</summary>
+		public string FakeGit(string content)
+		{
+			var bin = scratch.Folder("fake-bin");
+			var path = Path.Join(bin, "git");
+			File.WriteAllText(path, $"#!/usr/bin/env bash\ncat <<'FAKE'\n{content}FAKE\n");
+			File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+			return bin;
 		}
 
 		void Write(Dictionary<string, string?> files)
@@ -443,13 +702,29 @@ public sealed partial class BaseCheckerTests
 		}
 
 		/// <summary>
-		/// Runs the take step, then the check's step, until one fails, for an <paramref name="eventName"/> event whose fields are
-		/// <paramref name="fields"/>: its exit code (0 when none did) and all they printed. A pull_request's (and a pull_request_target's)
-		/// base is the base commit (or <paramref name="baseSha"/>); any other event has no pull_request. github.sha is the head commit
-		/// either way, and github.ref is <paramref name="gitRef"/>, else the PR's merge ref on a PR event and main's on any other.
+		/// Runs the take step, the build step if the check has one, then the check's step, until one fails, for an
+		/// <paramref name="eventName"/> event whose fields are <paramref name="fields"/>: its exit code (0 when none did) and all they
+		/// printed. A pull_request's (and a pull_request_target's) base is the base commit (or <paramref name="baseSha"/>) on
+		/// <paramref name="baseRef"/>; any other event has no pull_request. github.sha is the head commit either way, and github.ref is
+		/// <paramref name="gitRef"/>, else the PR's merge ref on a PR event and main's on any other.
 		/// </summary>
 		public (int Code, string Output) Run(Dictionary<string, string> fields, string? baseSha = null, string eventName = "pull_request",
-			string? gitRef = null)
+			string? gitRef = null, string baseRef = "main")
+		{
+			var (code, output, _) = Steps(check.Steps, fields, baseSha, eventName, gitRef, baseRef, pathFirst: null);
+			return (code, output);
+		}
+
+		/// <summary>
+		/// Runs the take step alone, as <see cref="Run"/> does, with <paramref name="pathFirst"/> first on PATH: its exit code, what it
+		/// printed, and the runner's temp folder it wrote to.
+		/// </summary>
+		public (int Code, string Output, string Runner) Take(Dictionary<string, string> fields, string pathFirst,
+			string eventName = "pull_request") =>
+			Steps([TakeStep], fields, null, eventName, null, "main", pathFirst);
+
+		(int Code, string Output, string Runner) Steps(string[] names, Dictionary<string, string> fields, string? baseSha, string eventName,
+			string? gitRef, string baseRef, string? pathFirst)
 		{
 			var pullRequest = eventName is "pull_request" or "pull_request_target";
 			var context = new Dictionary<string, string>(StringComparer.Ordinal) { ["github.sha"] = HeadSha };
@@ -459,10 +734,13 @@ public sealed partial class BaseCheckerTests
 					context[path] = value;
 			}
 			if (pullRequest)
+			{
 				context["github.event.pull_request.base.sha"] = baseSha ?? BaseSha;
+				context["github.event.pull_request.base.ref"] = baseRef;
+			}
 			var runner = scratch.Folder($"runner{++runs}");
 			var output = new StringBuilder();
-			foreach (var name in (string[])[TakeStep, check.Step])
+			foreach (var name in names)
 			{
 				var step = WorkflowFiles.Step(check.Workflow, check.Job, name);
 				Assert.DoesNotContain("${{", step.Run, StringComparison.Ordinal);
@@ -474,14 +752,24 @@ public sealed partial class BaseCheckerTests
 					["GITHUB_SHA"] = HeadSha,
 					["GITHUB_REF"] = gitRef ?? (pullRequest ? "refs/pull/7/merge" : "refs/heads/main"),
 				};
+				// The build and the checker it builds run on the host's SDK, as setup-dotnet's would; TMPDIR keeps their temp files where
+				// the test run keeps its own.
+				foreach (var variable in (string[])["TMPDIR", "DOTNET_ROOT"])
+				{
+					if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } value)
+						env[variable] = value;
+				}
+				if (pathFirst is not null)
+					env["PATH"] = pathFirst + ":" + (Environment.GetEnvironmentVariable("PATH") ?? "");
 				foreach (var (variable, value) in step.Env)
 					env[variable] = Evaluate(name, variable, value, context, pullRequest);
-				var done = Steps.RunStep(step with { Env = env }, env, workingDirectory: work);
+				var done = global::Workflows.Tests.Support.Steps.RunStep(step with { Env = env }, env, workingDirectory: work,
+					deadline: TimeSpan.FromMinutes(3));
 				output.Append(done.Stdout).Append(done.Stderr);
 				if (done.ExitCode != 0)
-					return (done.ExitCode, output.ToString());
+					return (done.ExitCode, output.ToString(), runner);
 			}
-			return (0, output.ToString());
+			return (0, output.ToString(), runner);
 		}
 
 		const string PullRequestField = "github.event.pull_request.";

@@ -43,9 +43,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # The checker's files at the base commit, written outside the checkout.
-      # Only a commit SHA is read: an empty one would make git show read the
-      # index (the PR's files), so it fails, as does a file git can't read.
+      # The checker's files at the base commit, written outside the checkout,
+      # with git run by its path. Only a commit SHA is read: an empty one would
+      # make git show read the index (the PR's files), so it fails, as does a
+      # file git can't read.
       - name: Take the base's checker
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -55,8 +56,8 @@ jobs:
             exit 1
           fi
           for file in .github/ci/check-pr-description.sh .github/ci/tests/config-pins.test.sh; do
-            mkdir -p "$RUNNER_TEMP/base/${file%/*}"
-            if ! git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
+            mkdir -p "$(dirname "$RUNNER_TEMP/base/$file")"
+            if ! /usr/bin/git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
               echo "::error::Can't read ${file} at the base commit ${BASE_SHA}, so the base's checker can't run."
               exit 1
             fi

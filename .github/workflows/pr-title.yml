@@ -35,8 +35,8 @@ jobs:
       # The base's copy of check-pr-title.sh, never the PR's, so a PR can't
       # rewrite the checker that judges it (#256, Q91 G6). A PR that changes
       # the checker is judged by main's copy until it merges. Written outside
-      # the checkout; only a commit SHA is read (an empty one would make git
-      # show read the index, the PR's files).
+      # the checkout, with git run by its path; only a commit SHA is read (an
+      # empty one would make git show read the index, the PR's files).
       - name: Take the base's checker
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -46,8 +46,8 @@ jobs:
             exit 1
           fi
           for file in scripts/check-pr-title.sh; do
-            mkdir -p "$RUNNER_TEMP/base/${file%/*}"
-            if ! git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
+            mkdir -p "$(dirname "$RUNNER_TEMP/base/$file")"
+            if ! /usr/bin/git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
               echo "::error::Can't read ${file} at the base commit ${BASE_SHA}, so the base's checker can't run."
               exit 1
             fi

@@ -25,11 +25,6 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Run markdownlint
-        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
-        with:
-          globs: "**/*.md"
-
       # The release workflow's blog PR is docs-only, so CI skips its build
       # and tests, and config-pins and AdrLinkTests run only in the pre-push
       # hook. This job is a required check on every PR, so a post that names
@@ -45,8 +40,12 @@ jobs:
       # PR's, and its run would report on the PR's head. Any other event
       # fails, and so does a PR with no base SHA: none falls back to the
       # commit checked out, which could be the PR's. Written
-      # outside the checkout; only a commit SHA is read (an empty one would
-      # make git show read the index, the PR's files).
+      # outside the checkout, with git run by its path; only a commit SHA is
+      # read (an empty one would make git show read the index, the PR's
+      # files). It runs before markdownlint: the PR's markdownlint config can
+      # name customRules, JavaScript markdownlint-cli2 runs, which could put a
+      # fake git first on PATH or write a stub where the checker goes (River's
+      # F1 on #313).
       - name: Take the base's checker
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -70,8 +69,8 @@ jobs:
             exit 1
           fi
           for file in .github/ci/check-blog-posts.sh .github/ci/tests/config-pins.test.sh; do
-            mkdir -p "$RUNNER_TEMP/base/${file%/*}"
-            if ! git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
+            mkdir -p "$(dirname "$RUNNER_TEMP/base/$file")"
+            if ! /usr/bin/git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
               echo "::error::Can't read ${file} at the base commit ${BASE_SHA}, so the base's checker can't run."
               exit 1
             fi
@@ -80,3 +79,9 @@ jobs:
       # The PR's tree is the root: its posts, and the files they link to.
       - name: Check the release blog posts
         run: bash "$RUNNER_TEMP/base/.github/ci/check-blog-posts.sh" "$GITHUB_WORKSPACE"
+
+      # The PR's config, so last: its customRules run as JavaScript.
+      - name: Run markdownlint
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
+        with:
+          globs: "**/*.md"

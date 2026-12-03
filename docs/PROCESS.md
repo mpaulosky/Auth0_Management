@@ -252,14 +252,19 @@ in order, the next started from `main` once the one before it merges. Say in eac
   anything left open count as text a reader sees.
 - **The base's checker judges the PR** (#256, decision Q91 1, G6): a check main-rules requires that judges a PR's content with
   a script from the repo runs the base commit's copy of that script, taken with `git show` into `RUNNER_TEMP`, outside the
-  checkout, never the PR's copy. These are **PR description**, **PR title**, **Branch name** and the blog post step of
-  **markdownlint**, and **PR size** already did. So a PR that changes one of those checkers is judged by `main`'s rules until it
-  merges; Hook tests still runs the PR's own copy against its own tests. A base commit that isn't a SHA, or one git can't read
+  checkout, never the PR's copy. These are **PR description**, **PR title**, **Branch name**, the blog post step of
+  **markdownlint**, the central package pins check in **Build Solution**, and the Windows path check and the docs guard in
+  **Hook tests**; **PR size** already did. The C# checkers are built in `RUNNER_TEMP` from the base's files alone, with the
+  base's `global.json`. So a PR that changes one of those checkers is judged by `main`'s rules until it merges. The take step
+  runs before any step that runs the PR's code, and runs git by its path. A base commit that isn't a SHA, or one git can't read
   the checker from, fails the check. On a push to `main` or a dispatch from `main`, markdownlint's base is the commit checked
-  out; a dispatch from any other branch fails. The
+  out; a dispatch from any other branch fails. `ci.yml` runs on PRs into any branch and not again on a retarget, so its checks
+  read `main`'s copy alone: the event's base commit on a PR into `main`, `main`'s tip on anything else. The
   workflow that runs the checker still comes from the PR, so a PR that edits it needs River's final review, as any change under
   `.github/workflows/` does. Not yet covered: actionlint, zizmor, shellcheck, yamllint and markdownlint's own lint step read
-  the PR's lint config. Build Solution, Test Suite and the script test jobs run the PR's code on purpose, as they test it.
+  the PR's lint config (#314), and Detect Changes, which decides whether Build Solution and Test Suite run, runs the PR's
+  copy of its classifier. Build Solution's build, Test Suite and the script test suites run the PR's code on purpose, as they
+  test it.
 - **Copilot's review stands in for Claude's** (#217, decision Q61 a): a PR whose current head Copilot code review has
   reviewed (a review by `copilot-pull-request-reviewer[bot]` of the head commit that carries Copilot's overview) gets no
   Claude review, and Claude Review is the fallback for a head Copilot hasn't reviewed. A Copilot review of an older head
