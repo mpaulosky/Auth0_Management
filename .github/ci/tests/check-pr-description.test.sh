@@ -32,6 +32,12 @@
 #     with an optional (name), or none; its Re-review is Approved at <SHA>, Rejected at <SHA> with optional text after
 #     it, pending or n/a. A heading in a fence isn't the section; any other heading that reads "review rounds" must be
 #     "## Review rounds". A failure names the row and the cell, never the PR's text.
+#   - Final rows (#267): a Final row PR Auto-Merge won't read fails. One whose Finding starts with approved (any case,
+#     after any * or _), or whose Re-review is n/a and Finding isn't pending, approves in its form: Approved at <SHA> in
+#     the Re-review, or a Finding of exactly Approved at <SHA> with an optional " (decision <id>)", a none Fix commit
+#     and an n/a Re-review. An approving one whose Reviewer names River (_ ends the word) starts with River. Each cell is
+#     trimmed of the whitespace JavaScript's trim() takes, as the parser trims it, under gawk and gawk --posix in the C
+#     and C.UTF-8 locales. The parser's regexes in pr-automerge.yml are pinned, so a change there fails here.
 #   - Exempt, with a notice: a PR by dependabot[bot] (PR_AUTHOR) or whose title holds [skip-release], matched
 #     case-sensitively, as ReleaseQueue.Owed matches them, since neither gets a post. Every other PR is checked, and the
 #     job has no if:, so the required check reports on every PR.
@@ -377,6 +383,210 @@ expect_pass "PR #198's rows, written in the record's form, pass" "$TITLE" "$(tab
   "| Final | Mal | Approved at 181a8c6 (decision 1c45facf) | none | n/a |" \
   "| Claude Review | Claude | the size test ignores diff overhead | 02088d8 | pending |" \
   "| Claude Review (2) | Claude | lone-surrogate escape crashes warn and notes | e69ea54 | pending |")" ""
+# A Final row's approval, in the form PR Auto-Merge's Final-row parser reads (#267, pr-automerge.yml's finalApproval):
+# Approved at <SHA> in the Re-review, or a Finding that is exactly Approved at <SHA>, with ( decision <id>) after it or
+# not, a none Fix commit and an n/a Re-review. A Final row whose Finding starts with approved in any other form, which
+# the parser would refuse, fails here, as #262's did not. River's approval counts only on a Final row whose Reviewer
+# starts with River (RIVER_REVIEWER), so a Final row that names River anywhere else fails too.
+FINAL_FORMS="Approved at <SHA> in the Re-review"
+RIVER_FIRST="starts with River"
+for row in "| Final | Mal | Approved at 1a2b3c4 | none | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4 (decision 1943d50d) | none | n/a |" \
+  "| Final | Mal | Approved at ${TICK}1a2b3c4${TICK} (decision a-B-9) | none | n/a |" \
+  "| Final | Mal | Approved at 0123456789abcdef0123456789abcdef01234567 | none | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4 (Mal decision 4a2e1f8e; Rai advisory) | body edit (Simon) | Approved at 1a2b3c4 |" \
+  "| Final | Mal | approved with two nits, both fixed | 89abcde | Approved at ${TICK}89abcde${TICK} |" \
+  "| Final | River (security) | Approved at 1a2b3c4 (decision 9d5202b8) | none | n/a |" \
+  "| Final | **River** | Approved at 1a2b3c4 | none | n/a |" \
+  "| Final | river | REJECT at 1a2b3c4: the token leaks | 89abcde | Approved at 89abcde |" \
+  "| Final | Mal | REJECT at 1a2b3c4: the loop drops a line | 89abcde | pending |" \
+  "| Final | pending | pending | none | pending |" \
+  "| Final | Mal (Riverside lens) | Approved at 1a2b3c4 | none | n/a |" \
+  "| 2 | Mal (code), River (security) | Approved at 1a2b3c4 (Mal decision 4a2e1f8e; ...) | none | n/a |"; do
+  expect_pass "a Final-row approval PR Auto-Merge reads passes: $row" "$TITLE" "$(table "$row")" ""
+done
+# #262's Final row, as its description had it: an approval PR Auto-Merge refused (the Finding has text after the SHA)
+# and River's approval in a row whose Reviewer starts with Mal.
+R262="| Final | Mal (code), River (security), Rai (🟡 Yellow, advisory) | Approved at 35f7e6d (Mal decision 4a2e1f8e; ...) | none | n/a |"
+expect_fail "#262's Final row fails, naming the approval forms" "$TITLE" "$(table "$R262")" "" \
+  "$SHAPE" "row 1" "$FINAL_FORMS" "Approved at <SHA> (decision <id>)"
+# With its Finding in the parser's form, the row approves, so it fails on River's place in it instead.
+expect_fail "#262's Final row with its Finding fixed fails, naming River's row" "$TITLE" \
+  "$(table "${R262/(Mal decision 4a2e1f8e; ...)/(decision 4a2e1f8e)}")" "" "$SHAPE" "row 1" "Reviewer" "$RIVER_FIRST"
+for row in "| Final | Mal | Approved at 35f7e6d (Mal decision 4a2e1f8e; ...) | none | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4 (decision 1943d50d) and Rai's advisory | none | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4, decision 1943d50d | none | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4 (decision 1943d50d) | none | pending |" \
+  "| Final | Mal | Approved at 1a2b3c4 | 1a2b3c4 | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4 | body edit | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4 (decision ) | none | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4 (decision 1943_d50d) | none | n/a |" \
+  "| Final | Mal | Approved at ${TICK}1a2b3c4 | none | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c | none | n/a |" \
+  "| Final | Mal | Approved at 1A2B3C4 | none | n/a |" \
+  "| Final | Mal | Approved at | none | n/a |" \
+  "| Final | Mal | approved at 1a2b3c4 | none | n/a |" \
+  "| Final | Mal | APPROVED at 1a2b3c4 | none | n/a |" \
+  "| Final | Mal | Approved 1a2b3c4 | none | n/a |" \
+  "| Final | Mal | Approved: 1a2b3c4 | none | n/a |" \
+  "| Final | Mal | **Approved at 1a2b3c4** | none | n/a |" \
+  "| Final | Mal | Approved | none | n/a |"; do
+  expect_fail "a Final-row approval PR Auto-Merge won't read fails, naming the forms: $row" "$TITLE" "$(table "$row")" "" \
+    "$SHAPE" "row 1" "Finding" "$FINAL_FORMS" "Approved at <SHA> (decision <id>)" "none" "n/a"
+done
+for reviewer in "Mal (code), River (security)" "Mal and River" "Mal; river" "Rai, **River**" "Mal (River)"; do
+  expect_fail "a Final row naming River after another reviewer fails: $reviewer" "$TITLE" \
+    "$(table "| Final | $reviewer | Approved at 1a2b3c4 | none | n/a |")" "" "$SHAPE" "row 1" "Reviewer" "$RIVER_FIRST"
+done
+# The River rule is the parser's, which counts River only on a row that approves: a Final row that names River after
+# another reviewer but approves nothing yet (pending, a rejection) passes, as any pending row does (#272 round 1).
+for row in "| Final | Mal, River | pending | none | pending |" \
+  "| Final | Mal (code), River (security) | REJECT at 1a2b3c4: the token leaks | 89abcde | pending |" \
+  "| Final | Mal (code), River (security) | REJECT at 1a2b3c4: the token leaks | 89abcde | Rejected at 89abcde |"; do
+  expect_pass "a Final row that names River after another reviewer but doesn't approve passes: $row" "$TITLE" \
+    "$(table "$row")" ""
+done
+# The River start test needs a word end after River, as RIVER_REVIEWER's \b does, and the names test needs a word start
+# before it; _ ends a word for the names test, since RIVER_REVIEWER has no \b between River and _.
+for reviewer in "River2 (River)" "Riverside, River" "__River__" "Mal_River" "River_bot"; do
+  expect_fail "a Final row whose Reviewer RIVER_REVIEWER doesn't count as River's but names River fails: $reviewer" \
+    "$TITLE" "$(table "| Final | $reviewer | Approved at 1a2b3c4 | none | n/a |")" "" "$SHAPE" "row 1" "Reviewer" "$RIVER_FIRST"
+done
+for reviewer in "Mal (DelRiver)" "MalRiver"; do
+  expect_pass "a Final row whose Reviewer has River inside a word passes: $reviewer" "$TITLE" \
+    "$(table "| Final | $reviewer | Approved at 1a2b3c4 | none | n/a |")" ""
+done
+# The approval trigger is the word approved: a Finding that starts with approve or approvedness reads as no approval,
+# so a row that isn't finished yet passes with it.
+for finding in "Approve once the fix lands" "Approvedness waits on the fix"; do
+  expect_pass "a Final row whose Finding starts with another word than approved passes: $finding" "$TITLE" \
+    "$(table "| Final | Mal | $finding | 89abcde | pending |")" ""
+done
+# A finished Final row (Re-review n/a) is an approval PR Auto-Merge reads, or a pending one: any other verdict there,
+# which reads as an approval but isn't the parser's, fails, so the PR can't wait with its approvals in (#272 round 1).
+for finding in "APPROVE at 1a2b3c4" "APPROVE at 1a2b3c4 (decision 1943d50d)" "Approve at 1a2b3c4" "Approves" \
+  "Approval at 1a2b3c4" "LGTM" "✅ Approved at 1a2b3c4" "${TICK}Approved at 1a2b3c4${TICK}" "> Approved at 1a2b3c4" \
+  "Approvedat 1a2b3c4" "REJECT at 1a2b3c4: the loop drops a line"; do
+  expect_fail "a finished Final row that isn't an approval PR Auto-Merge reads fails: $finding" "$TITLE" \
+    "$(table "| Final | Mal | $finding | none | n/a |")" "" "$SHAPE" "row 1" "Finding" "$FINAL_FORMS" "pending"
+done
+expect_pass "a pending Final row with an n/a Re-review passes, as #249's does" "$TITLE" \
+  "$(table "| Final | River (security) | pending | none | n/a |")" ""
+# Whitespace: PR Auto-Merge's parser trims each cell with JavaScript's trim() and lets RIVER_REVIEWER's \s lead River,
+# which take \t, \n, \v, \f, \r, space, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and
+# U+FEFF. The check trims and reads the same set, as bytes, under gawk and gawk --posix, in the C and C.UTF-8 locales.
+declare -A WS=([CR]=$'\r' [NBSP]=$'\xc2\xa0' [EN_QUAD]=$'\xe2\x80\x80' [U2001]=$'\xe2\x80\x81' [U2002]=$'\xe2\x80\x82'
+  [EM_SPACE]=$'\xe2\x80\x83' [U2004]=$'\xe2\x80\x84' [U2005]=$'\xe2\x80\x85' [U2006]=$'\xe2\x80\x86' [U2007]=$'\xe2\x80\x87'
+  [U2008]=$'\xe2\x80\x88' [U2009]=$'\xe2\x80\x89' [HAIR]=$'\xe2\x80\x8a' [IDEO]=$'\xe3\x80\x80' [LSEP]=$'\xe2\x80\xa8'
+  [PSEP]=$'\xe2\x80\xa9' [BOM]=$'\xef\xbb\xbf' [OGHAM]=$'\xe1\x9a\x80' [NNBSP]=$'\xe2\x80\xaf' [MMSP]=$'\xe2\x81\x9f'
+  [VT]=$'\v' [FF]=$'\f' [TAB]=$'\t')
+WS_MODES=(default)
+if command -v gawk > /dev/null; then
+  mkdir -p "$TMP/ws-gawk" "$TMP/ws-posix"
+  printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$(command -v gawk)" > "$TMP/ws-gawk/awk"
+  printf '#!/usr/bin/env bash\nexec %q --posix "$@"\n' "$(command -v gawk)" > "$TMP/ws-posix/awk"
+  chmod +x "$TMP/ws-gawk/awk" "$TMP/ws-posix/awk"
+  WS_MODES+=(gawk:C gawk:C.UTF-8 posix:C posix:C.UTF-8)
+else
+  echo "note: no gawk, so the whitespace cases run under the default awk only"
+fi
+# ws_run <mode> <description>: the script on that description under the mode's awk and locale (default: as run does).
+ws_run() {
+  if [[ "$1" == default ]]; then
+    run "$TITLE" "$2" ""
+    return
+  fi
+  OUTPUT="$(cd "$TMP" && LC_ALL="${1#*:}" PATH="$TMP/ws-${1%%:*}:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$2" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+  STATUS=$?
+}
+# ws_expect <0|1> <name> <description> [<text the output must name>...]: the case under every mode.
+ws_expect() {
+  local want="$1" name="$2" body="$3" mode text bad=""
+  shift 3
+  for mode in "${WS_MODES[@]}"; do
+    ws_run "$mode" "$body"
+    if [[ $STATUS -ne $want ]]; then
+      bad+=" $mode (exit $STATUS)"
+      continue
+    fi
+    for text in "$@"; do
+      grep -qF -- "$text" <<< "$OUTPUT" || bad+=" $mode (no $text)"
+    done
+  done
+  if [[ -z "$bad" ]]; then pass "$name"; else fail "$name" "want exit $want, wrong under:$bad"; fi
+}
+for ws in CR NBSP EN_QUAD HAIR EM_SPACE IDEO LSEP BOM VT FF TAB; do
+  ws_expect 1 "#262's Final row with $ws before its Finding fails, as the parser trims it off" \
+    "$(table "| Final | Mal (code), River (security), Rai (🟡 Yellow, advisory) | ${WS[$ws]}Approved at 35f7e6d (Mal decision 4a2e1f8e; ...) | none | n/a |")" \
+    "$SHAPE" "row 1" "Finding" "$FINAL_FORMS"
+done
+for ws in CR NBSP EN_QUAD U2001 U2002 EM_SPACE U2004 U2005 U2006 U2007 U2008 U2009 HAIR IDEO LSEP PSEP BOM OGHAM \
+  NNBSP MMSP VT FF TAB; do
+  ws_expect 0 "a Final row with $ws before River and after each other cell passes, as the parser trims it" \
+    "$(table "| Final${WS[$ws]} | ${WS[$ws]}River | Approved at 1a2b3c4${WS[$ws]} | none${WS[$ws]} | n/a${WS[$ws]} |")"
+  ws_expect 0 "a Final row with $ws inside **River** passes, as RIVER_REVIEWER's \\s reads it" \
+    "$(table "| Final | **${WS[$ws]}River** | Approved at 1a2b3c4 | none | n/a |")"
+done
+ws_expect 0 "a Final row with NBSP before River, U+2003 in **River** and NBSP after its approval passes" \
+  "$(table "| Final | ${WS[NBSP]}River | Approved at 1a2b3c4 | none | n/a |" \
+    "| Final | **${WS[EM_SPACE]}River** | Approved at 1a2b3c4${WS[NBSP]} | none | n/a |")"
+ZWSP=$'\xe2\x80\x8b'
+ws_expect 1 "a Final row with a zero-width space before River fails, as the parser doesn't count it as River's" \
+  "$(table "| Final | ${ZWSP}River | Approved at 1a2b3c4 | none | n/a |")" "$RIVER_FIRST"
+# JavaScript's trim() and \s don't take U+0085, U+180E or U+001C to U+001F, so neither does the check (#272 round 3):
+# an approval with one after its SHA is no approval the parser reads.
+for ws in $'\xc2\x85' $'\xe1\xa0\x8e' $'\x1c' $'\x1f'; do
+  ws_expect 1 "a Final row with $(printf '%q' "$ws") after its approval's SHA fails, as the parser doesn't trim it" \
+    "$(table "| Final | Mal | Approved at 1a2b3c4$ws | none | n/a |")" "$SHAPE" "row 1" "Finding" "$FINAL_FORMS"
+  ws_expect 1 "a Final row with $(printf '%q' "$ws") before River fails, as RIVER_REVIEWER's \\s doesn't take it" \
+    "$(table "| Final | ${ws}River | Approved at 1a2b3c4 | none | n/a |")" "$RIVER_FIRST"
+done
+# The parser trims each line before it reads its pipes, so NBSP before the first | and after the last is no cell.
+ws_expect 0 "a Final row with NBSP before its first | and after its last passes, as the parser trims the line" \
+  "$(table "${WS[NBSP]}| Final | Mal | Approved at 1a2b3c4 | none | n/a |${WS[NBSP]}")"
+# The parser's cells() reads a line indented 4 or more columns (a tab to the next stop of 4) as no row (indentOf), so
+# the check refuses it rather than read an approval the parser never sees (#272 round 3).
+for indent in "    " $'\t' $'  \t' $' \t' "     "; do
+  expect_fail "a Final row indented $(printf '%q' "$indent") fails, as the parser's cells() reads no row in it" "$TITLE" \
+    "$(table "$indent| Final | Mal | Approved at 1a2b3c4 | none | n/a |")" "" "$SHAPE" "row 1" "is not a table row"
+done
+expect_pass "a Final row indented 3 spaces passes, as the parser reads it" "$TITLE" \
+  "$(table "   | Final | Mal | Approved at 1a2b3c4 | none | n/a |")" ""
+expect_fail "a header row indented 4 spaces fails" "$TITLE" \
+  "$(rounds "    $HEAD_ROW" "$DELIM" "| Final | Mal | Approved at 1a2b3c4 | none | n/a |")" "" "$SHAPE" "header row"
+# The delimiter row is read through cells() too, so its indent counts (#272 round 4, Zoe's F11: mutant C2, which strips
+# its indent before cells(), passed both cases): under a header and a Final row that are not indented, a delimiter row
+# indented 4 columns is no delimiter row to the parser, which then reads no table.
+for indent in "    " $'\t'; do
+  expect_fail "a delimiter row indented $(printf '%q' "$indent") alone fails, as the parser's cells() reads no row in it" \
+    "$TITLE" "$(rounds "$HEAD_ROW" "$indent$DELIM" "| Final | Mal | Approved at 1a2b3c4 | none | n/a |")" "" \
+    "$SHAPE" "no delimiter row"
+done
+expect_fail "a table indented 4 spaces whole fails, as the parser reads it as code" "$TITLE" \
+  "$(rounds "    $HEAD_ROW" "    $DELIM" "    | Final | Mal | Approved at 1a2b3c4 | none | n/a |")" "" "$SHAPE" "header row"
+# A heading with NBSP after it is no section to the parser (/^## Review rounds[ \t]*$/), so the check names it rather
+# than skip it: its trim takes NBSP, so the heading reads as review rounds (#272 round 3).
+expect_fail "## Review rounds with NBSP after it fails, naming the heading" "$TITLE" \
+  "$(RR="## Review rounds${WS[NBSP]}" rounds "None yet.")" "" "$SHAPE" "is not ## Review rounds"
+# The rule is the parser's, so the patterns above are pinned to it: a change to either regex there fails here, until
+# this check and its cases follow it. So are its line and cell trim() calls and its indentOf refusal, which the
+# check's WS trim and indent() follow.
+AUTOMERGE="$ROOT/.github/workflows/pr-automerge.yml"
+for pattern in '/^Approved at (`?)([0-9a-f]{7,40})\1$/.exec(row[4])' \
+  'row[3] === "none" && row[4] === "n/a" &&' \
+  '/^Approved at (`?)([0-9a-f]{7,40})\1( \(decision [0-9A-Za-z-]+\))?$/.exec(row[2])' \
+  'const RIVER_REVIEWER = /^[*_\s]*River\b/i;' \
+  'if (indentOf(line) >= 4) return null;' \
+  'const row = line.replace(/\\\|/g, "\u0001").trim();' \
+  'return row.slice(1, -1).split("|").map((cell) => cell.trim());' \
+  'columns += 4 - (columns % 4);'; do
+  if grep -qF -- "$pattern" "$AUTOMERGE"; then
+    pass "PR Auto-Merge's Final-row parser still reads $pattern"
+  else
+    OUTPUT=""
+    fail "PR Auto-Merge's Final-row parser still reads $pattern" "pr-automerge.yml no longer has it; make the check apply its new rule"
+  fi
+done
 for round in 1 12 Final "Claude Review" "Claude Review (2)" "Claude Review (10)"; do
   expect_pass "a Round of \"$round\" passes" "$TITLE" "$(table "| $round | Claude | A thing | 1a2b3c4 | pending |")" ""
 done

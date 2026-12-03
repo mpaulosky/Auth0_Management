@@ -29,7 +29,10 @@ fi
 # Re-review |, its delimiter row and a row per review or finding, none yet too. A section with no block, or only the
 # description's footer, is empty, as None yet. is. Prose may follow the block (Fixes #n, a
 # footer), but no table row may. The check is the record's shape: the header, 5 cells a row and each cell's form, never
-# what the prose in it says. Every PR's record is checked, one that gets no post too. A failure names the row and the
+# what the prose in it says, but for a Final row, which must be one PR Auto-Merge reads (#267): a Finding that reads as
+# an approval, or any Finding but pending in a row whose Re-review is n/a, is one in its form, and an approving row whose
+# Reviewer names River starts with River. Each cell is trimmed of the whitespace PR Auto-Merge's parser trims (WS).
+# Every PR's record is checked, one that gets no post too. A failure names the row and the
 # cell, never the text, which is untrusted where the log runs workflow commands. A heading in a fence isn't one, and a
 # fence is CommonMark's: it opens on up to 3 spaces and 3 or more backticks or tildes (a backtick opener's info string
 # holds no backtick), and closes only on up to 3 spaces, the same character at least as many times, then only
@@ -37,10 +40,37 @@ fi
 # description. The description may be CRLF.
 # shellcheck disable=SC2016 # awk's own fields and regexes, not shell expansions
 rounds_script='
-  function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+  # WS: the whitespace JavaScript'"'"'s trim() and \s take, which PR Auto-Merge'"'"'s parser trims each cell with and lets
+  # lead River (#272): \t, \n, \v, \f, \r, space, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F,
+  # U+3000 and U+FEFF. The others are their UTF-8 bytes, each sequence whole and none in a bracket expression, so it
+  # reads the same in a C locale, where they are bytes, and a UTF-8 one, where they are characters.
+  BEGIN {
+    WS = "[ \t\n\013\014\r]|\302\240|\341\232\200|\342\200\200|\342\200\201|\342\200\202|\342\200\203|\342\200\204"
+    WS = WS "|\342\200\205|\342\200\206|\342\200\207|\342\200\210|\342\200\211|\342\200\212|\342\200\250|\342\200\251"
+    WS = WS "|\342\200\257|\342\201\237|\343\200\200|\357\273\277"
+    WS_LEAD = "^(" WS ")+"
+    WS_TAIL = "(" WS ")+$"
+    # RIVER_REVIEWER'"'"'s [*_\s]* before River.
+    RIVER_LEAD = "^([*_]|" WS ")+"
+  }
+  function trim(s) { sub(WS_LEAD, "", s); sub(WS_TAIL, "", s); return s }
   function bad(msg) { print "Review rounds" msg; errors++ }
-  # cells(line): the trimmed cells, in C, of a row written with a leading and a closing pipe; their count, or -1.
+  # indent(s): the columns of space and tab s starts with, a tab reaching the next stop of 4, as the parser'"'"'s indentOf
+  # counts them (#272 round 3).
+  function indent(s,    i, c, cols) {
+    cols = 0
+    for (i = 1; i <= length(s); i++) {
+      c = substr(s, i, 1)
+      if (c == " ") cols++
+      else if (c == "\t") cols += 4 - cols % 4
+      else break
+    }
+    return cols
+  }
+  # cells(line): the trimmed cells, in C, of a row written with a leading and a closing pipe; their count, or -1. A
+  # line indented 4 or more columns is -1, as the parser'"'"'s cells() reads it as no row (indentOf >= 4).
   function cells(line,    n, i, part) {
+    if (indent(line) >= 4) return -1
     gsub(/\\\|/, "\001", line)
     line = trim(line)
     if (line !~ /^\|/ || line !~ /\|$/ || length(line) < 2) return -1
@@ -70,8 +100,19 @@ rounds_script='
     if (!match(rest, /^`?[0-9a-f]+`?/)) return 0
     return sha(substr(rest, 1, RLENGTH)) && substr(rest, RLENGTH + 1) ~ /^[:;,.]?([ \t].*)?$/
   }
+  # approval(finding, fixed, verdict): whether a Final row approves as PR Auto-Merge reads it (#267; pr-automerge.yml'"'"'s
+  # finalApproval, whose regexes check-pr-description.test.sh pins): its Re-review is Approved at <SHA>, or its Finding is
+  # exactly Approved at <SHA>, with " (decision <id>)" after it or not, its Fix commit none and its Re-review n/a. Not
+  # fix or rereview, which POSIX awk refuses as parameters, being functions.
+  function approval(finding, fixed, verdict,    rest) {
+    if (verdict ~ /^Approved at / && sha(substr(verdict, 13))) return 1
+    if (fixed != "none" || verdict != "n/a") return 0
+    if (!match(finding, /^Approved at `?[0-9a-f]+`?/)) return 0
+    rest = substr(finding, RLENGTH + 1)
+    return sha(substr(finding, 13, RLENGTH - 12)) && rest ~ /^( \(decision [0-9A-Za-z-]+\))?$/
+  }
   # check(): the section held in L[1..count], its non-blank lines.
-  function check(    i, n, row) {
+  function check(    i, n, row, approves, reviewer) {
     # An empty section is the record before any finding, as None yet. is: nothing before the next heading or the end,
     # or only the footer (a line ending in Generated with [Claude Code](https://claude.com/claude-code)) that closes a
     # description. A blank line follows the heading in both, so the footer is the section'"'"'s one block.
@@ -100,6 +141,25 @@ rounds_script='
       if (C[3] == "") bad(row "the Finding is empty")
       if (!fix(C[4])) bad(row "the Fix commit is not a lowercase commit SHA (7 to 40 hex characters) or body edit, either with an optional (name), or none")
       if (!rereview(C[5])) bad(row "the Re-review is not Approved at <SHA>, Rejected at <SHA>, pending or n/a")
+      if (C[1] != "Final") continue
+      approves = approval(C[3], C[4], C[5])
+      # A Final row whose Finding reads as an approval (approved, in any case, after any * or _) must be one PR
+      # Auto-Merge reads, or the PR waits with its approvals in, as #262 did. So must a finished one (Re-review n/a)
+      # that isn'"'"'t pending, whatever its Finding says (APPROVE at, LGTM): the parser reads only its own form.
+      if (!approves && tolower(C[3]) ~ /^[*_]*approved([^a-z]|$)/) {
+        bad(row "the Finding reads as an approval PR Auto-Merge won'"'"'t read. A Final row approves with Approved at <SHA> in the Re-review, or with a Finding of exactly Approved at <SHA> or Approved at <SHA> (decision <id>), none as its Fix commit and n/a as its Re-review; put anything else in another row")
+      } else if (!approves && C[5] == "n/a" && C[3] != "pending") {
+        bad(row "the Finding is no approval PR Auto-Merge reads, but the Re-review n/a finishes the row. A Final row approves with Approved at <SHA> in the Re-review, or with a Finding of exactly Approved at <SHA> or Approved at <SHA> (decision <id>), none as its Fix commit and n/a as its Re-review; one that isn'"'"'t finished yet has pending as its Finding or its Re-review")
+      }
+      # River'"'"'s approval counts only on a Final row that approves and whose Reviewer starts with River (RIVER_REVIEWER,
+      # /^[*_\s]*River\b/i, decision Q80 b), so an approving row that names River anywhere else fails. _ ends the word
+      # River for the names test, since \b doesn'"'"'t, so __River__ and River_bot, which the parser doesn'"'"'t count, are named.
+      reviewer = tolower(C[2])
+      if (!approves || reviewer !~ /(^|[^a-z0-9])river([^a-z0-9]|$)/) continue
+      sub(RIVER_LEAD, "", reviewer)
+      if (reviewer !~ /^river([^a-z0-9_]|$)/) {
+        bad(row "the Reviewer names River but doesn'"'"'t start with River; PR Auto-Merge counts River'"'"'s approval only on a Final row whose Reviewer starts with River, so give River a Final row of its own")
+      }
     }
   }
   # take(): a non-blank line of the section, numbered in it. The record is the first block: a line after it is free
