@@ -626,6 +626,13 @@ INVALID_HOME="see /home""/"$'\xe9'"mile/x"
 fresh invalid-utf8-name
 state decisions.md "$INVALID_HOME"
 expect_refused "a home directory whose name starts with an invalid UTF-8 byte refuses" "home (tree at" --scan-only
+# The byte range's two ends: 0x80, the first byte that isn't ASCII, and 0xff, the last.
+fresh invalid-utf8-x80
+state decisions.md "see /home""/"$'\x80'"mile/x"
+expect_refused "... 0x80, the lowest such byte, too" "home (tree at" --scan-only
+fresh invalid-utf8-xff
+state decisions.md "see /home""/"$'\xff'"mile/x"
+expect_refused "... and 0xff, the highest" "home (tree at" --scan-only
 fresh invalid-utf8-history
 state decisions.md "$INVALID_HOME"
 state decisions.md "clean"
