@@ -101,10 +101,13 @@ public sealed partial class PostClaudeReviewTests
 	}
 
 	// The workflow's definitions under python3, each text read from stdin as a JSON list (a long one would pass the kernel's limit on one
-	// argument): what the workflow's fn gives for each, as [text, count], or the constants when fn is "constants".
+	// argument): what the workflow's fn gives for each, as [text, count], or the constants when fn is "constants". It reads all of stdin
+	// first, even for "constants", which needs none (#280): Python() always writes the list, and a python3 that printed and exited without
+	// reading it would close the pipe, so a test host slow to write would fail the write with a broken pipe.
 	const string RedactInPython = """
 		import json, re, sys, textwrap
 		sys.dont_write_bytecode = True
+		texts = json.load(sys.stdin)
 		workflow, fn = sys.argv[1:3]
 		lines = open(workflow, encoding="utf-8").read().splitlines()
 		step = next(i for i, line in enumerate(lines) if line.strip() == "id: answer")
@@ -118,7 +121,7 @@ public sealed partial class PostClaudeReviewTests
 		    print(json.dumps([namespace["CREDENTIAL"].pattern, namespace["CREDENTIAL_START"].pattern, namespace["TOKEN_CHAIN"].pattern,
 		                      namespace["MAX_TOKEN_RUN"]]))
 		else:
-		    print(json.dumps([list(namespace[fn](text)) for text in json.load(sys.stdin)]))
+		    print(json.dumps([list(namespace[fn](text)) for text in texts]))
 		""";
 
 	static JsonElement Python(string fn, IEnumerable<string>? texts = null)
