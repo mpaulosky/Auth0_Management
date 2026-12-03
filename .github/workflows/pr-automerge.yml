@@ -312,6 +312,11 @@ jobs:
       ${{ github.event_name != 'pull_request_target' &&
       (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
+    # A hung run mustn't hold RELEASE_PR_PAT for GitHub's default 360
+    # minutes. 83 recent runs took 4 to 16 seconds, and a sweep waits up to
+    # 20 seconds on each PR whose merge state is UNKNOWN, so 15 minutes
+    # leaves room for dozens of them (#223 round 5).
+    timeout-minutes: 15
     # RELEASE_PR_PAT lives in the release environment, which only main can
     # deploy to. push, schedule and a dispatch run on refs/heads/main, and
     # GitHub documents workflow_run as the default branch too.
@@ -1770,17 +1775,19 @@ jobs:
                 return added && entry.size === 0 ? null : "binary";
               }
               const shown = shownLines(patch);
-              // Whether the patch shows every line above at blank: as many
-              // blank lines shown above it as there are lines above it, so the
-              // cost is the patch's size, not the line number (thread 48Y1).
+              // Whether the patch shows every line above at blank, as
+              // Python's blank >= set(range(1, at)) asks: the patch shows
+              // lines 1 to lead blank, counted once, so at - 1 must be within
+              // them. One pass over the blank lines, then O(1) for each
+              // version line, so the cost is the patch's size, not the line
+              // number (thread 48Y1) nor version lines times blank lines
+              // (River's REJECT at 1614ae8).
               const blank = new Set(shown.filter(({ text }) => !text).map(({ at }) => at));
-              const blankBefore = (at) => {
-                let above = 0;
-                for (const line of blank) {
-                  if (line >= 1 && line < at) above++;
-                }
-                return above === Math.max(at - 1, 0);
-              };
+              let lead = 0;
+              while (blank.has(lead + 1)) {
+                lead++;
+              }
+              const blankBefore = (at) => at - 1 <= lead;
               const pointer = shown.some(({ text }) => text) &&
                 shown.every(({ text }) => !text || LFS_LINE.test(text)) &&
                 shown.some(({ text, at }) => LFS_OID.test(text) || (LFS_VERSION.test(text) && blankBefore(at)));
@@ -1791,11 +1798,15 @@ jobs:
             // diff (--no-renames) shows a renamed or copied file: GitHub's
             // patch for one shows only the hunks that changed, so a pointer's
             // unchanged version and oid lines can be missing from it
-            // (Copilot's thread 4i82 on #223). A blob that can't be read
-            // throws, so the caller fails closed.
+            // (Copilot's thread 4i82 on #223). A blob that can't be read, or
+            // that GitHub serves in an encoding other than base64, throws,
+            // so the caller fails closed.
             async function wholePatch(sha) {
               const { data } = await github.rest.git.getBlob({ owner, repo, file_sha: sha });
-              const content = Buffer.from(data.content, data.encoding === "base64" ? "base64" : "utf8").toString("utf8");
+              if (data.encoding !== "base64") {
+                throw new Error(`GitHub served blob ${sha} as ${data.encoding}, not base64`);
+              }
+              const content = Buffer.from(data.content, "base64").toString("utf8");
               const lines = content.split("\n");
               if (content.endsWith("\n")) {
                 lines.pop();
@@ -1803,13 +1814,24 @@ jobs:
               return `@@ -0,0 +1,${lines.length} @@\n` + lines.map((line) => `+${line}`).join("\n");
             }
 
+            // The most of a moved file's head blob heldFiles reads whole:
+            // 1 MiB. git-lfs reads a pointer only from a file of at most 1024
+            // bytes, and a real pointer is about 130, so this is far above
+            // any; getBlob serves up to 100 MB, which this run decodes in
+            // memory several times over (a 10 MiB blob peaked at 1.9 GB of
+            // RSS, River's REJECT at 1614ae8; 1 MiB of 10-byte lines adds
+            // about 50 MB). A moved file over it isn't
+            // read but holds the PR, as one that can't be read does.
+            const WHOLE_BLOB_MAX_BYTES = 1024 * 1024;
+
             // The held files among the PR's changes, as "reason: count" by
             // reason ("" for none). A renamed file is its old path deleted and
             // its new one added, as Claude's diff (--no-renames) shows it, so
             // a renamed or copied file GitHub patches is classified from its
             // whole content. The modes and sizes are the head's; a list, tree
-            // or blob that can't be read whole, or a changed file the head's
-            // tree lacks, throws, so the caller fails closed.
+            // or blob that can't be read whole, a moved file's blob over
+            // WHOLE_BLOB_MAX_BYTES, or a changed file the head's tree lacks,
+            // throws, so the caller fails closed.
             async function heldFiles(pullNumber, head) {
               const files = await changedFiles(pullNumber);
               const commit = await getCommit(head);
@@ -1835,6 +1857,9 @@ jobs:
                   throw new Error(`${file.filename} isn't in the tree of ${head}`);
                 }
                 const whole = moved && !deleted && typeof file.patch === "string" && entry.type === "blob";
+                if (whole && !(entry.size <= WHOLE_BLOB_MAX_BYTES)) {
+                  throw new Error(`${file.filename} is ${entry.size} bytes at ${head}, over the ${WHOLE_BLOB_MAX_BYTES} read whole`);
+                }
                 const patch = whole ? await wholePatch(entry.sha) : file.patch;
                 count(heldReason({ path: file.filename, deleted, added: file.status === "added", patch, entry }));
               }
@@ -1864,25 +1889,33 @@ jobs:
             // (CommonMark's HTML block 1, to the line that closes it) and an
             // HTML comment (block 2, "<!--" to the line holding "-->"). One
             // rule for every region, not a case per finding. Each line is
-            // { text, html }: html marks a line of any other HTML block (a
-            // line opening with a tag, "<?" or "<!", to the next blank line),
+            // { text, html }: html marks a line of any other HTML block,
             // which this pass doesn't read as GitHub does (a <div>, <table> or
             // <details> line makes the lines after it raw HTML, Copilot's
-            // thread 48Xj on #223), so the caller fails closed on one.
+            // thread 48Xj on #223), so the caller fails closed on one. A
+            // processing instruction (block 3, "<?" to the line holding "?>")
+            // or CDATA (block 5, "<![CDATA[" to the line holding "]]>") runs
+            // past blank lines to its closer, or to the body's end if it has
+            // none, so every line of one is html (round 5 on #223). Any other
+            // (a line opening with a tag or "<!") is html to the next blank
+            // line.
             function shownMarkdown(body) {
               const lines = String(body ?? "").split("\n").map((line) => line.replace(/\r$/, ""));
               const RAW_OPEN = /^ {0,3}<(pre|script|style|textarea)([ \t>]|$)/i;
               const RAW_CLOSE = /<\/(pre|script|style|textarea)>/i;
               const HTML_OPEN = /^ {0,3}<(\/?[A-Za-z]|[?!])/;
               let ends = null;
+              let endsHtml = false;
               let codeMayStart = true;
               let html = false;
               return lines.map((line) => {
                 if (ends) {
+                  const shown = endsHtml ? { text: line, html: true } : { text: "", html: false };
                   if (ends(line)) {
                     ends = null;
+                    endsHtml = false;
                   }
-                  return { text: "", html: false };
+                  return shown;
                 }
                 if (line.trim() === "") {
                   codeMayStart = true;
@@ -1919,6 +1952,16 @@ jobs:
                   }
                   codeMayStart = true;
                   return { text: "", html: false };
+                }
+                const unblanked = /^ {0,3}(<\?|<!\[CDATA\[)/.exec(line);
+                if (unblanked) {
+                  const closer = unblanked[1] === "<?" ? "?>" : "]]>";
+                  if (!line.slice(unblanked[0].length).includes(closer)) {
+                    ends = (next) => next.includes(closer);
+                    endsHtml = true;
+                  }
+                  codeMayStart = true;
+                  return { text: line, html: true };
                 }
                 if (HTML_OPEN.test(line)) {
                   html = true;

@@ -408,9 +408,11 @@ async function evaluate(pr, events = [], options = {}) {
     // create and at each reply until the other gets there too. Unset, the run has a world of its own.
     world = sharedWorld(1),
     // The head's blob contents by sha, which git.getBlob serves (a blob not named here holds its sha as one line), and
-    // an error that read throws.
+    // an error that read throws, and the encoding it serves them in ("base64", or another such as "utf-8" that it
+    // serves the text as is in).
     blobs = {},
-    blobError
+    blobError,
+    blobEncoding = "base64"
   } = options;
   // The follow-up issues and the comments on them GITHUB_TOKEN made, the GraphQL mutations (thread replies and
   // resolves) in order, the review:changes adds and the labels created.
@@ -668,7 +670,9 @@ async function evaluate(pr, events = [], options = {}) {
         if (blobError) {
           throw blobError;
         }
-        return { data: { sha, encoding: "base64", content: Buffer.from(blobs[sha] ?? `${sha}\n`, "utf8").toString("base64") } };
+        const text = blobs[sha] ?? `${sha}\n`;
+        const content = blobEncoding === "base64" ? Buffer.from(text, "utf8").toString("base64") : text;
+        return { data: { sha, encoding: blobEncoding, content } };
       })
     },
     repos: {
@@ -7805,6 +7809,101 @@ for (const tag of ["div", "table", "details"]) {
     const apart = {
       "a blank line between it and the heading": `<${tag}>\n\n${heading}${rest}`,
       "a blank line between the record and it": `${RECORD}\n<${tag}>\n`
+    };
+    for (const [name, record] of Object.entries(apart)) {
+      const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${record}` }));
+      assert.equal(result.merges.length, 1, `${name}\n${result.logs.join("\n")}`);
+    }
+  });
+}
+
+// ── #223 round 5 (River's REJECT at 1614ae8, must-fix 1): the classifier's cost is the patch's size ──
+// A text line, half a megabyte of blank lines, then half a megabyte of version lines: every version line asks whether
+// every line above it is blank, and none is a pointer's. Walking the blank lines for each answer took seconds; counting
+// the blank lines that lead from line 1 once makes each answer O(1).
+test("#223 r5: a 1 MB patch of blank lines, then version lines, after a text line classifies in under a second", async () => {
+  const version = "version https://git-lfs.github.com/spec/v1";
+  const lines = ["+size 1"];
+  for (let i = 0; i < 250_000; i++) {
+    lines.push("+");
+  }
+  for (let i = 0; i < Math.ceil(500_000 / (version.length + 2)); i++) {
+    lines.push(`+${version}`);
+  }
+  const patch = `@@ -0,0 +1,${lines.length} @@\n${lines.join("\n")}`;
+  assert.ok(patch.length >= 1_000_000, `${patch.length} bytes`);
+  const started = performance.now();
+  const result = await evaluate(copilotOnly(), [], { prFiles: [{ filename: "notes", status: "modified", patch }], commits: headWith({ notes: "n" }) });
+  const elapsed = performance.now() - started;
+  assert.equal(result.merges.length, 1, result.logs.join("\n"));
+  assert.ok(elapsed < 1000, `took ${Math.round(elapsed)} ms`);
+});
+
+// A renamed file's whole blob is read only up to a cap: past it, the run holds the PR before it calls git.getBlob,
+// which would serve up to 100 MB to decode in memory.
+test("#223 r5: a renamed or copied file whose head blob is over the cap holds the PR without reading the blob", async () => {
+  for (const status of ["renamed", "copied"]) {
+    const file = { filename: "notes/b.txt", previous_filename: "notes/a.txt", status, patch: "@@ -1 +1 @@\n-a\n+b" };
+    const options = { prFiles: [file], commits: headWith({ "notes/b.txt": { sha: "nb", size: 100 * 1024 * 1024 } }), blobs: { nb: "b\n" } };
+    const result = await evaluate(copilotOnly(), [], options);
+    const why = `${status}\n${result.logs.join("\n")}`;
+    assert.deepEqual(result.merges, [], why);
+    assert.ok(result.logs.some((line) => line.includes("Couldn't classify")), why);
+    assert.ok(!result.calls.some(({ call }) => call === "git.getBlob"), `${status}: ${JSON.stringify(result.calls)}`);
+  }
+});
+
+// River's advisory at 1614ae8: getBlob's content is base64; any other encoding isn't decoded as UTF-8 but holds, as
+// an unreadable blob does.
+test("#223 r5: a renamed file's blob in an encoding other than base64 holds the PR", async () => {
+  const file = { filename: "notes/b.txt", previous_filename: "notes/a.txt", status: "renamed", patch: "@@ -1 +1 @@\n-a\n+b" };
+  const options = { prFiles: [file], commits: headWith({ "notes/b.txt": "nb" }), blobs: { nb: "b\n" } };
+  const result = await evaluate(copilotOnly(), [], { ...options, blobEncoding: "utf-8" });
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes("Couldn't classify")), result.logs.join("\n"));
+  const control = await evaluate(copilotOnly(), [], options);
+  assert.equal(control.merges.length, 1, control.logs.join("\n"));
+});
+
+// ── #223 round 5 (River's must-fix 2): each part of HTML_OPEN is pinned ──
+test("#223 r5 (R6): a declaration (<!DOCTYPE) running into the heading holds the PR", async () => {
+  const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n<!DOCTYPE html\n${RECORD}` }));
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
+  const apart = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n<!DOCTYPE html>\n\n${RECORD}` }));
+  assert.equal(apart.merges.length, 1, apart.logs.join("\n"));
+});
+
+test("#223 r5 (R7): a tag indented one to three spaces against the heading holds the PR", async () => {
+  for (const indent of [" ", "  ", "   "]) {
+    const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${indent}<div>\n${RECORD}` }));
+    assert.deepEqual(result.merges, [], `${JSON.stringify(indent)}\n${result.logs.join("\n")}`);
+  }
+});
+
+// ── #223 round 5 (team-lead's call under Q84 c): HTML blocks 3 and 5 run past blank lines to their closers ──
+// A record inside one renders as nothing on GitHub, so from the opener to its closer (or the body's end) every line
+// is HTML and a heading there holds the PR. A block that closes before the record leaves it standing.
+for (const [kind, open, close] of [[3, "<?php", "?>"], [5, "<![CDATA[", "]]>"]]) {
+  test(`#223 r5: an HTML block of kind ${kind} (${open} to ${close}) holds a record inside it, and one closed before it doesn't`, async () => {
+    const held = {
+      "never closed": `${open}\n\n${RECORD}`,
+      "closed after the record": `${open}\n\n${RECORD}\n${close}\n`,
+      "opened in a paragraph": `Some text\n${open}\n\n${RECORD}\n${close}\n`,
+      // Its lines are HTML, not blanked: against the record's last row it ends the record as no row can.
+      "opened against the record's last row": RECORD.replace("|\n\nCloses", `|\n${open}\n\nCloses`),
+      // A heading inside is HTML, not blanked away: it holds the PR though the block closes before the record.
+      "a heading inside, closed before the record": `${open}\n\n## Review rounds\n\n${close}\n\n${RECORD}`
+    };
+    for (const [name, record] of Object.entries(held)) {
+      const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${record}` }));
+      assert.deepEqual(result.merges, [], `${name}\n${result.logs.join("\n")}`);
+    }
+    const apart = {
+      "closed on its opening line": `${open} x ${close}\n\n${RECORD}`,
+      "closed before a blank line": `${open}\nx\n${close}\n\n${RECORD}`,
+      "closed on the line before the heading": `${open}\nx\n${close}\n${RECORD}`,
+      // Once it closes, a fence after it is blanked as code, its quoted heading no second section.
+      "closed before a fence quoting the heading": `${open}\nx\n${close}\n\n\u0060\u0060\u0060\n## Review rounds\n\u0060\u0060\u0060\n\n${RECORD}`
     };
     for (const [name, record] of Object.entries(apart)) {
       const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${record}` }));

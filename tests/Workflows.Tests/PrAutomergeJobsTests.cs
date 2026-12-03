@@ -62,6 +62,14 @@ public partial class PrAutomergeJobsTests
 	public void TheJobs_AreTheOneThatJudgesAPrEvent_ThePatsOne_AndTheOneThatDisarms() =>
 		Assert.Equal([Merge, Judge, Disarm], Jobs.Select(pair => pair.Key));
 
+	// #223 round 5 (River's advisory at 1614ae8): merge-when-ready holds RELEASE_PR_PAT, so a hung run mustn't hold it for
+	// GitHub's default 360 minutes. 83 recent runs of it took 4 to 16 seconds; a sweep waits up to 20 seconds on each PR whose
+	// merge state is UNKNOWN, so 15 minutes leaves room for dozens of them. A number, as a YAML reader types it: the runner
+	// rejects a string.
+	[Fact]
+	public void MergeWhenReady_TimesOutAfter15Minutes() =>
+		Assert.True(JsonNode.DeepEquals(Job(Merge)["timeout-minutes"], JsonValue.Create(15)), Job(Merge)["timeout-minutes"]?.ToJsonString() ?? "no timeout-minutes");
+
 	[Fact]
 	public void JudgePrEvent_RunsOnPullRequestTargetOnly_ForEveryTypeButAutoMergeEnabledSynchronizeEditedAndALabelOtherThanReviewClaude() =>
 		Assert.Equal(
