@@ -10,5 +10,5 @@ to keep current.
 `pre-push-review` is this repo's own adaptation of the Baseline's review skill, with no ledger, gate or Sandcastle
 (decisions 3df25820 and Q96 3). Edit it here.
 
-A `gh` command in a skill must be told its repository on its own line, and the gate's `check_gh_repo.py` checks it. The
+A `gh` command in a skill must be told its repository on its own line, and the gate's `check_gh_repo.cs` checks it. The
 line must be copy-pasteable, so a placeholder such as `--repo <owner>/<repo>` is refused: write the real `owner/repo`.
