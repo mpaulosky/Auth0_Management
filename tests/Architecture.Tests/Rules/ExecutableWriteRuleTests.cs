@@ -20,6 +20,8 @@ public class ExecutableWriteRuleTests
 		File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 		""";
 
+	private const string HookMode = "UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute";
+
 	private static IReadOnlyList<string> Violations(string text, params ExecutableWriteRule.Exemption[] exemptions) =>
 		ExecutableWriteRule.FindViolations([(Source, text)], exemptions);
 
@@ -107,7 +109,7 @@ public class ExecutableWriteRuleTests
 	public void FindViolations_AnExemptCall_IsNotReported_ButTheSameFilesOtherTargetsAre()
 	{
 		// Arrange
-		ExecutableWriteRule.Exemption folder = new(Source, "Path.Combine(root, \"a b\")", "a folder");
+		ExecutableWriteRule.Exemption folder = new(Source, "Path.Combine(root, \"a b\")", "UnixFileMode.UserExecute", "a folder");
 		string text = "File.SetUnixFileMode(Path.Combine(root,\n   \"a b\"), UnixFileMode.UserExecute);\n"
 			+ "File.SetUnixFileMode(tool, UnixFileMode.UserExecute);\n";
 
@@ -122,12 +124,13 @@ public class ExecutableWriteRuleTests
 	public void FindViolations_AnExemptionForAnotherFile_DoesNotExemptTheCall()
 	{
 		// Act
-		IReadOnlyList<string> violations = Violations(WriteThenRun, new ExecutableWriteRule.Exemption("tests/Other.cs", "hook", "elsewhere"));
+		IReadOnlyList<string> violations =
+			Violations(WriteThenRun, new ExecutableWriteRule.Exemption("tests/Other.cs", "hook", HookMode, "elsewhere"));
 
 		// Assert
 		violations.Should().HaveCount(2);
 		violations[0].Should().StartWith($"{Source}:3: ");
-		violations[1].Should().Be("tests/Other.cs: the exemption for hook matches no call; remove it");
+		violations[1].Should().Be($"tests/Other.cs: the exemption for hook with {HookMode} matches no call; remove it");
 	}
 
 	[Fact]
@@ -159,13 +162,13 @@ public class ExecutableWriteRuleTests
 	public void FindViolations_AnExemptionListedTwice_IsReported()
 	{
 		// Arrange
-		ExecutableWriteRule.Exemption hook = new(Source, "hook", "listed twice");
+		ExecutableWriteRule.Exemption hook = new(Source, "hook", HookMode, "listed twice");
 
 		// Act
 		IReadOnlyList<string> violations = Violations(WriteThenRun, hook, hook);
 
 		// Assert
-		violations.Should().ContainSingle().Which.Should().Be($"{Source}: the exemption for hook is listed more than once; remove one");
+		violations.Should().ContainSingle().Which.Should().Be($"{Source}: the exemption for hook with {HookMode} is listed more than once; remove one");
 	}
 
 	// An exemption is its file and target: the same pair with another reason is still listed twice.
@@ -173,25 +176,60 @@ public class ExecutableWriteRuleTests
 	public void FindViolations_AnExemptionListedTwiceWithTwoReasons_IsReported()
 	{
 		// Act
-		IReadOnlyList<string> violations = Violations(WriteThenRun, new(Source, "hook", "one"), new(Source, "hook", "two"));
+		IReadOnlyList<string> violations = Violations(WriteThenRun, new(Source, "hook", HookMode, "one"),
+			new(Source, "hook", HookMode, "two"));
 
 		// Assert
-		violations.Should().ContainSingle().Which.Should().Be($"{Source}: the exemption for hook is listed more than once; remove one");
+		violations.Should().ContainSingle().Which.Should().Be($"{Source}: the exemption for hook with {HookMode} is listed more than once; remove one");
 	}
 
 	[Fact]
 	public void FindViolations_AnUnusedExemptionListedTwice_IsReportedOnceAsEach()
 	{
 		// Arrange
-		ExecutableWriteRule.Exemption gone = new(Source, "gone", "listed twice");
+		ExecutableWriteRule.Exemption gone = new(Source, "gone", HookMode, "listed twice");
 
 		// Act
 		IReadOnlyList<string> violations = Violations("var x = 1;\n", gone, gone);
 
 		// Assert
 		violations.Should().Equal(
-			$"{Source}: the exemption for gone is listed more than once; remove one",
-			$"{Source}: the exemption for gone matches no call; remove it");
+			$"{Source}: the exemption for gone with {HookMode} is listed more than once; remove one",
+			$"{Source}: the exemption for gone with {HookMode} matches no call; remove it");
+	}
+
+	// An exemption is its file, target and mode (R12): a call on an exempt target that gives it another mode, as a write-then-run of a
+	// file that shares a folder's name would, is still reported.
+	[Fact]
+	public void FindViolations_AnExemptTargetGivenAnotherMode_IsReported()
+	{
+		// Arrange
+		ExecutableWriteRule.Exemption locked = new(Source, "locked", "UnixFileMode.UserRead | UnixFileMode.UserExecute", "a folder");
+		string text = "File.SetUnixFileMode(locked, UnixFileMode.UserRead |\n   UnixFileMode.UserExecute);\n"
+			+ "File.SetUnixFileMode(locked, Executables.Rwx);\n";
+
+		// Act
+		IReadOnlyList<string> violations = Violations(text, locked);
+
+		// Assert
+		violations.Should().ContainSingle().Which.Should().StartWith($"{Source}:3: SetUnixFileMode(locked, Executables.Rwx)");
+	}
+
+	// The same target with two modes takes two exemptions, which aren't the same one listed twice.
+	[Fact]
+	public void FindViolations_OneTargetWithTwoModes_TakesAnExemptionForEach()
+	{
+		// Arrange
+		string text = "File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);\n"
+			+ $"File.SetUnixFileMode(locked, {HookMode});\n";
+
+		// Act
+		IReadOnlyList<string> violations = Violations(text,
+			new(Source, "locked", "UnixFileMode.UserRead | UnixFileMode.UserExecute", "a folder the step can't write to"),
+			new(Source, "locked", HookMode, "a folder, made writable again"));
+
+		// Assert
+		violations.Should().BeEmpty();
 	}
 
 	[Fact]

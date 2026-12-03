@@ -27,20 +27,30 @@ namespace Architecture.Tests.Rules;
 // itself.
 internal static partial class ExecutableWriteRule
 {
-	internal sealed record Exemption(string Path, string Target, string Reason);
+	internal sealed record Exemption(string Path, string Target, string Mode, string Reason);
+
+	// A mode as a call writes it, with its whitespace collapsed: read, write and search for the owner.
+	private const string Rwx = "UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute";
 
 	internal static readonly IReadOnlyList<Exemption> Exemptions =
 	[
-		new("tests/Scripts.Tests.Unit/ClaudeReviewSteps/DiffTempFileTests.cs", "folder.FullName",
+		new("tests/Scripts.Tests.Unit/ClaudeReviewSteps/DiffTempFileTests.cs", "folder.FullName", Rwx,
 			"a scratch folder, made searchable again before it's deleted"),
-		new("tests/Scripts.Tests.Unit/ClaudeReviewSteps/DiffTempFileTests.cs", "folder", "Folder() sets the mode of the folder it makes"),
-		new("tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Lint.cs", "locked", "a folder, made searchable again after the test"),
-		new("tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Terms.cs", "blogs", "a folder, made listable again after the test"),
+		new("tests/Scripts.Tests.Unit/ClaudeReviewSteps/DiffTempFileTests.cs", "folder", "mode",
+			"Folder() sets the mode of the folder it makes"),
+		new("tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Lint.cs", "locked", Rwx,
+			"a folder, made searchable again after the test"),
+		new("tests/Scripts.Tests.Unit/ReleasePost/ReleasePostTests.Terms.cs", "blogs", Rwx,
+			"a folder, made listable again after the test"),
 		new("tests/Workflows.Tests/ClaudeReview/DiffParityTests.cs", "Path.Combine(repo.Path, path)",
+			"File.GetUnixFileMode(Path.Combine(repo.Path, path)) | UnixFileMode.UserExecute",
 			"a file git records as executable in a diff; nothing runs it"),
-		new("tests/Workflows.Tests/ClaudeReview/DiffParityTests.EdgeCases.cs", "probe", "a folder, made searchable again after the probe"),
-		new("tests/Workflows.Tests/ClaudeReview/DiffParityTests.EdgeCases.cs", "locked", "a folder, made searchable again after the test"),
-		new("tests/Workflows.Tests/ClaudeReview/DiffParityTests.EdgeCases.cs", "readOnly", "a folder the step can't write to, then can"),
+		new("tests/Workflows.Tests/ClaudeReview/DiffParityTests.EdgeCases.cs", "probe", Rwx,
+			"a folder, made searchable again after the probe"),
+		new("tests/Workflows.Tests/ClaudeReview/DiffParityTests.EdgeCases.cs", "locked", Rwx,
+			"a folder, made searchable again after the test"),
+		new("tests/Workflows.Tests/ClaudeReview/DiffParityTests.EdgeCases.cs", "readOnly", "UnixFileMode.UserRead | UnixFileMode.UserExecute",
+			"a folder the step can't write to, then can"),
 	];
 
 	// The rule's own files, which name the calls it looks for in their text and comments.
