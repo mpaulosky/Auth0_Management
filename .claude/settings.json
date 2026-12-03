@@ -8,7 +8,7 @@
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/lint-edited-file.sh" }
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lint-edited-file.sh" }
         ]
       }
     ]
@@ -43,8 +43,12 @@
       "Read(//**/*.pfx)",
       "Read(//**/*.p12)",
       "Read(//**/.git/config)",
+      "Read(//**/id_rsa*)",
+      "Read(//**/appsettings.*.local.json)",
+      "Read(//**/*.publishsettings)",
       "Read(~/.ssh/**)",
       "Read(~/.config/gh/**)",
+      "Read(~/.config/github-copilot/**)",
       "Read(~/.git-credentials)",
       "Read(~/.netrc)",
       "Read(~/.npmrc)",
@@ -60,8 +64,7 @@
       "Read(~/.claude/.credentials.json)"
     ],
     "ask": [
-      "Edit(/scripts/lint-edited-file.sh)",
-      "Write(/scripts/lint-edited-file.sh)"
+      "Edit(/.claude/hooks/**)"
     ]
   }
 }
