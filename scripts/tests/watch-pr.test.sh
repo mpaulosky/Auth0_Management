@@ -6,7 +6,8 @@
 # page query (one with -f cursor=<c>, when GH_PAGES_DIR is set) the file $GH_PAGES_DIR/<c>.json, so the script must read gh's whole output
 # with jq itself (no `gh --jq`). The response has GitHub's own shape, under .data.repository.pullRequest:
 #   state, merged, mergeable, mergeStateStatus, headRefOid,
-#   statusCheckRollup.{commit.oid, contexts.{pageInfo.{hasNextPage, endCursor}, nodes[]}}  (CheckRun: name, conclusion, status; StatusContext: context, state),
+#   statusCheckRollup.{commit.oid, contexts.{pageInfo.{hasNextPage, endCursor}, nodes[]}}  (CheckRun: name, conclusion, status, startedAt, completedAt,
+#   checkSuite.{app.slug, workflowRun.{event, workflow.name}}; StatusContext: context, state, createdAt),
 #   reviewThreads.{pageInfo.{hasNextPage, endCursor}, nodes[]}  (isResolved, comments.nodes[]: author { __typename, login }, authorAssociation, body;
 #   the last one is the thread's last comment),
 #   reviews and comments: {pageInfo.{hasPreviousPage, startCursor}, nodes[]}  (id, author { __typename, login }, authorAssociation, body, and state for a
@@ -362,6 +363,113 @@ new_repo
 checks '[{"__typename":"StatusContext","context":"ci/legacy","state":"PENDING"}]'
 run --once 7
 quiet "a pending status context doesn't wake the session"
+
+# Only the newest run of each check counts (#281): a failure a later run of the same check replaced is not reported.
+# cr <name> <conclusion> <startedAt> <completedAt> [workflow] [event] [app]: one check run as a JSON node. An empty conclusion or time is null;
+# no completedAt means the run is still in progress.
+cr() {
+  jq -nc --arg n "$1" --arg c "$2" --arg s "$3" --arg d "$4" --arg w "${5-CI}" --arg e "${6-pull_request}" --arg a "${7-github-actions}" '
+    def opt: if . == "" then null else . end;
+    {__typename: "CheckRun", name: $n, status: (if $d == "" then "IN_PROGRESS" else "COMPLETED" end), conclusion: ($c | opt),
+     startedAt: ($s | opt), completedAt: ($d | opt), checkSuite: {app: {slug: $a}, workflowRun: {event: $e, workflow: {name: $w}}}}'
+}
+# sc <context> <state> <createdAt>: one status context as a JSON node.
+sc() { jq -nc --arg c "$1" --arg s "$2" --arg t "$3" '{__typename: "StatusContext", context: $c, state: $s, createdAt: $t}'; }
+T0=2026-12-03T07:00:00Z T1=2026-12-03T07:01:00Z T2=2026-12-03T07:02:00Z T3=2026-12-03T07:03:00Z
+
+new_repo
+checks "[$(cr Lint FAILURE "$T0" "$T1"),$(cr Lint SUCCESS "$T2" "$T3")]"
+run --once 7
+quiet "an older failed run of a check that a newer run passed"
+
+new_repo
+checks "[$(cr Lint SUCCESS "$T2" "$T3"),$(cr Lint FAILURE "$T0" "$T1")]"
+run --once 7
+quiet "an older failed run listed after the newer passing run"
+
+new_repo
+checks "[$(cr Lint SUCCESS "$T0" "$T1"),$(cr Lint FAILURE "$T2" "$T3")]"
+run --once 7
+woken check-failed
+check "a newer failed run after an older passing run is named once" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
+
+new_repo
+checks "[$(cr Lint FAILURE "$T0" "$T3"),$(cr Lint SUCCESS "$T1" "$T2")]"
+run --once 7
+check "newest is by completedAt: a run that started first but ended last and failed is reported" out_has "watch-pr: check-failed: Lint"
+
+new_repo
+checks "[$(cr Lint FAILURE "$T0" "$T1"),$(cr Lint "" "$T2" "")]"
+run --once 7
+quiet "a newer run still in progress (startedAt only) replaces an older failure"
+
+new_repo
+checks "[$(cr Lint FAILURE "$T0" "$T1"),$(cr Lint SUCCESS "" "")]"
+run --once 7
+check "a run with no times sorts oldest, so a timed failure is still reported" out_has "watch-pr: check-failed: Lint"
+
+new_repo
+checks "[$(cr Lint SUCCESS "$T0" "$T1"),$(cr Lint FAILURE "$T0" "$T1")]"
+run --once 7
+check "on a tie of times the failed run wins" out_has "watch-pr: check-failed: Lint"
+
+new_repo
+checks "[$(cr Lint FAILURE "$T0" "$T1"),$(cr Lint SUCCESS "$T0" "$T1")]"
+run --once 7
+check "on a tie of times the failed run wins, in either order" out_has "watch-pr: check-failed: Lint"
+
+new_repo
+checks "[$(cr build FAILURE "$T0" "$T1" CI),$(cr build SUCCESS "$T2" "$T3" Release)]"
+run --once 7
+check "a newer pass of a same-named check from another workflow doesn't hide a failure" out_has "watch-pr: check-failed: build"
+
+new_repo
+checks "[$(cr build FAILURE "$T0" "$T1" CI pull_request),$(cr build SUCCESS "$T2" "$T3" CI push)]"
+run --once 7
+check "a newer pass of the same check from another event doesn't hide a failure" out_has "watch-pr: check-failed: build"
+
+new_repo
+checks "[$(cr build FAILURE "$T0" "$T1" CI pull_request github-actions),$(cr build SUCCESS "$T2" "$T3" CI pull_request other-app)]"
+run --once 7
+check "a newer pass of a same-named check from another app doesn't hide a failure" out_has "watch-pr: check-failed: build"
+
+new_repo
+checks "[$(cr ci/legacy FAILURE "$T0" "$T1"),$(sc ci/legacy SUCCESS "$T2")]"
+run --once 7
+check "a newer status context doesn't hide a failed check run of the same name" out_has "watch-pr: check-failed: ci/legacy"
+
+# A check suite's app can be null (GitHub's schema allows it), and a non-Actions suite has no workflow run: the kind alone tells it apart.
+new_repo
+checks "[{\"__typename\":\"CheckRun\",\"name\":\"ci/legacy\",\"status\":\"COMPLETED\",\"conclusion\":\"FAILURE\",\"startedAt\":\"$T0\",\"completedAt\":\"$T1\",\"checkSuite\":{\"app\":null,\"workflowRun\":null}},$(sc ci/legacy SUCCESS "$T2")]"
+run --once 7
+check "a newer status context doesn't hide a failed check run of the same name with no app" out_has "watch-pr: check-failed: ci/legacy"
+
+new_repo
+checks "[$(sc ci/legacy FAILURE "$T0"),$(sc ci/legacy SUCCESS "$T1")]"
+run --once 7
+quiet "an older failed status context that a newer one of the same context passed"
+
+new_repo
+checks "[$(sc ci/legacy SUCCESS "$T0"),$(sc ci/legacy ERROR "$T1")]"
+run --once 7
+woken check-failed
+check "a newer errored status context after an older passing one is named" out_has "ci/legacy"
+
+new_repo
+checks "[$(sc ci/legacy FAILURE "$T0"),$(sc ci/other SUCCESS "$T1")]"
+run --once 7
+check "a newer status context of another context doesn't hide a failure" out_has "watch-pr: check-failed: ci/legacy"
+
+# #272 at 5dc8064: five runs of PR description; the one that failed at 07:33:14 was passed by the runs after it, and GitHub said CLEAN.
+new_repo
+checks "[$(cr 'PR description' FAILURE 2026-12-03T07:33:08Z 2026-12-03T07:33:14Z 'PR Description'),$(cr 'PR description' CANCELLED 2026-12-03T07:28:04Z 2026-12-03T07:28:14Z 'PR Description'),$(cr 'PR description' SUCCESS 2026-12-03T07:28:16Z 2026-12-03T07:28:22Z 'PR Description'),$(cr 'PR description' SUCCESS 2026-12-03T07:33:18Z 2026-12-03T07:33:24Z 'PR Description'),$(cr 'PR description' SUCCESS 2026-12-03T07:35:23Z 2026-12-03T07:35:30Z 'PR Description')]"
+run --once 7
+quiet "PR #272's five PR description runs, the failed one replaced"
+
+new_repo
+checks "[$(cr Lint FAILURE "$T0" "$T1"),$(cr Lint SUCCESS "$T2" "$T3"),$(cr Docs TIMED_OUT "$T2" "$T3"),$(cr Docs SUCCESS "$T0" "$T1")]"
+run --once 7
+check "per check: a replaced failure is left out and another check's newest failure is named" grep -qx 'watch-pr: check-failed: Docs' <<< "$out"
 
 new_repo
 thread false "$PERSON" "Please rename this."
@@ -1206,6 +1314,19 @@ pr '{"statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":true,"endCursor"
 page K1 checks "$FAILING" false
 run --once 7
 check "a failing check on the second page of checks is reported" grep -q '^watch-pr: check-failed:.*late-check' <<< "$out"
+
+# The newest run is chosen across pages, after the whole list is read.
+pages_repo
+pr '{"statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":true,"endCursor":"K1"},"nodes":['"$(cr Lint FAILURE "$T0" "$T1")"']}}}'
+page K1 checks "[$(cr Lint SUCCESS "$T2" "$T3")]" false
+run --once 7
+quiet "a failed run on the first page of checks that a newer run on the second passed"
+
+pages_repo
+pr '{"statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":true,"endCursor":"K1"},"nodes":['"$(cr Lint SUCCESS "$T0" "$T1")"']}}}'
+page K1 checks "[$(cr Lint FAILURE "$T2" "$T3")]" false
+run --once 7
+check "a newer failed run on the second page of checks is reported" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
 
 # A stranger's comment or thread reply on a later page is read without its text, as on the first.
 pages_repo
