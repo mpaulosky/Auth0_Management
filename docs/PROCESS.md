@@ -29,7 +29,8 @@ For work without an issue, make it by hand: `git worktree add --no-track -b chor
 The folder is the branch name with `/` turned into `-`.
 
 **After the PR merges**, go to the clone, on `main` with no tracked changes, and run `scripts/cleanup.sh` (`--dry-run` first to see what it would do; it still fetches and prunes the remote-tracking refs).
-Untracked files on `main` (`README.badges.md`, `.squad/scratch/`) are left alone and don't stop it, unless the fast-forward would overwrite one: then git refuses and the run stops before it removes anything.
+Untracked files on `main` (`README.badges.md`, `.squad/scratch/`), ignored ones included, are left alone and don't stop it, unless the fast-forward would overwrite one:
+then a real run stops there, before it removes anything. A `--dry-run` doesn't try the fast-forward, so it doesn't see that.
 It fast-forwards `main` to `origin/main`, then removes every branch named to the standard whose PR merged into `main`, with its worktree (ignored files in it go too) and its `origin` branch. It
 reads the PR's state from GitHub, because a squash merge leaves nothing for `git branch --merged` to see, and counts only a PR whose head repository is the one `origin` points at (a fork's PR of the
 same name doesn't count). It keeps, and says why, a branch with an open PR, an open PR based on it (a stacked PR), no PR, a commit the PR never had or one made while it ran, a branch deleted while

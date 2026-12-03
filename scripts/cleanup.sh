@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Cleans up after merged work: run it in the primary checkout, on main, with no tracked changes (staged or not). Untracked files on main are left alone and
-# don't stop it, unless the fast-forward would overwrite one: git refuses, and so does the run, before anything is removed. A worktree's untracked files still keep its branch.
+# Cleans up after merged work: run it in the primary checkout, on main, with no tracked changes (staged or not). Untracked files on main, ignored ones included, are
+# left alone and don't stop it, unless the fast-forward would overwrite one: then a real run stops there, before anything is removed (a --dry-run doesn't try the
+# fast-forward, so it doesn't see this). A worktree's untracked files still keep its branch.
 #
 #   scripts/cleanup.sh [--dry-run] [--include-closed]
 #
@@ -19,7 +20,7 @@
 # parent folder is still there, searchable and not empty. A parent that is missing, empty, unreadable or unsearchable may be an unmounted drive (its mount point is left empty), so the branch is
 # kept, with the hint to run git worktree prune if the folder was deleted for good. --dry-run prints what would happen and changes no branch, worktree or commit (it still
 # fetches and prunes the remote-tracking refs).
-# Exits 1 when it can't run (not main, not the primary checkout, dirty main, main can't fast-forward, origin can't be fetched, no gh, no repository, a GITHUB_REPOSITORY
+# Exits 1 when it can't run (not main, not the primary checkout, a tracked change on main, main can't fast-forward (an untracked file in its way included), origin can't be fetched, no gh, no repository, a GITHUB_REPOSITORY
 # that isn't an owner/name of [A-Za-z0-9._-] only (refused before gh is asked anything),
 # a gh lookup failed, a branch list git can't read (checked before anything is removed), a bad argument, an origin push URL that is not shown to be the fetch URL's repository (the same text, or both github.com URLs for the same owner/name; CLEANUP_PUSH_URL_OK=1 accepts the push URLs as they are), no scripts/check-branch-name.sh) and, after finishing the rest, when a removal git refused, a branch a worktree is rebasing or bisecting (a real run only: a dry run exits 0), a check of origin
 # failed, the closing fetch failed or a commit was made, or the branch deleted, after a branch was judged. CLEANUP_PUSH_URL_OK=1 prints a warning for each push URL it lets through unchecked. Both that
@@ -178,9 +179,10 @@ run() { if [[ "$dry" == true ]]; then echo "   would: $*"; else "$@"; fi; }
 
 git fetch --prune --quiet origin || die "can't fetch origin"
 if [[ "$dry" == true ]]; then
-  echo "   would: git merge --ff-only origin/main"
+  echo "   would: git merge --ff-only --no-overwrite-ignore origin/main"
 else
-  git merge --ff-only --quiet origin/main || die "main can't fast-forward to origin/main: it has commits origin/main lacks, or an untracked file is in the way (git names it above). Resolve that first"
+  # --no-overwrite-ignore: by default git overwrites an ignored file in the way without a word; untracked files on main are the owner's, so it refuses instead (#300).
+  git merge --ff-only --no-overwrite-ignore --quiet origin/main || die "main can't fast-forward to origin/main: it has commits origin/main lacks, or an untracked file is in the way (git names it above). Resolve that first"
 fi
 
 # verdict <branch> <tip-sha> -> merged | merged-other:<base> | closed | open | capped | none. Exits 1 (the caller's $(...) fails) when gh does.

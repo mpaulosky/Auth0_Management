@@ -417,7 +417,7 @@ o2=$(bash scripts/cleanup.sh --dry-run --include-closed 2>&1)
 check "a dry run with --include-closed says it would remove a closed-unmerged branch, and without it keeps it" "grep -q '^remove feature/4-closed ' <<<\"\$o2\" && grep -q 'keep   feature/4-closed: its PR closed unmerged' <<<\"\$out\""
 check "dry run changes nothing" "has_local feature/1-merged && [[ -d $work/wt/feature-1-merged ]] && has_remote chore/remote-only && has_remote feature/1-merged && [[ \$(git rev-parse main) == $main_before ]]"
 check "a dry run keeps the busy branches as the real run does" "grep -q 'keep   chore/rebasing: a worktree is rebasing or bisecting it' <<<\"\$out\" && grep -q 'keep   chore/apply-busy: a worktree is rebasing' <<<\"\$out\" && grep -q 'keep   chore/bisecting2: a worktree is rebasing' <<<\"\$out\" && ! grep -q '^remove chore/rebasing ' <<<\"\$out\" && grep -q '^remove chore/bisect ' <<<\"\$out\""
-check "dry run lists every step" "grep -q 'would: git worktree remove .*feature-1-merged' <<<\"\$out\" && grep -q 'would: git update-ref --no-deref -d refs/heads/feature/1-merged' <<<\"\$out\" && grep -q 'would: git push .*feature/1-merged' <<<\"\$out\" && grep -q 'would: git merge --ff-only origin/main' <<<\"\$out\""
+check "dry run lists every step" "grep -q 'would: git worktree remove .*feature-1-merged' <<<\"\$out\" && grep -q 'would: git update-ref --no-deref -d refs/heads/feature/1-merged' <<<\"\$out\" && grep -q 'would: git push .*feature/1-merged' <<<\"\$out\" && grep -q 'would: git merge --ff-only --no-overwrite-ignore origin/main' <<<\"\$out\""
 
 check "a dry run keeps a locked worktree with a missing folder, as the real run does" "grep -q 'keep   chore/stale-locked: its worktree is locked and its folder is missing' <<<\"\$out\" && ! grep -q 'remove chore/stale-locked' <<<\"\$out\" && ! grep -q 'would: git update-ref --no-deref -d refs/heads/chore/stale-locked' <<<\"\$out\""
 if [[ "$rel_ok" == true ]]; then
@@ -639,12 +639,12 @@ mkdir -p .squad/scratch
 echo x > .squad/scratch/note.md
 o=$(bash scripts/cleanup.sh --dry-run 2>&1)
 st=$?
-check "runs on a main with untracked files only, and leaves them" "[[ $st == 0 ]] && ! grep -q 'main has uncommitted changes' <<\"\$o\" && grep -q 'would: git update-ref --no-deref -d refs/heads/feature/1-merged' <<<\"\$o\" && [[ -f untracked-file && -f .squad/scratch/note.md ]]"
+check "runs on a main with untracked files only, and leaves them" "[[ $st == 0 ]] && ! grep -q 'main has uncommitted changes' <<<\"\$o\" && grep -q 'would: git update-ref --no-deref -d refs/heads/feature/1-merged' <<<\"\$o\" && [[ -f untracked-file && -f .squad/scratch/note.md ]]"
 git config status.showUntrackedFiles all
 o=$(bash scripts/cleanup.sh --dry-run 2>&1)
 st=$?
 git config --unset status.showUntrackedFiles
-check "runs on a main with untracked files only even when status.showUntrackedFiles is all" "[[ $st == 0 ]] && ! grep -q 'main has uncommitted changes' <<\"\$o\""
+check "runs on a main with untracked files only even when status.showUntrackedFiles is all" "[[ $st == 0 ]] && ! grep -q 'main has uncommitted changes' <<<\"\$o\" && grep -q 'would: git update-ref --no-deref -d refs/heads/feature/1-merged' <<<\"\$o\""
 echo dirt >> scripts/check-branch-name.sh
 o=$(bash scripts/cleanup.sh 2>&1)
 st=$?
@@ -655,6 +655,17 @@ o=$(bash scripts/cleanup.sh 2>&1)
 st=$?
 git rm -q --cached untracked-file
 check "refuses a new file staged on main" "[[ $st != 0 ]] && grep -q 'uncommitted changes' <<<\"\$o\" && has_local feature/1-merged && [[ \$(git rev-parse main) == $main_before ]]"
+git rm -q --cached scripts/check-branch-name.sh
+o=$(bash scripts/cleanup.sh 2>&1)
+st=$?
+git add scripts/check-branch-name.sh
+check "refuses a tracked file's deletion staged on main" "[[ $st != 0 ]] && grep -q 'main has uncommitted changes' <<<\"\$o\" && has_local feature/1-merged && [[ \$(git rev-parse main) == $main_before ]]"
+cp scripts/cleanup.sh "$work/cleanup-copy.sh"
+command rm scripts/cleanup.sh
+o=$(bash "$work/cleanup-copy.sh" 2>&1)
+st=$?
+git checkout -q -- scripts
+check "refuses a tracked file deleted on main but not staged" "[[ $st != 0 ]] && grep -q 'main has uncommitted changes' <<<\"\$o\" && has_local feature/1-merged && [[ \$(git rev-parse main) == $main_before ]] && [[ -z \$(git status --porcelain --untracked-files=no) ]]"
 wt_at chore/x-untracked "$work/wt/chore-x-untracked"
 echo x > "$work/wt/chore-x-untracked/new-file"
 o=$(bash scripts/cleanup.sh --dry-run 2>&1)
@@ -665,6 +676,18 @@ echo mine > from-someone-else
 o=$(bash scripts/cleanup.sh 2>&1)
 st=$?
 check "stops a real run when an untracked file on main is in the fast-forward's way, and keeps the file" "[[ $st == 1 ]] && grep -q \"can't fast-forward.*an untracked file is in the way\" <<<\"\$o\" && grep -q '^[[:space:]]*from-someone-else$' <<<\"\$o\" && [[ \$(< from-someone-else) == mine ]] && [[ \$(git rev-parse main) == $main_before ]] && has_local feature/1-merged && has_local chore/x-untracked && [[ -d $work/wt/feature-1-merged ]]"
+# The same path, ignored (.git/info/exclude): git merge would overwrite an ignored file without a word, so the run asks it not to (--no-overwrite-ignore).
+mkdir -p .git/info # the clone was made from an empty template, so it has no info folder
+echo from-someone-else >> .git/info/exclude
+ignored_ok=false
+git check-ignore -q from-someone-else && ignored_ok=true
+o=$(bash scripts/cleanup.sh 2>&1)
+st=$?
+sed -i.bak '/^from-someone-else$/d' .git/info/exclude && command rm -f .git/info/exclude.bak
+check "stops a real run when an ignored file on main is in the fast-forward's way, and keeps the file" "[[ $ignored_ok == true && $st == 1 ]] && grep -q \"can't fast-forward\" <<<\"\$o\" && grep -q '^[[:space:]]*from-someone-else$' <<<\"\$o\" && [[ \$(< from-someone-else) == mine ]] && [[ \$(git rev-parse main) == $main_before ]] && has_local feature/1-merged && [[ -d $work/wt/feature-1-merged ]]"
+o=$(bash scripts/cleanup.sh --dry-run 2>&1)
+st=$?
+check "a dry run doesn't try the fast-forward, so it doesn't see the file in its way (documented)" "[[ $st == 0 ]] && grep -q 'would: git merge --ff-only --no-overwrite-ignore origin/main' <<<\"\$o\""
 command rm -rf untracked-file .squad/scratch from-someone-else
 rmdir .squad 2> /dev/null
 check "the untracked files on main are cleaned up before the next scenario" "[[ -z \$(git status --porcelain --untracked-files=all) ]]"
@@ -707,12 +730,24 @@ echo "git -C \"$work/wt/chore-local-race\" commit -q --allow-empty -m late-local
 echo "git -C \"$repo\" update-ref refs/heads/chore/stale-race \"\$(git -C \"$repo\" commit-tree 'chore/stale-race^{tree}' -p chore/stale-race -m late)\"" > "$GH_FIX/chore_stale-race.hook"
 git fetch -q origin
 lease_tip_before=$(git rev-parse origin/chore/lease-race)
+# Untracked and ignored files on main that are in nothing's way go through the real run untouched (#300).
+mkdir -p .squad/scratch
+echo kept-note > .squad/scratch/note.md
+echo kept-badges > README.badges.md
+echo ignored-kept.txt >> .git/info/exclude
+echo kept-ignored > ignored-kept.txt
+untracked_set_ok=false
+git check-ignore -q ignored-kept.txt && [[ -n "$(git status --porcelain --untracked-files=all -- README.badges.md .squad)" ]] && untracked_set_ok=true
 # The real run: several removals are refused (a locked worktree, a ref lock, a moved origin tip, a failed ls-remote), so it exits 1 after doing the rest
 local_before=$(git for-each-ref refs/heads | wc -l | tr -d ' ')
 origin_before=$(git ls-remote --heads origin | wc -l | tr -d ' ')
 out=$(PATH="$work/shim:$PATH" SHIM_LSREMOTE_FAIL=chore/net-fail SHIM_ADVANCE=chore/race2 bash scripts/cleanup.sh 2>&1)
 st=$?
 check "exits 1 when git refused a removal, after doing the rest" "[[ $st == 1 ]]"
+check "the real run fast-forwards and removes branches with untracked and ignored files on main, and leaves them as they were" "[[ $untracked_set_ok == true ]] && ! grep -q 'main has uncommitted changes' <<<\"\$out\" && [[ \$(git rev-parse main) == \$(git rev-parse origin/main) ]] && ! has_local feature/1-merged && [[ \$(< .squad/scratch/note.md) == kept-note && \$(< README.badges.md) == kept-badges && \$(< ignored-kept.txt) == kept-ignored ]]"
+command rm -rf .squad/scratch README.badges.md ignored-kept.txt
+rmdir .squad 2> /dev/null
+sed -i.bak '/^ignored-kept\.txt$/d' .git/info/exclude && command rm -f .git/info/exclude.bak
 local_after=$(git for-each-ref refs/heads | wc -l | tr -d ' ')
 origin_after=$(git ls-remote --heads origin | wc -l | tr -d ' ')
 removed_n=$((local_before - local_after + origin_before - origin_after))
