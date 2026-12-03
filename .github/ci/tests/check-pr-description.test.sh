@@ -377,6 +377,72 @@ expect_pass "PR #198's rows, written in the record's form, pass" "$TITLE" "$(tab
   "| Final | Mal | Approved at 181a8c6 (decision 1c45facf) | none | n/a |" \
   "| Claude Review | Claude | the size test ignores diff overhead | 02088d8 | pending |" \
   "| Claude Review (2) | Claude | lone-surrogate escape crashes warn and notes | e69ea54 | pending |")" ""
+# A Final row's approval, in the form PR Auto-Merge's Final-row parser reads (#267, pr-automerge.yml's finalApproval):
+# Approved at <SHA> in the Re-review, or a Finding that is exactly Approved at <SHA>, with ( decision <id>) after it or
+# not, a none Fix commit and an n/a Re-review. A Final row whose Finding starts with approved in any other form, which
+# the parser would refuse, fails here, as #262's did not. River's approval counts only on a Final row whose Reviewer
+# starts with River (RIVER_REVIEWER), so a Final row that names River anywhere else fails too.
+FINAL_FORMS="Approved at <SHA> in the Re-review"
+RIVER_FIRST="starts with River"
+for row in "| Final | Mal | Approved at 1a2b3c4 | none | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4 (decision 1943d50d) | none | n/a |" \
+  "| Final | Mal | Approved at ${TICK}1a2b3c4${TICK} (decision a-B-9) | none | n/a |" \
+  "| Final | Mal | Approved at 0123456789abcdef0123456789abcdef01234567 | none | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4 (Mal decision 4a2e1f8e; Rai advisory) | body edit (Simon) | Approved at 1a2b3c4 |" \
+  "| Final | Mal | approved with two nits, both fixed | 89abcde | Approved at ${TICK}89abcde${TICK} |" \
+  "| Final | River (security) | Approved at 1a2b3c4 (decision 9d5202b8) | none | n/a |" \
+  "| Final | **River** | Approved at 1a2b3c4 | none | n/a |" \
+  "| Final | river | REJECT at 1a2b3c4: the token leaks | 89abcde | Approved at 89abcde |" \
+  "| Final | Mal | REJECT at 1a2b3c4: the loop drops a line | 89abcde | pending |" \
+  "| Final | pending | pending | none | pending |" \
+  "| Final | Mal (Riverside lens) | Approved at 1a2b3c4 | none | n/a |" \
+  "| 2 | Mal (code), River (security) | Approved at 1a2b3c4 (Mal decision 4a2e1f8e; ...) | none | n/a |"; do
+  expect_pass "a Final-row approval PR Auto-Merge reads passes: $row" "$TITLE" "$(table "$row")" ""
+done
+# #262's Final row, as its description had it: an approval PR Auto-Merge refused (the Finding has text after the SHA)
+# and River's approval in a row whose Reviewer starts with Mal.
+R262="| Final | Mal (code), River (security), Rai (🟡 Yellow, advisory) | Approved at 35f7e6d (Mal decision 4a2e1f8e; ...) | none | n/a |"
+expect_fail "#262's Final row fails, naming the approval forms and River's row" "$TITLE" "$(table "$R262")" "" \
+  "$SHAPE" "row 1" "$FINAL_FORMS" "Approved at <SHA> (decision <id>)" "$RIVER_FIRST"
+for row in "| Final | Mal | Approved at 35f7e6d (Mal decision 4a2e1f8e; ...) | none | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4 (decision 1943d50d) and Rai's advisory | none | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4, decision 1943d50d | none | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4 (decision 1943d50d) | none | pending |" \
+  "| Final | Mal | Approved at 1a2b3c4 | 1a2b3c4 | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4 | body edit | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4 (decision ) | none | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c4 (decision 1943_d50d) | none | n/a |" \
+  "| Final | Mal | Approved at ${TICK}1a2b3c4 | none | n/a |" \
+  "| Final | Mal | Approved at 1a2b3c | none | n/a |" \
+  "| Final | Mal | Approved at 1A2B3C4 | none | n/a |" \
+  "| Final | Mal | Approved at | none | n/a |" \
+  "| Final | Mal | approved at 1a2b3c4 | none | n/a |" \
+  "| Final | Mal | APPROVED at 1a2b3c4 | none | n/a |" \
+  "| Final | Mal | Approved 1a2b3c4 | none | n/a |" \
+  "| Final | Mal | Approved: 1a2b3c4 | none | n/a |" \
+  "| Final | Mal | **Approved at 1a2b3c4** | none | n/a |" \
+  "| Final | Mal | Approved | none | n/a |"; do
+  expect_fail "a Final-row approval PR Auto-Merge won't read fails, naming the forms: $row" "$TITLE" "$(table "$row")" "" \
+    "$SHAPE" "row 1" "Finding" "$FINAL_FORMS" "Approved at <SHA> (decision <id>)" "none" "n/a"
+done
+for reviewer in "Mal (code), River (security)" "Mal and River" "Mal; river" "Rai, **River**" "Mal (River)"; do
+  expect_fail "a Final row naming River after another reviewer fails: $reviewer" "$TITLE" \
+    "$(table "| Final | $reviewer | Approved at 1a2b3c4 | none | n/a |")" "" "$SHAPE" "row 1" "Reviewer" "$RIVER_FIRST"
+done
+# The rule is the parser's, so the patterns above are pinned to it: a change to either regex there fails here, until
+# this check and its cases follow it.
+AUTOMERGE="$ROOT/.github/workflows/pr-automerge.yml"
+for pattern in '/^Approved at (`?)([0-9a-f]{7,40})\1$/.exec(row[4])' \
+  'row[3] === "none" && row[4] === "n/a" &&' \
+  '/^Approved at (`?)([0-9a-f]{7,40})\1( \(decision [0-9A-Za-z-]+\))?$/.exec(row[2])' \
+  'const RIVER_REVIEWER = /^[*_\s]*River\b/i;'; do
+  if grep -qF -- "$pattern" "$AUTOMERGE"; then
+    pass "PR Auto-Merge's Final-row parser still reads $pattern"
+  else
+    OUTPUT=""
+    fail "PR Auto-Merge's Final-row parser still reads $pattern" "pr-automerge.yml no longer has it; make the check apply its new rule"
+  fi
+done
 for round in 1 12 Final "Claude Review" "Claude Review (2)" "Claude Review (10)"; do
   expect_pass "a Round of \"$round\" passes" "$TITLE" "$(table "| $round | Claude | A thing | 1a2b3c4 | pending |")" ""
 done
