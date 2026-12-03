@@ -255,8 +255,10 @@ in order, the next started from `main` once the one before it merges. Say in eac
   checkout, never the PR's copy. These are **PR description**, **PR title**, **Branch name** and the blog post step of
   **markdownlint**, and **PR size** already did. So a PR that changes one of those checkers is judged by `main`'s rules until it
   merges; Hook tests still runs the PR's own copy against its own tests. A base commit that isn't a SHA, or one git can't read
-  the checker from, fails the check. The workflow that runs the checker still comes from the PR, so a PR that edits it needs
-  River's final review, as any change under `.github/workflows/` does.
+  the checker from, fails the check. On a push to `main` or a dispatch, markdownlint's base is the commit checked out. The
+  workflow that runs the checker still comes from the PR, so a PR that edits it needs River's final review, as any change under
+  `.github/workflows/` does. Not yet covered: actionlint, zizmor, shellcheck, yamllint and markdownlint's own lint step read
+  the PR's lint config. Build Solution, Test Suite and the script test jobs run the PR's code on purpose, as they test it.
 - **Copilot's review stands in for Claude's** (#217, decision Q61 a): a PR whose current head Copilot code review has
   reviewed (a review by `copilot-pull-request-reviewer[bot]` of the head commit that carries Copilot's overview) gets no
   Claude review, and Claude Review is the fallback for a head Copilot hasn't reviewed. A Copilot review of an older head

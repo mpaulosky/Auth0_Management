@@ -39,14 +39,24 @@ jobs:
       # It runs the base's copy of check-blog-posts.sh and the
       # config-pins.test.sh it calls, never the PR's, so a PR can't rewrite the
       # checker that judges it (#256, Q91 G6). A PR that changes the checker
-      # is judged by main's copy until it merges. On a push or a dispatch the
-      # "base" is the commit checked out. Written outside the checkout; only a
-      # commit SHA is read (an empty one would make git show read the index,
-      # the PR's files).
+      # is judged by main's copy until it merges. On a push to main or a
+      # dispatch there is no PR, and the commit checked out is the base. Any
+      # other event fails, and so does a PR with no base SHA: neither falls
+      # back to the commit checked out, which could be the PR's. Written
+      # outside the checkout; only a commit SHA is read (an empty one would
+      # make git show read the index, the PR's files).
       - name: Take the base's checker
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) BASE_SHA="$PR_BASE_SHA" ;;
+            push | workflow_dispatch) BASE_SHA="$GITHUB_SHA" ;;
+            *)
+              echo "::error::This job has no base to read the checker from on a ${GITHUB_EVENT_NAME} event."
+              exit 1
+              ;;
+          esac
           if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::The base commit isn't a commit SHA, so the base's checker can't be read."
             exit 1
