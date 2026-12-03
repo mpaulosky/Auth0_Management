@@ -7869,6 +7869,9 @@ test("#223 r5: a renamed file's blob in an encoding other than base64 holds the 
 test("#223 r5 (R6): a declaration (<!DOCTYPE) running into the heading holds the PR", async () => {
   const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n<!DOCTYPE html\n${RECORD}` }));
   assert.deepEqual(result.merges, [], result.logs.join("\n"));
+  // CommonMark's kind 4 opens with "<!" and any ASCII letter, so a lowercase one holds across a blank line too.
+  const lower = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n<!doctype html\n\n${RECORD}` }));
+  assert.deepEqual(lower.merges, [], lower.logs.join("\n"));
   const apart = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n<!DOCTYPE html>\n\n${RECORD}` }));
   assert.equal(apart.merges.length, 1, apart.logs.join("\n"));
 });
@@ -7880,13 +7883,15 @@ test("#223 r5 (R7): a tag indented one to three spaces against the heading holds
   }
 });
 
-// ── #223 round 5 (team-lead's call under Q84 c): HTML blocks 3 and 5 run past blank lines to their closers ──
+// ── #223 round 5 (team-lead's call under Q84 c): HTML blocks 3, 4 and 5 run past blank lines to their closers ──
 // A record inside one renders as nothing on GitHub, so from the opener to its closer (or the body's end) every line
-// is HTML and a heading there holds the PR. A block that closes before the record leaves it standing.
-for (const [kind, open, close] of [[3, "<?php", "?>"], [5, "<![CDATA[", "]]>"]]) {
+// is HTML and a heading there holds the PR. A block that closes before the record leaves it standing. Kind 4 is a
+// declaration, "<!" and a letter, to the first line holding ">".
+for (const [kind, open, close] of [[3, "<?php", "?>"], [4, "<!DOCTYPE html", ">"], [5, "<![CDATA[", "]]>"]]) {
   test(`#223 r5: an HTML block of kind ${kind} (${open} to ${close}) holds a record inside it, and one closed before it doesn't`, async () => {
     const held = {
       "never closed": `${open}\n\n${RECORD}`,
+      "indented 3 spaces, never closed": `   ${open}\n\n${RECORD}`,
       "closed after the record": `${open}\n\n${RECORD}\n${close}\n`,
       "opened in a paragraph": `Some text\n${open}\n\n${RECORD}\n${close}\n`,
       // Its lines are HTML, not blanked: against the record's last row it ends the record as no row can.

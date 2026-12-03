@@ -1907,17 +1907,18 @@ jobs:
             // which this pass doesn't read as GitHub does (a <div>, <table> or
             // <details> line makes the lines after it raw HTML, Copilot's
             // thread 48Xj on #223), so the caller fails closed on one. A
-            // processing instruction (block 3, "<?" to the line holding "?>")
-            // or CDATA (block 5, "<![CDATA[" to the line holding "]]>") runs
-            // past blank lines to its closer, or to the body's end if it has
-            // none, so every line of one is html (round 5 on #223). Any other
-            // (a line opening with a tag or "<!") is html to the next blank
-            // line.
+            // processing instruction (block 3, "<?" to the line holding "?>"),
+            // a declaration (block 4, "<!" and a letter to the line holding
+            // ">") or CDATA (block 5, "<![CDATA[" to the line holding "]]>")
+            // runs past blank lines to its closer, or to the body's end if it
+            // has none, so every line of one is html (round 5 on #223). Any
+            // other (a line opening with a tag) is html to the next blank
+            // line. A "<!" or "<?" opens no block of another kind.
             function shownMarkdown(body) {
               const lines = String(body ?? "").split("\n").map((line) => line.replace(/\r$/, ""));
               const RAW_OPEN = /^ {0,3}<(pre|script|style|textarea)([ \t>]|$)/i;
               const RAW_CLOSE = /<\/(pre|script|style|textarea)>/i;
-              const HTML_OPEN = /^ {0,3}<(\/?[A-Za-z]|[?!])/;
+              const HTML_OPEN = /^ {0,3}<\/?[A-Za-z]/;
               let ends = null;
               let endsHtml = false;
               let codeMayStart = true;
@@ -1967,9 +1968,9 @@ jobs:
                   codeMayStart = true;
                   return { text: "", html: false };
                 }
-                const unblanked = /^ {0,3}(<\?|<!\[CDATA\[)/.exec(line);
+                const unblanked = /^ {0,3}(<\?|<!\[CDATA\[|<![A-Za-z])/.exec(line);
                 if (unblanked) {
-                  const closer = unblanked[1] === "<?" ? "?>" : "]]>";
+                  const closer = { "<?": "?>", "<![CDATA[": "]]>" }[unblanked[1]] ?? ">";
                   if (!line.slice(unblanked[0].length).includes(closer)) {
                     ends = (next) => next.includes(closer);
                     endsHtml = true;
