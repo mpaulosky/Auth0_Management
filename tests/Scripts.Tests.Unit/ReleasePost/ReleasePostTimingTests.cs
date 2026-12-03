@@ -65,7 +65,7 @@ public sealed class ReleasePostTimingTests
 		return ThreadCpuTime() - start;
 	}
 
-	// A struct timespec: a time_t and a long, each the word size on every Unix .NET runs on.
+	// A struct timespec: a time_t and a long, each the word size on 64-bit Unix (CI runs Linux x64).
 	[StructLayout(LayoutKind.Sequential)]
 	struct TimeSpec
 	{
@@ -109,46 +109,55 @@ public sealed class ReleasePostTimingTests
 	{
 		// A cpu_set_t: 1024 bits.
 		internal const int MaskWords = 16;
-		readonly ulong[]? previous;
-		readonly int maskWords;
 
-		CpuPin(ulong[]? previous, int maskWords) => (this.previous, this.maskWords) = (previous, maskWords);
+		// The kernel calls CpuPin makes, as a seam so the tests can refuse each one. Each returns 0 on success.
+		internal sealed record Calls(Func<ulong[], int> GetAffinity, Func<int> GetCpu, Func<ulong[], int> SetAffinity);
+
+		// pid 0 is the calling thread.
+		internal static readonly Calls Kernel = new(
+			mask => SchedGetAffinity(0, MaskWords * sizeof(ulong), mask),
+			SchedGetCpu,
+			mask => SchedSetAffinity(0, MaskWords * sizeof(ulong), mask));
+
+		readonly Calls calls;
+		readonly ulong[]? previous;
+
+		CpuPin(Calls calls, ulong[]? previous) => (this.calls, this.previous) = (calls, previous);
 
 		public bool IsPinned => previous is not null;
 
-		public static CpuPin ToThisCpu(int maskWords = MaskWords)
+		public static CpuPin ToThisCpu() => OperatingSystem.IsLinux() ? ToThisCpu(Kernel) : new(Kernel, null);
+
+		internal static CpuPin ToThisCpu(Calls calls)
 		{
-			if (!OperatingSystem.IsLinux())
-				return new(null, maskWords);
-			var previous = new ulong[maskWords];
-			if (SchedGetAffinity(0, maskWords * sizeof(ulong), previous) != 0)
-				return new(null, maskWords);
-			var cpu = SchedGetCpu();
-			if (cpu < 0 || cpu >= maskWords * 64)
-				return new(null, maskWords);
-			var only = new ulong[maskWords];
+			var previous = new ulong[MaskWords];
+			if (calls.GetAffinity(previous) != 0)
+				return new(calls, null);
+			var cpu = calls.GetCpu();
+			if (cpu < 0 || cpu >= MaskWords * 64)
+				return new(calls, null);
+			var only = new ulong[MaskWords];
 			only[cpu / 64] = 1UL << (cpu % 64);
-			return SchedSetAffinity(0, maskWords * sizeof(ulong), only) == 0 ? new(previous, maskWords) : new(null, maskWords);
+			return new(calls, calls.SetAffinity(only) == 0 ? previous : null);
 		}
 
 		public void Dispose()
 		{
 			if (previous is not null)
-				_ = SchedSetAffinity(0, maskWords * sizeof(ulong), previous);
+				_ = calls.SetAffinity(previous);
 		}
 
-		// pid 0 is the calling thread.
 		[DllImport("libc", EntryPoint = "sched_getcpu", SetLastError = true)]
 		[DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
-		internal static extern int SchedGetCpu();
+		static extern int SchedGetCpu();
 
 		[DllImport("libc", EntryPoint = "sched_getaffinity", SetLastError = true)]
 		[DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
-		internal static extern int SchedGetAffinity(int pid, nint size, [Out] ulong[] mask);
+		static extern int SchedGetAffinity(int pid, nint size, [Out] ulong[] mask);
 
 		[DllImport("libc", EntryPoint = "sched_setaffinity", SetLastError = true)]
 		[DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
-		internal static extern int SchedSetAffinity(int pid, nint size, ulong[] mask);
+		static extern int SchedSetAffinity(int pid, nint size, ulong[] mask);
 	}
 
 	// The measure itself: a linear scan passes, a quadratic one fails, time the thread spends waiting isn't counted, and the median and
@@ -176,7 +185,7 @@ public sealed class ReleasePostTimingTests
 					sink += text[j] ^ i;
 		}));
 
-	// On the wall clock this scan costs over 10 times as much at 2n; the thread's CPU time doesn't count the sleep.
+	// On the wall clock the sleep makes this scan cost far more at 2n; the thread's CPU time doesn't count it.
 	[Fact]
 	public void AssertLinear_TimeTheThreadWaits_IsNotCounted() => AssertLinear(Letters, text =>
 	{
@@ -204,57 +213,100 @@ public sealed class ReleasePostTimingTests
 	public void MedianRatio_SmallRunCostNothing_Throws(double small) =>
 		Assert.Throws<InvalidOperationException>(() => MedianRatio([(1, 2), (small, 3), (1, 2)]));
 
-	[Fact]
-	public void CpuPin_PinsToOneCpu_AndRestoresTheMask()
+	// A kernel that lets the thread run on CPUs 0 to 3, has it on cpu, and refuses the call named, if any.
+	sealed class FakeKernel(int cpu, string? refuses = null)
 	{
-		Assert.SkipUnless(OperatingSystem.IsLinux(), "pinning is Linux only");
-		var original = Affinity();
-		try
-		{
-			// Start from two CPUs the kernel lets this thread use, whatever an earlier test left, so a pin that's never undone shows.
-			var here = CpuPin.SchedGetCpu();
-			var two = Enumerable.Range(0, CpuPin.MaskWords * 64).Where(cpu => cpu != here)
-				.Select(cpu => Mask(here, cpu)).FirstOrDefault(mask => SetAffinity(mask));
-			Assert.SkipWhen(two is null, "this thread may run on one CPU only");
-			using (var pin = CpuPin.ToThisCpu())
+		public List<ulong[]> Sets { get; } = [];
+
+		public CpuPin.Calls Calls => new(
+			mask =>
 			{
-				Assert.True(pin.IsPinned);
-				Assert.Equal(1, Affinity().Sum(word => (int)ulong.PopCount(word)));
-			}
-			Assert.Equal(two, Affinity());
-		}
-		finally
-		{
-			SetAffinity(original);
-		}
+				if (refuses == "get")
+					return -1;
+				mask[0] = 0b1111;
+				return 0;
+			},
+			() => cpu,
+			mask =>
+			{
+				Sets.Add((ulong[])mask.Clone());
+				return refuses == (Sets.Count == 1 ? "set" : "restore") ? -1 : 0;
+			});
 	}
 
-	static ulong[] Mask(params int[] cpus)
+	static ulong[] Mask(int cpu)
 	{
 		var mask = new ulong[CpuPin.MaskWords];
-		foreach (var cpu in cpus)
-			mask[cpu / 64] |= 1UL << (cpu % 64);
+		mask[cpu / 64] = 1UL << (cpu % 64);
 		return mask;
 	}
 
-	static bool SetAffinity(ulong[] mask) => CpuPin.SchedSetAffinity(0, CpuPin.MaskWords * sizeof(ulong), mask) == 0;
+	[Theory]
+	[InlineData(0)]
+	[InlineData(63)]
+	[InlineData(64)]
+	[InlineData(1023)]
+	public void CpuPin_PinsToTheCpuItRunsOn_AndRestoresTheMask(int cpu)
+	{
+		var kernel = new FakeKernel(cpu);
+		using (var pin = CpuPin.ToThisCpu(kernel.Calls))
+		{
+			Assert.True(pin.IsPinned);
+			Assert.Equal([Mask(cpu)], kernel.Sets);
+		}
+		var firstFour = new ulong[CpuPin.MaskWords];
+		firstFour[0] = 0b1111;
+		Assert.Equal(firstFour, Assert.Single(kernel.Sets.Skip(1)));
+	}
 
-	// A mask too small for the machine: sched_getaffinity refuses it, and the thread runs unpinned instead of the test failing.
+	[Theory]
+	[InlineData(-1)]
+	[InlineData(1024)]
+	public void CpuPin_CpuOutsideTheMask_RunsUnpinned(int cpu)
+	{
+		var kernel = new FakeKernel(cpu);
+		using (var pin = CpuPin.ToThisCpu(kernel.Calls))
+			Assert.False(pin.IsPinned);
+		Assert.Empty(kernel.Sets);
+	}
+
+	[Theory]
+	[InlineData("get", 0)]
+	[InlineData("set", 1)]
+	public void CpuPin_CallRefused_RunsUnpinned(string refused, int sets)
+	{
+		var kernel = new FakeKernel(2, refused);
+		using (var pin = CpuPin.ToThisCpu(kernel.Calls))
+			Assert.False(pin.IsPinned);
+		Assert.Equal(sets, kernel.Sets.Count);
+	}
+
 	[Fact]
-	public void CpuPin_CallRefused_LeavesTheThreadUnpinned()
+	public void CpuPin_RestoreRefused_DoesNotThrow()
+	{
+		var kernel = new FakeKernel(2, "restore");
+		var pin = CpuPin.ToThisCpu(kernel.Calls);
+		Assert.Null(Record.Exception(pin.Dispose));
+		Assert.Equal(2, kernel.Sets.Count);
+	}
+
+	// The real calls: skipped where the kernel refuses them, which ToThisCpu tolerates.
+	[Fact]
+	public void CpuPin_OnLinux_PinsThisThreadToOneCpuUntilDisposed()
 	{
 		Assert.SkipUnless(OperatingSystem.IsLinux(), "pinning is Linux only");
-		var before = Affinity();
-		using (var pin = CpuPin.ToThisCpu(maskWords: 0))
-			Assert.False(pin.IsPinned);
-		Assert.Equal(before, Affinity());
-	}
-
-	static ulong[] Affinity()
-	{
-		var mask = new ulong[CpuPin.MaskWords];
-		Assert.Equal(0, CpuPin.SchedGetAffinity(0, CpuPin.MaskWords * sizeof(ulong), mask));
-		return mask;
+		var before = new ulong[CpuPin.MaskWords];
+		Assert.SkipWhen(CpuPin.Kernel.GetAffinity(before) != 0, "the kernel refuses sched_getaffinity here");
+		using (var pin = CpuPin.ToThisCpu())
+		{
+			Assert.SkipUnless(pin.IsPinned, "the kernel refuses to pin this thread here");
+			var during = new ulong[CpuPin.MaskWords];
+			Assert.Equal(0, CpuPin.Kernel.GetAffinity(during));
+			Assert.Equal(1, during.Sum(word => (int)ulong.PopCount(word)));
+		}
+		var after = new ulong[CpuPin.MaskWords];
+		Assert.Equal(0, CpuPin.Kernel.GetAffinity(after));
+		Assert.Equal(before, after);
 	}
 
 	[Theory]
