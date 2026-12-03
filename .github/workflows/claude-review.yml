@@ -523,8 +523,8 @@ jobs:
           persist-credentials: false
 
       # The steps below that read what the PR or Claude wrote (the resolved
-      # review threads, the author's accepted findings, the warning when
-      # Claude didn't review) run
+      # review threads, the author's accepted findings, the PR's diff, the
+      # warning when Claude didn't review) run
       # claude_review_steps.cs (#7). This job hands Claude the OAuth token, so
       # it is the base's copy, never the PR's: a push without the workflow
       # permission can still change .github/scripts. It's taken from the
@@ -667,10 +667,11 @@ jobs:
       # in each piece as git prints it (quoted when unusual), one line each;
       # Claude reads it in the same turn as the pieces.
       #
-      # Inline, like the answer check below: this job hands Claude the OAuth
-      # token later, and a PR's own script run here first could change the
-      # action's source under _actions. The repo's tests run this heredoc as
-      # it is.
+      # The base's build of claude_review_steps.cs, or the heredoc below,
+      # never the PR's code: this job hands Claude the OAuth token later, and
+      # a PR's own script run here first could change the action's source
+      # under _actions. The repo's tests run both and hold the build to the
+      # heredoc.
       - name: Write the PR's diff
         id: diff
         if: steps.secret.outputs.enabled == 'true'
@@ -680,6 +681,14 @@ jobs:
         run: |
           mkdir -p "${RUNNER_TEMP}/claude-review"
           git --attr-source="${BASE_SHA}" -c core.quotePath=true diff --no-color --no-ext-diff --no-textconv --no-renames "${BASE_SHA}...${HEAD_SHA}" > "${RUNNER_TEMP}/claude-review/pr.diff"
+          # The base's build of claude_review_steps.cs, from "Build the base's
+          # review steps", when it has diff; otherwise the Python below, which
+          # it ports byte for byte (#7). Tests run both and hold each to the
+          # Python's recorded runs.
+          steps="${RUNNER_TEMP}/claude-review-steps/out/claude_review_steps.dll"
+          if [ -f "$steps" ] && dotnet "$steps" has diff; then
+            exec dotnet "$steps" diff
+          fi
           python3 -I - <<'PY'
           import os, re, subprocess, tempfile
 

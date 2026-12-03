@@ -163,6 +163,34 @@ internal sealed partial class StepRecordings
 		}
 	}
 
+	/// <summary>A run of a ported step that nothing records, whose C# is held to its Python (<see cref="Steps.RunAlike"/>).</summary>
+	public static LiveRun Live(WorkflowStep step)
+	{
+		ArgumentNullException.ThrowIfNull(step);
+		// Named apart from the step's recording, so no part is hashed only: a part that differs shows as its runs.
+		return new LiveRun(new StepRecordings((StepName(step)
+			?? throw new ArgumentException($"{step.Workflow}'s \"{step.Id ?? step.Name}\" isn't a step #7 ports, so it has no C# to run", nameof(step)))
+			+ " (live)", "live", 1));
+	}
+
+	/// <summary>The Python's run of a step and the C#'s, each as its recording's line would be, the C#'s held to the Python's.</summary>
+	internal sealed class LiveRun(StepRecordings lines)
+	{
+		Before? before;
+		string? python;
+
+		/// <summary>What the files held before the run that comes next.</summary>
+		public void Taken(Before files) => before = files;
+
+		public void Python(ProcessResult result) => python = lines.Line(before!, result);
+
+		public void CSharp(ProcessResult result)
+		{
+			var line = lines.Line(before!, result);
+			Assert.True(python == line, $"The C#'s run differs from the Python's:\n{Differences(python!, line)}");
+		}
+	}
+
 	/// <summary>The Python's run: recorded, or held to the recording.</summary>
 	public void Python(Before before, ProcessResult result)
 	{
