@@ -48,6 +48,26 @@ public class ExecutableWriteTests
 		violations.Should().ContainSingle().Which.Should().StartWith("tests/Workflows.Tests/Support/StepsTests.cs:");
 	}
 
+	// The scan reaches every test project: each folder under tests/ with a project file gives it at least one file.
+	[Fact]
+	public void TestFiles_ReachEveryTestProject()
+	{
+		// Arrange
+		string tests = Path.Combine(RepositoryRoot, "tests");
+		List<string> projects = Directory.EnumerateFiles(tests, "*.csproj", SearchOption.AllDirectories)
+			.Select(file => Path.GetRelativePath(RepositoryRoot, Path.GetDirectoryName(file)!).Replace('\\', '/') + "/")
+			.Where(folder => !folder.Split('/').Any(part => part is "bin" or "obj" or "node_modules"))
+			.ToList();
+
+		// Act
+		List<(string Path, string Text)> files = TestFiles();
+
+		// Assert
+		projects.Should().NotBeEmpty();
+		projects.Should().OnlyContain(folder => files.Any(file => file.Path.StartsWith(folder, StringComparison.Ordinal)),
+			"the rule must read every test project's files");
+	}
+
 	// Every .cs file under tests/ but build output, by its path from the root with / between folders.
 	private static List<(string Path, string Text)> TestFiles()
 	{

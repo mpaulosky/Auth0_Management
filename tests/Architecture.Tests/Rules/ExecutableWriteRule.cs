@@ -18,11 +18,11 @@ namespace Architecture.Tests.Rules;
 // test goes through tests/Workflows.Tests/Support/Executables.cs's Write, which has a child process make the file, or links a
 // checked-in file. So the rule reports every File.SetUnixFileMode call, and every assignment to a FileSystemInfo's UnixFileMode (=
 // or any compound one but &=, which only clears bits), whose mode isn't a set of UnixFileMode flags written out with no execute bit
-// among them, and every UnixCreateMode. Only a File.SetUnixFileMode call with two arguments can be exempted, by its file, first
-// argument and mode (R12): one that sets a folder's mode, or marks a file nothing runs. An exemption covers each such call in its file
-// with that target and that mode, so a second one there passes too; a call that gives the target another mode is reported. The list
-// is checked too: an exemption that matches no call, or is listed twice, is reported, so it can't outlive its call and let a new one
-// through.
+// among them, every UnixCreateMode, and File.SetUnixFileMode named as a method group. Only a File.SetUnixFileMode call with two
+// arguments can be exempted, by its file, first argument and mode (R12): one that sets a folder's mode, or marks a file nothing
+// runs. An exemption covers each such call in its file with that target and that mode, so a second one there passes too; a call that
+// gives the target another mode is reported. The list is checked too: an exemption that matches no call, or is listed twice, is
+// reported, so it can't outlive its call and let a new one through.
 //
 // It reads text, not syntax: a line whose first text is // is skipped (a line ends at each break C# knows), and anything else that
 // names the call is read as one (a call in a string or a /* */ comment is reported). It doesn't see a mode set by a chmod or install
@@ -71,8 +71,8 @@ internal static partial class ExecutableWriteRule
 	};
 
 	// A setter is UnixFileMode after a . { or , with = or a compound assignment (not ==, =>, <=, >= or !=); op is what comes before
-	// the = of a compound one.
-	[GeneratedRegex(@"\bSetUnixFileMode\s*\(|\bUnixCreateMode\b|(?<=[.{,]\s*)\bUnixFileMode\s*(?<op>\?\?|<<|>>>|>>|[-+*/%|^&])?=(?![=>])")]
+	// the = of a compound one. A SetUnixFileMode with no ( after it is a method group.
+	[GeneratedRegex(@"\bSetUnixFileMode\b(?<call>\s*\()?|\bUnixCreateMode\b|(?<=[.{,]\s*)\bUnixFileMode\s*(?<op>\?\?|<<|>>>|>>|[-+*/%|^&])?=(?![=>])")]
 	private static partial Regex Call();
 
 	[GeneratedRegex(@"^\(*\s*UnixFileMode\.(None|UserRead|UserWrite|GroupRead|GroupWrite|OtherRead|OtherWrite)\s*\)*$")]
@@ -118,6 +118,12 @@ internal static partial class ExecutableWriteRule
 					if (value.Split('|').All(flag => NoExecuteFlag().IsMatch(flag.Trim())))
 						continue;
 					target = null;
+				}
+				else if (!match.Groups["call"].Success)
+				{
+					// The mode it will be called with isn't here, so it can't be exempted.
+					target = null;
+					shown = "SetUnixFileMode, a method group,";
 				}
 				else
 				{

@@ -66,6 +66,9 @@ public class ExecutableWriteRuleTests
 	[InlineData("info.UnixFileMode ??= mode;")]
 	[InlineData("info.UnixFileMode <<= 6;")]
 	[InlineData("info.UnixFileMode >>>= 1;")]
+	[InlineData("Action<string, UnixFileMode> set = File.SetUnixFileMode; set(tool, mode);")]
+	[InlineData("Apply(File.SetUnixFileMode);")]
+	[InlineData("Apply(File.SetUnixFileMode\t);")]
 	public void FindViolations_AModeThatMayHoldAnExecuteBit_IsReported(string call)
 	{
 		// Act
@@ -291,6 +294,20 @@ public class ExecutableWriteRuleTests
 			"tests/Architecture.Tests/Rules/ExecutableWriteRule.cs",
 			"tests/Architecture.Tests/Rules/ExecutableWriteRuleTests.cs",
 			"tests/Architecture.Tests/ExecutableWriteTests.cs");
+	}
+
+	// A method group can't be exempted: the mode it will be called with isn't in the text.
+	[Fact]
+	public void FindViolations_AMethodGroup_IsShownAsOne_AndNoExemptionCoversIt()
+	{
+		// Act
+		IReadOnlyList<string> violations = Violations("Apply(File.SetUnixFileMode);\n",
+			new ExecutableWriteRule.Exemption(Source, "SetUnixFileMode", "SetUnixFileMode", "can't be exempted"));
+
+		// Assert
+		violations.Should().HaveCount(2);
+		violations[0].Should().StartWith($"{Source}:1: SetUnixFileMode, a method group, may make an executable");
+		violations[1].Should().EndWith("matches no call; remove it");
 	}
 
 	[Fact]
