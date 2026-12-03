@@ -100,11 +100,17 @@ public sealed class ReleasePostTimingTests
 				throw new InvalidOperationException($"QueryThreadCycleTime failed: error {Marshal.GetLastPInvokeError()}");
 			return cycles;
 		}
-		return CpuTime(() =>
-		{
-			var result = ClockGetTime(OperatingSystem.IsMacOS() ? 16 : 3, out var time);
-			return (result, Marshal.GetLastPInvokeError(), time);
-		});
+		return CpuTime(OperatingSystem.IsMacOS() ? 16 : 3);
+	}
+
+	// The real read of one clock, in nanoseconds. A test hands it a clock id the kernel rejects, so a failed read's result and errno
+	// are checked on the real path, not only on the seam below.
+	static double CpuTime(int clockId) => CpuTime(() => ReadClock(clockId));
+
+	static (int Result, int Errno, TimeSpec Time) ReadClock(int clockId)
+	{
+		var result = ClockGetTime(clockId, out var time);
+		return (result, Marshal.GetLastPInvokeError(), time);
 	}
 
 	// One clock_gettime read, in nanoseconds. The read is a seam, so a test can hand it any timespec, or a failure and its errno.
@@ -590,6 +596,15 @@ public sealed class ReleasePostTimingTests
 	[InlineData(2, 999_999_999, 2_999_999_999)]
 	public void CpuTime_ReadsTheSecondsAndNanoseconds(long seconds, long nanoseconds, double total) =>
 		Assert.Equal(total, CpuTime(() => (0, 0, new TimeSpec { Seconds = (nint)seconds, Nanoseconds = (nint)nanoseconds })));
+
+	[Fact]
+	public void CpuTime_ClockTheKernelRejects_ThrowsWithItsErrno()
+	{
+		Assert.SkipUnless(OperatingSystem.IsLinux(), "the clock ids are Linux's");
+		// clock_gettime rejects an unknown clock id with EINVAL, 22.
+		var thrown = Assert.Throws<InvalidOperationException>(() => CpuTime(-1));
+		Assert.Equal("clock_gettime failed: errno 22", thrown.Message);
+	}
 
 	[Fact]
 	public void CpuTime_ReadFails_ThrowsWithTheErrno()
