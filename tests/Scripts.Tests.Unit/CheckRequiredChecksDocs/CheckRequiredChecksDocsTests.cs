@@ -102,6 +102,56 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		Assert.Contains($"::error::docs/PROCESS.md's Required checks bullet names {escaped}, which main-rules doesn't require\n", stdout, StringComparison.Ordinal);
 	}
 
+	// "A, B, and Z.": the comma before the last "and" is a separator too, so "and Z" never reads as a name (Mal's R7 on #249).
+	[Fact]
+	public void Run_ACommaBeforeTheLastAnd_Passes()
+	{
+		var names = RequiredChecksRule.RequiredChecks;
+		Write($"# Process\n\n- **Required checks:** {string.Join(", ", names[..^1])}, and {names[^1]}. A docs-only PR skips the build.\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(0, code);
+		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
+	}
+
+	// Every "**Required checks:**" in the doc counts as a bullet, one in an HTML comment or a code block included, and more than one is a
+	// finding: the guard never picks one list and passes on it while the doc shows another (River's and Mal's F2 on #249).
+	public static TheoryData<string> TwoBullets()
+	{
+		var right = Process(RequiredChecksRule.RequiredChecks);
+		var wrong = Process([.. RequiredChecksRule.RequiredChecks.Where(name => name != "PR size")]);
+		var rightBullet = right[right.IndexOf("- **Required", StringComparison.Ordinal)..];
+		return new()
+		{
+			// River's probe: the right bullet kept in a comment above a wrong, visible one.
+			$"<!--\n{rightBullet}-->\n\n{wrong}",
+			// The same on one line.
+			$"<!-- {rightBullet.Replace("\n", " ", StringComparison.Ordinal)}-->\n\n{wrong}",
+			// The right bullet in a code block above a wrong one.
+			$"```markdown\n{rightBullet}```\n\n{wrong}",
+			// Mal's probe: the right bullet, then a second, wrong one.
+			$"{right}\n{wrong[wrong.IndexOf("- **Required", StringComparison.Ordinal)..]}",
+			// Two right ones.
+			$"{right}\n{rightBullet}",
+		};
+	}
+
+	[Theory]
+	[MemberData(nameof(TwoBullets))]
+	public void Run_TwoRequiredChecksBullets_FailsCountingThem(string process)
+	{
+		Write(process);
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(
+			"::error::docs/PROCESS.md has 2 \"- **Required checks:** ...\" bullets, counting any in an HTML comment or a code block; keep one\n",
+			stdout, StringComparison.Ordinal);
+		Assert.EndsWith("has the list.\n", stdout, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void Run_NoRequiredChecksBullet_Fails()
 	{
