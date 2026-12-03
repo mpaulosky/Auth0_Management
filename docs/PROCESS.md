@@ -124,9 +124,11 @@ and 5 cells a row, each in the form above. A heading with nothing under it befor
 only the description's footer (`Generated with [Claude Code](https://claude.com/claude-code)`), is an empty section,
 the same as `None yet.`. It checks the form of the Round, Fix commit and Re-review cells and that the
 Reviewer and Finding aren't empty. The free text is checked only in a `Final` row: a Finding that starts with
-`Approved` (any case) must be an approval in one of the forms above, and a Reviewer that names River must start with
-River, so a row PR Auto-Merge won't read fails here, not as a PR that silently doesn't merge (#267). Prose may follow after a blank line, as `Fixes #n`
-and a footer do, but a table row may not. Its failures name the row and the cell.
+`Approved` (any case), or any Finding but `pending` in a row whose Re-review is `n/a`, must be an approval in one of the
+forms above, and an approving row whose Reviewer names River must start with River. So a row PR Auto-Merge won't read
+fails here, not as a PR that silently doesn't merge (#267). Each cell is trimmed of the same whitespace the parser trims,
+non-breaking and other Unicode spaces included. Prose may follow after a blank line, as `Fixes #n` and a footer do, but
+a table row may not. Its failures name the row and the cell.
 
 The record stays in the merged PR's description, and the release blog post in `docs/blogs/` keeps a copy from when the
 PR merged. The squash commit doesn't hold it (its message is the commit messages, as above). `.squad/decisions.md`
@@ -183,8 +185,8 @@ Record your approval in a `Final` row in one of the forms PR Auto-Merge reads, a
 gates the merge** under [Checks, review and merging](#checks-review-and-merging). Any other wording, such as
 `APPROVE at <sha>` or a note after the SHA, isn't read as an approval, so the PR waits. River's approval goes in a
 `Final` row of her own, whose Reviewer cell starts with `River`; an approval of hers written into another reviewer's
-row doesn't count. This was learned on #262. Issue #267 tracks making the PR description check refuse a `Final` row
-PR Auto-Merge won't read.
+row doesn't count. This was learned on #262. The **PR description** check refuses a `Final` row PR Auto-Merge won't
+read (#267), as [Review rounds](#review-rounds) says.
 
 ## PR size
 
