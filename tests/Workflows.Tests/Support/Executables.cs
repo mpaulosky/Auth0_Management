@@ -17,6 +17,9 @@ internal static class Executables
 	/// <summary>Read, write and execute for the owner: the mode most fakes need.</summary>
 	public const UnixFileMode Rwx = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
+	/// <summary>How long the public Write gives install before it ends install and throws.</summary>
+	internal static readonly TimeSpan DefaultDeadline = TimeSpan.FromMinutes(1);
+
 	/// <summary>Makes path a file holding text (UTF-8, no BOM, as File.WriteAllText writes it) with mode, replacing any file there.</summary>
 	public static string Write(string path, string text, UnixFileMode mode = Rwx)
 	{
@@ -27,7 +30,7 @@ internal static class Executables
 	/// <summary>
 	/// Makes path a file holding bytes with mode, replacing any file there (or a link: install replaces it rather than writing through
 	/// it), and returns path. On Windows, where a running file can be written and there are no Unix modes, it writes the bytes and leaves
-	/// the mode. It fails when path is a folder, when install fails, and when install hasn't finished in a minute.
+	/// the mode. It fails when path is a folder, when install fails, and when install hasn't finished by DefaultDeadline (a minute).
 	/// </summary>
 	public static string Write(string path, byte[] bytes, UnixFileMode mode = Rwx)
 	{
@@ -39,7 +42,7 @@ internal static class Executables
 			File.WriteAllBytes(path, bytes);
 			return path;
 		}
-		return Write(path, bytes, mode, Path.GetTempPath(), RequiredTools.Require("install"), TimeSpan.FromMinutes(1));
+		return Write(path, bytes, mode, Path.GetTempPath(), RequiredTools.Require("install"), DefaultDeadline);
 	}
 
 	/// <summary>

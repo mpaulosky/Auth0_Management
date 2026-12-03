@@ -42,6 +42,13 @@ public class ExecutablesTests
 		Assert.Equal(new byte[] { 0x01, 0x02, 0x03, (byte)'\n' }, File.ReadAllBytes(path));
 	}
 
+	// The public Write gives install this long, so a hung install fails the test instead of hanging the run (E14).
+	[Fact]
+	public void DefaultDeadline_IsOneMinute()
+	{
+		Assert.Equal(TimeSpan.FromMinutes(1), Executables.DefaultDeadline);
+	}
+
 	// Each argument is checked by name before anything is written.
 	[Fact]
 	public void Write_ANullArgument_ThrowsNamingIt()
