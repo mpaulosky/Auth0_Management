@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.92](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.92) | 2026-12-03 | docs: Write the owner's reviewer rules into PROCESS.md and the reviewer charters | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-270-docs-write-the-owner-s-reviewer-rules-into-process-md-and-the-reviewer-charters.md) |
 | [v0.0.91](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.91) | 2026-12-03 | chore(ci): Port claude-review.yml's answer check to post_claude_review.cs (#7 part D) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-262-chore-ci-port-claude-review-yml-s-answer-check-to-post-claude-review-cs-7-part-d.md) |
 | [v0.0.90](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.90) | 2026-12-03 | fix(ci): Cut PR Auto-Merge's script under Linux's 128 KiB env string limit | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-261-fix-ci-cut-pr-auto-merge-s-script-under-linux-s-128-kib-env-string-limit.md) |
 | [v0.0.89](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.89) | 2026-12-03 | docs(adr): Record ADR 0018, one held-file classifier in C# for both workflows (Q86 a) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-253-docs-adr-record-adr-0018-one-held-file-classifier-in-c-for-both-workflows-q86-a.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.85](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.85) | 2026-12-03 | chore(ci): Run the Windows path check on every PR, docs-only and .squad/-only included | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-233-chore-ci-run-the-windows-path-check-on-every-pr-docs-only-and-squad-only-included.md) |
 | [v0.0.84](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.84) | 2026-12-02 | chore: Keep stray pnpm lockfiles and workspace files out of commits (#214) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-231-chore-keep-stray-pnpm-lockfiles-and-workspace-files-out-of-commits-214.md) |
 | [v0.0.83](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.83) | 2026-12-02 | chore(ci): Skip the build and tests on a PR that changes only docs or .squad/ | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-228-chore-ci-skip-the-build-and-tests-on-a-pr-that-changes-only-docs-or-squad.md) |
-| [v0.0.82](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.82) | 2026-12-02 | fix(ci): Encode Q38 home paths in a release post's code spans | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-225-fix-ci-encode-q38-home-paths-in-a-release-post-s-code-spans.md) |
 
 <!-- RELEASES_END -->
 

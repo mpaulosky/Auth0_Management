@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.92">v0.0.92</a></td>
+                <td>2026-12-03</td>
+                <td>docs: Write the owner&#x27;s reviewer rules into PROCESS.md and the reviewer charters</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-270-docs-write-the-owner-s-reviewer-rules-into-process-md-and-the-reviewer-charters.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.91">v0.0.91</a></td>
                 <td>2026-12-03</td>
                 <td>chore(ci): Port claude-review.yml&#x27;s answer check to post_claude_review.cs (#7 part D)</td>
@@ -282,12 +288,6 @@
                 <td>chore(ci): Skip the build and tests on a PR that changes only docs or .squad/</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-228-chore-ci-skip-the-build-and-tests-on-a-pr-that-changes-only-docs-or-squad.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.82">v0.0.82</a></td>
-                <td>2026-12-02</td>
-                <td>fix(ci): Encode Q38 home paths in a release post&#x27;s code spans</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-225-fix-ci-encode-q38-home-paths-in-a-release-post-s-code-spans.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.92</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-270-docs-write-the-owner-s-reviewer-rules-into-process-md-and-the-reviewer-charters.md">docs: Write the owner&#x27;s reviewer rules into PROCESS.md and the reviewer charters</a></h3>
+              <p class="post-excerpt">The project&#x27;s review process now has a written home for the owner&#x27;s reviewer rules. A new &quot;Reviewing a PR&quot; section in docs/PROCESS.md covers what every squad reviewer must do: demand a test that…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/270">PR #270</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.91</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-228-chore-ci-skip-the-build-and-tests-on-a-pr-that-changes-only-docs-or-squad.md">chore(ci): Skip the build and tests on a PR that changes only docs or .squad/</a></h3>
               <p class="post-excerpt">CI no longer spends time building and testing pull requests that only touch Squad&#x27;s team state. Previously, a PR changing nothing but .squad/*.json ran the full build, test matrix and coverage, even…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/228">PR #228</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.82</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-225-fix-ci-encode-q38-home-paths-in-a-release-post-s-code-spans.md">fix(ci): Encode Q38 home paths in a release post&#x27;s code spans</a></h3>
-              <p class="post-excerpt">Release posts generated from a PR body copy its code spans verbatim, so a span naming a /home/&lt;name&gt; path could land in docs/blogs/ and trip Q38, the CI pin that forbids any tracked file from naming…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/225">PR #225</a></p>
             </article>
           </li>
         </ul>
