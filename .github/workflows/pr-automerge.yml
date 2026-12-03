@@ -351,31 +351,18 @@ jobs:
           # judge-pr-event runs this script through the alias.
           script: &judge-and-merge |
             const { owner, repo } = context.repo;
-            // A PR event: pull_request_target, the one trigger that carries a
-            // PR, which judge-pr-event takes (#83). That job holds no PAT, so
-            // this run makes no PAT client and none of its calls: where one
-            // would come, leftForPat logs it and the PR is left to
-            // merge-when-ready's next run (see the jobs: comment).
+            // A PR event (pull_request_target, #83): no PAT, so leftForPat logs
+            // each PAT call and leaves it to merge-when-ready's next run.
             const prEvent = Boolean(context.payload.pull_request);
-            // github authenticates with GITHUB_TOKEN and makes every read:
-            // the PRs, their checks, reviews and threads, label events,
-            // comments, commits and workflow runs. It also takes review:claude
-            // off, which should start no workflow. patClient authenticates
-            // with RELEASE_PR_PAT, when it's set, and makes only the calls
-            // GitHub must treat as a person's: the
-            // merge, which release.yml must follow; update-branch, whose merge
-            // must start CI; review:claude, which callInClaude adds and
-            // Claude Review must see, so the PAT needs Pull requests (or
-            // Issues) write (without it Claude is never called in, and each
-            // run only warns); and `@dependabot rebase`, which Dependabot
-            // takes only from a person. On a PR event it is null.
+            // github (GITHUB_TOKEN) makes every read and takes review:claude off.
+            // patClient (RELEASE_PR_PAT, when set) makes only the calls that must
+            // be a person's: the merge, update-branch, `@dependabot rebase` and
+            // review:claude, which it adds, so it needs Pull requests write. On a
+            // PR event it is null.
             const patClient = prEvent ? null : getOctokit(process.env.PAT_TOKEN);
 
-            // On a PR event, logs that the PAT's call for the PR (what) is
-            // left to merge-when-ready's next run, and returns true: the
-            // caller then stops judging the PR, before any GITHUB_TOKEN call
-            // that only makes sense with the PAT's call after it. Otherwise
-            // returns false.
+            // On a PR event, logs that the PAT's call (what) is left to
+            // merge-when-ready and returns true, so the caller stops; else false.
             function leftForPat(pullNumber, what) {
               if (!prEvent) {
                 return false;
@@ -389,9 +376,7 @@ jobs:
 
             // The label that has Claude Review review a PR (claude-review.yml).
             const CLAUDE_LABEL = "review:claude";
-            // The label on a PR whose unresolved review threads hold its merge,
-            // so the squad sees it has threads to fix (decision 52a34c26). Added
-            // and taken off with GITHUB_TOKEN: it starts no workflow and needs none.
+            // The label on a PR whose unresolved threads hold its merge (52a34c26).
             const CHANGES_LABEL = "review:changes";
             // Marks the one follow-up issue per PR that lists Claude's threads an
             // exhausted loop left unresolved; a rerun finds it by this.
@@ -399,17 +384,10 @@ jobs:
             // The reply on each such thread before it is resolved.
             const trackedReply = (issue) => `Tracked in #${issue}; resolving here so the PR can merge.`;
 
-            // A push, schedule or manual run sweeps every open PR. Each update
-            // reruns CI, and only the first PR to finish can merge: that merge
-            // leaves the rest BEHIND again, so updating them all at once costs
-            // on the order of N² CI runs. A sweep updates one ready
-            // BEHIND PR, the oldest, and only after evaluating every PR and
-            // merging none: a merge later in the sweep would leave that PR
-            // BEHIND again, and its push sweeps anyway.
+            // A sweep updates only the oldest ready BEHIND PR, and only after merging
+            // none: updating all costs on the order of N^2 CI runs.
             const sweeping = !context.payload.pull_request && !context.payload.workflow_run;
-            // While a sweep evaluates its PRs, a ready BEHIND one is only
-            // noted as a candidate; the sweep ends by evaluating those again,
-            // with this off, to make its update.
+            // While on, a ready BEHIND PR is only noted as a sweep candidate.
             let collectingCandidates = sweeping;
             // The ready BEHIND PRs a sweep found, oldest first; the PR this
             // run merged and the one it brought up to date, if any.
@@ -420,20 +398,14 @@ jobs:
             // it's done if there are any.
             const failedPrs = [];
 
-            // The owner's cost rule: the dirty rounds in a row of Claude's
-            // reviews, after which the review loop is exhausted: 3,
-            // so a fix for a second round's findings is reviewed too. It is
-            // also Claude's review cap (#100): the paid Claude reviews in the
-            // loop after which review:claude comes off and Claude isn't called
-            // in again, which holds no merge.
+            // The owner's cost rule: dirty Claude rounds in a row that exhaust the
+            // loop, and Claude's review cap (#100), the paid reviews per loop.
             const MAX_CLAUDE_ROUNDS = 3;
             // Claude Review's own checks (claude-review.yml's job names): they
             // don't gate calling it in.
             const CLAUDE_CHECKS = ["Check for a merge from main", "Review with Claude", "Post Claude's review"];
-            // Claude Review posts as github-actions[bot]; the marker tells its
-            // reviews apart from anything else posted under that login.
-            // Accepted limit: the marker proves the
-            // login, not that Claude wrote the review; see claude-review.yml.
+            // Marks Claude Review's reviews among github-actions[bot]'s posts (it
+            // proves the login, not the author; see claude-review.yml).
             const CLAUDE_MARKER = "<!-- claude-review -->";
             // At most this many unreplied threads are named in the notice.
             const UNREPLIED_NAMED = 3;
@@ -446,9 +418,7 @@ jobs:
             const CLAUDE_CLEAN_HEADING = "### 🟢 No changes recommended";
             // What ended an exhausted loop, as its log line and comment say.
             const EXHAUSTED_BY = `${MAX_CLAUDE_ROUNDS} dirty rounds in a row`;
-            // Claude's review cap (#100): Claude Review's paid reviews in this
-            // review loop, MAX_CLAUDE_ROUNDS of them, as the log and the
-            // notice name it.
+            // Claude's review cap (#100), as the log and notice name it.
             const CLAUDE_CAP = `${MAX_CLAUDE_ROUNDS} reviews in this review loop`;
             // Starts the marker that ends the comment documenting an exhausted
             // review loop, followed by the head and " -->".
@@ -491,18 +461,12 @@ jobs:
             // PR within seconds of its last check when auto-merge fires.
             const AUTO_MERGE_STALL_MS = 5 * 60 * 1000;
             const PASSED = ["SUCCESS", "NEUTRAL", "SKIPPED"];
-            // This workflow's own checks, its two jobs' names. A
-            // pull_request_target run reports on the head (judge-pr-event's
-            // check, with merge-when-ready's skipped), and a transient failure
-            // there is replaced only by another PR event, so it never holds an
-            // update.
+            // This workflow's own checks, which never hold an update.
             const SELF_CHECKS = ["Merge same-repo PRs when ready", "Judge a PR event without RELEASE_PR_PAT"];
             // A workflow run's statuses before it completes: its jobs may not
             // have created their check runs on the head yet.
             const ACTIVE_RUN_STATUSES = ["requested", "queued", "pending", "waiting", "in_progress"];
-            // A run GitHub holds for approval (as it holds a Copilot push's)
-            // shows action_required as its status or its conclusion, and has
-            // created no checks yet.
+            // A run held for approval shows action_required and has no checks.
             const HELD_RUN = "action_required";
             // The workflows whose held runs say nothing of CI: a bot's review
             // (an app's, say) leaves a PR Review Submitted run held, and Claude
@@ -687,32 +651,22 @@ jobs:
               }).join("");
             }
 
-            // Whether Claude Review opened a thread, by the rule
-            // claude-review.yml reads threads by: the opening comment is the Bot
-            // github-actions, in a review whose body starts with CLAUDE_MARKER.
-            // A thread Copilot (#217) or any other app opened is no Claude
-            // thread: it holds the merge until it's resolved, as a person's
-            // does, and never goes to the follow-up issue. A
-            // node without an opening comment or author isn't one either.
+            // Whether Claude Review opened a thread, as claude-review.yml reads it: the
+            // opening comment is the Bot github-actions' in a CLAUDE_MARKER review.
+            // Copilot's (#217) or anyone else's holds the merge until resolved.
             function isClaudeThread(opening) {
               if (opening?.author?.__typename !== "Bot") return false;
               const login = (opening.author.login ?? "").replace(/\[bot\]$/, "");
               return login === "github-actions" && (opening.pullRequestReview?.body ?? "").startsWith(CLAUDE_MARKER);
             }
 
-            // The unresolved threads Claude Review didn't open (a person's, an
-            // app's, or one whose author can't be read): the ones that still
-            // hold the merge at an exhausted loop.
+            // The unresolved threads not Claude's: they hold an exhausted loop.
             function personThreads(pr) {
               return pr.reviewThreads.nodes.filter((thread) => !thread.isResolved && !isClaudeThread(thread.comments?.nodes?.[0]));
             }
 
-            // The resolved Claude Review threads nobody replied to,
-            // by the rule above (isClaudeThread). A reply
-            // is any later comment by another login; its text isn't read, so
-            // a session's replies count. A thread with more
-            // comments than were read counts as replied. Names the thread as
-            // path:line with the opening comment's url.
+            // The resolved Claude Review threads with no later comment by another
+            // login (more comments than read counts as one), as path:line and url.
             function unrepliedClaudeThreads(threads) {
               const nameOf = (thread) => {
                 if (!thread.path) return "thread";
@@ -732,21 +686,16 @@ jobs:
               }).map((thread) => `${printable(nameOf(thread))} (${thread.comments.nodes[0].url})`);
             }
 
-            // Whether a comment is the reply that sends a thread to a follow-up
-            // issue (issue given: that issue). Only this workflow's own reply
-            // counts (github-actions, a Bot; GraphQL drops "[bot]"): anyone who
-            // can comment can write the same text, which would make a run skip
-            // its reply, leave the thread out of the issue and resolve it with
-            // no record.
+            // Whether a comment is our reply sending a thread to a follow-up issue
+            // (issue given: that one). Only github-actions' (a Bot) counts.
             function trackedIn(comment, issue = null) {
               if (comment?.author?.__typename !== "Bot" || comment.author.login !== "github-actions") return false;
               const body = comment.body ?? "";
               return issue === null ? /^Tracked in #\d+; resolving here/.test(body) : body.startsWith(trackedReply(issue));
             }
 
-            // Puts review:changes on a PR (wanted) or takes it off, unless it
-            // already is or isn't there. Creates the label when the repository
-            // lacks it. A failure warns: the label shows the hold, it isn't one.
+            // Puts review:changes on (wanted) or off, creating it if missing. A
+            // failure warns: the label shows the hold, it isn't one.
             async function setChangesLabel(pullNumber, pr, wanted) {
               const on = pr.labels.nodes.some((label) => label.name === CHANGES_LABEL);
               if (on === wanted) return;
@@ -775,16 +724,10 @@ jobs:
               }
             }
 
-            // One bullet of a follow-up issue: where the thread is, its finding
-            // (first 300 characters, on one line, with no @mention that pings
-            // anyone) and a link to it. Claude's text is shaped by the PR's
-            // content, so the finding's & < > are escaped as quoted() does: it
-            // opens no tag and forges no marker, such as another PR's follow-up
-            // marker (#176). The path sits in a code span, which shows its text
-            // as it is and renders no tag: its backticks become ' (as in
-            // exhaustionComment), so it can't close the span, and nothing else
-            // is escaped there, or the entities would show (#182). An @ in it
-            // gets a zero-width space after it all the same.
+            // One follow-up bullet: the thread's place, its finding (300 characters,
+            // one line, no pinging @mention, & < > escaped as quoted() does so it
+            // forges no marker, #176) and a link. The path is a code span with its
+            // backticks made ' and only @ defused (#182).
             function followUpBullet(thread) {
               const escaped = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
               const unmentioned = (text) => text.replace(/@/g, "@" + String.fromCharCode(0x200b));
@@ -797,17 +740,10 @@ jobs:
               return `- [ ] \`${where}\`: ${finding || "(no text)"} (${opening.url ?? "no link"})`;
             }
 
-            // The PR's follow-up issue, found by its marker alone (no thread's
-            // reply is read for it): the lowest-numbered issue github-actions
-            // opened with the PR's marker in its body, else a new one listing
-            // threads. A comment on an existing issue lists the threads it
-            // doesn't list yet (listMissing). Several runs can judge one PR at once (workflow_run
-            // completions, the sweep, judge-pr-event), and each can list no
-            // issue and open one: so a run that opened one lists them again,
-            // and when a lower-numbered one has the marker too, it lists its
-            // threads missing there, then closes its own as a duplicate of
-            // that one and returns that one. A failed
-            // close only warns. Returns the issue's number.
+            // The PR's follow-up issue: the lowest-numbered one github-actions opened
+            // with the PR's marker, else a new one; listMissing adds threads it lacks.
+            // A run that opened one lists again and, when a lower one exists, moves
+            // its threads there and closes its own as a duplicate. Returns its number.
             async function followUpIssue(pullNumber, pr, threads) {
               const marker = followUpMarker(pullNumber);
               const untracked = (issue) => threads.filter((thread) => !threadTracked(thread, issue));
@@ -829,16 +765,9 @@ jobs:
                     (issue.body ?? "").split("\n")[0].trim() === marker)
                   .sort((a, b) => a.number - b.number);
               };
-              // Lists on issue the threads it doesn't list yet (decision
-              // ac4bb248: every leftover thread listed). A thread is listed
-              // when a bullet of followUpBullet's in the issue's body or in one
-              // of github-actions' comments on it ends with its link, or when it
-              // has the reply naming the issue: a reply can fail after the issue
-              // was written, so the replies alone would list a retry's threads
-              // again, and two runs can see different threads. Only a line that
-              // starts "- [ ] " (or "- [x] ", once a person ticks it) and ends
-              // "(link)" counts: a finding quoting another thread's link lists
-              // no thread, and a ticked bullet still lists its thread (#182).
+              // Lists on issue the threads it doesn't list yet (ac4bb248). Listed:
+              // a "- [ ] " or "- [x] " line in the body or github-actions' comments
+              // ending "(link)", or a reply naming the issue (#182).
               const listMissing = async (issue) => {
                 const comments = await github.paginate(github.rest.issues.listComments, {
                   owner,
@@ -891,11 +820,8 @@ jobs:
               if (!first || first.number >= data.number) {
                 return data.number;
               }
-              // The run that opened first may have seen other threads: list
-              // this run's missing ones there before closing its own, so no
-              // thread is resolved with a link to an issue that doesn't list
-              // it. A failure here throws, before the close: the merge holds
-              // and the next run lists them on first.
+              // List this run's threads on the first issue before closing ours;
+              // a failure throws before the close, and the merge holds.
               await listMissing(first);
               try {
                 await github.rest.issues.createComment({
@@ -916,19 +842,11 @@ jobs:
               return [...(thread.comments?.nodes ?? []), ...(thread.lastComments?.nodes ?? [])].some((comment) => trackedIn(comment, issue));
             }
 
-            // At an exhausted loop, Claude's unresolved threads go to the PR's
-            // follow-up issue: a reply naming it on each (once), then a resolve.
-            // Another run judging the PR at once may reply too, so after its
-            // reply a run reads the thread again and deletes its own when an
-            // earlier "Tracked in #N" reply is there: each thread keeps one.
-            // Threads Claude Review didn't open are left alone: they hold the
-            // merge. All with GITHUB_TOKEN (issues: write, pull-requests: write),
-            // so a PR event's run does it too (#83). Returns how many it moved,
-            // or null when a write or that read failed, which holds the merge.
-            // claude-review.yml counts the "Tracked in #N" reply as a reviewer
-            // reply (it is github-actions'), so a later loop's review treats
-            // the thread as decided. That's intended: the thread is tracked in
-            // the follow-up issue.
+            // At an exhausted loop, Claude's unresolved threads go to the follow-up
+            // issue: one "Tracked in #N" reply each (a run deletes its own when an
+            // earlier one is there), then a resolve. Others' threads hold the merge
+            // and are left. GITHUB_TOKEN only (#83). Returns how many moved, or null
+            // when a write or read failed, which holds the merge.
             async function moveClaudeThreads(pullNumber, pr) {
               const threads = pr.reviewThreads.nodes.filter((thread) => !thread.isResolved && isClaudeThread(thread.comments?.nodes?.[0]));
               if (threads.length === 0) return 0;
@@ -992,9 +910,7 @@ jobs:
               return true;
             }
 
-            // A CheckRun conclusion, or a StatusContext state, that failed.
-            // NEUTRAL, SKIPPED and STALE aren't failures; nor is a check still
-            // running.
+            // A failed CheckRun conclusion or StatusContext state.
             const FAILED_CONCLUSIONS = ["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"];
             const FAILED_STATES = ["FAILURE", "ERROR"];
 
@@ -1005,15 +921,10 @@ jobs:
               return commit?.oid === pr.headRefOid ? commit : null;
             }
 
-            // How long (ms) a PR with auto-merge armed has stood CLEAN and
-            // unmerged, once that's AUTO_MERGE_STALL_MS or more: since it was
-            // armed and since its head's last check finished, whichever came
-            // later. Otherwise null, and GitHub's auto-merge is left to merge
-            // it: when the PR isn't CLEAN and MERGEABLE, when it's
-            // Dependabot's (dependabot-auto-merge.yml and the hold handle
-            // those), and when any of those times can't be read (a check
-            // still running, a report of another commit, more checks than one
-            // page, an enabledAt that doesn't parse).
+            // How long (ms) an armed PR has stood CLEAN and unmerged since it was
+            // armed and its last check finished, once that's AUTO_MERGE_STALL_MS or
+            // more. Otherwise null: not CLEAN and MERGEABLE, Dependabot's, or a time
+            // that can't be read.
             function autoMergeStalledFor(pr) {
               if (DEPENDABOT_PR_AUTHORS.includes(pr.author?.login) || pr.mergeable !== "MERGEABLE" || pr.mergeStateStatus !== "CLEAN") {
                 return null;
@@ -1031,12 +942,8 @@ jobs:
               return stalledFor >= AUTO_MERGE_STALL_MS ? stalledFor : null;
             }
 
-            // Name -> the newest run of each check on the head. A check run
-            // more than once (a rerun, or one CI's concurrency cancelled)
-            // counts by its newest run: the last created, by databaseId,
-            // which GitHub goes by too. So a queued rerun outranks an older
-            // green run, and a later run outranks one cancelled before it
-            // started.
+            // Name -> the newest run (highest databaseId, as GitHub goes by) of each
+            // check on the head, so a queued rerun outranks an older green run.
             function newestChecks(contexts) {
               const newest = new Map();
               for (const check of contexts.nodes) {
@@ -1049,9 +956,7 @@ jobs:
               return new Map([...newest].map(([name, { check }]) => [name, check]));
             }
 
-            // The check names main's rulesets require, read once a run. A
-            // required check whose job isn't queued yet has no check run on
-            // the head, so isRequired alone can't see it.
+            // The check names main's rulesets require, read once a run.
             let rulesetChecks;
             function requiredCheckNames(base) {
               rulesetChecks ??= github
@@ -1065,10 +970,8 @@ jobs:
               return rulesetChecks;
             }
 
-            // Why the head's required checks haven't all passed, or null when
-            // they have. Required: what main's rulesets list (requiredNames),
-            // and anything isRequired reports. One with no run on the head
-            // yet is pending.
+            // Why the head's required checks (requiredNames, isRequired) haven't all
+            // passed, or null. One with no run yet is pending.
             function requiredChecksPending(pr, requiredNames) {
               const commit = headCommit(pr);
               if (!commit) {
@@ -1103,21 +1006,11 @@ jobs:
               return notPassed.length > 0 ? `required checks not passed: ${notPassed.join(", ")}` : null;
             }
 
-            // Where a head stands when pending says no check is required at
-            // all (neither the rulesets nor isRequired name one), judged only
-            // on a head whose checks have all finished: while any check is
-            // still running, or on a PR event, CI may not have created the
-            // required ones yet (a job's check run appears only once the job
-            // is queued). Null: not that case. "waiting": checks still
-            // running, a workflow run for the head still queued, waiting or in
-            // progress (its jobs may not have created their checks yet), the
-            // head's checks changed while the runs were read, or the runs
-            // couldn't be read. "held": a CI run for the head is held for
-            // approval and no later run has replaced it, so its checks come
-            // only once someone approves it.
-            // "no CI": everything is quiet, but no check outside Claude
-            // Review's and this job's own exists, as when path filters leave
-            // out every CI workflow. "settled": CI has reported.
+            // Where a head stands when no check is required at all, judged only once
+            // its checks have finished (CI may not have created them yet). Null: not
+            // that case. "waiting": checks or runs still going, changed while read, or
+            // unreadable. "held": a CI run awaits approval. "no CI": quiet, with no
+            // check but Claude Review's and ours. "settled": CI has reported.
             async function noRequiredCheckState(pullNumber, pr, pending) {
               if (!pending.startsWith("no required check") || context.payload.pull_request) {
                 return null;
@@ -1141,11 +1034,8 @@ jobs:
                 if (runs.some((run) => ACTIVE_RUN_STATUSES.includes(run.status))) {
                   return "waiting";
                 }
-                // A held run counts only while no later run (higher id) of its
-                // workflow and event has replaced it. A later run replaces it
-                // only if it ran: one that finished skipped, cancelled or
-                // failed to start created none of the checks the held run
-                // would have.
+                // A held run counts until a later run of its workflow and event
+                // that actually ran replaces it.
                 const NOT_RUN = ["skipped", "cancelled", "startup_failure", HELD_RUN];
                 const replaced = (run) => {
                   return runs.some((other) => {
@@ -1161,10 +1051,8 @@ jobs:
                 if (held) {
                   return "held";
                 }
-                // The snapshot in pr is older than the runs. A run that queued
-                // and finished between the two has checks pr lacks, so read the
-                // checks again: unchanged means every completed run's checks
-                // are in pr.
+                // pr is older than the runs: re-read the checks; unchanged means
+                // every completed run's checks are in pr.
                 const fresh = await getPullRequestStatus(pullNumber);
                 const nodes = (status) => JSON.stringify(headCommit(status)?.statusCheckRollup?.contexts?.nodes ?? null);
                 if (!fresh || fresh.headRefOid !== pr.headRefOid || nodes(fresh) !== nodes(pr)) {
@@ -1184,10 +1072,8 @@ jobs:
               return reportedByCi ? "settled" : "no CI";
             }
 
-            // The head's checks, required or not, whose newest run failed.
-            // Claude Review's post and answer-check jobs fail on purpose to
-            // leave a PR UNSTABLE; an update would start a new head without
-            // those failures and wash the hold out.
+            // The head's checks whose newest run failed. Claude Review's fail on
+            // purpose to hold a PR; an update would wash that out.
             function failedChecks(pr) {
               const contexts = headCommit(pr)?.statusCheckRollup?.contexts;
               if (!contexts) {
@@ -1205,13 +1091,9 @@ jobs:
                 .map(([name]) => name);
             }
 
-            // Brings a ready PR that is BEHIND main up to date, so its checks
-            // rerun on the latest main and it can merge. Never throws: on a
-            // pull_request_target run a failure here would be a failed check
-            // on the PR, leaving it UNSTABLE. holdOnFailure: a failed check,
-            // required or not, holds the update. Off for a PR with native
-            // auto-merge armed: GitHub merges that one on its required checks
-            // alone, so a failed optional check holds nothing there.
+            // Brings a ready PR that is BEHIND main up to date. Never throws.
+            // holdOnFailure: any failed check holds the update; off for an armed PR,
+            // which GitHub merges on its required checks alone.
             async function bringUpToDate(pullNumber, pr, { holdOnFailure = true } = {}) {
               if (pr.mergeable !== "MERGEABLE") {
                 core.info(`Waiting on PR #${pullNumber}: BEHIND main, mergeable=${String(pr.mergeable)}.`);
@@ -1260,10 +1142,8 @@ jobs:
               }
             }
 
-            // An error that holds for the whole run: a bad token or a rate
-            // limit fails every later call too, and GitHub asks callers to
-            // stop on a rate limit. A 403 counts only as a rate limit: most
-            // 403s are one PR's (a locked PR, a branch restriction).
+            // An error that holds for the whole run: a bad token or a rate limit
+            // (a 403 only as one).
             function endsRun(error) {
               const headers = error.response?.headers ?? {};
               const rateLimited = headers["x-ratelimit-remaining"] === "0" ||
@@ -1274,9 +1154,7 @@ jobs:
                 Boolean(error.errors?.some((e) => e.type === "RATE_LIMITED"));
             }
 
-            // Updates a PR checked by bringUpToDate. Returns whether it asked
-            // for an update: false when Dependabot was already asked for this
-            // head, or on a 422 or another error.
+            // Updates a PR bringUpToDate checked. Returns whether it asked.
             async function updateBranchOf(pullNumber, pr) {
               try {
                 if (DEPENDABOT_PR_AUTHORS.includes(pr.author?.login)) {
@@ -1310,11 +1188,8 @@ jobs:
                   core.info(`Not updating PR #${pullNumber}: ${error.message}`);
                   return false;
                 }
-                // A sweep goes on to the next candidate, so it stops on an
-                // error that holds for the whole run, and fails once done on
-                // any other. A workflow_run of a PR's head has no other PR to
-                // go on to, and an update never failed its run, so there it
-                // stays a warning. (A PR event makes no update: leftForPat.)
+                // A sweep stops on a run-wide error and fails once done on any
+                // other; elsewhere it stays a warning.
                 if (sweeping && endsRun(error)) {
                   throw error;
                 }
@@ -1334,12 +1209,8 @@ jobs:
               return poster;
             }
 
-            // Dependabot rebases its own PRs on request, and stops managing
-            // one that someone else updated. Asked once per head: the marker
-            // in the comment says which head it was asked for. Only a marker
-            // this workflow posted counts: anyone can comment one on a public
-            // repo, which would otherwise stop the request. Returns whether it
-            // asked now.
+            // Asks Dependabot to rebase (it stops managing a PR others update), once
+            // per head by our own marker. Returns whether it asked now.
             async function askDependabotToRebase(pullNumber, pr) {
               const marker = rebaseMarker(pr.headRefOid);
               const login = await posterLogin();
@@ -1370,20 +1241,11 @@ jobs:
               return login === "github-actions" && (comment.body ?? "").includes(DEPENDABOT_HOLD_MARKER);
             }
 
-            // dependabot-auto-merge.yml arms auto-merge on the updates it lets
-            // through and leaves the rest (a major update) for a person, so
-            // PR Auto-Merge never merges, updates or reviews a Dependabot PR
-            // without it: merging one would bypass that gate. It says so once
-            // per PR, with GITHUB_TOKEN, and leaves the PR alone. The last 100
-            // comments are read first, and all of them when more exist; a
-            // read that fails posts nothing, so the comment can't be doubled.
-            // dependabot-auto-merge.yml arms a patch or minor PR from its own
-            // run, seconds after the PR opens or gets a new head, so the
-            // comment waits until that workflow's runs for the head have all
-            // finished, and the PR is read again after that: a run that read
-            // the PR first would say a PR that arms itself needs a person. A
-            // runs read that fails posts nothing either. Every return below
-            // leaves the PR unmerged.
+            // dependabot-auto-merge.yml arms the updates it lets through and leaves
+            // the rest for a person, so a Dependabot PR without auto-merge is never
+            // merged, updated or reviewed here. It says so once per PR (a failed read
+            // posts nothing), after that workflow's runs for the head finish and the
+            // PR is read again. Every return below leaves the PR unmerged.
             async function holdDependabot(pullNumber, pr) {
               // A notice, as callInClaude gives a Dependabot PR it can't review: no review or merge is coming from here.
               const why = `PR #${pullNumber} is Dependabot's and auto-merge isn't armed on it, so review and merge it by hand.`;
@@ -1445,11 +1307,8 @@ jobs:
               core.notice(`${why} Said so in a hold comment.`);
             }
 
-            // A Dependabot PR seen armed has no use for a hold comment, which
-            // says it isn't: delete github-actions' (anyone's marker is
-            // left), so a later disarm holds the PR again. It only deletes
-            // a comment: a read or delete that fails warns, and the PR goes on
-            // as an armed one.
+            // An armed Dependabot PR's hold comment (github-actions') is deleted,
+            // so a later disarm holds it again. A failure only warns.
             async function takeDownHold(pullNumber, pr) {
               let comments = Array.isArray(pr.comments?.nodes) ? pr.comments.nodes : [];
               if (!comments.some(isHoldRecord) && (pr.comments?.totalCount ?? 0) > comments.length) {
@@ -1506,13 +1365,9 @@ jobs:
               return data.status === "ahead" || data.status === "identical";
             }
 
-            // Whether merge holds exactly what a clean merge of theirs into
-            // ours gives, file by file: where both sides agree, that; where
-            // only one side changed a file since their merge base, that
-            // side's version. A file both sides changed (a content merge, or
-            // a resolved conflict) or a rename across them can't be told
-            // apart from an edit here, so it doesn't count as clean.
-            // claude-review.yml's merge check applies the same rule.
+            // Whether merge holds exactly what a clean merge of theirs into ours
+            // gives, file by file; a file both sides changed doesn't count. Same rule
+            // as claude-review.yml's merge check.
             async function isCleanMerge(merge, ours, theirs) {
               const { data } = await github.rest.repos.compareCommitsWithBasehead({
                 owner,
@@ -1546,9 +1401,7 @@ jobs:
               return true;
             }
 
-            // Whether sha, a merge of theirs into ours, is a clean merge from
-            // main. Kept for the run: the off-diff check walks the same chain
-            // again for Claude's reviews alone.
+            // Whether sha is a clean merge from main, cached for the run.
             const cleanMerges = new Map();
             function isCleanMergeFromMain(sha, ours, theirs, base) {
               if (!cleanMerges.has(sha)) {
@@ -1557,10 +1410,8 @@ jobs:
               return cleanMerges.get(sha);
             }
 
-            // The reviewed commit that covers sha: sha itself when a reviewer
-            // reviewed it, or the one under a chain of clean merges from main
-            // (first parent the reviewed side, second parent on main). Null
-            // when there is none, or it can't be told.
+            // The reviewed commit covering sha: sha, or the one under a chain of
+            // clean merges from main (first parent reviewed). Null if none or unknown.
             async function reviewCovering(sha, reviewedCommits, base, depth = 0) {
               if (reviewedCommits.has(sha)) {
                 return sha;
@@ -1580,17 +1431,11 @@ jobs:
               return covering;
             }
 
-            // The PR's Claude reviews, every commit Claude reviewed, and the
-            // reviews that count toward the review loop: every Claude review
-            // (CLAUDE_MARKER, from github-actions) with a commit, and nothing
-            // else. A Copilot review is no round and covers no commit here: it
-            // stands in for Claude's on its own terms (copilotReviewed, #217).
-            // Claude's review
-            // of an earlier commit keeps counting as a round and as cover for
-            // the merge chain above it. counted is { oid, merge, at, dirty } per
-            // review: merge for a commit that isn't a plain one-parent commit,
-            // at its submission time in ms (-Infinity when unknown) and dirty
-            // when it raised an inline thread or findings outside the diff.
+            // The PR's Claude reviews (CLAUDE_MARKER, from github-actions, with a
+            // commit): each a loop round and cover for the merge chain above it. A
+            // Copilot review is neither (copilotReviewed, #217). counted is
+            // { oid, merge, at, dirty }: merge for a non-plain commit, at in ms
+            // (-Infinity if unknown), dirty when it raised a thread or finding.
             function reviewState(pr) {
               const claudeReviews = (pr.claudeReviews?.nodes ?? []).filter((review) => {
                 return review.body?.startsWith(CLAUDE_MARKER);
@@ -1610,14 +1455,9 @@ jobs:
               return { claudeReviews, reviewedCommits, counted };
             }
 
-            // Whether Copilot reviewed the PR's current head (#217, decision
-            // Q61 a): a review of the head commit from Copilot's bot (type
-            // Bot, its login) whose body starts with Copilot's overview
-            // marker, the rule claude-review.yml's copilot step reads. A
-            // review of an older head, or with no commit, counts for nothing,
-            // and so does a quota or failure note (no marker): Claude is
-            // called in as before. Copilot's reviews are no rounds of
-            // Claude's review loop.
+            // Whether Copilot reviewed the current head (#217, Q61 a): a review of the
+            // head from Copilot's bot whose body starts with its overview marker, as
+            // claude-review.yml reads it. Anything else counts for nothing.
             const COPILOT_LOGIN = "copilot-pull-request-reviewer";
             const COPILOT_MARKER = "<!-- ccr-overview-";
             function copilotReviewed(pr) {
@@ -1643,14 +1483,9 @@ jobs:
               return files;
             }
 
-            // The files Claude Review holds a PR for a person over (#223,
-            // decision Q79 a), ported from claude-review.yml's "Write the
-            // PR's diff": a file Copilot code review excludes, a binary, a
-            // submodule, a symlink or an LFS pointer. Copilot's review stands
-            // in for Claude's, and no Claude review classifies the files of a
-            // PR only Copilot reviewed, so this does, and such a PR waits for
-            // a person. A test keeps these lists, and the pointer patterns,
-            // equal to claude-review.yml's.
+            // The files Claude Review holds a PR for a person over (#223, Q79 a), from
+            // claude-review.yml's diff step, for PRs only Copilot reviewed. A test
+            // keeps these lists equal to claude-review.yml's.
             const COPILOT_EXCLUDED_NAMES = new Set([
               ".gitignore", "package-lock.json", "yarn.lock", "jest.config.js", "next.config.js", "tailwind.config.js",
               "tsconfig.json", "requirements.txt", "Pipfile.lock", "Gemfile.lock", "composer.lock", "Cargo.lock",
@@ -1698,10 +1533,7 @@ jobs:
               }
               return text.slice(start, end);
             }
-            // A pattern of Python's re (a str pattern, no flags) as
-            // JavaScript's: there \S, \w and \d are Unicode, \w a letter, a
-            // number of any kind or _ (str.isalnum(), so no combining mark)
-            // and \d a decimal digit.
+            // A Python re str pattern as JavaScript's, with Python's Unicode \S \w \d.
             const PY_CLASSES = { S: `[^${PY_SPACE}]`, w: String.raw`[\p{L}\p{N}_]`, d: String.raw`\p{Nd}` };
             const pyRegex = (source) => new RegExp(source.replace(/\\(.)/g, (escape, char) => PY_CLASSES[char] ?? escape), "u");
             // A pointer line as git-lfs reads one (stripped); Python's \Z is
@@ -1769,16 +1601,10 @@ jobs:
               return undefined;
             }
 
-            // Why a changed file holds the PR for a person ("excluded",
-            // "binary", "submodule", "symlink" or "lfs"), or null, in the
-            // order claude-review.yml's held() decides it. entry is the head
-            // tree's entry for a file that isn't deleted. GitHub lists no
-            // patch for a binary, and none for a diff too big to show, a
-            // rename with no change or a mode change either, so those count
-            // as binary and wait: the hold fails closed. A new empty file
-            // isn't binary; a file modified, renamed, copied or changed in
-            // mode to empty is, since a binary emptied looks the same
-            // (Copilot's thread 48XC on #223, decision Q79 a).
+            // Why a changed file holds the PR for a person ("excluded", "binary",
+            // "submodule", "symlink", "lfs"), or null, in claude-review.yml's held()
+            // order. entry: the head tree's entry. A file with no patch counts as
+            // binary (fails closed); a new empty file doesn't, one emptied does (Q79 a).
             function heldReason({ path, deleted, added, patch, entry }) {
               const settled = pathReason({ path, deleted, entry });
               if (settled !== undefined) {
@@ -1788,13 +1614,8 @@ jobs:
                 return added && entry.size === 0 ? null : "binary";
               }
               const shown = shownLines(patch);
-              // Whether the patch shows every line above at blank, as
-              // Python's blank >= set(range(1, at)) asks: the patch shows
-              // lines 1 to lead blank, counted once, so at - 1 must be within
-              // them. One pass over the blank lines, then O(1) for each
-              // version line, so the cost is the patch's size, not the line
-              // number (thread 48Y1) nor version lines times blank lines
-              // (River's REJECT at 1614ae8).
+              // Whether the patch shows every line above at blank (Python's blank >=
+              // set(range(1, at))), in O(patch size) (48Y1; River at 1614ae8).
               const blank = new Set(shown.filter(({ text }) => !text).map(({ at }) => at));
               let lead = 0;
               while (blank.has(lead + 1)) {
@@ -1807,13 +1628,9 @@ jobs:
               return pointer ? "lfs" : null;
             }
 
-            // A patch that adds the whole of the head's blob sha, as Claude's
-            // diff (--no-renames) shows a renamed or copied file: GitHub's
-            // patch for one shows only the hunks that changed, so a pointer's
-            // unchanged version and oid lines can be missing from it
-            // (Copilot's thread 4i82 on #223). A blob that can't be read, or
-            // that GitHub serves in an encoding other than base64, throws,
-            // so the caller fails closed.
+            // A patch adding the whole head blob sha, as --no-renames shows a moved
+            // file (GitHub's patch can lack a pointer's unchanged lines, 4i82 on
+            // #223). An unreadable or non-base64 blob throws (fails closed).
             async function wholePatch(sha) {
               const { data } = await github.rest.git.getBlob({ owner, repo, file_sha: sha });
               if (data.encoding !== "base64") {
@@ -1827,24 +1644,15 @@ jobs:
               return `@@ -0,0 +1,${lines.length} @@\n` + lines.map((line) => `+${line}`).join("\n");
             }
 
-            // The most of a moved file's head blob heldFiles reads whole:
-            // 1 MiB. git-lfs reads a pointer only from a file of at most 1024
-            // bytes, and a real pointer is about 130, so this is far above
-            // any; getBlob serves up to 100 MB, which this run decodes in
-            // memory several times over (a 10 MiB blob peaked at 1.9 GB of
-            // RSS, River's REJECT at 1614ae8; 1 MiB of 10-byte lines adds
-            // about 50 MB). A moved file over it isn't
-            // read but holds the PR, as one that can't be read does.
+            // The most of a moved file's blob heldFiles reads whole: 1 MiB, far above
+            // any LFS pointer (at most 1024 bytes). A 10 MiB blob peaked at 1.9 GB RSS
+            // (River, 1614ae8). A bigger moved file holds the PR.
             const WHOLE_BLOB_MAX_BYTES = 1024 * 1024;
 
-            // The held files among the PR's changes, as "reason: count" by
-            // reason ("" for none). A renamed file is its old path deleted and
-            // its new one added, as Claude's diff (--no-renames) shows it, so
-            // a renamed or copied file GitHub patches is classified from its
-            // whole content. The modes and sizes are the head's; a list, tree
-            // or blob that can't be read whole, a moved file's blob over
-            // WHOLE_BLOB_MAX_BYTES, or a changed file the head's tree lacks,
-            // throws, so the caller fails closed.
+            // The held files, as "reason: count" ("" for none). A rename is a delete
+            // and an add (--no-renames), so a moved file is classified whole. A read
+            // that fails, a moved blob over WHOLE_BLOB_MAX_BYTES or a file missing
+            // from the head's tree throws: the caller fails closed.
             async function heldFiles(pullNumber, head) {
               const files = await changedFiles(pullNumber);
               const commit = await getCommit(head);
@@ -1895,25 +1703,13 @@ jobs:
               return columns;
             }
 
-            // A PR body's lines with what GitHub doesn't render as Markdown
-            // blanked (#223), so the record is read only from the rest: fenced
-            // code, indented code (4 columns or more after a blank line, a
-            // heading or another such region, since it can't interrupt a
-            // paragraph), a raw <pre>, <script>, <style> or <textarea> block
-            // (CommonMark's HTML block 1, to the line that closes it) and an
-            // HTML comment (block 2, "<!--" to the line holding "-->"). One
-            // rule for every region, not a case per finding. Each line is
-            // { text, html }: html marks a line of any other HTML block,
-            // which this pass doesn't read as GitHub does (a <div>, <table> or
-            // <details> line makes the lines after it raw HTML, Copilot's
-            // thread 48Xj on #223), so the caller fails closed on one. A
-            // processing instruction (block 3, "<?" to the line holding "?>"),
-            // a declaration (block 4, "<!" and a letter to the line holding
-            // ">") or CDATA (block 5, "<![CDATA[" to the line holding "]]>")
-            // runs past blank lines to its closer, or to the body's end if it
-            // has none, so every line of one is html (round 5 on #223). Any
-            // other (a line opening with a tag) is html to the next blank
-            // line. A "<!" or "<?" opens no block of another kind.
+            // A PR body's lines with what GitHub doesn't render as Markdown blanked
+            // (#223): fenced code, indented code (4 or more after a blank line, a
+            // heading or another region), CommonMark HTML block 1 (<pre>, <script>,
+            // <style>, <textarea>) and block 2 (a comment). Each line is { text, html }:
+            // html marks a line of any other HTML block, which the caller fails closed
+            // on. Blocks 3 to 5 ("<?", "<!" and a letter, CDATA) run to their closer or
+            // the body's end; any other tag line is html to the next blank line.
             function shownMarkdown(body) {
               const lines = String(body ?? "").split("\n").map((line) => line.replace(/\r$/, ""));
               const RAW_OPEN = /^ {0,3}<(pre|script|style|textarea)([ \t>]|$)/i;
@@ -1987,27 +1783,15 @@ jobs:
               });
             }
 
-            // The commit the team's final review approved (decision Q54 a,
-            // #217), or null: the SHA the last Final row in the description's
-            // Review rounds record (docs/PROCESS.md, the shape
-            // check-pr-description.sh checks) approves, when every Final row
-            // approves one. A row approves "Approved at <SHA>" in its
-            // Re-review (a finding fixed and re-reviewed), or, for a clean
-            // review, in its Finding ("Approved at <SHA>", then
-            // "(decision <id>)" or nothing) with a Fix commit of none and a
-            // Re-review of n/a. A SHA is 7 to 40 lowercase hex characters, in
-            // backticks or not. The record is the first block under the one
-            // "## Review rounds" heading, read from shownMarkdown: a heading or a
-            // row in code or raw HTML isn't one (a comment hides it, so it's
-            // withdrawn), and such a region ends the block. A row indented
-            // 4 columns or more holds, as code would. Every row
-            // has the cells check-pr-description.sh checks: a Round, a
-            // Reviewer, a Finding, a Fix commit and a Re-review of its forms.
-            // Anything else (no record, None yet., a malformed row, a table
-            // row in the section after the record's block, more than one
-            // section, a Final row pending or rejected) is null, so the PR
-            // waits: the gate fails closed. Otherwise { sha, river }: river
-            // lists the SHAs River's Final rows approve (riverHolds).
+            // The commit the team's final review approved (Q54 a, #217), or null: the
+            // SHA the last Final row of the body's Review rounds record approves, when
+            // every Final row approves one ("Approved at <SHA>" in its Re-review, or in
+            // a clean review's Finding with Fix commit none and Re-review n/a; 7 to 40
+            // hex, backticked or not). The record is the first block under the one
+            // "## Review rounds" heading in shownMarkdown; code or raw HTML ends it, and
+            // a row indented 4 or more holds. Rows have check-pr-description.sh's cells.
+            // Anything else is null, so the PR waits (fails closed). Otherwise
+            // { sha, river }: river lists the SHAs River's Final rows approve.
             function finalApproval(pr) {
               let sections = 0;
               let inSection = false;
@@ -2062,10 +1846,8 @@ jobs:
               const round = (text) => /^[1-9][0-9]*$/.test(text) || text === "Final" || /^Claude Review( \([1-9][0-9]*\))?$/.test(text);
               const fix = (text) => {
                 if (text === "none") return true;
-                // A trailing " (<note>)", its note with no parenthesis and not
-                // blank, comes off. Read without a regex: two runs of [^()]*
-                // around one character backtracked quadratically on a long
-                // cell with no ")" (#223).
+                // A trailing " (<note>)" comes off, without a regex, which
+                // backtracked quadratically (#223).
                 let bare = text;
                 const open = text.lastIndexOf(" (");
                 if (open !== -1 && text.endsWith(")")) {
@@ -2120,18 +1902,11 @@ jobs:
               return Boolean(await reviewCovering(pr.headRefOid, approvedCommits, pr.baseRefName));
             }
 
-            // Whether the PR still needs River's final review (#223, decision
-            // Q80 b): it changes a file under .github/workflows/ or
-            // .github/ci/ (a renamed file's old path too), and no Final row of
-            // its record, all of which approve, is River's and covers the
-            // head as approvalCovers reads the last row (reviewCovering, a
-            // short SHA matching as a prefix). River's row can sit anywhere
-            // among the Final rows, but River's approval of another commit
-            // doesn't count (decision cb7c6694). River's is a Reviewer cell
-            // that starts with River, bold or not ("River (security)" too).
-            // False with no record (approvalCovers holds that). A record with
-            // River's row covering the head reads no files; a merge check or a
-            // list that can't be read throws, so the caller fails closed.
+            // Whether the PR still needs River's final review (#223, Q80 b): it
+            // changes a file under .github/workflows/ or .github/ci/ (old paths too)
+            // and no Final row of River's covers the head (cb7c6694; a Reviewer cell
+            // starting with River). False with no record. A failed read throws, so
+            // the caller fails closed.
             const RIVER_REVIEWER = /^[*_\s]*River\b/i;
             const RIVER_PATHS = /^\.github\/(workflows|ci)\//;
             async function riverHolds(pullNumber, pr) {
@@ -2151,12 +1926,8 @@ jobs:
             const RIVER_WAIT = "it changes .github/workflows/ or .github/ci/, so it needs River's final review " +
               "(an approved Final row whose Reviewer starts with River, decision Q80 b), and none is recorded";
 
-            // The review loop's rounds, oldest first: one per non-merge
-            // commit that a counted review reviewed, however many reviews it
-            // got. A round is dirty when
-            // any of its reviews was, and sits where its latest review does;
-            // reviews with no known time keep the order they came in.
-            // A review of a merge commit is never a round.
+            // The loop's rounds, oldest first: one per non-merge commit reviewed,
+            // dirty when any of its reviews was, placed at its latest review.
             function reviewRounds(counted) {
               const byCommit = new Map();
               counted.filter((review) => !review.merge).forEach((review, index) => {
@@ -2170,11 +1941,8 @@ jobs:
                 .map(({ oid, at, dirty }) => ({ oid, at, dirty }));
             }
 
-            // When each of Claude Review's paid reviews was submitted, oldest
-            // first (-Infinity when unknown, kept in the order they came in),
-            // for Claude's review cap (#100). Every review with the marker
-            // counts, unlike the rounds: a re-review of one commit and a
-            // review of a merge commit, since each one was paid for.
+            // When each paid Claude review was submitted, oldest first (-Infinity
+            // when unknown), for the cap (#100). Every marked review counts.
             function paidClaudeReviewTimes(pr) {
               return reviewState(pr).claudeReviews
                 .map((review, index) => {
@@ -2194,9 +1962,7 @@ jobs:
               return streak;
             }
 
-            // Whether a comment is a record of an exhausted loop: only
-            // github-actions (this workflow) writes one, and anyone can
-            // comment the marker.
+            // Whether a comment is our (github-actions') exhausted-loop record.
             function isExhaustionRecord(comment) {
               const login = comment?.author?.login?.replace(/\[bot\]$/, "");
               return login === "github-actions" && (comment.body ?? "").includes(EXHAUSTED_MARKER);
@@ -2208,10 +1974,8 @@ jobs:
               return isExhaustionRecord(comment) && comment.body.includes(UNREVIEWED_MARKER);
             }
 
-            // The exhaustion comments among the PR's last 100 comments, oldest
-            // first, and whether the comments couldn't be read in full: they
-            // weren't read, or more exist than were read and no comment of
-            // that kind is among them. Fails closed. reviewLoopState reads all the comments when it matters.
+            // The exhaustion comments among the last 100, oldest first, and whether
+            // the comments couldn't be read in full. Fails closed.
             function exhaustionMarkers(pr) {
               const comments = pr.comments;
               if (!comments || !Array.isArray(comments.nodes)) {
@@ -2221,9 +1985,7 @@ jobs:
               return { markers, unread: markers.length === 0 && comments.totalCount > comments.nodes.length };
             }
 
-            // All of a PR's comments, REST's pages (GITHUB_TOKEN), in the
-            // shape the query reports the last 100 in. For an exhausted loop
-            // whose comment may have scrolled off them.
+            // All of a PR's comments (REST), shaped as the query's last 100.
             async function readAllComments(pullNumber, expected) {
               const all = await github.paginate(github.rest.issues.listComments, {
                 owner,
@@ -2249,17 +2011,9 @@ jobs:
             // from the API: one that ends the run is thrown as it is).
             class PermissionUnreadable extends Error {}
 
-            // Whether a login has write access to the repository, for the one
-            // thing it decides: only such a login restarts a review loop.
-            // The repository's owner has it, and a
-            // bot or an actor that is gone (null) never does, with no call.
-            // Anyone else is asked once a run, with GITHUB_TOKEN. A 404 means
-            // the login isn't a collaborator (or doesn't exist any more): no
-            // write access, kept like a found permission.
-            // Fails closed otherwise: a lookup that
-            // fails any other way (a network error, a 5xx, a rate limit)
-            // throws PermissionUnreadable, and the loop is then unread, not
-            // restarted.
+            // Whether a login has write access, so it can restart a review loop. The
+            // owner has; a bot or a gone actor hasn't. Others are asked once a run; a
+            // 404 means no. Any other failure throws PermissionUnreadable (closed).
             const writeAccessOf = new Map();
             async function hasWriteAccess(actor) {
               const login = actor?.login;
@@ -2298,45 +2052,20 @@ jobs:
               return longest;
             }
 
-            // Where the PR's review loop stands: { rounds, exhausted, capped, markerNewest,
-            // documented, unread, unreadable, restarted, start, undocumentedRestart,
-            // oldRounds }. capped: Claude Review's paid reviews in this loop
-            // (paidClaudeReviewTimes) number MAX_CLAUDE_ROUNDS, Claude's review
-            // cap (#100), which takes review:claude off and calls no Claude in
-            // but, unlike exhausted, holds no merge. start: the restart's time.
-            // Once the dirty rounds have reached MAX_CLAUDE_ROUNDS in a row
-            // anywhere, or the paid reviews the cap, or a clean review of
-            // Claude's may have been asked for again, the loop is walked
-            // through its restarts.
-            // The restart is the first review:claude added after the round that
-            // got a generation there (its MAX_CLAUDE_ROUNDS-th dirty round in a
-            // row, or the paid review that reached the cap), or below the cap
-            // after a clean review to ask for that commit's re-review, by a
-            // login with write access
-            // (hasWriteAccess); only rounds and paid reviews submitted after
-            // it count, whether
-            // an exhaustion comment exists or not. First, not last: PR
-            // Auto-Merge's own PAT adds the label for a later head in the new
-            // loop, and a restart at that add would discard the loop's rounds
-            // and make it endless. An add by anyone else is ignored; one whose
-            // permission can't be read makes the state unreadable, and the
-            // caller waits. A removal of the label after an add doesn't undo
-            // it. The label events are read
-            // (GITHUB_TOKEN) only once the streak has reached the cap, and the
-            // comments in full (REST's pages) only if the last 100 hold no
-            // exhaustion comment. markerNewest: the final generation's exhaustion has a
-            // comment and nobody has added the label since, so this run never
-            // adds it. documented: the newest comment is no older than the
-            // newest round, so this exhaustion is on record (the comment names
-            // a head, but a head changed by update-branch while exhausted must
-            // not make a second one). recordUnreviewed: the newest comment
-            // documented a head no review covered (UNREVIEWED_MARKER).
-            // undocumentedRestart: a restart replaced an
-            // exhausted loop (a capped one has nothing to document) that no
-            // comment documents; the caller documents it first, before
-            // any round of the new loop counts. unread: the comments couldn't
-            // be read in full. unreadable: the label events or a permission
-            // couldn't be read, so the loop's state is unknown.
+            // Where the PR's review loop stands. capped: the loop's paid Claude reviews
+            // number MAX_CLAUDE_ROUNDS (#100): review:claude comes off, no merge is held.
+            // Once the dirty rounds reach MAX_CLAUDE_ROUNDS in a row, the paid reviews
+            // the cap, or a clean review may be asked for again, the loop is walked
+            // through its restarts: the first review:claude a writer adds after the
+            // round that ended a generation (first, not last, since our own PAT adds
+            // the label later in the new loop). Only rounds after it count. Other
+            // adds are ignored; an unreadable permission makes the state unreadable.
+            // markerNewest: the last exhaustion has a comment and no add since.
+            // documented: the newest comment is no older than the newest round.
+            // recordUnreviewed: that comment names an unreviewed head.
+            // undocumentedRestart: a restart replaced an undocumented exhaustion,
+            // which the caller documents first. unread: the comments couldn't be
+            // read in full. unreadable: label events or a permission couldn't be.
             async function reviewLoopState(pullNumber, pr) {
               const counted = reviewState(pr).counted;
               const allRounds = reviewRounds(counted);
@@ -2400,9 +2129,7 @@ jobs:
               let paid;
               let hit;
               for (;;) {
-                // The loop's rounds from its own reviews only: a commit reviewed
-                // before the restart and again after it is a round of the new
-                // loop as its new reviews found it, not dirty for an old one.
+                // The loop's rounds from its own reviews only.
                 generation = reviewRounds(counted.filter((review) => start === -Infinity || review.at > start));
                 // A paid review with no known time counts only before any restart, as a round does.
                 paid = allPaid.filter((at) => start === -Infinity || at > start);
@@ -2419,11 +2146,8 @@ jobs:
                 if (hit === -Infinity) {
                   break;
                 }
-                // Below the cap, an add asks for a re-review when the loop's
-                // latest review before it came back clean (the label came off
-                // then) and is of the commit Claude reviews next, or of the
-                // head while no review has come since: PR Auto-Merge's own add
-                // is only ever for a head no review covers.
+                // Below the cap, an add after a clean latest review of the next
+                // commit (or the head, with no review since) asks for a re-review.
                 const reAdd = (add) => {
                   const before = claudeTimed.findLast((review) => review.at > start && review.at < add.at);
                   const after = claudeTimed.find((review) => review.at > add.at);
@@ -2469,23 +2193,15 @@ jobs:
               };
             }
 
-            // Whether a loop at Claude's cap may have an exhaustion comment as
-            // its newest word that couldn't be read (a scrolled-off comment
-            // and a failed read): markerNewest can't be told, so a head only
-            // Copilot reviewed waits, as at a documented exhaustion (decision
-            // Q65 a, Copilot's thread 48YK on #223).
+            // Whether a capped loop's newest word may be an unread exhaustion
+            // comment, so a Copilot-only head waits (Q65 a, 48YK on #223).
             function exhaustionUnknown(loop) {
               return loop.unread && loop.capped;
             }
 
-            // A review loop that is exhausted stops Claude Review: it would
-            // still review every push while review:claude is on, and each
-            // review can open threads, so the PR would go on chasing them.
-            // Taking the label off stops that, as it does at Claude's review
-            // cap and at a clean review of the head. Removed with GITHUB_TOKEN (its pull-requests: write covers a PR's
-            // labels), so the removal starts no workflow. Returns whether the
-            // label is off afterwards: removed, or already gone. A failure is
-            // a warning and false: the next run tries again.
+            // Takes review:claude off (exhausted, capped or clean), with GITHUB_TOKEN
+            // so no workflow starts. Returns whether it's off; a failure warns and
+            // returns false, and the next run tries again.
             async function removeClaudeLabel(pullNumber, why, because = "so Claude Review stops reviewing new pushes") {
               try {
                 await github.rest.issues.removeLabel({ owner, repo, issue_number: pullNumber, name: CLAUDE_LABEL });
@@ -2509,10 +2225,8 @@ jobs:
               return (review.body ?? "").split("\n")[1] === CLAUDE_CLEAN_HEADING && (review.comments?.totalCount ?? 0) === 0;
             }
 
-            // Whether Claude's latest review of the head itself came back
-            // clean (isCleanClaudeReview). A review from before the loop's
-            // restart (loop, from reviewLoopState) is the old loop's: it
-            // doesn't take off the label that restarted it.
+            // Whether Claude's latest review of the head came back clean, counting
+            // none from before the loop's restart.
             function cleanClaudeReviewOfHead(pr, loop) {
               const review = reviewState(pr).claudeReviews.findLast((candidate) => candidate.commit?.oid === pr.headRefOid);
               if (!review || !isCleanClaudeReview(review)) {
@@ -2521,19 +2235,12 @@ jobs:
               return !loop.restarted || Date.parse(review.submittedAt ?? "") > loop.start;
             }
 
-            // Why calling in Claude waits (waiting, or null when the head can
-            // merge with main, its required checks passed and no check failed
-            // but Claude Review's own), and whether that's with no check
-            // required at all (noneRequired): Claude isn't spent on a head
-            // that needs a fix first. A check that isn't required and is still
-            // running doesn't hold it, as it doesn't hold an update: its
-            // completion may never start this workflow (another workflow's, or
-            // an app's), which would leave the PR to the sweep. With no check
-            // required at all, CI must have reported and the head's checks
-            // must all have finished instead. When
-            // everything is quiet and no CI check exists (noCiCheck), or a CI
-            // run is held for approval (heldForApproval), nothing will start
-            // this workflow again until someone acts, so the owner is told.
+            // Why calling in Claude waits, or null when the head merges with main,
+            // its required checks passed and none failed but Claude Review's: Claude
+            // isn't spent on a head that needs a fix. A running optional check
+            // doesn't hold it. With none required (noneRequired), CI must have
+            // reported. noCiCheck and heldForApproval tell the owner, since nothing
+            // starts this workflow again until someone acts.
             async function checksBeforeClaude(pullNumber, pr) {
               // A conflict blocks: the head has to change,
               // and its resolution needs a fresh review anyway.
@@ -2572,16 +2279,10 @@ jobs:
               return { waiting: null, noneRequired };
             }
 
-            // Claude Review's runs for the head, read with GITHUB_TOKEN. With
-            // the label on, no review of the head is coming when none of them
-            // ran or is running, and one since the label was last added was
-            // held for approval (as GitHub holds the Copilot coding agent's
-            // push's runs) or skipped a push by a bot or that agent, whose
-            // login is Copilot (its first job's condition).
-            // A person's skip (adding another label, a push to a draft) doesn't
-            // count, nor one from before the label (the push it came after).
-            // A push with GITHUB_TOKEN starts no run, which looks like one not
-            // started yet, so it gets no notice.
+            // Claude Review's runs for the head. With the label on, no review is
+            // coming when none ran or runs and one since the label's add was held for
+            // approval or skipped a bot's or Copilot's push. A person's skip, or one
+            // from before the label, doesn't count.
             async function claudeWontReviewHead(pullNumber, pr) {
               let runs;
               let events;
@@ -2610,9 +2311,7 @@ jobs:
                 });
                 const added = events.findLast((event) => event.event === "labeled" && event.label?.name === CLAUDE_LABEL);
                 const since = added ? Date.parse(added.created_at) : -Infinity;
-                // actor, as Claude Review's condition reads github.actor: on a
-                // re-run it stays the original pusher, where triggering_actor
-                // is whoever re-ran it.
+                // actor, as Claude Review's condition reads github.actor.
                 const byBot = (run) => {
                   const login = run.actor?.login ?? run.triggering_actor?.login ?? "";
                   return login.endsWith("[bot]") || login === "Copilot";
@@ -2629,13 +2328,9 @@ jobs:
               }
             }
 
-            // PR-controlled text made safe to quote in a comment this workflow
-            // posts as github-actions: control and bidi characters escaped
-            // (printable), and & < > @ and [ ] defused, so a quoted line can
-            // neither ping anyone, open a tag or a link, nor forge a marker
-            // (isExhaustionRecord trusts any github-actions comment holding
-            // EXHAUSTED_MARKER). A line longer than
-            // EXHAUSTION_LINE_CHARS is cut.
+            // PR-controlled text made safe to quote as github-actions: control and
+            // bidi characters escaped, & < > @ [ ] defused, so it can't ping, open a
+            // tag or link, or forge EXHAUSTED_MARKER. Cut at EXHAUSTION_LINE_CHARS.
             function quoted(text) {
               const chars = [...String(text ?? "").split(/\r?\n/)[0].trim()];
               const line = chars.length > EXHAUSTION_LINE_CHARS ? chars.slice(0, EXHAUSTION_LINE_CHARS).join("") + "…" : chars.join("");
@@ -2648,10 +2343,8 @@ jobs:
                 .replace(/\]/g, "\\]");
             }
 
-            // The findings outside the diff in a Claude review's body, each
-            // as its first line ("- ..."): the bullets after the header that
-            // post_claude_review.cs writes. Empty for a review without the
-            // off-diff marker.
+            // A Claude review's off-diff findings, each as its first line ("- ..."),
+            // as post_claude_review.cs writes them. Empty without the marker.
             function offDiffFindings(review) {
               const lines = (review?.body ?? "").split("\n");
               if (lines[1] !== OFF_DIFF_MARKER) {
@@ -2661,24 +2354,13 @@ jobs:
               return header === -1 ? [] : lines.slice(header + 1).filter((line) => line.startsWith("- "));
             }
 
-            // The comment that documents an exhausted review loop: the head
-            // and whether a review covers it, the threads still unresolved
-            // (path and line, the first line of the first comment, a link;
-            // those Claude Review didn't open first, marked as holding the
-            // merge) and the off-diff
-            // findings of Claude's review of the head that nobody answered
-            // (their first line), at most EXHAUSTION_BULLETS in all. It ends
-            // with the hidden marker naming the head, after this run's own id,
-            // which tells two runs' comments apart (see documentExhaustion),
-            // and, when no review covers the head, UNREVIEWED_MARKER.
-            // reviewedHead: the commit whose review covers the head (the head
-            // itself, or the one under a chain of clean merges from main), or
-            // null. labelOff: review:claude is off (the removal succeeded, or
-            // it was never on); false says it is being removed. restarted: the
-            // comment documents a loop an add of the label has just replaced,
-            // so the label is on again for the new loop. The comment names what
-            // ended the loop, not what took the label off: it may never have
-            // been on, or a person or another rule may have taken it off.
+            // The comment documenting an exhausted loop: the head and whether a review
+            // covers it, the unresolved threads (those Claude Review didn't open marked
+            // as holding the merge) and the head's unanswered off-diff findings, at most
+            // EXHAUSTION_BULLETS. It ends with the head's marker after this run's id
+            // (see documentExhaustion), and UNREVIEWED_MARKER when no review covers it.
+            // reviewedHead: the commit whose review covers the head, or null. labelOff:
+            // review:claude is off. restarted: a label add just replaced the loop.
             function exhaustionComment(pr, findings, claudeHead, runId, { reviewedHead = null, labelOff = true, restarted = false } = {}) {
               const shortHead = String(pr.headRefOid).slice(0, 7);
               const headSentence = reviewedHead === pr.headRefOid
@@ -2746,19 +2428,11 @@ jobs:
               ].join("\n\n");
             }
 
-            // Documents an exhausted review loop on the PR, once: a loop whose
-            // exhaustion has a comment already (loop.documented) posts nothing.
-            // Posts with GITHUB_TOKEN, before any merge call, so the record
-            // exists on the merged PR. details: the comment's reviewedHead,
-            // labelOff and restarted (see exhaustionComment). Two runs can
-            // both have read "no comment" (many events start runs for one
-            // PR), so it reads the comments again and, when another run's
-            // comment for this exhaustion is listed ahead of its own, deletes
-            // its own: the
-            // first one listed is the record. Returns whether the PR may
-            // merge: false when the comments weren't read in full, so a
-            // comment may exist already, or the post failed. A re-read that
-            // fails or never shows the comment keeps it and carries on.
+            // Documents an exhausted loop once (none when loop.documented), with
+            // GITHUB_TOKEN, before any merge call. details: see exhaustionComment.
+            // Two runs can both post, so it re-reads and deletes its own when another
+            // run's is listed first. Returns whether the PR may merge: false when the
+            // comments weren't read in full or the post failed.
             async function documentExhaustion(pullNumber, pr, loop, findings, claudeHead, details = {}) {
               if (loop.documented) {
                 return true;
@@ -2833,13 +2507,10 @@ jobs:
               return true;
             }
 
-            // What a fresh read of the PR shows that makes callInClaude's add
-            // stale, or null when it still calls for Claude: the head moved,
-            // the label is on, a review of the head is in, Copilot's review
-            // arrived (#217: Copilot reviews a PR as it opens or is marked
-            // ready, so its review can land while this run waits on the
-            // checks), or the loop is exhausted, capped, documented or
-            // unreadable. A failed read throws, so no add is made.
+            // What a fresh read shows that makes callInClaude's add stale, or null:
+            // the head moved, the label is on, a review (Claude's or Copilot's, #217)
+            // is in, or the loop is exhausted, capped, documented or unreadable. A
+            // failed read throws, so no add is made.
             async function staleCallIn(pullNumber, pr) {
               const fresh = await getPullRequestStatus(pullNumber);
               if (!fresh || fresh.headRefOid !== pr.headRefOid) return "its head moved";
@@ -2853,19 +2524,11 @@ jobs:
               return null;
             }
 
-            // No Claude review covers the head and Copilot didn't review it
-            // (#217; Claude Review is the fallback for a head Copilot didn't
-            // review): add review:claude, on the header's
-            // terms, so a review starts without anyone acting. Called only for
-            // such a head, while the review loop isn't exhausted (loop, from
-            // reviewLoopState).
-            // Never throws on a PR event, where a failure would be a failed
-            // check on the PR; a sweep stops on an error that holds for the
-            // whole run, as an update does.
+            // No Claude review covers the head and Copilot didn't review it (#217):
+            // add review:claude so a review starts. Only while the loop isn't
+            // exhausted. Never throws on a PR event; a sweep stops on a run-wide error.
             async function callInClaude(pullNumber, pr, loop) {
-              // Claude Review skips Dependabot's PRs (its merge-from-main job's
-              // condition), so the label would bring no review: a notice, as no
-              // review of this head is coming and the PR waits for its owner.
+              // Claude Review skips Dependabot's PRs, so post a notice instead.
               if (DEPENDABOT_PR_AUTHORS.includes(pr.author?.login)) {
                 core.notice(
                   `PR #${pullNumber}: no Claude review covers ${pr.headRefOid}, and Claude Review doesn't review ` +
@@ -2942,10 +2605,8 @@ jobs:
                 return;
               }
               try {
-                // A person who took the label off decided against Claude for
-                // this PR. This workflow takes it off (as github-actions) at an
-                // exhausted loop, at the cap or at a clean review of the head,
-                // none of which keeps a later head from its review.
+                // A person who took the label off decided against Claude; our
+                // own removals don't count.
                 const events = await github.paginate(github.rest.issues.listEvents, {
                   owner,
                   repo,
@@ -2965,13 +2626,8 @@ jobs:
                   );
                   return;
                 }
-                // The PAT's add counts as the owner's, and an owner's add
-                // after the exhausting round restarts the loop. Several runs
-                // judge one PR at once, so pr may predate a round another run
-                // has since seen exhaust the loop: read the PR again and add
-                // only if the fresh read still calls for Claude (#176). The
-                // restart rule can't instead skip the PAT's adds: they are the
-                // owner's, and so is a real restart.
+                // The PAT's add is the owner's and would restart an exhausted loop,
+                // and pr may be stale: add only if a fresh read still calls (#176).
                 const stale = await staleCallIn(pullNumber, pr);
                 if (stale) {
                   core.info(`Not adding ${CLAUDE_LABEL} to PR #${pullNumber}: a fresh read shows ${stale}.`);
@@ -2996,10 +2652,8 @@ jobs:
               }
             }
 
-            // The docs PRs release.yml and backfill-blog-posts.yml open and arm
-            // for auto-merge: one of their branches, every commit on it
-            // github-actions[bot]'s (as both workflows commit) but a merge,
-            // which bringUpToDate makes. The owner leaves those to GitHub (#175).
+            // The docs PRs release.yml and backfill-blog-posts.yml open and arm: their
+            // branch, every non-merge commit github-actions[bot]'s (#175).
             const BOT_DOCS_BRANCHES = ["docs/release-notes", "docs/backfill-blog-posts"];
             const BOT_DOCS_COMMIT_AUTHOR = "github-actions[bot]";
             async function isBotDocsPr(pullNumber, pr) {
@@ -3017,23 +2671,12 @@ jobs:
               });
             }
 
-            // Why a person's auto-merge can't stay on over the PR's head, or
-            // null when it may. GitHub's native auto-merge merges on the
-            // required checks alone, so no rule of this run's (an unresolved
-            // thread holds the merge, decision 52a34c26; Claude's findings
-            // outside the diff hold it) gets a say once it's armed. It stays on
-            // only while a Claude review covers the head (reviewCovering, a
-            // clean merge from main onto a reviewed head included) or Copilot
-            // reviewed the PR (copilotReviewed, #217), Claude's latest review
-            // of that commit has no findings outside the diff, no review
-            // thread is unresolved (more threads than one page counts as one),
-            // and the team's final approval covers the head (approvalCovers,
-            // decision Q54 a), or for a bot docs PR (isBotDocsPr; Dependabot's
-            // are the caller's). A merge check or a commit read that fails
-            // counts as no cover, no approval and no bot PR: the turn-off
-            // fails closed.
-            // Returns { log, sentence }: the reason for the run's log, and for
-            // the notice on the PR.
+            // Why a person's auto-merge can't stay on over the head, or null. It stays
+            // on only while a Claude review covers the head (reviewCovering) or Copilot
+            // reviewed the PR (#217), that review has no off-diff findings, no thread
+            // is unresolved (52a34c26), and the final approval covers the head (Q54 a);
+            // or for a bot docs PR. A failed read counts as no cover: it fails closed.
+            // Returns { log, sentence } for the run's log and the PR's notice.
             async function autoMergeHold(pullNumber, pr) {
               const head = pr.headRefOid;
               const { claudeReviews, reviewedCommits } = reviewState(pr);
@@ -3117,24 +2760,12 @@ jobs:
               };
             }
 
-            // GitHub's native auto-merge merges a PR once its required checks
-            // pass, and none of them is Claude's, so a PR a person armed would
-            // merge with no Claude review of its head (#175), or with a thread
-            // unresolved. While autoMergeHold holds it, this turns auto-merge
-            // off with GITHUB_TOKEN, which takes contents: write and
-            // pull-requests: write: disarm-auto-merge and merge-when-ready
-            // hold both, and judge-pr-event, which holds contents: read,
-            // never calls it.
-            // It posts one notice per head; the caller (but disarmOnEvent)
-            // then judges the PR as any other, so it merges
-            // here once a review covers its head and nothing holds it. Returns whether
-            // auto-merge stays on for the caller's judging: false when this
-            // turned it off, or tried and failed (the run fails; the PR is
-            // still judged as any other, so Claude is called in, and the
-            // next run tries again).
-            // The turn-off sends auto_merge_disabled, which starts no run, so
-            // this never answers its own event; a person who arms the PR again
-            // starts one run, which turns it off again with no second notice.
+            // Native auto-merge merges on the required checks alone, none of them
+            // Claude's (#175). While autoMergeHold holds, this turns it off with
+            // GITHUB_TOKEN (contents and pull-requests write; judge-pr-event never
+            // calls it) and posts one notice per head. Returns whether auto-merge
+            // stays on: false when this turned it off or failed to (the run fails,
+            // the next tries again). auto_merge_disabled starts no run.
             async function disarmUnreviewedAutoMerge(pullNumber, pr) {
               const head = pr.headRefOid;
               const hold = await autoMergeHold(pullNumber, pr);
@@ -3154,11 +2785,8 @@ jobs:
                 if (sweeping && endsRun(error)) {
                   throw error;
                 }
-                // Another run may have turned it off first, and a refusal
-                // then is harmless: read the PR again, and fail the run (red,
-                // and the next run tries again) only while auto-merge is still
-                // on, or when that can't be read (#176). A failed check on a
-                // PR event's head would outlive a harmless refusal.
+                // Another run may have turned it off first: fail only while
+                // auto-merge is still on, or unreadable (#176).
                 let stillOn = true;
                 try {
                   stillOn = Boolean((await getPullRequestStatus(pullNumber))?.autoMergeRequest);
@@ -3201,19 +2829,12 @@ jobs:
               return false;
             }
 
-            // auto_merge_enabled's, synchronize's and edited's run:
-            // disarm-auto-merge's, the one job with the scopes the turn-off
-            // takes (see its permissions). Native auto-merge stays armed across
-            // a push, so a push can leave it armed over a head no review
-            // covers, and an edit can withdraw the final approval. It turns a
-            // person's auto-merge off as mergeIfReady does, and nothing else:
-            // no other call, and no judging, which the PR's other events, the
-            // workflow runs a push starts and the sweeps make. A fork's PR, a
-            // closed one, one into another branch, one not armed and
-            // Dependabot's are left alone. On auto_merge_enabled, a PR read as
-            // not armed is read once more after MERGE_STATE_RETRY_MS (#182):
-            // the read can come before the arming shows, and nothing else
-            // retries this run's one decision.
+            // disarm-auto-merge's run (auto_merge_enabled, synchronize, edited): a
+            // push can leave auto-merge armed over an unreviewed head, an edit can
+            // withdraw the approval. It turns auto-merge off as mergeIfReady does and
+            // does nothing else. Forks, closed PRs, other bases, unarmed and
+            // Dependabot PRs are left alone. On auto_merge_enabled a PR read as unarmed
+            // is read again after MERGE_STATE_RETRY_MS (#182).
             async function disarmOnEvent(pullNumber, action) {
               let pr = await getPullRequestStatus(pullNumber);
               if (!isOpenSameRepoPr(pullNumber, pr)) {
@@ -3246,14 +2867,9 @@ jobs:
               // Before any check that can end this run: a draft or a red PR
               // is still reviewed on every push while the label is on.
               if (labelTried === null && isOpenSameRepoPrIntoMain(pr) && pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL)) {
-                // The label stands whoever added it (#175). An exhausted loop,
-                // Claude's review cap (#100), a clean review of the head and
-                // Copilot's review of the head (#217, #223) each take it off;
-                // only exhaustion changes what merges. Left on after Copilot's
-                // review, a later push would start a paid Claude run before
-                // Copilot could review it; a head Copilot doesn't review gets
-                // the label back (callInClaude). A loop whose state can't be
-                // read keeps the label: the next run decides.
+                // The label stands whoever added it (#175). Exhaustion, the cap
+                // (#100), a clean review and Copilot's review (#217, #223) take it
+                // off; an unreadable loop keeps it for the next run.
                 const loop = await reviewLoopState(pullNumber, pr);
                 if (loop.exhausted) {
                   labelRemoved = await removeClaudeLabel(pullNumber, `Review loop exhausted (${EXHAUSTED_BY})`);
@@ -3275,12 +2891,8 @@ jobs:
                 return;
               }
 
-              // Taking review:claude off and reading the review loop's label
-              // events take a while, so take a fresh snapshot and judge the
-              // PR again on it. Every check below reads this snapshot, so
-              // anything that changed meanwhile (a new label or thread, a new
-              // head, a failing check) counts, and the merge is pinned to its
-              // head.
+              // A fresh snapshot after the slow calls above: every check below
+              // reads it, and the merge is pinned to its head.
               pr = await snapshot();
               for (let attempt = 0; pr?.mergeStateStatus === "UNKNOWN" && attempt < MERGE_STATE_RETRIES; attempt++) {
                 await new Promise((resolve) => setTimeout(resolve, MERGE_STATE_RETRY_MS));
@@ -3289,20 +2901,15 @@ jobs:
               if (!isOpenSameRepoPr(pullNumber, pr) || !canJudge(pullNumber, pr)) {
                 return;
               }
-              // review:changes comes off once no thread is unresolved, whatever
-              // else the PR waits on; it goes on where threads hold it, once
-              // the loop is read (below), before any other wait ends the run.
+              // review:changes comes off once no thread is unresolved; it goes
+              // on below, once the loop is read.
               const openThreads = pr.reviewThreads.nodes.filter((thread) => !thread.isResolved);
               if (pr.reviewThreads.totalCount <= pr.reviewThreads.nodes.length && openThreads.length === 0) {
                 await setChangesLabel(pullNumber, pr, false);
               }
 
-              // A person's auto-merge on a head no Claude review covers is
-              // turned off first (#175), and the PR judged below as any other.
-              // judge-pr-event (a PR event here) holds contents: read, which
-              // the turn-off takes, so it makes none: disarm-auto-merge takes
-              // arming and a push, and merge-when-ready's next run any other
-              // event. It judges the PR as one not armed.
+              // A person's auto-merge on an uncovered head is turned off first
+              // (#175). judge-pr-event can't (contents: read) and judges it unarmed.
               if (pr.autoMergeRequest && !DEPENDABOT_PR_AUTHORS.includes(pr.author?.login)) {
                 if (prEvent) {
                   const hold = await autoMergeHold(pullNumber, pr);
@@ -3318,13 +2925,8 @@ jobs:
                 }
               }
 
-              // release.yml and backfill-blog-posts.yml turn on auto-merge for
-              // their own docs PRs, and dependabot-auto-merge.yml for
-              // Dependabot's; GitHub merges those, so leave them alone, unless
-              // GitHub's merge has stalled (below). But GitHub never brings one
-              // up to date, so do that once its checks pass: it needs no review.
-              // A person's auto-merge stays on only over a head a Claude review
-              // covers (above).
+              // Bot docs and Dependabot PRs are armed and GitHub merges them; only
+              // bring them up to date, or step in when the merge stalls (below).
               if (pr.autoMergeRequest) {
                 if (DEPENDABOT_PR_AUTHORS.includes(pr.author?.login)) {
                   await takeDownHold(pullNumber, pr);
@@ -3359,12 +2961,8 @@ jobs:
               // reviewCovering), exhausted review loop or not (#125).
               const { claudeReviews, reviewedCommits } = reviewState(pr);
               const loop = await reviewLoopState(pullNumber, pr);
-              // review:changes goes on wherever unresolved threads hold the
-              // merge (decision 52a34c26), whatever else the PR waits on: any
-              // thread below an exhausted loop, and one Claude Review didn't
-              // open at one (Claude's own go to the follow-up issue then). A
-              // person's thread holds either way, so a loop that can't be read
-              // still puts it on for one.
+              // review:changes goes on wherever unresolved threads hold the merge
+              // (52a34c26): any thread, or at an exhausted loop one not Claude's.
               const persons = personThreads(pr);
               if (persons.length > 0 || (openThreads.length > 0 && !loop.unreadable && !loop.exhausted)) {
                 await setChangesLabel(pullNumber, pr, true);
@@ -3389,34 +2987,22 @@ jobs:
                 }
               }
 
-              // Claude's latest review of the commit that covers the head: the
-              // head itself, or the one under its chain of clean merges from
-              // main. Every counted review is Claude's (#175), so that commit
-              // is reviewedHead. Reviews come oldest first, so the last of that
-              // commit is Claude's latest word on it; a later run on it
-              // replaces it. No covering review at all means none of Claude's.
+              // Claude's latest review of the commit covering the head (reviewedHead;
+              // reviews come oldest first), or none.
               const claudeReviewOfHead = () => ({
                 claudeHead: reviewedHead,
                 review: reviewedHead ? claudeReviews.findLast((review) => review.commit?.oid === reviewedHead) : undefined
               });
 
-              // At an exhausted loop with a review covering the head: documents
-              // the exhaustion (before a merge, so the record exists on the
-              // merged PR), then sends Claude's leftover threads to one
-              // follow-up issue and resolves them (decision refining 52a34c26).
-              // Neither those threads nor Claude's findings outside the diff
-              // hold the merge then: the comment and the issue keep them.
-              // Returns how many threads it moved, or null when the PR waits:
-              // the comment isn't posted yet, more threads than one page (a
-              // thread Claude Review didn't open can't be ruled out), or a
-              // failed write.
+              // At an exhausted loop with a covered head: documents it, then moves
+              // Claude's leftover threads to the follow-up issue (refining 52a34c26),
+              // so they hold no merge. Returns how many moved, or null when the PR
+              // waits (no comment yet, over a page of threads, a failed write).
               const settleExhaustion = async () => {
                 const found = claudeReviewOfHead();
                 const labelOff = labelRemoved ?? !pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL);
                 const details = { reviewedHead, labelOff };
-                // A record of the head when no review covered it (the hold's,
-                // below) doesn't document it now a review does: a review of a
-                // merge commit is no round, so loop.documented can't tell (#142).
+                // An unreviewed-head record doesn't document a now-covered head (#142).
                 const current = { ...loop, documented: loop.documented && !loop.recordUnreviewed };
                 if (!(await documentExhaustion(pullNumber, pr, current, offDiffFindings(found.review), found.claudeHead, details))) {
                   core.info(`Waiting on PR #${pullNumber}: the exhausted review loop isn't documented yet.`);
@@ -3448,12 +3034,8 @@ jobs:
               }
 
               if (!reviewedHead && loop.exhausted) {
-                // An exhausted loop holds a head no review covers, as the cap
-                // does (#125, decision f053cc75): it calls in no Claude, so the
-                // PR waits for a person. Not ready, so it isn't brought up to
-                // date; the exhaustion is documented at once, with no finding
-                // of Claude's, since none covers the head. No Copilot review is
-                // asked for or waited on (#175).
+                // An exhausted loop holds an uncovered head (#125, f053cc75): no
+                // Claude, no update; the exhaustion is documented at once.
                 const labelOff = labelRemoved ?? !pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL);
                 if (!(await documentExhaustion(pullNumber, pr, loop, [], null, { reviewedHead, labelOff }))) {
                   core.info(`Waiting on PR #${pullNumber}: the exhausted review loop isn't documented yet.`);
@@ -3466,12 +3048,8 @@ jobs:
                 );
                 return;
               }
-              // A PR whose head Copilot reviewed needs no Claude review (#217,
-              // decisions Q61 a and Q62 a): its threads hold the merge below,
-              // as Claude's do.
-              // Not while a documented exhaustion is the newest word (decision
-              // Q65 a): a clean Claude round after it ends the dirty streak, but
-              // the loop stays over until review:claude is added again.
+              // A head Copilot reviewed needs no Claude review (#217, Q61 a, Q62 a),
+              // except while a documented exhaustion is the newest word (Q65 a).
               if (!reviewedHead && loop.markerNewest && copilotReviewed(pr)) {
                 core.notice(
                   `PR #${pullNumber}: Copilot reviewed ${pr.headRefOid}, but its review loop was exhausted and documented, ` +
@@ -3491,10 +3069,7 @@ jobs:
               }
               const copilot = !reviewedHead && copilotReviewed(pr);
               if (!reviewedHead && !copilot) {
-                // No Claude review covers the head and Copilot didn't review
-                // it: call Claude in, the fallback (#175). A
-                // PR event leaves the add to the PAT's job (callInClaude's
-                // leftForPat).
+                // Uncovered and not Copilot-reviewed: call Claude in (#175).
                 await callInClaude(pullNumber, pr, loop);
                 core.info(`Waiting on PR #${pullNumber}: no Claude review of ${pr.headRefOid} yet.`);
                 return;
@@ -3525,11 +3100,8 @@ jobs:
                   return;
                 }
               } else if (persons.length > 0) {
-                // At an exhausted loop a thread Claude Review didn't open still
-                // holds the merge, as below one: the PR waits for a person, so
-                // it isn't brought up to date. The exhaustion is documented at
-                // once, as for a head no review covers, and Claude's leftover
-                // threads go to the follow-up issue (settleExhaustion).
+                // At an exhausted loop a thread not Claude's still holds the
+                // merge: no update; document it and settle Claude's threads.
                 await settleExhaustion();
                 core.info(
                   `Waiting on PR #${pullNumber}: ${persons.length} unresolved review thread(s) Claude Review didn't open hold the merge, ` +
@@ -3550,9 +3122,7 @@ jobs:
                 );
               }
 
-              // Claude's off-diff findings hold the merge below an exhausted
-              // loop. Unlike a thread they can't be resolved, so only a push
-              // (or a merge by hand) clears them.
+              // Off-diff findings hold the merge below an exhausted loop.
               if (!loop.exhausted) {
                 const found = claudeReviewOfHead();
                 if (found.review?.body?.split("\n")[1] === OFF_DIFF_MARKER) {
@@ -3564,14 +3134,9 @@ jobs:
                 }
               }
 
-              // The team's final approval (decision Q54 a, #217): the AI review
-              // runs alongside the team's first review round, so a PR can be
-              // ready and AI-reviewed before the team is done. It merges only
-              // once every Final row of its Review rounds record approves and
-              // the last one's commit covers the head (finalApproval,
-              // approvalCovers), and isn't brought up to date before then. The
-              // bot docs PRs need none (isBotDocsPr); Dependabot's returned
-              // above. A failed check waits. The merge reads it again (below).
+              // The team's final approval (Q54 a, #217): no merge or update until
+              // every Final row approves and the last covers the head. Bot docs PRs
+              // need none. A failed check waits; the merge reads it again.
               const approvalHolds = async (snapshot) => {
                 let approvedHead;
                 let riverMissing = false;
@@ -3601,9 +3166,8 @@ jobs:
                 return;
               }
 
-              // A PR only Copilot reviewed that changes a file Claude's review
-              // would hold (heldFiles, decision Q79 a) never merges here: a
-              // person merges it. A file list or tree that can't be read waits.
+              // A Copilot-only PR with a held file (Q79 a) is a person's to merge;
+              // an unreadable list waits.
               if (copilot) {
                 let held;
                 try {
@@ -3628,10 +3192,7 @@ jobs:
                 return;
               }
 
-              // CLEAN means required checks passed and the branch is up to
-              // date with main. Anything else (pending or failing checks,
-              // conflicts, or UNKNOWN while GitHub computes it) waits for a
-              // later event.
+              // Anything but CLEAN waits for a later event.
               if (pr.mergeable !== "MERGEABLE" || pr.mergeStateStatus !== "CLEAN") {
                 core.info(
                   `Waiting on PR #${pullNumber}: mergeable=${String(pr.mergeable)} ` +
@@ -3641,10 +3202,7 @@ jobs:
               }
 
               if (loop.exhausted) {
-                // The PR is ready: a review covers its head (an unreviewed
-                // head was held above), no thread Claude Review didn't open is
-                // unresolved (held above too), and BEHIND, a conflict and the
-                // required checks are settled.
+                // The PR is ready: covered, no thread held, checks settled.
                 const moved = await settleExhaustion();
                 if (moved === null) {
                   return;
@@ -3666,11 +3224,8 @@ jobs:
                 );
               }
 
-              // The final approval is in the description, which a person can
-              // edit while this run works, and the sha below pins only the
-              // head: read the description again just before the merge, so an
-              // approval withdrawn meanwhile holds it (#217). A failed read
-              // waits, but one that ends a sweep ends it, as elsewhere.
+              // Re-read the description just before the merge, so an approval
+              // withdrawn meanwhile holds it (#217). A failed read waits.
               let latest;
               try {
                 latest = await getPullRequestStatus(pullNumber);
@@ -3690,9 +3245,7 @@ jobs:
               }
 
               try {
-                // sha pins the merge to the commit that was checked above, so
-                // a push that lands in between makes the merge fail instead of
-                // merging unreviewed code.
+                // sha pins the merge to the commit checked above.
                 await patClient.rest.pulls.merge({
                   owner,
                   repo,
@@ -3714,16 +3267,10 @@ jobs:
               mergedThisSweep ??= pullNumber;
             }
 
-            // pull_request_target events carry the PR;
-            // workflow_run carries only a commit; push, schedule and
-            // workflow_dispatch sweep every open PR into main. A workflow_run
-            // of another commit than the head is stale, except Claude
-            // Review's: it can review an older head that a clean merge from
-            // main now covers (claude-review.yml), so its completion
-            // evaluates every open PR holding that commit. On
-            // auto_merge_enabled, synchronize and edited, pull_request_target
-            // events, only disarm-auto-merge runs, and it only turns
-            // auto-merge off.
+            // pull_request_target carries the PR; workflow_run a commit (stale unless
+            // the head, but Claude Review's evaluates every PR holding it); push,
+            // schedule and dispatch sweep. auto_merge_enabled, synchronize and edited
+            // run disarm-auto-merge, which only turns auto-merge off.
             if (context.payload.pull_request && ["auto_merge_enabled", "synchronize", "edited"].includes(context.payload.action)) {
               await disarmOnEvent(context.payload.pull_request.number, context.payload.action);
               return;
@@ -3780,10 +3327,8 @@ jobs:
               await evaluate(pullNumber);
             }
 
-            // The sweep's one update, made last (see sweeping), and only if
-            // it merged nothing. Each candidate is evaluated again, since the
-            // sweep took a while: one no longer ready or BEHIND is skipped
-            // (or merged, if it's now CLEAN), and the next is tried.
+            // The sweep's one update, last and only if it merged nothing; each
+            // candidate is evaluated again, and one no longer BEHIND is skipped.
             collectingCandidates = false;
             for (const pullNumber of sweepCandidates) {
               if (mergedThisSweep !== null) {
