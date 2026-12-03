@@ -159,7 +159,7 @@ in order, the next started from `main` once the one before it merges. Say in eac
 - **Merge `main` rather than rebase** a pushed branch: a rebase needs `git push --force-with-lease`, and its rebased commits are new
   to Claude Review and PR Auto-Merge (each counts as a new round to review, where a merge of `main` never does).
 - **Required checks:** Build Solution, Test Suite, Hook tests, Cleanup script tests, PR watcher script tests, Auto-merge tests,
-  Branch name, PR title, PR description, PR size, actionlint, zizmor, shellcheck, markdownlint and yamllint. A docs-only PR
+  Branch name, PR title, PR description, actionlint, zizmor, shellcheck, markdownlint and yamllint. A docs-only PR
   skips the build and tests, and so does a Dependabot GitHub Actions bump; a skipped check counts as passing. Hook tests checks
   this list against main-rules' on every PR, docs-only included (`.github/scripts/check_required_checks_docs.cs`, #239).
 - **Claude Review is the only AI reviewer** (#175): Copilot code review isn't used in this repository, and a Copilot review
