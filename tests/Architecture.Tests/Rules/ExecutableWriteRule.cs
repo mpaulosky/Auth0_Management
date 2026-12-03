@@ -27,9 +27,9 @@ namespace Architecture.Tests.Rules;
 // It reads text, not syntax: a line whose first text is // is skipped (a line ends at each break C# knows), and anything else that
 // names the call is read as one (a call in a string or a /* */ comment is reported). It doesn't see a mode set by a chmod or install
 // the test starts, a P/Invoke, or File.Copy of a file that already has one; a test that copies an executable in the host
-// (Folders.Copy does) starts the copy through bash, never itself. Nor does it see a write in the host over a file that is already executable (File.WriteAllText on a fake a test made
-// through Executables.Write, then runs again): that write sets no mode, so nothing here names it, and it races the same way. #310
-// tracks finding those writes and the copies.
+// (Folders.Copy does) starts the copy through bash, never itself. Nor does it see a write in the host over a file that is already
+// executable (File.WriteAllText on a fake a test made through Executables.Write, then runs again): that write sets no mode, so
+// nothing here names it, and it races the same way. #310 tracks finding those writes and the copies.
 internal static partial class ExecutableWriteRule
 {
 	internal sealed record Exemption(string Path, string Target, string Mode, string Reason);
