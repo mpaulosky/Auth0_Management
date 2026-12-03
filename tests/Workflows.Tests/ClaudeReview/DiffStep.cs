@@ -41,11 +41,43 @@ internal static partial class DiffStep
 	public static WorkflowStep Step => WorkflowFiles.Step("claude-review.yml", "diff");
 
 	/// <summary>The step's constant name, as its script sets it.</summary>
-	public static int Constant(string name)
+	public static int Constant(string name) => Constant(name, Step.Run);
+
+	/// <summary>The constant name, as the script in run sets it.</summary>
+	static int Constant(string name, string run)
 	{
-		var found = Regex.Match(Step.Run, $@"^\s*{name} = ([\d_]+)", RegexOptions.Multiline);
+		var found = Regex.Match(run, $@"^\s*{name} = ([\d_]+)", RegexOptions.Multiline);
 		Assert.True(found.Success, name);
 		return int.Parse(found.Groups[1].Value.Replace("_", "", StringComparison.Ordinal), CultureInfo.InvariantCulture);
+	}
+
+	/// <summary>The Python's constants that the C# takes as --limits, each a limit of its own (not one derived from another).</summary>
+	public static readonly string[] Limits = [
+		"MAX_PIECE_BYTES", "MAX_PIECE_LINES", "MAX_READ_PIECES", "MAX_READ_BYTES", "MAX_BATCHES", "MAX_CONTEXT_PIECES", "MAX_CONTEXT_BYTES",
+		"MAX_TOTAL_BYTES", "MAX_CHANGED_FILE_BYTES", "MAX_CONTEXT_USERS", "USERS_TIMEOUT",
+	];
+
+	// The line that runs the C#, which the limits seam adds --limits to.
+	[GeneratedRegex(@"^([ \t]*exec dotnet ""\$steps"" diff)$", RegexOptions.Multiline)]
+	private static partial Regex RunsTheCSharp();
+
+	/// <summary>
+	/// The limits seam: step with each constant its Python sets to other than the workflow's (WithConstant, Small, a one-second
+	/// USERS_TIMEOUT) passed to the C# too, as --limits NAME=VALUE,... on the line that runs it, so the C# runs at the Python's limits.
+	/// The workflow's own step never passes --limits (DiffLimitsTests).
+	/// </summary>
+	public static WorkflowStep WithLimits(WorkflowStep step)
+	{
+		ArgumentNullException.ThrowIfNull(step);
+		// The workflow's step, read once: each Step reads and parses the workflow again.
+		var workflow = Step.Run;
+		var changed = Limits.Select(name => (Name: name, Value: Constant(name, step.Run)))
+			.Where(limit => limit.Value != Constant(limit.Name, workflow)).ToList();
+		if (changed.Count == 0)
+			return step;
+		Assert.Single(RunsTheCSharp().Matches(step.Run));
+		var limits = string.Join(',', changed.Select(limit => $"{limit.Name}={limit.Value.ToString(CultureInfo.InvariantCulture)}"));
+		return step with { Run = RunsTheCSharp().Replace(step.Run, "${1} --limits " + limits) };
 	}
 
 	public static readonly int MaxPieceBytes = Constant("MAX_PIECE_BYTES");
@@ -283,6 +315,8 @@ internal sealed class DiffRepo : IDisposable
 		// One date for every commit, so each commit's hash, which a GitShim log holds, is the same on every run (its recording, #7).
 		env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = "2026-01-01T00:00:00Z";
 		Git("init", "-q", "-b", "main");
+		// Every run of the step runs the C# too: built here, once per test run, so no timed run waits for the build.
+		_ = ReviewStepsBuild.Folder;
 		Base = Commit(new() { ["README.md"] = "readme\n" });
 	}
 
@@ -365,15 +399,15 @@ internal sealed class DiffRepo : IDisposable
 	}
 
 	/// <summary>
-	/// Runs the step for base...head. extra adds to its environment (a PATH, say); step replaces the workflow's own. Only a recorded run
-	/// (DiffParityTests) is held to the diff step's recordings; any other runs as a step with no id or name, which nothing records.
+	/// Runs the step for base...head, its Python and then the C# (Steps.RunStep), the C# at the Python's limits (DiffStep.WithLimits).
+	/// extra adds to its environment (a PATH, say); step replaces the workflow's own. A recorded run (DiffParityTests) holds both to the
+	/// diff step's recordings; any other holds the C#'s run to the Python's, byte for byte (Steps.RunAlike), until #7's last part
+	/// removes the Python.
 	/// </summary>
 	public DiffSplit Split(string @base, string head, IReadOnlyDictionary<string, string>? extra = null, WorkflowStep? step = null,
 		bool recorded = false)
 	{
-		step ??= DiffStep.Step;
-		if (!recorded)
-			step = step with { Id = null, Name = null };
+		step = DiffStep.WithLimits(step ?? DiffStep.Step);
 		var runnerTemp = scratch.Folder($"run{++runs}");
 		var output = System.IO.Path.Combine(runnerTemp, "output");
 		File.WriteAllText(output, "");
@@ -389,7 +423,7 @@ internal sealed class DiffRepo : IDisposable
 		foreach (var (name, value) in extra ?? new Dictionary<string, string>())
 			stepEnv[name] = value;
 
-		var result = Steps.RunStep(step, stepEnv, workingDirectory: Path);
+		var result = recorded ? Steps.RunStep(step, stepEnv, workingDirectory: Path) : Steps.RunAlike(step, stepEnv, workingDirectory: Path);
 
 		Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
 		var outputs = StepOutputs.Read(output);

@@ -22,7 +22,8 @@ namespace Workflows.Tests.ClaudeReview;
 // as its SHA-256 and length in every run.
 //
 // Every statement and both ways of every if and loop run, but one: the except that catches a failure finding the files around the
-// change, which no git output reaches (each call it guards that can fail on its input has a catch or a check of its own).
+// change, which no git output reaches (each call it guards that can fail on its input has a catch or a check of its own). Part C2's
+// Edge_GitGoingAwayPartway_WarnsAndLeavesOutWhatItCantRead reaches it, with a git that stops starting partway through the step.
 //
 // The asserts beside each recording check that the input takes the branch it's there for; the recording pins everything else.
 public partial class DiffParityTests
