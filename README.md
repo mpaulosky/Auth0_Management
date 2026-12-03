@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.97](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.97) | 2026-12-03 | fix(tests): Stop two Scripts.Tests.Unit tests failing now and then (#280) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-290-fix-tests-stop-two-scripts-tests-unit-tests-failing-now-and-then-280.md) |
 | [v0.0.96](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.96) | 2026-12-03 | chore(claude): Lint edited files and deny reads of credential files | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-277-chore-claude-lint-edited-files-and-deny-reads-of-credential-files.md) |
 | [v0.0.95](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.95) | 2026-12-03 | fix(ci): Report only the newest run of each check in watch-pr.sh (#281) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-284-fix-ci-report-only-the-newest-run-of-each-check-in-watch-pr-sh-281.md) |
 | [v0.0.94](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.94) | 2026-12-03 | fix(ci): Make the description check refuse a Final row PR Auto-Merge won't read | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-272-fix-ci-make-the-description-check-refuse-a-final-row-pr-auto-merge-won-t-read.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.90](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.90) | 2026-12-03 | fix(ci): Cut PR Auto-Merge's script under Linux's 128 KiB env string limit | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-261-fix-ci-cut-pr-auto-merge-s-script-under-linux-s-128-kib-env-string-limit.md) |
 | [v0.0.89](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.89) | 2026-12-03 | docs(adr): Record ADR 0018, one held-file classifier in C# for both workflows (Q86 a) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-253-docs-adr-record-adr-0018-one-held-file-classifier-in-c-for-both-workflows-q86-a.md) |
 | [v0.0.88](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.88) | 2026-12-03 | test(ci): Pin every Script.Start caller so none can run the PR's git or gh | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-254-test-ci-pin-every-script-start-caller-so-none-can-run-the-pr-s-git-or-gh.md) |
-| [v0.0.87](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.87) | 2026-12-03 | fix(ci): Skip the Claude Code review on a PR whose head Copilot has reviewed | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-223-fix-ci-skip-the-claude-code-review-on-a-pr-whose-head-copilot-has-reviewed.md) |
 
 <!-- RELEASES_END -->
 
