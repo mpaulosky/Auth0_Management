@@ -122,15 +122,18 @@ Q31 a for every input C1 thought of. The cases Copilot found on #223 weren't amo
 
 1. **#237 (#7 part C2) merges.** Done: merged as ebf5ac5. Main's build has `Held`, the diff step and `Script.Start`.
 2. **#223 merges with its JavaScript copy,** as a stopgap. Done: merged as 36bf575, after #237 (ebf5ac5 is an ancestor of 36bf575).
-   Until step 4, Q87 1 governs a review finding that the JavaScript differs from the Python, on any PR that touches it: one that lets
+   Until step 5, Q87 1 governs a review finding that the JavaScript differs from the Python, on any PR that touches it: one that lets
    a PR merge that the Python would hold (fail-open, against Q79 a) is fixed, test-first. One that only makes a PR wait, or is polish,
    is answered with a link to this ADR and H2, and resolved without a code change.
 3. **H1: record the new cases and add `held`, before part E.** The new recordings need the live Python as their source, so this PR has
    to land while the heredoc is there. It moves the git command into the C#, makes `BlankBefore` linear, adds `held` and its tests, and
    changes no workflow but the diff step's use of the git constant. Part D can land before or after it. Part E waits for it.
-4. **H2: pr-automerge.yml calls `held`.** It adds the build steps, the fetch and the call, and removes the JavaScript copy. It needs H1 on
-   main and nothing from E. A workflow PR, so River's final row is needed (Q80 b).
-5. **#7 part E** removes the heredocs as it planned. E closes #7 and H2 removes the JavaScript, so after both one classifier remains.
+   Q92 (owner, 2026-12-03), amending Q86 a's order, puts H1 before part E for that reason: new parity recordings, such as the moved
+   file over 1 MiB and the cost case, can't be made once part E removes the Python.
+4. **#7 part E** removes the heredocs as it planned, and closes #7.
+5. **H2: pr-automerge.yml calls `held`.** It adds the build steps, the fetch and the call, and removes the JavaScript copy. It comes
+   after part E, as Q86 a and Q92 set, and needs H1 on main. A workflow PR, so River's final row is needed (Q80 b). After it, one
+   classifier remains.
 
 ### The JavaScript copy and its tests
 
