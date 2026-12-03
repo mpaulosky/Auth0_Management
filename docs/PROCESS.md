@@ -228,7 +228,28 @@ in order, the next started from `main` once the one before it merges. Say in eac
   to Claude Review and PR Auto-Merge (each counts as a new round to review, where a merge of `main` never does).
 - **Required checks:** Build Solution, Test Suite, Hook tests, Cleanup script tests, PR watcher script tests, Auto-merge tests,
   Branch name, PR title, PR description, PR size, actionlint, zizmor, shellcheck, markdownlint and yamllint. A docs-only PR
-  skips the build and tests, and so does a Dependabot GitHub Actions bump; a skipped check counts as passing.
+  skips the build and tests, and so does a Dependabot GitHub Actions bump; a skipped check counts as passing. Hook tests checks
+  this list against main-rules' on every PR, docs-only included (its script is in `.github/scripts`, #239). It reads the list
+  only from this bullet as a reader sees it. It fails when this file holds this bullet's two label words more than once: it
+  drops tags, comments, images, link targets and every mark, separator, space and line break, decodes entities and escapes,
+  keeps letters and digits, and counts each place the two words meet, in a table, a heading or a sentence alike, inside a
+  longer word too, and hidden in a comment or a code block. It counts in eight readings (tags, and images and link targets,
+  each dropped or kept, with comments and code blocks read once generously and once strictly) and needs each to find the
+  words once, in this bullet, so the label is written as plain text. It reads a lone carriage return as a line break. It
+  also fails on any non-ASCII letter or mark in this file, on an entity it doesn't decode, and, naming the feature and its
+  line, anywhere in the file, comments and code blocks included: on a `math`, `mermaid`, `geojson`, `topojson` or `stl`
+  fence anywhere on a line, with any whitespace before the word; on a fence or comment opener after an indent, a quote or a
+  list marker, or after a shown line that starts, after any indent, quote or list marker, with a left angle bracket and a
+  letter, a slash, a question mark or an exclamation mark (an HTML block's start, an autolink too); on a control character other than a tab or a line break, or
+  an entity for any control character; on a comment end written with an exclamation mark before the closing bracket; on
+  an empty comment GitHub closes at once (a comment opener followed straight by the right angle bracket, or by one hyphen
+  and it), raw or as entities, since the guard would read it as hiding the text up to the next comment end; and on a
+  first line that starts with three hyphens (front matter). It also fails on TeX math (any dollar sign), a footnote (a
+  bracket and caret), an image (an exclamation mark and bracket, or an `img` or `image` tag), a `pre` tag with an
+  attribute, a tag that isn't a plain HTML tag or autolink (or that follows a backslash, or holds a backtick or a second
+  left angle bracket), and a link target with a space or a bracket in it. Only a comment or a fenced code
+  block that opens at a line's start and closes hides these last ones; inline and indented code, a comment mid-line and
+  anything left open count as text a reader sees.
 - **Copilot's review stands in for Claude's** (#217, decision Q61 a): a PR whose current head Copilot code review has
   reviewed (a review by `copilot-pull-request-reviewer[bot]` of the head commit that carries Copilot's overview) gets no
   Claude review, and Claude Review is the fallback for a head Copilot hasn't reviewed. A Copilot review of an older head
@@ -277,7 +298,7 @@ in order, the next started from `main` once the one before it merges. Say in eac
   row exhaust the loop (a clean round starts the count over). Only that exhausts it.
   Then PR Auto-Merge takes `review:claude` off, posts one
   comment on the PR (once it is ready) saying what ended the loop, whether its head was reviewed, and listing every thread and finding still
-  open, and merges the PR once its required checks pass and it has no conflict, if a review covers its head. The threads Claude Review
+  open, and merges the PR once the checks the branch requires pass and it has no conflict, if a review covers its head. The threads Claude Review
   opened and left unresolved go to one follow-up issue (labelled `squad`, `type:chore` and the PR's `squad:<member>`):
   PR Auto-Merge replies on each "Tracked in #N; resolving here so the PR can merge." and resolves it. Any other thread
   (a person's, or another bot's) is never moved and still holds the merge, and the comment says which: while one is

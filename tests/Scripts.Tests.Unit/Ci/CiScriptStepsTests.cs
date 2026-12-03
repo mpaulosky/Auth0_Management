@@ -31,11 +31,11 @@ public partial class CiScriptStepsTests
 		})];
 	}
 
-	// ci.yml runs detect_changes, discover_tests, load_test_env, check_central_pins and check_windows_paths (#229); release.yml release_queue, draft_release and
+	// ci.yml runs detect_changes, discover_tests, load_test_env, check_central_pins, check_windows_paths (#229) and check_required_checks_docs (#239); release.yml release_queue, draft_release and
 	// backfill_blog_posts twice (the prompts job's --prompts-dir, then the docs job's posts); backfill-blog-posts.yml backfill_blog_posts
 	// twice, the same way; security-audit.yml security_audit, twice (--audit, then --track).
 	[Theory]
-	[InlineData("ci.yml", 5)]
+	[InlineData("ci.yml", 6)]
 	[InlineData("release.yml", 4)]
 	[InlineData("backfill-blog-posts.yml", 2)]
 	[InlineData("security-audit.yml", 2)]
