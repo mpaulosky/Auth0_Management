@@ -118,7 +118,7 @@ public sealed class GhCaptureTests
 	// lines are pinned, not parsed, so a call however it's written (split over lines, behind a comment, through using static or an alias,
 	// as a method group) names Capture or CheckOutput on a line not here. Every caller in production gets DeadlineOf's default, so the
 	// tests' default holds for them all. A new call goes here once it is checked to name no deadline. claude_review_steps.cs's are its own
-	// Git.Capture, which runs no Script code.
+	// Git.Capture, which starts git through that file's own Script.Start and never reaches Gh.cs's Script.Capture.
 	[Fact]
 	public void ScriptCapture_InTheScripts_IsNamedOnTheseLinesAlone()
 	{
