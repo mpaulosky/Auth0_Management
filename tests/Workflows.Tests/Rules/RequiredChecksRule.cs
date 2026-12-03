@@ -27,7 +27,7 @@ internal static partial class RequiredChecksRule
 
 	// The bullet the list is read from: "- " at a line's start, then the label in any case, the colon in or out of the bold, ** or __ or
 	// neither, any whitespace between the words. Read on the visible text, tags dropped and entities decoded (Read). Only the list is
-	// read from it: what counts as a mention of the words is Fold's and MentionCount's, which read far more spellings than this one.
+	// read from it: what counts as a mention of the words is Fold's and MentionCounts', which read far more spellings than this one.
 	const string Label = @"[*_]*required\s+checks[*_]*\s*:";
 
 	[GeneratedRegex(@"^- " + Label + @"[*_]*[ \t]*(?<names>[^.]*)\.", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -69,8 +69,31 @@ internal static partial class RequiredChecksRule
 	[GeneratedRegex(@"\[\^")]
 	private static partial Regex Footnote();
 
-	[GeneratedRegex(@"!\[|<img\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	[GeneratedRegex(@"!\[|<(?:img|image)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
 	private static partial Regex ImageMarkup();
+
+	// A <pre> tag with an attribute: GitHub draws <pre lang="mermaid"> as a diagram, and lang="math", "geojson", "topojson" or "stl" as
+	// math, a map or a model, inline or as a block (gh api markdown, H10 on #249's round 6 re-review). A plain <pre> shows its text.
+	[GeneratedRegex(@"<pre(?:[\s/]|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	private static partial Regex PreWithAttributes();
+
+	// What may come before a block on its line in a container: whitespace, a quote's ">", and a list item's marker and its space.
+	const string BlockPrefix = @"(?:[ \t]|>|[-*+][ \t]|[0-9]{1,9}[.)][ \t])";
+
+	// A fence or comment opener after an indent, a quote or a list marker (H1 on #249's round 6 re-review). SurelyHidden takes only one
+	// at a line's start, but CommonMark takes 0-3 spaces before an opener and a closer, and a quote or a list item holds its own: such
+	// a line may open or close a block SurelyHidden doesn't, and so show what it hides. Refused outright, not read as CommonMark does.
+	[GeneratedRegex("^" + BlockPrefix + @"+(?:`{3,}|~{3,}|<!--)", RegexOptions.NonBacktracking)]
+	private static partial Regex IndentedOpener();
+
+	// A fence or comment opener, at a line's start or after a block prefix.
+	[GeneratedRegex("^" + BlockPrefix + @"*(?:`{3,}|~{3,}|<!--)", RegexOptions.NonBacktracking)]
+	private static partial Regex AnyOpener();
+
+	// A line that may start an HTML block, a comment aside (H2 on #249's round 6 re-review): GitHub reads the lines after it as HTML to a
+	// blank line or an end tag, so a fence or comment opener there opens nothing, and SurelyHidden would hide what GitHub shows.
+	[GeneratedRegex("^" + BlockPrefix + @"*<(?:[A-Za-z/?]|!(?!--))")]
+	private static partial Regex HtmlBlockStart();
 
 	// What Tag may drop as GitHub does: a CommonMark open or closing tag on one line, or a URI or email autolink. Any other Tag match is
 	// refused (G3 on #249's round 6): Tag is looser than CommonMark ("<x it's Requ<b></b>ired checks>" is no tag, and GitHub shows it),
@@ -80,13 +103,15 @@ internal static partial class RequiredChecksRule
 
 	// A math block's opening fence: 3 or more backticks or tildes, then "math" as the info string's first word, anywhere on a line, so
 	// one in a quote, a list item or an indent counts too (G1 on #249's round 6). GitHub renders it as math, though Hidden takes it for
-	// a code block (Mal's F10). Anywhere errs toward refusing: a code span that holds one is refused too.
-	[GeneratedRegex(@"(?:`{3,}|~{3,})[ \t]*math(?![A-Za-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	// a code block (Mal's F10). Anywhere errs toward refusing: a code span that holds one is refused too. A run starts only at its first
+	// character, so a long run of backticks or tildes is read in linear time, not tried from each of its characters (H8 on #249's
+	// round 6 re-review: 64 KB of backticks took 257 ms, 16 KB 16 ms).
+	[GeneratedRegex(@"(?:(?<!`)`{3,}|(?<!~)~{3,})[ \t]*math(?![A-Za-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
 	private static partial Regex MathFence();
 
 	// A Mermaid diagram's opening fence, found as MathFence is: GitHub draws its node labels as text, though Hidden takes it for a code
 	// block (G11 on #249's round 6, the owner's Q107 1).
-	[GeneratedRegex(@"(?:`{3,}|~{3,})[ \t]*mermaid(?![A-Za-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	[GeneratedRegex(@"(?:(?<!`)`{3,}|(?<!~)~{3,})[ \t]*mermaid(?![A-Za-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
 	private static partial Regex MermaidFence();
 
 	// In one pass, so a decoded "&amp;colon;" stays "&colon;": a backslash escape (a backslash before ASCII punctuation, which GitHub
@@ -426,9 +451,12 @@ internal static partial class RequiredChecksRule
 	}
 
 	// Each Markdown feature the guard refuses in the text SurelyHidden shows, as "TeX math ($) on line 3", first use only (Q97 1 on
-	// #249). A line is read as written and decoded, so "&#36;" and "\[^" count. A math fence is looked for in the whole doc, since a
-	// mask takes it for a code block. A Tag match that isn't StrictTag, and a link target holding whitespace or "[", are refused too
-	// (G3 on #249's round 6): a reading that drops either could drop text a reader sees.
+	// #249). A line is read as written and decoded, so "&#36;" and "\[^" count. A math or Mermaid fence is looked for in the whole doc,
+	// comments and code included, since a mask takes it for a code block; line-start hiding covers only the other refusals. So are a
+	// fence or comment opener after an indent, a quote or a list marker, and one after a shown HTML block's start (H1, H2 on #249's
+	// round 6 re-review). A Tag match that isn't StrictTag, or that follows an odd run of backslashes (GitHub shows "\<" as "<"), or
+	// holds a "<" or a backtick past its first character (a code span or a second tag may cut it), and a link target holding
+	// whitespace or "[", are refused too (G3 on #249's round 6, H3): a reading that drops either could drop text a reader sees.
 	static List<string> RefusedMarkup(string shown, string text)
 	{
 		(string Feature, Regex Pattern)[] features =
@@ -436,6 +464,7 @@ internal static partial class RequiredChecksRule
 			("TeX math ($)", MathSign()),
 			("a footnote ([^)", Footnote()),
 			("an image (![ or <img>)", ImageMarkup()),
+			("a pre tag with an attribute (<pre ...>)", PreWithAttributes()),
 		];
 		var found = new List<string>();
 		var shownLines = shown.Split('\n');
@@ -452,11 +481,27 @@ internal static partial class RequiredChecksRule
 		var diagram = Array.FindIndex(text.Split('\n'), row => MermaidFence().IsMatch(row) || MermaidFence().IsMatch(Decode(row)));
 		if (diagram >= 0)
 			found.Add($"a Mermaid diagram (```mermaid) on line {diagram + 1}");
-		if (Tag().Matches(shown).FirstOrDefault(tag => !StrictTag().IsMatch(tag.Value)) is Match loose)
+		var lines = text.Split('\n');
+		var indented = Array.FindIndex(lines, row => IndentedOpener().IsMatch(row));
+		if (indented >= 0)
+			found.Add($"a fence or comment opener after an indent, a quote or a list marker (``` or <!--) on line {indented + 1}");
+		var html = Array.FindIndex(shownLines, row => HtmlBlockStart().IsMatch(row));
+		var inHtml = html < 0 ? -1 : Array.FindIndex(lines, html + 1, row => AnyOpener().IsMatch(row));
+		if (inHtml >= 0)
+			found.Add($"a fence or comment opener after an HTML block's start (<) on line {inHtml + 1}");
+		if (Tag().Matches(shown).FirstOrDefault(tag => !StrictTag().IsMatch(tag.Value) || tag.ValueSpan[1..].IndexOfAny("<`") >= 0
+			|| Escaped(shown, tag.Index)) is Match loose)
 			found.Add($"markup GitHub may show as text, not as a tag (<) on line {LineOf(shown, loose.Index)}");
 		if (LinkTarget().Matches(shown).FirstOrDefault(target => target.ValueSpan[2..^1].IndexOfAny(" \t\n[") >= 0) is Match target)
 			found.Add($"a link target with a space or a bracket in it (]) on line {LineOf(shown, target.Index)}");
 		return found;
+	}
+
+	// Whether text's character at index follows an odd run of backslashes, so GitHub shows it as written.
+	static bool Escaped(string text, int index)
+	{
+		var before = text.AsSpan(0, index);
+		return (before.Length - before.TrimEnd('\\').Length) % 2 == 1;
 	}
 
 	// The first letter or mark outside ASCII, as "U+0435 on line 3", or null. docs/PROCESS.md has none, and a lookalike (a Cyrillic е in

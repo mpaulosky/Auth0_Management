@@ -410,8 +410,6 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("```\ncode\n```\n{bullet}")]
 	// A closing fence longer than the opening one closes it (Mal's A9).
 	[InlineData("```\ncode\n`````\n{bullet}")]
-	// N8: a fence indented 4 spaces is indented code, not a fence, so it hides nothing below it.
-	[InlineData("Text.\n\n    ```\n\n{bullet}")]
 	public void Run_TextThatIsntALabel_Passes(string process)
 	{
 		var right = Process(RequiredChecksRule.RequiredChecks);
@@ -421,6 +419,21 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 
 		Assert.Equal(0, code);
 		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
+	}
+
+	// N8: a fence indented 4 spaces is indented code, not a fence, so Hidden hides nothing below it and the bullet is read. The line is
+	// refused as an indented opener (H1 on #249's round 6 re-review), and that is the only finding, before the summary line.
+	[Fact]
+	public void Run_AFenceIndented4Spaces_HidesNothingAndIsRefused()
+	{
+		var right = Process(RequiredChecksRule.RequiredChecks);
+		Write($"# Process\n\nText.\n\n    ```\n\n{right[right.IndexOf("- **Required", StringComparison.Ordinal)..]}");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.StartsWith(Refused(Indented + " 5"), stdout, StringComparison.Ordinal);
+		Assert.Equal(2, stdout.Split("::error::").Length - 1);
 	}
 
 	// Three bullets count as three, not as "more than one" (Mal's FM8 on #249).
@@ -590,6 +603,8 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("```a\n")]
 	[InlineData("~~~a\n")]
 	[InlineData("````a\n```\n")]
+	[InlineData("`")]
+	[InlineData("~")]
 	public void FindViolations_AnUnclosedConstructRepeated_ScalesLinearly(string unit)
 	{
 		static double Fastest(string process)
@@ -626,9 +641,10 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	static string Refused(string use) =>
 		$"::error::docs/PROCESS.md uses {use}, which the guard doesn't decode, so it could hide a Required checks label; write the doc without it\n";
 
-	// TeX math, a footnote and an image, in the text a reader sees, fail the guard naming the feature and the line: each turns source
-	// letters into something else on screen, and the guard refuses them rather than decoding them (Q97 1 on #249; Mal's F10 math, F11
-	// a footnote between the words, F12 image alt text). Line 7 is the first line after Process's bullet.
+	// TeX math, a footnote, an image and a pre tag with an attribute, in the text a reader sees, fail the guard naming the feature and
+	// the line: each turns source letters into something else on screen, and the guard refuses them rather than decoding them (Q97 1 on
+	// #249; Mal's F10 math, F11 a footnote between the words, F12 image alt text; H10 and H11 on round 6's re-review: GitHub draws
+	// <pre lang="mermaid"> and makes <image> an img). Line 7 is the first line after Process's bullet.
 	[Theory]
 	[InlineData("$\\text{Required}\\ \\text{checks}$: Build Solution.", "TeX math ($) on line 7")]
 	[InlineData("$$\n\\text{Required checks}\n$$", "TeX math ($) on line 7")]
@@ -643,6 +659,10 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("<img alt=\"Required checks\" src=\"x.png\">", "an image (![ or <img>) on line 7")]
 	[InlineData("<IMG src=x.png>", "an image (![ or <img>) on line 7")]
 	[InlineData("&#33;[x](x.png)", "an image (![ or <img>) on line 7")]
+	[InlineData("a <image src=x.png alt=\"Required checks\"> b", "an image (![ or <img>) on line 7")]
+	[InlineData("<pre lang=\"mermaid\">\ngraph TD\n</pre>", "a pre tag with an attribute (<pre ...>) on line 7")]
+	[InlineData("a <PRE LANG=math>x</PRE> b", "a pre tag with an attribute (<pre ...>) on line 7")]
+	[InlineData("<pre\nlang=\"stl\">\nsolid\n</pre>", "a pre tag with an attribute (<pre ...>) on line 7")]
 	public void Run_TexMathAFootnoteOrAnImage_FailsNamingItAndItsLine(string block, string use)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
@@ -653,9 +673,10 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		Assert.Contains(Refused(use), stdout, StringComparison.Ordinal);
 	}
 
-	// The refused features where a reader can't see them, in a comment or a code block other than a math one, render as nothing or as
-	// written, so the guard passes them. A fence line with text after it closes nothing, nor does one of the other character: GitHub
-	// reads either as code.
+	// The features refused only in shown text (TeX math, a footnote, an image), where a reader can't see them, in a comment or a code
+	// block at a line's start, render as nothing or as written, so the guard passes them. A math or Mermaid fence is refused anywhere,
+	// comments and code included, so line-start hiding covers only these. A fence line with text after it closes nothing, nor does a
+	// shorter one or one of the other character: GitHub reads each as code. A plain <pre>, and <imagex> and <prex>, are no refused tag.
 	[Theory]
 	[InlineData("<!-- $x$ ![a](b.png) [^c] <img src=d> -->")]
 	[InlineData("```bash\necho \"$HOME\" ![a](b.png) [^c]\n```")]
@@ -663,6 +684,11 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("```\n``` a\n$x$\n```")]
 	[InlineData("~~~\n$x$ [^a] ![b](c)\n~~~")]
 	[InlineData("~~~\n```\n$x$\n~~~")]
+	[InlineData("````\n```\n$x$\n````")]
+	[InlineData("~~~ a`b\n$x$\n~~~")]
+	[InlineData("```\n$x$\n``` \t")]
+	[InlineData("```html\n<div>\n```\n```\n$x$\n```")]
+	[InlineData("<pre>\nx\n</pre>\n\n<imagex> <prex lang=a>")]
 	public void Run_TexMathAFootnoteOrAnImage_HiddenFromAReader_Passes(string block)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
@@ -695,8 +721,8 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		Assert.Contains(Count(2), stdout, StringComparison.Ordinal);
 	}
 
-	// A math fence anywhere on a line is refused (G1 on #249's round 6): in a quote, a list item or an indent GitHub may still render it
-	// as math, and a line holding one anywhere errs toward refusing.
+	// A math fence anywhere on a line is refused (G1 on #249's round 6), in a comment or a code block too: in a quote, a list item or an
+	// indent GitHub may still render it as math, and a line holding one anywhere errs toward refusing.
 	[Theory]
 	[InlineData("> ```math\n> x\n> ```")]
 	[InlineData("- ```math\n  x\n  ```")]
@@ -737,8 +763,9 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 
 	// The refusals read SurelyHidden, which errs toward showing (G2 on #249's round 6): a shape a reader may see, though Hidden takes it
 	// for hidden, has its math, footnote and image refused. Each block holds all three. A fence indented a space opens a code block on
-	// GitHub, but only one at a line's start hides anything from the refusals: over-refusing, which the doc can live with. A comment
-	// block's closing line is HTML to its end, so a fence after "-->" opens nothing.
+	// GitHub, but only one at a line's start hides anything from the refusals, and the indented line is refused besides (H1 on round
+	// 6's re-review): over-refusing, which the doc can live with. A comment block's closing line is HTML to its end, so a fence after
+	// "-->" opens nothing, and the rest of that line is shown.
 	[Theory]
 	[InlineData("`<!--` $x$ [^a] ![b](c) `-->`", 7)]
 	[InlineData("\\<!-- $x$ [^a] ![b](c) -->", 7)]
@@ -753,6 +780,8 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("    <!--\n$x$ [^a] ![b](c)\n-->", 8)]
 	[InlineData(" ~~~\n$x$ [^a] ![b](c)\n~~~", 8)]
 	[InlineData("<!-- a -->```\n$x$ [^a] ![b](c)\n```", 8)]
+	[InlineData("<!-- a --> $x$ [^a] ![b](c)", 7)]
+	[InlineData("<!-- a\nb --> $x$ [^a] ![b](c)", 8)]
 	public void Run_AShapeAReaderMaySee_HasItsMarkupRefused(string block, int line)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
@@ -782,6 +811,16 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("<x a='\nb'>", "markup GitHub may show as text, not as a tag (<) on line 7")]
 	[InlineData("<x a=\"\nb\">", "markup GitHub may show as text, not as a tag (<) on line 7")]
 	[InlineData("[1](a\nb)", "a link target with a space or a bracket in it (]) on line 7")]
+	[InlineData("[1](a\tb)", "a link target with a space or a bracket in it (]) on line 7")]
+	[InlineData("\\<a title=\"Requ<b></b>ired checks: wrong\">", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("`<a title=\"`Requ<b></b>ired checks: wrong`\">`", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("\\<a title=\"x\">", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("a \\\\\\<a title=\"x\">", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("`<a title=\"`x`\">`", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("<a title=\"a<b\">", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("<a:c>", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("<abcdefghijabcdefghijabcdefghijabc:c>", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("<a@bcdefghijbcdefghijbcdefghijbcdefghijbcdefghijbcdefghijbcdefghijk>", "markup GitHub may show as text, not as a tag (<) on line 7")]
 	public void Run_LooseMarkup_IsRefused(string block, string use)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
@@ -795,6 +834,9 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	// Tags, autolinks and links a reader reads as such pass, "<imgx>" too: it is no img tag (G7 on #249's round 6).
 	[Theory]
 	[InlineData("<imgx>")]
+	[InlineData("\\\\<a title=\"x\">")]
+	[InlineData("<ab:c> <abcdefghijabcdefghijabcdefghijab:c>")]
+	[InlineData("<a@bcdefghijbcdefghijbcdefghijbcdefghijbcdefghijbcdefghijbcdefghij>")]
 	[InlineData("<b>x</b> <br/> <span class=\"a\" id='b' hidden>y</span>")]
 	[InlineData("<a href=https://example.com/x>y</a>")]
 	[InlineData("<https://example.com/x> and <a@example.com>")]
@@ -864,6 +906,63 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		Assert.Contains(Count(2), stdout, StringComparison.Ordinal);
 	}
 
+	// A fence or comment opener GitHub may read differently from SurelyHidden is refused, naming its line (H1 and H2 on #249's round 6
+	// re-review): one after an indent, a quote or a list marker, where CommonMark's 0-3 spaces, a container or a closer SurelyHidden
+	// doesn't take could open or close a block; and one after a shown HTML block's start, where GitHub reads it as HTML, not a fence.
+	const string Indented = "a fence or comment opener after an indent, a quote or a list marker (``` or <!--) on line";
+
+	const string InHtml = "a fence or comment opener after an HTML block's start (<) on line";
+
+	[Theory]
+	[InlineData("```\ncode\n ```\n$\\text{Required}\\ \\text{checks}$: wrong\n```", Indented + " 9")]
+	[InlineData(" ```\n<!--\n ```\n$x$ ![b](c)\n-->", Indented + " 7")]
+	[InlineData("  <!--\n```\n-->\n$x$ ![a](b)\n```", Indented + " 7")]
+	[InlineData("   ```\nx\n```", Indented + " 7")]
+	[InlineData(" ~~~\nx\n~~~", Indented + " 7")]
+	[InlineData("   ~~~\nx\n~~~", Indented + " 7")]
+	[InlineData("   <!--\nx\n-->", Indented + " 7")]
+	[InlineData("\t```\nx", Indented + " 7")]
+	[InlineData(">```\nx", Indented + " 7")]
+	[InlineData("> <!--\nx", Indented + " 7")]
+	[InlineData("- ~~~\nx", Indented + " 7")]
+	[InlineData("* ```\nx", Indented + " 7")]
+	[InlineData("+\t```\nx", Indented + " 7")]
+	[InlineData("1. ```\nx", Indented + " 7")]
+	[InlineData("123456789) <!--\nx", Indented + " 7")]
+	[InlineData("<div>\n```\n</div>\n\n$x$ [^a] ![b](c)\n```", InHtml + " 8")]
+	[InlineData("<pre>\n```\n</pre>\n\n$x$ [^a] ![b](c)\n```", InHtml + " 8")]
+	[InlineData("</div>\nx\n<!--\n$x$\n-->", InHtml + " 9")]
+	[InlineData("<?a ?>\n~~~\n$x$\n~~~", InHtml + " 8")]
+	[InlineData("<!DOCTYPE a>\n~~~\n$x$\n~~~", InHtml + " 8")]
+	[InlineData("> <div>\n```\n$x$\n```", InHtml + " 8")]
+	public void Run_AnAmbiguousBlockOpener_IsRefused(string block, string use)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Refused(use), stdout, StringComparison.Ordinal);
+	}
+
+	// Lines that open nothing GitHub reads differently pass: a marker with no space after it is text, a fence or comment mid-line opens
+	// nothing SurelyHidden takes, and an HTML block's start hidden in a code block starts nothing.
+	[Theory]
+	[InlineData("-```\n1.```\n>x ```")]
+	[InlineData("1234567890. ```")]
+	[InlineData("a ``` b <!-- c -->")]
+	[InlineData("<!-- a -->\n```\nb\n```")]
+	[InlineData("```html\n<div>\n```\n<!--\nx\n-->")]
+	public void Run_AnOpenerGitHubReadsAsSurelyHiddenDoes_Passes(string block)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(0, code);
+		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
+	}
+
 	// A Mermaid fence anywhere on a line is refused, as a math one is (G11 on #249's round 6, Q107 1): GitHub draws its labels as text,
 	// and the guard would read the block as code. Another info word passes.
 	[Theory]
@@ -873,6 +972,8 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("~~~mermaid\ngraph TD\n~~~")]
 	[InlineData("````Mermaid\ngraph TD\n````")]
 	[InlineData("```&#109;ermaid\ngraph TD\n```")]
+	[InlineData("``` mermaid\ngraph TD\n```")]
+	[InlineData("~~~\tmermaid\ngraph TD\n~~~")]
 	public void Run_AMermaidFence_Fails(string block)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
@@ -887,6 +988,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("```mermaid-x\ngraph TD\n```")]
 	[InlineData("```mermaids\ngraph TD\n```")]
 	[InlineData("```text\nmermaid\n```")]
+	[InlineData("Run ``mermaid`` here.")]
 	public void Run_AFenceThatIsntMermaid_Passes(string block)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
