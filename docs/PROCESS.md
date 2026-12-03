@@ -127,7 +127,8 @@ Reviewer and Finding aren't empty. The free text is checked only in a `Final` ro
 whose first word is `approved` (any case, after any `*` or `_`), or any Finding but `pending` in a row whose Re-review is `n/a`, must be an approval in one of the
 forms above, and an approving row whose Reviewer names River must start with River. So a row PR Auto-Merge won't read
 fails here, not as a PR that silently doesn't merge (#267). Each cell is trimmed of the same whitespace the parser trims,
-non-breaking and other Unicode spaces included. Prose may follow after a blank line, as `Fixes #n` and a footer do, but
+non-breaking and other Unicode spaces included. A record line (the header row, the delimiter row or a row) indented 4
+columns or more, a tab reaching the next stop of 4, fails, as the parser reads it as no row. Prose may follow after a blank line, as `Fixes #n` and a footer do, but
 a table row may not. Its failures name the row and the cell.
 
 The record stays in the merged PR's description, and the release blog post in `docs/blogs/` keeps a copy from when the
