@@ -935,6 +935,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("<?a ?>\n~~~\n$x$\n~~~", InHtml + " 8")]
 	[InlineData("<!DOCTYPE a>\n~~~\n$x$\n~~~", InHtml + " 8")]
 	[InlineData("> <div>\n```\n$x$\n```", InHtml + " 8")]
+	[InlineData("<div>\n ```\nx", InHtml + " 8")]
 	public void Run_AnAmbiguousBlockOpener_IsRefused(string block, string use)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
@@ -953,6 +954,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("a ``` b <!-- c -->")]
 	[InlineData("<!-- a -->\n```\nb\n```")]
 	[InlineData("```html\n<div>\n```\n<!--\nx\n-->")]
+	[InlineData("```\nb\n```\n<b>x</b>")]
 	public void Run_AnOpenerGitHubReadsAsSurelyHiddenDoes_Passes(string block)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
