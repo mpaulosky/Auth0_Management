@@ -90,9 +90,10 @@ internal static partial class RequiredChecksRule
 	[GeneratedRegex("^" + BlockPrefix + @"*(?:`{3,}|~{3,}|<!--)", RegexOptions.NonBacktracking)]
 	private static partial Regex AnyOpener();
 
-	// A line that may start an HTML block, a comment aside (H2 on #249's round 6 re-review): GitHub reads the lines after it as HTML to a
-	// blank line or an end tag, so a fence or comment opener there opens nothing, and SurelyHidden would hide what GitHub shows.
-	[GeneratedRegex("^" + BlockPrefix + @"*<(?:[A-Za-z/?]|!(?!--))")]
+	// A line that may start an HTML block (H2 on #249's round 6 re-review): GitHub reads the lines after it as HTML to a blank line or an
+	// end tag, so a fence or comment opener there opens nothing, and SurelyHidden would hide what GitHub shows. A shown "<!--" counts too:
+	// it can only be a comment left open, which hides the rest on GitHub, so refusing an opener after it only over-refuses.
+	[GeneratedRegex("^" + BlockPrefix + @"*<[A-Za-z/?!]")]
 	private static partial Regex HtmlBlockStart();
 
 	// What Tag may drop as GitHub does: a CommonMark open or closing tag on one line, or a URI or email autolink. Any other Tag match is
