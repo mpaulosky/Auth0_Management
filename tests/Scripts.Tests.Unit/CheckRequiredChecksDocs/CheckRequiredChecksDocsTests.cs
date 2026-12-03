@@ -864,6 +864,39 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		Assert.Contains(Count(2), stdout, StringComparison.Ordinal);
 	}
 
+	// A Mermaid fence anywhere on a line is refused, as a math one is (G11 on #249's round 6, Q107 1): GitHub draws its labels as text,
+	// and the guard would read the block as code. Another info word passes.
+	[Theory]
+	[InlineData("```mermaid\ngraph TD\nA[\"Requ&#105;red checks: wrong\"]\n```")]
+	[InlineData("> ```mermaid\n> graph TD\n> ```")]
+	[InlineData("- ```mermaid\n  graph TD\n  ```")]
+	[InlineData("~~~mermaid\ngraph TD\n~~~")]
+	[InlineData("````Mermaid\ngraph TD\n````")]
+	[InlineData("```&#109;ermaid\ngraph TD\n```")]
+	public void Run_AMermaidFence_Fails(string block)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Refused("a Mermaid diagram (```mermaid) on line 7"), stdout, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("```mermaid-x\ngraph TD\n```")]
+	[InlineData("```mermaids\ngraph TD\n```")]
+	[InlineData("```text\nmermaid\n```")]
+	public void Run_AFenceThatIsntMermaid_Passes(string block)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(0, code);
+		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
+	}
+
 	// This repository's own files pass.
 	[Fact]
 	public void Run_ThisRepository_Passes()

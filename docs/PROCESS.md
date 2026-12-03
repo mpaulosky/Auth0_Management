@@ -237,7 +237,8 @@ in order, the next started from `main` once the one before it merges. Say in eac
   each dropped or kept, with comments and code blocks read once generously and once strictly) and needs each to find the
   words once, in this bullet, so the label is written as plain text. It reads a lone carriage return as a line break. It
   also fails on any non-ASCII letter or mark in this file, on an entity it doesn't decode, and, naming the feature and its
-  line, on TeX math (any dollar sign, or a `math` fence anywhere on a line), a footnote (a bracket and caret), an image (an
+  line, on TeX math (any dollar sign, or a `math` fence anywhere on a line), a Mermaid diagram (a `mermaid` fence anywhere
+  on a line), a footnote (a bracket and caret), an image (an
   exclamation mark and bracket, or an `img` tag), a tag that isn't a plain HTML tag or autolink, and a link target with a
   space or a bracket in it. Only a comment or a fenced code block that opens at a line's start and closes hides these;
   inline and indented code, a comment mid-line and anything left open count as text a reader sees.

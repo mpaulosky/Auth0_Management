@@ -84,6 +84,11 @@ internal static partial class RequiredChecksRule
 	[GeneratedRegex(@"(?:`{3,}|~{3,})[ \t]*math(?![A-Za-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
 	private static partial Regex MathFence();
 
+	// A Mermaid diagram's opening fence, found as MathFence is: GitHub draws its node labels as text, though Hidden takes it for a code
+	// block (G11 on #249's round 6, the owner's Q107 1).
+	[GeneratedRegex(@"(?:`{3,}|~{3,})[ \t]*mermaid(?![A-Za-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	private static partial Regex MermaidFence();
+
 	// In one pass, so a decoded "&amp;colon;" stays "&colon;": a backslash escape (a backslash before ASCII punctuation, which GitHub
 	// shows as the punctuation) or an entity, decimal, hex or named, ";" required as CommonMark requires it.
 	[GeneratedRegex(@"\\(?<escaped>[!-/:-@\[-`{-~])|&(?:#(?<decimal>[0-9]{1,7})|#[xX](?<hex>[0-9A-Fa-f]{1,6})|(?<name>[A-Za-z][A-Za-z0-9]{0,31}));")]
@@ -444,6 +449,9 @@ internal static partial class RequiredChecksRule
 		var fence = Array.FindIndex(text.Split('\n'), row => MathFence().IsMatch(row) || MathFence().IsMatch(Decode(row)));
 		if (fence >= 0)
 			found.Add($"a math block (```math) on line {fence + 1}");
+		var diagram = Array.FindIndex(text.Split('\n'), row => MermaidFence().IsMatch(row) || MermaidFence().IsMatch(Decode(row)));
+		if (diagram >= 0)
+			found.Add($"a Mermaid diagram (```mermaid) on line {diagram + 1}");
 		if (Tag().Matches(shown).FirstOrDefault(tag => !StrictTag().IsMatch(tag.Value)) is Match loose)
 			found.Add($"markup GitHub may show as text, not as a tag (<) on line {LineOf(shown, loose.Index)}");
 		if (LinkTarget().Matches(shown).FirstOrDefault(target => target.ValueSpan[2..^1].IndexOfAny(" \t\n[") >= 0) is Match target)
