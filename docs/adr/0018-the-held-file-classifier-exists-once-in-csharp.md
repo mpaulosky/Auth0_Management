@@ -98,7 +98,7 @@ Q31 a for every input C1 thought of. The cases Copilot found on #223 weren't amo
   - a renamed or copied file over 1 MiB, one pointer-shaped (blank lines, then pointer lines) and one not, where the JavaScript holds
     both unread;
   - a pointer's `version` line at line 1, after blank lines, after a non-blank line, and at a high line number, and many version
-    lines after many blank lines (the cost case, which a test also bounds in time);
+    lines after many blank lines (the cost case, whose cost a test also bounds: by a count of operations or by how it scales, not by wall-clock time);
   - the changes the API lists with no patch: a pure rename, a mode-only change, a diff too large to show, and a binary;
   - a submodule and a symlink at an excluded path, and deleting each held class.
 - **`held` is held to the diff step,** not to a recording of its own. For every recording under `Recorded/diff/`, C1's and the new ones,
