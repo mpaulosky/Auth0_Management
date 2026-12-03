@@ -11,12 +11,15 @@ namespace Baseline.Tests;
 [Collection(nameof(ReleasePostTimingTests))]
 public sealed class GhCaptureTests
 {
-	// The deadline the timeout tests give Capture. sh starts and writes its pids in 3 to 4 ms on an idle machine (measured for #240), so
-	// 5 seconds is over 1000 times that.
+	// The deadline the timeout tests give Capture: over 1000 times the 3 to 4 ms sh takes to start and write its pids on an idle machine
+	// (the PR for #240 gives the command that timed it).
 	static readonly TimeSpan Short = TimeSpan.FromSeconds(5);
 
 	// How long a test lets Capture run before it calls Capture hung: 12 times Short.
 	static readonly TimeSpan Hung = TimeSpan.FromSeconds(60);
+
+	// The command the timeout tests' shells start in the background.
+	static readonly string[] Sleeper = ["sleep", "600"];
 
 	// A caller that names no deadline gets Script.Deadline, 2 minutes; one that names a deadline gets that one.
 	[Fact]
@@ -34,8 +37,8 @@ public sealed class GhCaptureTests
 	public void DeadlineOf_InRange_IsThatDeadline(long ticks) =>
 			Assert.Equal(TimeSpan.FromTicks(ticks), Script.DeadlineOf(TimeSpan.FromTicks(ticks)));
 
-	// A deadline of zero or less (Timeout.InfiniteTimeSpan among them), or past int.MaxValue milliseconds, is refused before the program
-	// starts, so nothing is left running when Task.Wait would have refused it.
+	// A deadline of zero or less (Timeout.InfiniteTimeSpan among them, which Task.Wait reads as no deadline), or past int.MaxValue
+	// milliseconds (which Task.Wait refuses once the program runs), is refused before the program starts.
 	[Theory]
 	[InlineData(0L)]
 	[InlineData(-1L)]
@@ -49,7 +52,7 @@ public sealed class GhCaptureTests
 		var marker = folder.File("started");
 
 		Assert.Throws<ArgumentOutOfRangeException>(() => Script.Capture(["sh", "-c", $"touch '{marker}'"], deadline: TimeSpan.FromTicks(ticks)));
-		// Time for a program that did start to touch the marker. A slow start could only miss a program that started, never fail this test.
+		// Time for a program that did start to touch the marker. A start slower than that would let this test pass wrongly, not fail.
 		Thread.Sleep(TimeSpan.FromSeconds(1));
 		Assert.False(File.Exists(marker), "the program started");
 	}
@@ -80,7 +83,7 @@ public sealed class GhCaptureTests
 		}
 		finally
 		{
-			KillLeft(pids);
+			KillLeft(pids, argv, Sleeper);
 		}
 	}
 
@@ -106,7 +109,7 @@ public sealed class GhCaptureTests
 		}
 		finally
 		{
-			KillLeft(pids);
+			KillLeft(pids, Sleeper);
 		}
 	}
 
@@ -151,6 +154,46 @@ public sealed class GhCaptureTests
 		Assert.Equal("done\n"u8.ToArray(), ran.Stdout);
 	}
 
+	// KillLeft kills a pid only while it runs one of the commands named: the test's sh, started by the absolute path Which finds as
+	// Capture starts it, and a sleep 600. A pid running anything else is left alone.
+	[Fact]
+	public void KillLeft_TheCommandsNamed_KillsThoseOnly()
+	{
+		if (!OperatingSystem.IsLinux())
+			Assert.Skip("KillLeft reads /proc");
+		using var folder = new TempFolder();
+		var pids = folder.File("pids");
+		string[] shell = ["sh", "-c", $"read line # {pids}"];
+		using var sh = Start(shell, stdin: true);
+		using var sleeper = Start(Sleeper);
+		using var other = Start(["sleep", "601"]);
+		try
+		{
+			File.WriteAllText(pids, $"{sh.Id} {sleeper.Id}\n{other.Id}\n");
+
+			KillLeft(pids, shell, Sleeper);
+
+			Assert.True(sh.WaitForExit(TimeSpan.FromSeconds(5)), "the test's sh was left running");
+			Assert.True(sleeper.WaitForExit(TimeSpan.FromSeconds(5)), "sleep 600 was left running");
+			Assert.False(other.WaitForExit(TimeSpan.FromSeconds(1)), "sleep 601, which the test didn't name, was killed");
+		}
+		finally
+		{
+			foreach (var process in new[] { sh, sleeper, other })
+				if (!process.HasExited)
+					process.Kill();
+		}
+	}
+
+	// argv started as Capture starts it: the program by the absolute path Which finds, with stdin open when asked.
+	static Process Start(IReadOnlyList<string> argv, bool stdin = false)
+	{
+		var start = new ProcessStartInfo(Script.Which(argv[0], Environment.GetEnvironmentVariable("PATH"))) { RedirectStandardInput = stdin, UseShellExecute = false };
+		foreach (var arg in argv.Skip(1))
+			start.ArgumentList.Add(arg);
+		return Process.Start(start)!;
+	}
+
 	// The pids the shell wrote, once it has written them.
 	static int[] Pids(string file)
 	{
@@ -181,16 +224,17 @@ public sealed class GhCaptureTests
 		}
 	}
 
-	// Kills every process in the pids file that is still running, so a failing run leaves nothing behind either. A pid whose process
-	// is no longer the test's sh or sleep (gone, and the pid reused) is left alone.
-	static void KillLeft(string file)
+	// Kills each process in the pids file still running one of the commands named (its program matched by file name, as Capture starts
+	// it by its absolute path), so a failing run leaves nothing behind either. A pid now running anything else, gone and reused, is left
+	// alone.
+	static void KillLeft(string file, params IReadOnlyList<string>[] commands)
 	{
 		foreach (var pid in Pids(file))
 		{
 			try
 			{
-				var program = File.ReadAllText($"/proc/{pid}/cmdline").Split('\0')[0];
-				if (program is not ("sh" or "sleep"))
+				var running = File.ReadAllText($"/proc/{pid}/cmdline").TrimEnd('\0').Split('\0');
+				if (!commands.Any(command => command[0] == Path.GetFileName(running[0]) && command.Skip(1).SequenceEqual(running.Skip(1))))
 					continue;
 				using var process = Process.GetProcessById(pid);
 				process.Kill();
