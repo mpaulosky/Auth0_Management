@@ -49,8 +49,8 @@ the one branch pushed without a PR (Q-E).
 
 `scripts/lib/squad-hooks-guard.sh` has two functions:
 
-- `squad_hook_markers` scans the hooks directory git runs, and `<common-dir>/hooks`, for Squad's marker. It reports, one line each, a
-  file holding it and an entry it can't read.
+- `squad_hook_markers` scans the hooks directory git runs, and `<common-dir>/hooks`, for Squad's marker. For each directory it prints at
+  most two lines: one naming every file that holds the marker, and one naming every entry it can't read.
 - `hooks_problem` adds one check: that the hooks directory git really runs
   (`git rev-parse --path-format=absolute --git-path hooks`) is `<top>/.github/hooks`.
 
@@ -74,7 +74,9 @@ that the remote has both at that commit. Before the push it scans, with `git gre
 
 It scans for four patterns: a home path, an address outside the allowlist, a token and a secret. A NUL byte refuses, and so does any
 author or committer address that isn't a GitHub noreply one. A `squad-state/*` sub-branch, here or on the remote, refuses. The scans
-run in a UTF-8 locale whatever the caller's, so the home pattern's `\w` matches a non-ASCII name as it does in CI. Every git read runs
+run in a UTF-8 locale whatever the caller's, so the home pattern's `\w` matches a non-ASCII name as it does in CI. In that locale a byte
+that isn't valid UTF-8 matches nothing, so a second home scan, in the C locale, refuses `/home/` followed by any byte above `0x7f`.
+Every git read runs
 with `GIT_NO_REPLACE_OBJECTS=1`, so a replace ref can't show the scan an object the push doesn't send (S2), and with the variables that
 would point git at another repository unset.
 
@@ -125,7 +127,9 @@ isn't trying to get around their own checks. A Squad marker still makes the trip
 5. The first publish: `scripts/squad-state-sync.sh`, then record its summary with `squad_decide`.
 6. If it refuses, the bad value is already in a commit. While nothing has been pushed, and during the freeze:
    - fix the file with `squad_state_write`;
-   - rebuild the branch as one commit with no parent: `git commit-tree <fixed tree> -m 'squad-state: initial import'`;
+   - rebuild the branch as one commit with no parent, under the GitHub noreply identity, since the sync refuses any other
+     address: set `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` to it, then run
+     `git commit-tree <fixed tree> -m 'squad-state: initial import'`;
    - swap it in with `git update-ref refs/heads/squad-state <new> <old>`, which compares and swaps;
    - run step 5 again.
 7. Lift the freeze.
@@ -139,5 +143,5 @@ isn't trying to get around their own checks. A Squad marker still makes the trip
   hook installers (`squad upgrade`, `squad init --state-backend`), gets Squad's live `pre-push`. The flip PR's PROCESS.md section
   forbids those installers. And a personal-data shape that none of the four patterns covers can still be published.
 - Each guard has tests that fail first, and mutants of each S4 claim (M-local-copy, M-plugin-skip, M-scan-rc, M-nul-rc,
-  M-version-run, M-verify, M-missing-obj, M-blobcount, M-id-anchor and M-subbranch) are killed by named cases. The suites run in the
-  Hook tests job.
+  M-version-run, M-verify, M-missing-obj, M-blobcount, M-id-anchor and M-subbranch) are killed by named cases. The three suites run
+  in CI's Squad state tests job, and `.github/ci/tests/squad-hooks.test.sh`, the tracked hooks' suite, in Hook tests.
