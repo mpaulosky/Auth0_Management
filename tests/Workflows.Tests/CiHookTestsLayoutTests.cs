@@ -9,9 +9,9 @@ namespace Workflows.Tests;
 //
 // Hook tests ran every shell suite one after another, about 4 minutes against a 5-minute timeout, and a slow runner cancelled it at
 // 5m14s with no test failing (#42, run 46321796567). The two slowest suites, cleanup.test.sh (1m38s to 2m23s) and watch-pr.test.sh
-// (about 45s), now run in their own jobs, in parallel with the rest, so each job has about twice its slowest observed time as
-// headroom, and a slowdown shows in the suite's own job. Hook tests was back at 3m10s to 4m35s by #317, so the Squad state suites
-// (#316, about 42s together) got a job of their own too.
+// (about 45s), now run in their own jobs, in parallel with the rest, so a slowdown shows in the suite's own job. Hook tests was back
+// at 3m10s to 4m35s in the 11 ci.yml runs before Actions run 47204410402, whose Hook tests job was cancelled at the 5-minute limit
+// (it passed on rerun), so the Squad state suites (#316, about 46s together on a dev machine) got a job of their own too.
 //
 // The contract:
 // - Four jobs, by id and stable name: hook-tests "Hook tests", cleanup-tests "Cleanup script tests", watch-pr-tests "PR watcher

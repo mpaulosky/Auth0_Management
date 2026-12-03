@@ -365,9 +365,10 @@ jobs:
   # with stubbed tools (the suite needs jq, which ubuntu-latest has), for
   # every .github/ci script with a .github/ci/tests suite, and for scripts/check-branch-name.sh, check-pr-title.sh,
   # work-issue.sh, check-git-hooks.sh and .claude/hooks/lint-edited-file.sh. A required status check on main-rules.
-  # cleanup.sh's, watch-pr.sh's and the Squad state suites run in their own jobs below, in parallel with this one: in a row
-  # they took this job to about 4 minutes of its 5, and a slow runner cancelled it with no test failing (#45). Each job
-  # keeps about twice its slowest run as headroom, and tests/Workflows.Tests/CiHookTestsLayoutTests.cs pins the layout.
+  # cleanup.sh's and watch-pr.sh's suites run in their own jobs below, in parallel with this one: in a row they took this
+  # job to about 4 minutes of its 5, and a slow runner cancelled it with no test failing (#45). The Squad state suites run
+  # in a job of their own too: this one ran 3m10s to 4m35s in the 11 ci.yml runs before Actions run 47204410402, which
+  # cancelled it at the 5-minute limit (it passed on rerun). tests/Workflows.Tests/CiHookTestsLayoutTests.cs pins the layout.
   hook-tests:
     name: Hook tests
     runs-on: ubuntu-latest
@@ -470,9 +471,10 @@ jobs:
 
   # The Squad state guards (#316, ADR 0019): scripts/lib/squad-hooks-guard.sh, squad-state-sync.sh and
   # squad-state-cutover.mjs. They need node and git 2.31 or later (rev-parse --path-format=absolute), which ubuntu-latest
-  # has. Apart from Hook tests, which already ran 3m10s to 4m35s of its 5 minutes: these took 42s together on a busy dev
-  # machine (guard 6s, sync 14s, cutover 21s). Not yet a required check: the owner adds it to main-rules, then to
-  # RequiredChecksRule and docs/PROCESS.md.
+  # has. Apart from Hook tests, which already ran close to its 5 minutes (above): at e1277d5 the three took 46s together
+  # on a busy 24-core dev machine (guard 3.5s, sync 21.2s, cutover 21.1s; `time bash scripts/tests/<suite>.test.sh`).
+  # Not yet a required check: the owner adds it to main-rules, then #328 adds it to RequiredChecksRule and
+  # docs/PROCESS.md.
   squad-state-tests:
     name: Squad state tests
     runs-on: ubuntu-latest
