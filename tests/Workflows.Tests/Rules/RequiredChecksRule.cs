@@ -34,12 +34,7 @@ internal static partial class RequiredChecksRule
 	private static partial Regex RequiredChecksBullet();
 
 	// An HTML comment, or one left open to the end of the doc, as GitHub hides it.
-	//
-	// This regex, Tag, Image and LinkTarget run NonBacktracking: each has a branch that scans to the end of the doc when its closer is
-	// missing, so with backtracking a run of unclosed openers ("<?a " or "![" repeated) took quadratic time, 1 MB of "<?a " 29.9 s
-	// against Hook tests' 5-minute timeout (River's round-4 finding on #249). NonBacktracking finds every match in linear time, with
-	// the same matches here: none of the four uses a lookaround or a backreference.
-	[GeneratedRegex(@"<!--[\s\S]*?(?:-->|\z)", RegexOptions.NonBacktracking)]
+	[GeneratedRegex(@"<!--[\s\S]*?(?:-->|\z)")]
 	private static partial Regex HtmlComment();
 
 	// A code fence's opening line: up to 3 spaces, then 3 or more backticks or tildes.
@@ -48,6 +43,11 @@ internal static partial class RequiredChecksRule
 
 	// Markup GitHub shows none of: an HTML tag with its attributes, quoted ones holding a ">" included (<b>, </b>, <wbr/>,
 	// <span title="a>b">), an autolink's brackets and URL, a processing instruction, a declaration and CDATA.
+	//
+	// Tag and Image run NonBacktracking: each has a branch that scans to the end of the doc when its closer is missing, so with
+	// backtracking a run of unclosed openers ("<?a ", "<!a ", "<![CDATA[ " or "![" repeated) took quadratic time, 1 MB of "<?a "
+	// 29.9 s against Hook tests' 5-minute timeout (River's round-4 finding on #249). NonBacktracking finds every match in linear time,
+	// with the same matches here: neither uses a lookaround or a backreference. HtmlComment and LinkTarget are linear as they are.
 	[GeneratedRegex(@"</?[A-Za-z][A-Za-z0-9-]*(?:[^<>""']|""[^""]*""|'[^']*')*>|<\?[\s\S]*?\?>|<![A-Za-z][^>]*>|<!\[CDATA\[[\s\S]*?\]\]>", RegexOptions.NonBacktracking)]
 	private static partial Regex Tag();
 
@@ -56,7 +56,7 @@ internal static partial class RequiredChecksRule
 	private static partial Regex Image();
 
 	// A link's target, which GitHub doesn't show: "(url)" or "[ref]" after a link's text, one level of nested parentheses included.
-	[GeneratedRegex(@"\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\])", RegexOptions.NonBacktracking)]
+	[GeneratedRegex(@"\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\])")]
 	private static partial Regex LinkTarget();
 
 	// In one pass, so a decoded "&amp;colon;" stays "&colon;": a backslash escape (a backslash before ASCII punctuation, which GitHub
