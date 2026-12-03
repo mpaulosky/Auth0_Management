@@ -650,11 +650,12 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	}
 
 	// The refused features where a reader can't see them, in a comment or a code block other than a math one, render as nothing or as
-	// written, so the guard passes them.
+	// written, so the guard passes them. A fence line with text after it closes nothing: GitHub reads it as code.
 	[Theory]
 	[InlineData("<!-- $x$ ![a](b.png) [^c] <img src=d> -->")]
 	[InlineData("```bash\necho \"$HOME\" ![a](b.png) [^c]\n```")]
 	[InlineData("```mathematics\nx\n```")]
+	[InlineData("```\n``` a\n$x$\n```")]
 	public void Run_TexMathAFootnoteOrAnImage_HiddenFromAReader_Passes(string block)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
@@ -728,7 +729,8 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	}
 
 	// The refusals read SurelyHidden, which errs toward showing (G2 on #249's round 6): a shape a reader may see, though Hidden takes it
-	// for hidden, has its math, footnote and image refused. Each block holds all three, so the first, math, is asserted.
+	// for hidden, has its math, footnote and image refused. Each block holds all three. A fence indented a space opens a code block on
+	// GitHub, but only one at a line's start hides anything from the refusals: over-refusing, which the doc can live with.
 	[Theory]
 	[InlineData("`<!--` $x$ [^a] ![b](c) `-->`", 7)]
 	[InlineData("\\<!-- $x$ [^a] ![b](c) -->", 7)]
@@ -741,6 +743,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("- ```\n  $x$ [^a] ![b](c)", 8)]
 	[InlineData("```\n$x$ [^a] ![b](c)", 8)]
 	[InlineData("    <!--\n$x$ [^a] ![b](c)\n-->", 8)]
+	[InlineData(" ```\n$x$ [^a] ![b](c)\n ```", 8)]
 	public void Run_AShapeAReaderMaySee_HasItsMarkupRefused(string block, int line)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
@@ -766,6 +769,9 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("[1](Requ[i](x)red checks): wrong", "a link target with a space or a bracket in it (]) on line 7")]
 	[InlineData("[1](a b)", "a link target with a space or a bracket in it (]) on line 7")]
 	[InlineData("[1][a b]", "a link target with a space or a bracket in it (]) on line 7")]
+	[InlineData("[1][a[b]", "a link target with a space or a bracket in it (]) on line 7")]
+	[InlineData("<x a='\nb'>", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("<x a=\"\nb\">", "markup GitHub may show as text, not as a tag (<) on line 7")]
 	[InlineData("[1](a\nb)", "a link target with a space or a bracket in it (]) on line 7")]
 	public void Run_LooseMarkup_IsRefused(string block, string use)
 	{
