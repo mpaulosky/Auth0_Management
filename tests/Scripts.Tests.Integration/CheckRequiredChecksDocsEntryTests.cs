@@ -85,6 +85,28 @@ public sealed class CheckRequiredChecksDocsEntryTests : IDisposable
 		})
 			probes.Add("second", label);
 
+		// Mal's F7 and F8 on #249 at 115a44d: a wrong list, PR size left out, after the right bullet in a shape that isn't a "- " bullet.
+		// Each counts under Q93 1: any "required checks" a reader sees is a label.
+		const string List = "Build Solution, Test Suite, Hook tests and PR watcher script tests.";
+		foreach (var block in new[]
+		{
+			$"| Setting | Value |\n| --- | --- |\n| Merge method | squash |\n| Required checks | {List} |",
+			$"| Branch | Required checks |\n| --- | --- |\n| main | {List} |",
+			$"| Setting | Value |\n| --- | --- |\n| **Required checks** | {List} |",
+			$"Settings for main.\\\n**Required checks** - {List}",
+			$"Settings for main.  \n**Required checks** -- {List}",
+			$"Settings for main.<br>\n**Required checks** = {List}",
+			$"The branch whose **Required checks** - {List} - run.",
+			$"Some text.\n## Required checks\n{List}",
+			$"Some text.\n> Required checks {List}",
+			$"See the **Required checks&#0058;** {List}",
+			$"See the **Re&#0113;uired checks:** {List}",
+			$"See the **Required<?x?> checks:** {List}",
+			$"See the **Required ![x][img] checks:** {List}\n\n[img]: x.png",
+			$"See the **[Required](#a\n  \"t\") checks:** {List}",
+		})
+			probes.Add("block", block);
+
 		return probes;
 	}
 
@@ -100,6 +122,7 @@ public sealed class CheckRequiredChecksDocsEntryTests : IDisposable
 		{
 			"P3" => process.Replace(bullet, $"<!--\n{bullet}-->\n", StringComparison.Ordinal),
 			"comment" => process.Replace(bullet, $"<!--\n{bullet}-->\n\n{wrong}", StringComparison.Ordinal),
+			"block" => process.Replace(bullet, $"{bullet}\n{label}\n\n", StringComparison.Ordinal),
 			_ => process.Replace(bullet, $"{bullet}\n{wrong}", StringComparison.Ordinal),
 		};
 		Assert.NotEqual(process, probe);

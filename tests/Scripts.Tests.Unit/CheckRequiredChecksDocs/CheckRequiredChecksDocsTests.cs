@@ -317,8 +317,10 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 			stdout, StringComparison.Ordinal);
 	}
 
-	// A label inside a paragraph counts when a colon, or a sign that reads as one, follows it as the reader sees it (River's F1 and F2
-	// on #249). The right bullet stays, so the doc has two labels.
+	// Every "required checks" a reader sees counts, colon or not, block start or not (Q93 1 on #249). The right bullet stays, so the
+	// doc has two. River's F1 and F2, Mal's F7 (a table cell, a header, a bold cell, a hard break before " - ", " -- " or " = ", a
+	// mid-sentence mention) and F8 (A3 a heading, A12 a quote, each after a paragraph; A7 a 4-digit decimal entity; A6 a processing
+	// instruction; A5 a reference image; A11 a link target across lines).
 	[Theory]
 	[InlineData("See the **Required checks:** Build Solution and Test Suite.")]
 	[InlineData("See the **Required checks&colon;** Build Solution and Test Suite.")]
@@ -331,6 +333,25 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	// Not a tag ("1" is no attribute name), so GitHub shows it as text.
 	[InlineData("See the <x Required checks: 1> list.")]
 	[InlineData("See the\n**Required\nchecks:** Build Solution and Test Suite.")]
+	[InlineData("It merges once its required checks pass.")]
+	[InlineData("It merges once its\nrequired checks pass.")]
+	[InlineData("| Setting | Value |\n| --- | --- |\n| Merge method | squash |\n| Required checks | Build Solution and Test Suite. |")]
+	[InlineData("| Branch | Required checks |\n| --- | --- |\n| main | Build Solution and Test Suite. |")]
+	[InlineData("| Setting | Value |\n| --- | --- |\n| **Required checks** | Build Solution and Test Suite. |")]
+	[InlineData("Settings for main.\\\n**Required checks** - Build Solution and Test Suite.")]
+	[InlineData("Settings for main.  \n**Required checks** -- Build Solution and Test Suite.")]
+	[InlineData("Settings for main.<br>\n**Required checks** = Build Solution and Test Suite.")]
+	[InlineData("The branch whose **Required checks** - Build Solution and Test Suite - run.")]
+	[InlineData("Some text.\n## Required checks\nBuild Solution and Test Suite.")]
+	[InlineData("Some text.\n> Required checks Build Solution and Test Suite.")]
+	[InlineData("See the **Required checks&#0058;** Build Solution and Test Suite.")]
+	[InlineData("See the **Re&#0113;uired checks:** Build Solution and Test Suite.")]
+	[InlineData("See the **Required<?x?> checks:** Build Solution and Test Suite.")]
+	[InlineData("See the **Required ![x][img] checks:** Build Solution and Test Suite.\n\n[img]: x.png")]
+	[InlineData("See the **[Required](#a\n  \"t\") checks:** Build Solution and Test Suite.")]
+	// A fold that only holds the words counts too, so a file name that spells them fails closed.
+	[InlineData("See the requiredchecksum field.")]
+	[InlineData("See `.github/scripts/check_required_checks_docs.cs`.")]
 	public void Run_ALabelInAParagraph_Fails(string paragraph)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{paragraph}\n");
@@ -341,8 +362,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		Assert.Contains(Count(2), stdout, StringComparison.Ordinal);
 	}
 
-	// A block that opens with "Required checks" (a list item, a heading, a quote or a paragraph's first line) counts with no colon: a
-	// reader takes what follows as the list.
+	// A block that opens with "Required checks" (a list item, a heading, a quote or a paragraph's first line) counts, as any mention does.
 	[Theory]
 	[InlineData("- **Required checks** Build Solution and Test Suite.")]
 	[InlineData("* Required checks - Build Solution and Test Suite.")]
@@ -367,18 +387,24 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	// Text a reader sees that isn't a label, and constructs that leave the right bullet ({bullet}) visible, pass. Each case pins one
 	// reading against a mutant that over-reads it (Mal's F6 on #249).
 	[Theory]
-	// "required checks" opening a line inside a paragraph, as docs/PROCESS.md's line 268 would read wrapped there.
-	[InlineData("{bullet}\nIt merges once its\nrequired checks pass.\n")]
+	// The bullet as the doc's one mention.
+	[InlineData("{bullet}")]
 	// A symbol GitHub shows, U+00D7, as docs/PROCESS.md has today.
-	[InlineData("{bullet}\nA 2 \u00D7 3 grid of required checks.\n")]
+	[InlineData("{bullet}\nA 2 \u00D7 3 grid of checks.\n")]
+	// A digit between the words: the fold keeps digits, so "required 2 checks" isn't the words (Mal's A14).
+	[InlineData("{bullet}\nThe required 2 checks pass.\n")]
+	// The words apart from each other in one sentence.
+	[InlineData("{bullet}\nThe checks the branch requires pass, and a required review.\n")]
 	// N1: entities are decoded after tags are dropped, so "&lt;b&gt;" shows as "<b>" and splits the word.
 	[InlineData("{bullet}\nThe text Requ&lt;b&gt;ired checks: shows as written.\n")]
-	// Entities are decoded once: "&amp;colon;" shows as "&colon;", not as a colon.
-	[InlineData("{bullet}\nThe text Required checks&amp;colon; shows as written.\n")]
+	// Entities are decoded once: "&amp;#113;" shows as "&#113;", not as a "q".
+	[InlineData("{bullet}\nThe text Re&amp;#113;uired checks shows as written.\n")]
 	// N2: a format character inside "<!--" stops it opening a comment, so the bullet below it stays visible.
 	[InlineData("<!-\u200B- not a comment\n\n{bullet}\n-->\n")]
 	// N5: a bullet right after a closing fence starts its own line.
 	[InlineData("```\ncode\n```\n{bullet}")]
+	// A closing fence longer than the opening one closes it (Mal's A9).
+	[InlineData("```\ncode\n`````\n{bullet}")]
 	// N8: a fence indented 4 spaces is indented code, not a fence, so it hides nothing below it.
 	[InlineData("Text.\n\n    ```\n\n{bullet}")]
 	public void Run_TextThatIsntALabel_Passes(string process)
@@ -409,6 +435,9 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("caf\u00E9", "U+00E9")]
 	[InlineData("caf&eacute;", "U+00E9")]
 	[InlineData("caf&#233;", "U+00E9")]
+	// A spacing mark and an enclosing mark, not only a nonspacing one (Mal's A10).
+	[InlineData("x\u0903", "U+0903")]
+	[InlineData("x\u20DD", "U+20DD")]
 	public void Run_ANonAsciiLetter_FailsNamingItAndItsLine(string word, string codePoint)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\nA {word} and a na\u00EFve one.\n");
@@ -422,16 +451,43 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 			stdout);
 	}
 
-	// Only a label with a colon counts: "its required checks pass" in a sentence isn't a bullet (docs/PROCESS.md's line 213 today).
+	// Each mention in a sentence counts, colon or not (Q93 1 on #249): two there and the bullet make three.
 	[Fact]
-	public void Run_RequiredChecksInASentence_WithNoColon_Passes()
+	public void Run_RequiredChecksInASentence_WithNoColon_FailsCountingEach()
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\nIt merges once its required checks pass and the Required Checks run.\n");
 
 		var (code, stdout, _) = Run();
 
-		Assert.Equal(0, code);
-		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
+		Assert.Equal(1, code);
+		Assert.Contains(Count(3), stdout, StringComparison.Ordinal);
+	}
+
+	// The list is read with tags dropped before entities are decoded, so an encoded tag in a name shows as text and stays in the name
+	// (Mal's W17 on #249).
+	[Fact]
+	public void Run_AnEncodedTagInAName_StaysInTheName()
+	{
+		Write(Process([.. RequiredChecksRule.RequiredChecks, "Hook &lt;b&gt;&lt;/b&gt;tests"]));
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains("::error::docs/PROCESS.md's Required checks bullet names Hook <b></b>tests, which main-rules doesn't require\n", stdout,
+			StringComparison.Ordinal);
+	}
+
+	// &#0; shows as U+FFFD, as CommonMark has it, not as a NUL (Mal's A2 on #249).
+	[Fact]
+	public void Run_ANulEntityInAName_ReadsAsTheReplacementCharacter()
+	{
+		Write(Process([.. RequiredChecksRule.RequiredChecks, "PR&#0;size"]));
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains("::error::docs/PROCESS.md's Required checks bullet names PR\uFFFDsize, which main-rules doesn't require\n", stdout,
+			StringComparison.Ordinal);
 	}
 
 	[Fact]

@@ -52,6 +52,11 @@ public class RequiredChecksDocsTests
 		Assert.Equal(["C", "D"], RequiredChecksRule.ListedChecks("<!--\n- **Required checks:** A and B.\n-->\n- **Required checks:** C and D.\n"));
 	}
 
+	// ListedChecks reads the list as a reader sees it, tags dropped and entities decoded, as FindViolations does (Mal's K4 on #249).
+	[Fact]
+	public void ListedChecks_ReadsTheListAsShown() =>
+			Assert.Equal(["Hook tests", "PR size"], RequiredChecksRule.ListedChecks("- **Required checks:** Hook<b></b>&#32;tests and PR&nbsp;size.\n"));
+
 	// FindViolations, the guard's whole check, finds nothing in this repository's own files.
 	[Fact]
 	public void FindViolations_ThisRepository_FindsNothing() =>
