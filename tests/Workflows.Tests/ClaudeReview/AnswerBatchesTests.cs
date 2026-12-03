@@ -92,6 +92,65 @@ public class AnswerBatchesTests
 	}
 
 	[Fact]
+	public void AnswerCheck_ABatchThatDidntAnswer_HoldsTheMergeEvenWithWholeReadsOfItsPieces()
+	{
+		// Reads in a batch whose review ended without an answer prove nothing was reviewed: counting them would drop the hold, and a
+		// review that posts clean lets PR Auto-Merge merge pieces nobody reviewed.
+		using var tmp = new TempFolder();
+		string[] listed = ["001.diff", "002.diff 003.diff"];
+
+		var (code, answer, log) = Batched(tmp, [Answer, null], listed, ReadEach(tmp, listed));
+
+		Assert.Equal(0, code);
+		var findings = answer!["findings"]!.AsArray();
+		Assert.Equal([("diff", 0, "high")], Rows([.. findings.Skip(1).Select(finding => finding!.DeepClone())]));
+		Assert.Contains("pieces 002.diff, 003.diff:", Text(findings[1]!["body"]), StringComparison.Ordinal);
+		Assert.Contains("src/003.diff.py", log, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void AnswerCheck_TwoBatchesFindingsOnOneLineWithOtherBodies_AreBothPosted()
+	{
+		// Only a finding the same in path, line and body is a repeat; two batches can find different things on one line.
+		using var tmp = new TempFolder();
+		var first = Overview("first");
+		first["findings"] = Arr(Finding("a.py", 3, "one"));
+		var second = Overview("second");
+		second["findings"] = Arr(Finding("a.py", 3, "two"), Finding("a.py", 3, "one"));
+
+		var (code, answer, _) = TwoBatches(tmp, first, second);
+
+		Assert.Equal(0, code);
+		Equal(Arr(Finding("a.py", 3, "one"), Finding("a.py", 3, "two")), answer["findings"]);
+	}
+
+	[Fact]
+	public void AnswerCheck_TwoMalformedBatches_PostTheFirstOnesReason()
+	{
+		using var tmp = new TempFolder();
+		var first = Obj(("summary", "s"));
+		var second = Obj(("summary", "s"), ("findings", Arr(Obj(("path", "a.py"), ("line", "3"), ("body", "b")))));
+
+		var (code, answer, _) = Batched(tmp, [Answer, first, second], ["001.diff", "002.diff", "003.diff"]);
+
+		Assert.Equal(0, code);
+		Equal(Obj(("malformed", "Claude's answer was withheld: findings is not a list")), answer);
+	}
+
+	[Fact]
+	public void AnswerCheck_AnExecutionFileWithTwoResults_PostsTheLastOnesAnswer()
+	{
+		using var tmp = new TempFolder();
+		var earlier = Obj(("summary", "earlier"), ("findings", Arr(Finding("a.py", 1, "old"))));
+		var result = Obj(("type", "result"), ("subtype", "success"), ("structured_output", earlier));
+
+		var run = Check(tmp, Answer, [Secret], messages: [result]);
+
+		Assert.Equal(0, run.Code);
+		Equal(Answer, run.Posted);
+	}
+
+	[Fact]
 	public void AnswerCheck_OnlyALaterBatchAnswering_IsStillPosted()
 	{
 		using var tmp = new TempFolder();
