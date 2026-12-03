@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.99">v0.0.99</a></td>
+                <td>2026-12-03</td>
+                <td>docs(claude): Say the repo now wires the lint hook</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-295-docs-claude-say-the-repo-now-wires-the-lint-hook.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.98">v0.0.98</a></td>
                 <td>2026-12-03</td>
                 <td>fix(ci): Run the required-checks docs guard on every PR, docs-only included</td>
@@ -282,12 +288,6 @@
                 <td>fix(ci): Cut PR Auto-Merge&#x27;s script under Linux&#x27;s 128 KiB env string limit</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-261-fix-ci-cut-pr-auto-merge-s-script-under-linux-s-128-kib-env-string-limit.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.89">v0.0.89</a></td>
-                <td>2026-12-03</td>
-                <td>docs(adr): Record ADR 0018, one held-file classifier in C# for both workflows (Q86 a)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-253-docs-adr-record-adr-0018-one-held-file-classifier-in-c-for-both-workflows-q86-a.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.99</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-295-docs-claude-say-the-repo-now-wires-the-lint-hook.md">docs(claude): Say the repo now wires the lint hook</a></h3>
+              <p class="post-excerpt">This documentation-only change corrects stale comments about the repository&#x27;s lint hook for Claude Code sessions. The header of .claude/hooks/lint-edited-file.sh and the two rules files…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/295">PR #295</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.98</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-261-fix-ci-cut-pr-auto-merge-s-script-under-linux-s-128-kib-env-string-limit.md">fix(ci): Cut PR Auto-Merge&#x27;s script under Linux&#x27;s 128 KiB env string limit</a></h3>
               <p class="post-excerpt">Every PR Auto-Merge run had been failing since #223 grew its shared github-script from about 120 KB to 153,547 bytes, past the 131,072-byte limit Linux puts on a single environment string, so node…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/261">PR #261</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.89</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-253-docs-adr-record-adr-0018-one-held-file-classifier-in-c-for-both-workflows-q86-a.md">docs(adr): Record ADR 0018, one held-file classifier in C# for both workflows (Q86 a)</a></h3>
-              <p class="post-excerpt">This release records ADR 0018, which decides that the held-file classifier (the rule that makes a PR wait for a person when it touches things like binaries, submodule bumps, symlinks, or Git LFS…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/253">PR #253</a></p>
             </article>
           </li>
         </ul>
