@@ -347,6 +347,9 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("See the **Required checks&#0058;** Build Solution and Test Suite.")]
 	[InlineData("See the **Re&#0113;uired checks:** Build Solution and Test Suite.")]
 	[InlineData("See the **Required<?x?> checks:** Build Solution and Test Suite.")]
+	// A declaration and a CDATA section, which GitHub hides too (River's M21).
+	[InlineData("See the **Req<!X y>uired checks:** Build Solution and Test Suite.")]
+	[InlineData("See the **Re<![CDATA[x]]>quired checks:** Build Solution and Test Suite.")]
 	[InlineData("See the **Required ![x][img] checks:** Build Solution and Test Suite.\n\n[img]: x.png")]
 	[InlineData("See the **[Required](#a\n  \"t\") checks:** Build Solution and Test Suite.")]
 	// A fold that only holds the words counts too, so a file name that spells them fails closed.
@@ -565,6 +568,42 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		Assert.StartsWith("FileNotFoundException: ", stderr.ToString(), StringComparison.Ordinal);
 		Assert.Contains(Path.Combine(root, missing), stderr.ToString(), StringComparison.Ordinal);
 		Assert.Equal("", stdout.ToString());
+	}
+
+	// A construct left unclosed, repeated, costs the rule linear time, never quadratic: 4 times the text takes well under 16 times as
+	// long (River's round-4 finding on #249: 1 MB of "<?a " took 29.9 s, and Hook tests has a 5-minute timeout). Each size is timed
+	// as the fastest of 3 runs, after a warm-up; a linear rule gives a ratio near 4, a quadratic one near 16.
+	[Theory]
+	[InlineData("<?a ")]
+	[InlineData("<!a ")]
+	[InlineData("<![CDATA[ ")]
+	[InlineData("<a \"")]
+	[InlineData("![")]
+	[InlineData("](")]
+	[InlineData("<!-- ")]
+	[InlineData("&#")]
+	public void FindViolations_AnUnclosedConstructRepeated_ScalesLinearly(string unit)
+	{
+		static double Fastest(string process)
+		{
+			var fastest = double.MaxValue;
+			for (var run = 0; run < 3; run++)
+			{
+				var clock = System.Diagnostics.Stopwatch.StartNew();
+				RequiredChecksRule.FindViolations(process, CleanCi);
+				fastest = Math.Min(fastest, clock.Elapsed.TotalMilliseconds);
+			}
+
+			return fastest;
+		}
+
+		string Doc(int bytes) => Process(RequiredChecksRule.RequiredChecks) + string.Concat(Enumerable.Repeat(unit, bytes / unit.Length));
+		Fastest(Doc(4096));
+
+		var small = Fastest(Doc(64 * 1024));
+		var large = Fastest(Doc(256 * 1024));
+
+		Assert.True(large < 8 * small + 25, $"{unit}: 64 KB took {small:F1} ms, 256 KB took {large:F1} ms");
 	}
 
 	// This repository's own files pass.

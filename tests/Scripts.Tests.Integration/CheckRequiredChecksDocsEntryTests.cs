@@ -102,6 +102,8 @@ public sealed class CheckRequiredChecksDocsEntryTests : IDisposable
 			$"See the **Required checks&#0058;** {List}",
 			$"See the **Re&#0113;uired checks:** {List}",
 			$"See the **Required<?x?> checks:** {List}",
+			// River's M21 on #249 at 115a44d: a declaration GitHub hides.
+			$"- **Req<!X y>uired checks:** {List}",
 			$"See the **Required ![x][img] checks:** {List}\n\n[img]: x.png",
 			$"See the **[Required](#a\n  \"t\") checks:** {List}",
 		})
