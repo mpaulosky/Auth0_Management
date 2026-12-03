@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.101">v0.0.101</a></td>
+                <td>2026-12-03</td>
+                <td>fix(scripts): Let cleanup.sh run when main has untracked files only</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-312-fix-scripts-let-cleanup-sh-run-when-main-has-untracked-files-only.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.100">v0.0.100</a></td>
                 <td>2026-12-03</td>
                 <td>chore(squad): Commit the team&#x27;s local state</td>
@@ -282,12 +288,6 @@
                 <td>docs: Write the owner&#x27;s reviewer rules into PROCESS.md and the reviewer charters</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-270-docs-write-the-owner-s-reviewer-rules-into-process-md-and-the-reviewer-charters.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.91">v0.0.91</a></td>
-                <td>2026-12-03</td>
-                <td>chore(ci): Port claude-review.yml&#x27;s answer check to post_claude_review.cs (#7 part D)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-262-chore-ci-port-claude-review-yml-s-answer-check-to-post-claude-review-cs-7-part-d.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.101</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-312-fix-scripts-let-cleanup-sh-run-when-main-has-untracked-files-only.md">fix(scripts): Let cleanup.sh run when main has untracked files only</a></h3>
+              <p class="post-excerpt">scripts/cleanup.sh no longer refuses to run just because main has untracked files lying around. Before this fix, the script&#x27;s first check treated any change on main, untracked files included, as a…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/312">PR #312</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.100</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-270-docs-write-the-owner-s-reviewer-rules-into-process-md-and-the-reviewer-charters.md">docs: Write the owner&#x27;s reviewer rules into PROCESS.md and the reviewer charters</a></h3>
               <p class="post-excerpt">The project&#x27;s review process now has a written home for the owner&#x27;s reviewer rules. A new &quot;Reviewing a PR&quot; section in docs/PROCESS.md covers what every squad reviewer must do: demand a test that…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/270">PR #270</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.91</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-262-chore-ci-port-claude-review-yml-s-answer-check-to-post-claude-review-cs-7-part-d.md">chore(ci): Port claude-review.yml&#x27;s answer check to post_claude_review.cs (#7 part D)</a></h3>
-              <p class="post-excerpt">Claude Review&#x27;s check that withholds an answer quoting a secret now lives in C#, as an answer subcommand of post_claude_review.cs, instead of in a Python heredoc inside claude-review.yml. That puts…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/262">PR #262</a></p>
             </article>
           </li>
         </ul>
