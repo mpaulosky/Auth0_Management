@@ -110,7 +110,8 @@ public sealed class ReleasePostTimingTests
 		// A cpu_set_t: 1024 bits.
 		internal const int MaskWords = 16;
 
-		// The kernel calls CpuPin makes, as a seam so the tests can refuse each one. Each returns 0 on success.
+		// The kernel calls CpuPin makes, as a seam so the tests can refuse each one. GetAffinity and SetAffinity return 0 on success, GetCpu
+		// the CPU the thread is on, or -1.
 		internal sealed record Calls(Func<ulong[], int> GetAffinity, Func<int> GetCpu, Func<ulong[], int> SetAffinity);
 
 		// pid 0 is the calling thread.
@@ -213,24 +214,32 @@ public sealed class ReleasePostTimingTests
 	public void MedianRatio_SmallRunCostNothing_Throws(double small) =>
 		Assert.Throws<InvalidOperationException>(() => MedianRatio([(1, 2), (small, 3), (1, 2)]));
 
-	// A kernel that lets the thread run on CPUs 0 to 3, has it on cpu, and refuses the call named, if any.
-	sealed class FakeKernel(int cpu, string? refuses = null)
+	// Which call the fake kernel refuses: Get is sched_getaffinity, Set the first sched_setaffinity (the pin), Restore the second.
+	public enum Refuse { None, Get, Set, Restore }
+
+	// A kernel that lets the thread run on every CPU the mask holds, has it on cpu, and refuses the call refuse names.
+	sealed class FakeKernel(int cpu, Refuse refuse = Refuse.None)
 	{
+		public static ulong[] EveryCpu => Enumerable.Repeat(ulong.MaxValue, CpuPin.MaskWords).ToArray();
+
 		public List<ulong[]> Sets { get; } = [];
+
+		public List<int> Results { get; } = [];
 
 		public CpuPin.Calls Calls => new(
 			mask =>
 			{
-				if (refuses == "get")
+				if (refuse == Refuse.Get)
 					return -1;
-				mask[0] = 0b1111;
+				EveryCpu.CopyTo(mask, 0);
 				return 0;
 			},
 			() => cpu,
 			mask =>
 			{
 				Sets.Add((ulong[])mask.Clone());
-				return refuses == (Sets.Count == 1 ? "set" : "restore") ? -1 : 0;
+				Results.Add(refuse == (Sets.Count == 1 ? Refuse.Set : Refuse.Restore) ? -1 : 0);
+				return Results[^1];
 			});
 	}
 
@@ -240,6 +249,9 @@ public sealed class ReleasePostTimingTests
 		mask[cpu / 64] = 1UL << (cpu % 64);
 		return mask;
 	}
+
+	static List<int> Cpus(ulong[] mask) =>
+		Enumerable.Range(0, mask.Length * 64).Where(cpu => ((mask[cpu / 64] >> (cpu % 64)) & 1) == 1).ToList();
 
 	[Theory]
 	[InlineData(0)]
@@ -254,9 +266,7 @@ public sealed class ReleasePostTimingTests
 			Assert.True(pin.IsPinned);
 			Assert.Equal([Mask(cpu)], kernel.Sets);
 		}
-		var firstFour = new ulong[CpuPin.MaskWords];
-		firstFour[0] = 0b1111;
-		Assert.Equal(firstFour, Assert.Single(kernel.Sets.Skip(1)));
+		Assert.Equal(FakeKernel.EveryCpu, Assert.Single(kernel.Sets.Skip(1)));
 	}
 
 	[Theory]
@@ -271,9 +281,9 @@ public sealed class ReleasePostTimingTests
 	}
 
 	[Theory]
-	[InlineData("get", 0)]
-	[InlineData("set", 1)]
-	public void CpuPin_CallRefused_RunsUnpinned(string refused, int sets)
+	[InlineData(Refuse.Get, 0)]
+	[InlineData(Refuse.Set, 1)]
+	public void CpuPin_CallRefused_RunsUnpinned(Refuse refused, int sets)
 	{
 		var kernel = new FakeKernel(2, refused);
 		using (var pin = CpuPin.ToThisCpu(kernel.Calls))
@@ -284,28 +294,86 @@ public sealed class ReleasePostTimingTests
 	[Fact]
 	public void CpuPin_RestoreRefused_DoesNotThrow()
 	{
-		var kernel = new FakeKernel(2, "restore");
+		var kernel = new FakeKernel(2, Refuse.Restore);
 		var pin = CpuPin.ToThisCpu(kernel.Calls);
 		Assert.Null(Record.Exception(pin.Dispose));
-		Assert.Equal(2, kernel.Sets.Count);
+		Assert.Equal([0, -1], kernel.Results);
 	}
 
-	// The real calls: skipped where the kernel refuses them, which ToThisCpu tolerates.
-	[Fact]
-	public void CpuPin_OnLinux_PinsThisThreadToOneCpuUntilDisposed()
+	// The real calls. Off CI a test skips where the kernel refuses them as a sandbox does (EPERM, ENOSYS), which ToThisCpu tolerates;
+	// on CI, where pinning works, and for any other error it fails, so a wrong argument can't pass as a refusal. A process given one
+	// CPU skips too: a pin changes nothing there. A thread held to one CPU in a process given more fails: a pin leaked.
+	const int EPERM = 1, ENOSYS = 38;
+
+	static ulong[] RealMaskOfTwoCpusOrMore()
 	{
 		Assert.SkipUnless(OperatingSystem.IsLinux(), "pinning is Linux only");
-		var before = new ulong[CpuPin.MaskWords];
-		Assert.SkipWhen(CpuPin.Kernel.GetAffinity(before) != 0, "the kernel refuses sched_getaffinity here");
-		using (var pin = CpuPin.ToThisCpu())
+		var mask = new ulong[CpuPin.MaskWords];
+		AssertKernelAllows(CpuPin.Kernel.GetAffinity(mask), "sched_getaffinity");
+		AssertKernelAllows(CpuPin.Kernel.SetAffinity((ulong[])mask.Clone()), "sched_setaffinity");
+		Assert.SkipWhen(Environment.ProcessorCount < 2, "this process may run on one CPU only");
+		Assert.True(Cpus(mask).Count > 1, "this thread is held to one CPU: an earlier pin wasn't let go");
+		return mask;
+	}
+
+	static void AssertKernelAllows(int result, string call)
+	{
+		if (result == 0)
+			return;
+		var errno = Marshal.GetLastPInvokeError();
+		Assert.SkipWhen(Environment.GetEnvironmentVariable("CI") is null && errno is EPERM or ENOSYS, $"the kernel refuses {call} here (errno {errno})");
+		Assert.Fail($"{call} failed: errno {errno}");
+	}
+
+	static ulong[] RealMask()
+	{
+		var mask = new ulong[CpuPin.MaskWords];
+		Assert.Equal(0, CpuPin.Kernel.GetAffinity(mask));
+		return mask;
+	}
+
+	// The thread starts on one CPU other than 0, so a pin to any CPU but the one it's on is refused rather than right by chance.
+	[Fact]
+	public void CpuPin_OnLinux_PinsThisThreadToTheCpuItIsOnUntilDisposed()
+	{
+		var before = RealMaskOfTwoCpusOrMore();
+		var cpu = Cpus(before)[^1];
+		try
 		{
-			Assert.SkipUnless(pin.IsPinned, "the kernel refuses to pin this thread here");
-			var during = new ulong[CpuPin.MaskWords];
-			Assert.Equal(0, CpuPin.Kernel.GetAffinity(during));
-			Assert.Equal(1, during.Sum(word => (int)ulong.PopCount(word)));
+			Assert.Equal(0, CpuPin.Kernel.SetAffinity(Mask(cpu)));
+			using (var pin = CpuPin.ToThisCpu())
+			{
+				Assert.True(pin.IsPinned);
+				Assert.Equal(Mask(cpu), RealMask());
+			}
+			Assert.Equal(Mask(cpu), RealMask());
 		}
-		var after = new ulong[CpuPin.MaskWords];
-		Assert.Equal(0, CpuPin.Kernel.GetAffinity(after));
+		finally
+		{
+			_ = CpuPin.Kernel.SetAffinity(before);
+		}
+	}
+
+	[Fact]
+	public void AssertLinear_PinsTheThreadWhileItMeasures_AndLetsItGo()
+	{
+		var before = RealMaskOfTwoCpusOrMore();
+		ulong[]? during = null;
+		ulong[] after;
+		try
+		{
+			AssertLinear(Letters, text =>
+			{
+				during ??= RealMask();
+				LinearScan(text);
+			});
+		}
+		finally
+		{
+			after = RealMask();
+			_ = CpuPin.Kernel.SetAffinity(before);
+		}
+		Assert.Single(Cpus(during!));
 		Assert.Equal(before, after);
 	}
 
