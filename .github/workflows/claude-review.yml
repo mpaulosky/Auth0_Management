@@ -585,6 +585,32 @@ jobs:
             exit 1
           fi
 
+      # The answer check runs the base's post_claude_review.cs (#7 part D),
+      # which holds the credential rules the post job redacts with, built the
+      # same way in RUNNER_TEMP/claude-review-post. A step of its own, so the
+      # merge-from-main job, which builds the review steps as this job does,
+      # doesn't build it. A base with no post script runs the check's Python.
+      - name: Build the base's post script
+        if: steps.sdk.outputs.needed == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ! git cat-file -e "${BASE_SHA}:.github/scripts/post_claude_review.cs" 2>/dev/null; then
+            echo "The base has no .github/scripts/post_claude_review.cs, so the answer check runs its Python."
+            exit 0
+          fi
+          build="${RUNNER_TEMP}/claude-review-post"
+          mkdir "$build"
+          git show "${BASE_SHA}:.github/scripts/post_claude_review.cs" > "$build/post_claude_review.cs"
+          git show "${BASE_SHA}:global.json" > "$build/global.json"
+          if ! (cd "$build" && DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_NOLOGO=1 \
+            MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 \
+            dotnet build post_claude_review.cs -o "$build/out" -p:UseSharedCompilation=false < /dev/null > "$build/build.log" 2>&1); then
+            cat "$build/build.log"
+            echo "::error::The base's .github/scripts/post_claude_review.cs didn't build, so Claude Review can't run."
+            exit 1
+          fi
+
       # In a directory of its own, the only part of RUNNER_TEMP Claude can read:
       # pr.diff, the whole diff, and the same diff split into pieces under
       # diff/, so the review's one turn of reads covers all of it. A Read of
@@ -2153,12 +2179,15 @@ jobs:
       # base64, hex or ROT13; character codes written as digits, or packed
       # into a line.
       #
-      # Inline, not in .github/scripts: this step holds CLAUDE_CODE_OAUTH_TOKEN,
-      # and a token without the workflow permission (an app's, or an agent's)
-      # can push a change to a PR's scripts but not to this file, which a
-      # pull_request run takes from the PR's merge commit. It also means a PR
-      # cut before this check gets the check its workflow expects.
-      # post_claude_review.cs's Credential, MaxTokenRun, CredentialStart and RedactCredentials must match the ones here.
+      # It runs the base's post_claude_review.cs (answer, #7 part D), built by
+      # "Build the base's post script", never the PR's: this step holds
+      # CLAUDE_CODE_OAUTH_TOKEN, and a token without the workflow permission
+      # can push a change to a PR's scripts. That file holds the one copy of
+      # the credential rules (Credential, MaxTokenRun, CredentialStart,
+      # RedactCredentials and RedactPath), which the post job redacts with
+      # too. The Python below runs only for a base whose build lacks the
+      # check; the recordings hold it and the C# alike, until #7's last part
+      # removes it.
       - name: Check Claude's answer for secrets
         id: answer
         if: >-
@@ -2186,6 +2215,10 @@ jobs:
           OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           JOB_TOKEN: ${{ github.token }}
         run: |
+          post="${RUNNER_TEMP}/claude-review-post/out/post_claude_review.dll"
+          if [ -f "$post" ] && dotnet "$post" has answer > /dev/null 2>&1; then
+            exec dotnet "$post" answer
+          fi
           python3 -I - <<'PY'
           import json, os, re, sys, unicodedata
 
@@ -2204,7 +2237,7 @@ jobs:
           )
           LEAK_WINDOW = 16
 
-          # Mirrors post_claude_review.cs: a token holding a run longer than MAX_TOKEN_RUN and one of the
+          # As post_claude_review.cs's RedactCredentials: a token holding a run longer than MAX_TOKEN_RUN and one of the
           # strings CREDENTIAL starts with is replaced whole before CREDENTIAL looks, so a long run of
           # `eyJ` isn't rescanned from each one. A long token without one is left alone.
           MAX_TOKEN_RUN = 128
@@ -2229,7 +2262,7 @@ jobs:
 
 
           def redact_path(path):
-              # Mirrors post_claude_review.cs: a long name that merely holds a credential start is no credential.
+              # As post_claude_review.cs's RedactPath: a long name that merely holds a credential start is no credential.
               if len(path) > 1024:
                   return redact_credentials(path)
               return CREDENTIAL.subn("[redacted]", path)
@@ -2348,7 +2381,7 @@ jobs:
 
 
           def malformed(answer):
-              """Why the answer doesn't fit the schema, as post_claude_review.cs judges it, or None."""
+              """Why the answer doesn't fit the schema, as AnswerCheck.Malformed judges it, or None."""
               # Each reason is fixed text with at most an index, so it holds nothing from the answer.
               if not isinstance(answer, dict) or not (isinstance(answer.get("summary"), str)
                                                       or isinstance(answer.get("overview"), str)):
@@ -2376,7 +2409,7 @@ jobs:
               return None
 
 
-          # The levels the schema allows, as post_claude_review.cs's Severities.
+          # The levels the schema allows (post_claude_review.cs's Severities).
           SEVERITIES = ("high", "medium", "low")
           # The fields that describe the PR: today's overview, changes, files, advisory and not_reviewed, or the
           # summary of an answer from before them.

@@ -33,6 +33,22 @@ public class StepRecordingsTests
 	public void StepName_TheDiffStep_IsRecordedUnderItsId() =>
 		Assert.Equal("diff", StepRecordings.StepName(Step("claude-review.yml", "diff", "Write the PR's diff")));
 
+	// Part D of #7 ports the answer check, to post_claude_review.cs.
+	[Fact]
+	public void StepName_TheAnswerCheck_IsRecordedUnderItsId() =>
+		Assert.Equal("answer", StepRecordings.StepName(Step("claude-review.yml", "answer", "Check Claude's answer for secrets")));
+
+	// Each ported step runs the build of the script that holds its port: the answer check post_claude_review.cs's, the others
+	// claude_review_steps.cs's.
+	[Theory]
+	[InlineData("answer", "claude-review-post")]
+	[InlineData("check", "claude-review-steps")]
+	[InlineData("resolved", "claude-review-steps")]
+	[InlineData("diff", "claude-review-steps")]
+	[InlineData("notes", "claude-review-steps")]
+	public void Build_IsTheScriptThatHoldsThePort(string id, string folder) =>
+		Assert.Equal(folder, StepRecordings.Build(Step("claude-review.yml", id, null))!.Link);
+
 	[Fact]
 	public void TestName_LeavesOutOnlyTheLeadingWorkflowsTestsNamespace() =>
 		Assert.Equal("ClaudeReview.WarnStepTests.Warn_X(a: \"Workflows.Tests.\")",
@@ -52,7 +68,6 @@ public class StepRecordingsTests
 
 	// The steps a later part of #7 ports are recorded in that part.
 	[Theory]
-	[InlineData("claude-review.yml", "answer", null)]
 	[InlineData("claude-review.yml", "post", null)]
 	[InlineData("pr-automerge.yml", "notes", null)]
 	[InlineData("claude-review.yml", null, null)]
@@ -78,6 +93,27 @@ public class StepRecordingsTests
 
 		Assert.Equal("threads<<EOF_<R1>\nRESOLVED-THREADS-<R2>\nx\nRESOLVED-THREADS-<R2>\nEOF_<R1>\n", text);
 	}
+
+	// The answer check's ::stop-commands:: token, 32 hex characters, and the line that resumes the commands with it.
+	[Fact]
+	public void Normalizer_TheStopCommandsToken_IsNumbered()
+	{
+		var normalizer = new StepRecordings.Normalizer("");
+		const string token = "00112233445566778899aabbccddeeff";
+
+		var text = Apply(normalizer, $"::warning::x\n::stop-commands::{token}\n  a.py\n::{token}::\nfindings<<EOF_0123456789abcdef\n");
+
+		Assert.Equal("::warning::x\n::stop-commands::<R1>\n  a.py\n::<R1>::\nfindings<<EOF_<R2>\n", text);
+	}
+
+	// Only at a line's start, as the runner reads a command: a row the check prints is indented, and 32 hex characters in it are kept.
+	[Theory]
+	[InlineData("  ::00112233445566778899aabbccddeeff::\n")]
+	[InlineData("x::stop-commands::00112233445566778899aabbccddeeff\n")]
+	[InlineData("::stop-commands::00112233445566778899aabbccddeeff0\n")]
+	[InlineData("::00112233445566778899aabbccddeeff:\n")]
+	public void Normalizer_ThirtyTwoHexCharactersElsewhere_AreKept(string text) =>
+		Assert.Equal(text, Apply(new StepRecordings.Normalizer(""), text));
 
 	[Fact]
 	public void WithoutFrames_KeepsATracebacksFirstAndLastLines_AndTheRest()

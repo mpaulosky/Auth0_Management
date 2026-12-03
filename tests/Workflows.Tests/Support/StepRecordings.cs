@@ -24,7 +24,7 @@ namespace Workflows.Tests.Support;
 /// created or changed, by path, as its text, or {"base64": ...} when it isn't UTF-8, and null for each it removed. The files looked at are
 /// those under the working directory (work), and each env value that is an absolute path outside the checkout (named for its variable);
 /// a .git folder is left out. Two things differ from run to run, so both are written with them replaced, by order of first appearance:
-/// a temp folder (&lt;TMP1&gt;, ...), and a random token (the hex of an EOF_, REVIEW-NOTES- or RESOLVED-THREADS- delimiter, &lt;R1&gt;,
+/// a temp folder (&lt;TMP1&gt;, ...), and a random token (the hex of an EOF_, REVIEW-NOTES- or RESOLVED-THREADS- delimiter, or of a ::stop-commands:: token, &lt;R1&gt;,
 /// ...) that appears in none of the run's inputs. A Python traceback in stderr keeps its first and last lines (<see cref="WithoutFrames"/>):
 /// its frames name the interpreter's files, which change with its version. A part over <see cref="MaxKept"/> bytes is kept as {"sha256": ..., "length": ..., "runs": ...}: the hash and
 /// length still pin every byte, and the runs (<see cref="Runs"/>) are its text with each long run of one character as {c*count}, so a
@@ -41,6 +41,18 @@ internal sealed partial class StepRecordings
 		["diff"] = "diff",
 		["notes"] = "notes",
 		["Warn when Claude didn't review"] = "warn",
+		["answer"] = "answer",
+	};
+
+	/// <summary>
+	/// The build that holds a ported step's port, which its C# run gets in RUNNER_TEMP: post_claude_review.cs's for the answer check
+	/// (#7 part D), claude_review_steps.cs's for the others; null for a step that isn't ported.
+	/// </summary>
+	internal static ScriptBuild? Build(WorkflowStep step) => StepName(step) switch
+	{
+		null => null,
+		"answer" => PostScriptBuild.Build,
+		_ => ReviewStepsBuild.Build,
 	};
 
 	static readonly ConcurrentDictionary<string, int> RunsByTest = new(StringComparer.Ordinal);
@@ -628,8 +640,10 @@ internal sealed partial class StepRecordings
 			return placeholder;
 		}
 
-		// A delimiter's random hex.
-		[GeneratedRegex(@"(?:EOF_|REVIEW-NOTES-|RESOLVED-THREADS-)(?<hex>[0-9a-f]{16})(?![0-9a-f])")]
+		// A delimiter's random hex, or the answer check's ::stop-commands:: token, at a line's start, as is the line that resumes the
+		// commands with it.
+		[GeneratedRegex(@"(?:EOF_|REVIEW-NOTES-|RESOLVED-THREADS-)(?<hex>[0-9a-f]{16})(?![0-9a-f])|^::(?:stop-commands::)?(?<hex>[0-9a-f]{32})(?:$|(?=::$))",
+			RegexOptions.Multiline)]
 		private static partial Regex RandomToken();
 	}
 }
