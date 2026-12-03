@@ -7911,3 +7911,28 @@ for (const [kind, open, close] of [[3, "<?php", "?>"], [5, "<![CDATA[", "]]>"]])
     }
   });
 }
+
+// ── #223 round 5 (Copilot's thread at f7956f6): a moved file its path or mode classifies reads no blob ──
+// An excluded path, a symlink or submodule mode, or a media name settles the class before any patch is read, so a bulk
+// move makes no git.getBlob call for them, and one over the whole-blob cap still classifies as its path or mode says.
+test("#223 r5: a moved file whose path or mode classifies it is classified without reading its blob, at any size", async () => {
+  const big = 2 * 1024 * 1024;
+  const cases = {
+    "an excluded lockfile": ["package-lock.json", { sha: "x", size: big }, "excluded"],
+    "a small excluded file": ["dist/app.js", { sha: "x", size: 40 }, "excluded"],
+    "a symlink": ["link", { sha: "x", mode: "120000", size: 6 }, "symlink"],
+    "a media file": ["doc.pdf", { sha: "x", size: big }, null]
+  };
+  for (const [name, [path, entry, reason]] of Object.entries(cases)) {
+    const file = { filename: path, previous_filename: "notes.txt", status: "renamed", patch: "@@ -1 +1 @@\n-a\n+b" };
+    const result = await evaluate(copilotOnly(), [], { prFiles: [file], commits: headWith({ [path]: entry }) });
+    const why = `${name}\n${result.logs.join("\n")}`;
+    assert.ok(!result.calls.some(({ call }) => call === "git.getBlob"), `${name}: ${JSON.stringify(result.calls)}`);
+    if (reason === null) {
+      assert.equal(result.merges.length, 1, why);
+    } else {
+      assert.deepEqual(result.merges, [], why);
+      assert.ok(result.logs.some((line) => line.includes(HELD_WAIT) && line.includes(`${reason}: 1`)), why);
+    }
+  }
+});

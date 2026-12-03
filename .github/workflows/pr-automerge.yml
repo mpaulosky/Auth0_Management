@@ -1743,17 +1743,12 @@ jobs:
               return shown;
             }
 
-            // Why a changed file holds the PR for a person ("excluded",
-            // "binary", "submodule", "symlink" or "lfs"), or null, in the
-            // order claude-review.yml's held() decides it. entry is the head
-            // tree's entry for a file that isn't deleted. GitHub lists no
-            // patch for a binary, and none for a diff too big to show, a
-            // rename with no change or a mode change either, so those count
-            // as binary and wait: the hold fails closed. A new empty file
-            // isn't binary; a file modified, renamed, copied or changed in
-            // mode to empty is, since a binary emptied looks the same
-            // (Copilot's thread 48XC on #223, decision Q79 a).
-            function heldReason({ path, deleted, added, patch, entry }) {
+            // heldReason's answer from a file's path and mode alone: a
+            // submodule, a symlink, an excluded path, a deleted file or
+            // media; or undefined when only its patch can tell. heldFiles
+            // asks it first, so a moved file it settles reads no blob
+            // (Copilot's thread on #223 at f7956f6).
+            function pathReason({ path, deleted, entry }) {
               if (!deleted && entry.mode === "160000") {
                 return "submodule";
               }
@@ -1770,6 +1765,24 @@ jobs:
               const name = path.split("/").pop();
               if (name.includes(".") && MEDIA.has(name.split(".").pop().toLowerCase())) {
                 return null;
+              }
+              return undefined;
+            }
+
+            // Why a changed file holds the PR for a person ("excluded",
+            // "binary", "submodule", "symlink" or "lfs"), or null, in the
+            // order claude-review.yml's held() decides it. entry is the head
+            // tree's entry for a file that isn't deleted. GitHub lists no
+            // patch for a binary, and none for a diff too big to show, a
+            // rename with no change or a mode change either, so those count
+            // as binary and wait: the hold fails closed. A new empty file
+            // isn't binary; a file modified, renamed, copied or changed in
+            // mode to empty is, since a binary emptied looks the same
+            // (Copilot's thread 48XC on #223, decision Q79 a).
+            function heldReason({ path, deleted, added, patch, entry }) {
+              const settled = pathReason({ path, deleted, entry });
+              if (settled !== undefined) {
+                return settled;
               }
               if (typeof patch !== "string") {
                 return added && entry.size === 0 ? null : "binary";
@@ -1856,7 +1869,8 @@ jobs:
                 if (!deleted && !entry) {
                   throw new Error(`${file.filename} isn't in the tree of ${head}`);
                 }
-                const whole = moved && !deleted && typeof file.patch === "string" && entry.type === "blob";
+                const whole = moved && !deleted && typeof file.patch === "string" && entry.type === "blob" &&
+                  pathReason({ path: file.filename, deleted, entry }) === undefined;
                 if (whole && !(entry.size <= WHOLE_BLOB_MAX_BYTES)) {
                   throw new Error(`${file.filename} is ${entry.size} bytes at ${head}, over the ${WHOLE_BLOB_MAX_BYTES} read whole`);
                 }
