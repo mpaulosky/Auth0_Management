@@ -417,4 +417,14 @@ public class GhTests
 		Assert.Equal(1, Script.Run((_, _) => throw new CalledProcessError(["git", "diff"], 128, "fatal: bad revision\n"), new StringWriter(), err));
 		Assert.StartsWith("CalledProcessError: Command 'git diff' returned non-zero exit status 128. It said: fatal: bad revision\n", err.ToString());
 	}
+
+	// A program still running at its deadline reaches Script.Run as TimeoutExpired: its message, naming the command, then exit 1.
+	[Fact]
+	public void ScriptRun_TimeoutExpired_ExitsOneWithItsMessage()
+	{
+		var err = new StringWriter();
+
+		Assert.Equal(1, Script.Run((_, _) => throw new TimeoutExpired(["git", "fetch", "origin"], TimeSpan.FromSeconds(120)), new StringWriter(), err));
+		Assert.StartsWith("TimeoutExpired: Command 'git fetch origin' timed out after 120 seconds\n", err.ToString());
+	}
 }
