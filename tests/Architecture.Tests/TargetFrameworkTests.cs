@@ -22,7 +22,8 @@ namespace Architecture.Tests;
 ///   build file sets <c>LangVersion</c>, so C# 15, the default for <c>net11.0</c>, is the language. The file-based apps in
 ///   <c>.github/scripts</c> don't import the root props: they get the SDK's default framework, which the global.json test
 ///   pins to <c>net11.0</c>, and the build-file and <c>#:property</c> tests stop them overriding it. The scripts include
-///   only sibling files, so the top-level scan sees every directive they get.
+///   sibling files, so the top-level scan sees every directive they get, or a repository file that holds no directive at
+///   all (check_windows_paths.cs takes WindowsPathRule.cs from tests/Architecture.Tests/Rules, #229).
 /// </summary>
 public class TargetFrameworkTests
 {
@@ -118,7 +119,8 @@ public class TargetFrameworkTests
 
 		string[] nonSiblingIncludes = lines
 			.Select(entry => (entry, match: includeDirective.Match(entry.Line)))
-			.Where(item => item.match.Success && !IsSiblingFileName(item.match.Groups[1].Value))
+			.Where(item => item.match.Success && !IsSiblingFileName(item.match.Groups[1].Value)
+				&& !IsDirectiveFreeRepositoryFile(repositoryRoot, scriptsFolder, item.match.Groups[1].Value))
 			.Select(item => $"{item.entry.Path}:{item.entry.Number}: #:include {item.match.Groups[1].Value}")
 			.ToArray();
 
@@ -128,12 +130,29 @@ public class TargetFrameworkTests
 			directives.Should().BeEmpty(
 				"a script gets the SDK's default framework (net11.0 for the SDK global.json pins) and its default language, and a #:property directive would move it off them");
 			nonSiblingIncludes.Should().BeEmpty(
-				"the SDK applies #:property from included files, so every #:include must name a sibling file: each included file is then a top-level file the #:property scan reads, and so is anything an included file includes");
+				"the SDK applies #:property from included files, so every #:include must name a sibling file, which the #:property scan reads as a top-level file, or a file in the repository with no #: directive of its own, which can set nothing and include nothing");
 		}
 	}
 
 	private static bool IsSiblingFileName(string target) =>
 		target is not ("." or "..") && target.IndexOfAny(['/', '\\', '*', '?']) < 0;
+
+	// A non-sibling #:include is safe when it names one file inside the repository whose lines hold no #: directive: it then sets
+	// no property and includes nothing more, so the top-level scan still sees every directive a script gets.
+	private static bool IsDirectiveFreeRepositoryFile(string repositoryRoot, string scriptsFolder, string target)
+	{
+		if (target.IndexOfAny(['*', '?']) >= 0)
+		{
+			return false;
+		}
+
+		string full = Path.GetFullPath(Path.Combine(scriptsFolder, target));
+		string root = Path.GetFullPath(repositoryRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+		return full.StartsWith(root, StringComparison.Ordinal)
+			&& File.Exists(full)
+			&& !File.ReadLines(full).Any(line => line.TrimStart().StartsWith("#:", StringComparison.Ordinal));
+	}
 
 	[Fact]
 	public void GlobalJson_SdkMajor_MatchesTargetFramework()

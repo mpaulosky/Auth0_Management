@@ -529,10 +529,10 @@ shebanged() {
       count=$((count + 1))
     fi
   done
-  [[ $count == 9 ]]
+  [[ $count == 10 ]]
 }
 shebanged
-result "the other 9 entry scripts open with #!/usr/bin/env dotnet" $?
+result "the other 10 entry scripts open with #!/usr/bin/env dotnet" $?
 gone GitVersion.yml
 result "no GitVersion.yml: release.yml computes the version from the semver: labels" $?
 [[ -f "$ROOT/docs/.nojekyll" && -f "$ROOT/docs/blogs/README.md" ]]
