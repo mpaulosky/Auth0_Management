@@ -5,8 +5,8 @@
 #   scripts/check-branch-name.sh --pr [--author <login>] <branch>
 #
 # The pre-push hook runs the first form on each pushed branch. ci.yml's
-# "Branch name" job runs the second on a PR's head branch, with the PR's
-# author. The --pr form additionally accepts docs/release-notes and
+# "Branch name" job runs main's copy of the second on a PR's head branch,
+# with the PR's author (#256). The --pr form additionally accepts docs/release-notes and
 # docs/backfill-blog-posts, which Actions create and no hook sees, and any
 # dependabot/* name when the author is dependabot[bot]. Every other
 # dependabot/* name, hook or --pr, must be shell-safe (see below).

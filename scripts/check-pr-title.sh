@@ -7,7 +7,8 @@
 # The PR title becomes the squash commit's subject on main and the Release's
 # name, so it follows the same rules as a commit: a type, an optional scope,
 # then a summary that starts with a capital and doesn't end with a period.
-# .github/workflows/pr-title.yml runs it on every PR but Dependabot's.
+# .github/workflows/pr-title.yml runs the base's copy on every PR but
+# Dependabot's (#256).
 # Exits 0 when the title is allowed, 1 (with the reason) when it isn't.
 set -euo pipefail
 

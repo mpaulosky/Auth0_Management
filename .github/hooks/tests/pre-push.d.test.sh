@@ -504,8 +504,8 @@ expect_status "10-repo-tests fails when a repo test fails" nonzero && check "its
 # ── 12-central-pins ────────────────────────────────────────────────────────
 run_steps 12
 if expect_status "12-central-pins passes when every central pin is used" 0; then
-  check "12-central-pins builds check_central_pins.cs, as CI does" has_call dotnet 2 build .github/scripts/check_central_pins.cs
-  check "12-central-pins runs it with --root ., as CI does" \
+  check "12-central-pins builds the branch's check_central_pins.cs" has_call dotnet 2 build .github/scripts/check_central_pins.cs
+  check "12-central-pins runs it with --root ." \
     test "$(calls dotnet | grep -c $'^run\t--no-build\t--file\t.github/scripts/check_central_pins.cs\t--\t--root\t.$')" -eq 1
 fi
 

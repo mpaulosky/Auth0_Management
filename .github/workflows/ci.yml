@@ -177,9 +177,9 @@ jobs:
       # Main's copy of check-branch-name.sh, never the PR's, so a PR can't
       # rewrite the checker that judges it (#256, Q91 G6). A PR that changes
       # the checker is judged by main's copy until it merges. On a PR into
-      # main that's the event's base commit. On anything else (a PR into
-      # another branch, a push, a dispatch) it's main's tip as the checkout
-      # fetched it, never the other branch's copy: this workflow runs on PRs
+      # main that's the event's base commit. On a PR into another branch
+      # it's main's tip as the checkout fetched it, never that branch's
+      # copy (the job runs on PRs alone): this workflow runs on PRs
       # into any branch and not again when a PR is retargeted, so a pass a
       # weaker copy gave would stay on the head. Written outside the checkout,
       # with git run by its path; only a commit SHA is read (an empty one would
@@ -338,8 +338,8 @@ jobs:
 
       # A central pin no project references holds its package back under transitive pinning, and Dependabot's bumps
       # don't raise it, so restore would fail with NU1109 (.github/scripts/check_central_pins.cs says why and what to do).
-      # Main's copy of the check, never the PR's, so a PR can't rewrite the checker that judges it (#256, Q91 G6; Mal's F1
-      # on #313), read as the branch-name job reads its checker: the event's base commit on a PR into main, main's tip on
+      # Main's copy of the check, never the PR's, so a PR can't rewrite the checker that judges it (#256, Q91 G6), read as
+      # the branch-name job reads its checker: the event's base commit on a PR into main, main's tip on
       # anything else. Its files, the empty Directory.* files beside them that stop MSBuild looking further up, and the
       # base's global.json are written outside the checkout with git run by its path, before any step runs the PR's code.
       - name: Take the base's checker
@@ -372,8 +372,9 @@ jobs:
           global-json-file: ${{ runner.temp }}/base/global.json
 
       # Built in RUNNER_TEMP from the base's files alone, so none of the PR's MSBuild files take part, with a package folder
-      # of its own. Run as a dll from there over the PR's tree: .NET's Process.Start looks for a bare program name in the cwd
-      # before PATH, so run from the checkout, a PR could plant one the checker would run.
+      # of its own. Run as a dll from there over the PR's tree. Running from there rather than the checkout is defence in
+      # depth: .NET looks for a bare program name in the cwd, and the checker already starts programs by absolute path
+      # (Gh.cs's Which skips the cwd).
       - name: Build the central package pins check
         run: |
           cd "$RUNNER_TEMP/base"
@@ -451,12 +452,13 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # The Windows path check (#229) and the required-checks docs guard (#239) run main's copy, never the PR's, so a PR
-      # can't rewrite the checker that judges it (#256, Q91 G6; Mal's F1 on #313), read as the branch-name job reads its
-      # checker: the event's base commit on a PR into main, main's tip on anything else. Each is a C# file-based app; its
-      # files (with the rules it includes from the test projects), the empty Directory.* files beside them that stop MSBuild
-      # looking further up, and the base's global.json are written outside the checkout with git run by its path, before any
-      # step runs the PR's code. The suites below run the PR's own scripts against its own tests, on purpose.
+      # The Windows path check (#229) runs main's copy, never the PR's, so a PR can't rewrite the checker that judges it
+      # (#256, Q91 G6), read as the branch-name job reads its checker: the event's base commit on a PR into main, main's tip
+      # on anything else. It's a C# file-based app; its files (with the rules it includes from Architecture.Tests), the empty
+      # Directory.* files beside them that stop MSBuild looking further up, and the base's global.json are written outside
+      # the checkout with git run by its path, before any step runs the PR's code. The required-checks docs guard (#239)
+      # runs the PR's own copy, by decision 8939a41e: see its step. The suites below run the PR's own scripts against its own
+      # tests, on purpose.
       - name: Take the base's checker
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -472,9 +474,7 @@ jobs:
             exit 1
           fi
           for file in .github/scripts/check_windows_paths.cs .github/scripts/Gh.cs .github/scripts/CheckWindowsPaths.cs \
-            tests/Architecture.Tests/Rules/WindowsPathRule.cs .github/scripts/check_required_checks_docs.cs \
-            .github/scripts/CheckRequiredChecksDocs.cs tests/Workflows.Tests/Rules/RequiredChecksRule.cs \
-            .github/scripts/Directory.Build.props .github/scripts/Directory.Build.targets \
+            tests/Architecture.Tests/Rules/WindowsPathRule.cs .github/scripts/Directory.Build.props .github/scripts/Directory.Build.targets \
             .github/scripts/Directory.Packages.props global.json; do
             mkdir -p "$(dirname "$RUNNER_TEMP/base/$file")"
             if ! /usr/bin/git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
@@ -491,9 +491,10 @@ jobs:
       # The Windows path check, first, so a slow suite that hits the job's timeout can't hide it. The test matrix runs
       # WindowsPathTests too, but a PR that changes only docs or .squad/ skips the matrix (Q58 b), and those PRs add the most
       # new names. It takes its rules from tests/Architecture.Tests/Rules/WindowsPathRule.cs, the only copy of them. Built
-      # in RUNNER_TEMP from the base's files alone, with a package folder of its own, and run as a dll from there over the
-      # PR's tree: .NET's Process.Start looks for a bare program name in the cwd before PATH, so run from the checkout, a PR
-      # could plant one the checker would run.
+      # in RUNNER_TEMP from the base's files alone, so none of the PR's MSBuild files take part, with a package folder of its
+      # own, and run as a dll from there over the PR's tree. Running from there rather than the checkout is defence in depth:
+      # .NET looks for a bare program name in the cwd, and the checkers already start programs by absolute path (Gh.cs's
+      # Which skips the cwd).
       - name: Build the Windows path check
         run: |
           cd "$RUNNER_TEMP/base"
@@ -508,17 +509,20 @@ jobs:
       # The docs guard, before the suites for the same reason. The test matrix runs RequiredChecksDocsTests, but a docs-only
       # PR skips it (Q58 b), and a docs-only PR that edits docs/PROCESS.md is the one most likely to change its Required
       # checks list. It takes the list from tests/Workflows.Tests/Rules/RequiredChecksRule.cs, the only copy of it, and reads
-      # the PR's docs/PROCESS.md and this file. Built and run as the Windows path check is.
+      # the PR's docs/PROCESS.md and this file. It runs the PR's own copy, by decision 8939a41e: it checks docs against a
+      # list the ruleset mirrors and calls no API, so a PR that guts its own copy can only let its docs misstate the list,
+      # and main-rules enforces the ruleset either way, while the base's copy would fail every PR that changes the list.
+      # So it's built in the checkout with the SDK the PR's global.json pins, after the base's Windows path check has run.
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
       - name: Build the required-checks docs guard
-        run: |
-          cd "$RUNNER_TEMP/base"
-          NUGET_PACKAGES="$RUNNER_TEMP/base-nuget" MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 \
-            dotnet build .github/scripts/check_required_checks_docs.cs -o "$RUNNER_TEMP/base-out/check_required_checks_docs" -p:UseSharedCompilation=false
+        run: dotnet build .github/scripts/check_required_checks_docs.cs
 
       - name: Check docs/PROCESS.md names the checks main-rules requires
-        run: |
-          cd "$RUNNER_TEMP/base"
-          dotnet "$RUNNER_TEMP/base-out/check_required_checks_docs/check_required_checks_docs.dll" --root "$GITHUB_WORKSPACE"
+        run: dotnet run --no-build --file .github/scripts/check_required_checks_docs.cs -- --root .
 
       # lint-edited-file.test.sh's real-linter block needs shfmt v3.14 or a later v3: the gh-repo job's pinned and checked release.
       - name: Install shfmt

@@ -13,16 +13,15 @@ namespace Workflows.Tests;
 // runs the Windows path check (#229).
 //
 // The contract:
-// - Hook tests builds the guard in a step of its own, after the job's setup-dotnet, and runs it over the checkout, before the first
-//   test suite, so a slow suite that hits the job's timeout can't hide it. The steps build and run main's copy, never the PR's (#256,
-//   Mal's F1 on #313); BaseCheckerTests pins their commands and runs them.
+// - Hook tests builds the guard in a step of its own, after the job's setup-dotnet, and runs it over the checkout with --no-build,
+//   before the first test suite, so a slow suite that hits the job's timeout can't hide it.
 // - The rule exists once, in tests/Workflows.Tests/Rules/RequiredChecksRule.cs: check_required_checks_docs.cs takes that file with
 //   #:include, RequiredChecksDocsTests calls it, and no other code file declares the required checks' list.
 public partial class RequiredChecksDocsJobTests
 {
 	const string RuleFile = "tests/Workflows.Tests/Rules/RequiredChecksRule.cs";
-	const string Build = "Build the required-checks docs guard";
-	const string Check = "Check docs/PROCESS.md names the checks main-rules requires";
+	const string Build = "dotnet build .github/scripts/check_required_checks_docs.cs";
+	const string Check = "dotnet run --no-build --file .github/scripts/check_required_checks_docs.cs -- --root .";
 
 	static List<JsonNode> HookTestsSteps() =>
 		[.. WorkflowFiles.Json("ci.yml")["jobs"]!["hook-tests"]!["steps"]!.AsArray().OfType<JsonNode>()];
@@ -36,16 +35,14 @@ public partial class RequiredChecksDocsJobTests
 
 	static string Run(JsonNode step) => WorkflowFiles.Text(step["run"]).Trim();
 
-	static string Name(JsonNode step) => WorkflowFiles.Text(step["name"]);
-
 	[Fact]
 	public void HookTests_BuildsAndRunsTheGuard_AfterTheSdkAndBeforeTheFirstSuite()
 	{
 		var steps = HookTestsSteps();
 
 		var setup = IndexOf(steps, step => WorkflowFiles.Text(step["uses"]).StartsWith("actions/setup-dotnet@", StringComparison.Ordinal), "sets up .NET");
-		var build = IndexOf(steps, step => Name(step) == Build, $"is named \"{Build}\"");
-		var check = IndexOf(steps, step => Name(step) == Check, $"is named \"{Check}\"");
+		var build = IndexOf(steps, step => Run(step) == Build, $"runs `{Build}`");
+		var check = IndexOf(steps, step => Run(step) == Check, $"runs `{Check}`");
 		var firstSuite = IndexOf(steps, step => Run(step).StartsWith("bash ", StringComparison.Ordinal), "runs a test suite");
 
 		Assert.True(setup < build && build < check, $"setup {setup}, build {build}, check {check}: the SDK, then the build, then the check");
@@ -56,7 +53,7 @@ public partial class RequiredChecksDocsJobTests
 	[Fact]
 	public void HookTests_GuardSteps_HaveNoEnv()
 	{
-		var steps = HookTestsSteps().Where(step => Name(step) is Build or Check).ToList();
+		var steps = HookTestsSteps().Where(step => Run(step) is Build or Check).ToList();
 
 		Assert.Equal(2, steps.Count);
 		Assert.All(steps, step => Assert.Null(step["env"]));

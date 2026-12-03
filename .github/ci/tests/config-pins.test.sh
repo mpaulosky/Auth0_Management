@@ -243,7 +243,8 @@ pin_email() { unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.
 # hash, or pointed elsewhere by a GIT_* export or a changed ROOT; an alias of result, unmatched or pin_email, anywhere;
 # a definition made readonly above the original (with no set -e the script carries on with it); a shadowed builtin such
 # as type, declare, grep or command; or an edit to a pinned function's body. Nor can they guard against the PR that
-# edits this file: its callers and CI run the PR's own copy. Arbitrary bash in this file can defeat any check in it;
+# edits this file: on a PR, PR description and markdownlint run the base's copy (#256), but Hook tests and the pre-push
+# hook run the PR's, to test it. Arbitrary bash in this file can defeat any check in it;
 # review is the control.
 readonly EMAIL_OUTSIDE_ALLOWLIST
 readonly -f pin_email

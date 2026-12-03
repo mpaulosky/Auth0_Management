@@ -44,8 +44,7 @@ jobs:
       # read (an empty one would make git show read the index, the PR's
       # files). It runs before markdownlint: the PR's markdownlint config can
       # name customRules, JavaScript markdownlint-cli2 runs, which could put a
-      # fake git first on PATH or write a stub where the checker goes (River's
-      # F1 on #313).
+      # fake git first on PATH or write a stub where the checker goes.
       - name: Take the base's checker
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}

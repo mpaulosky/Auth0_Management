@@ -14,7 +14,7 @@ namespace Workflows.Tests;
 // The contract:
 // - Hook tests sets up the SDK the base's global.json pins with a full-SHA-pinned actions/setup-dotnet, builds the check in a step of its
 //   own and runs it over the checkout, before the first test suite, so a slow suite that hits the job's timeout can't hide it. The
-//   steps build and run main's copy, never the PR's (#256, Mal's F1 on #313); BaseCheckerTests pins their commands and runs them.
+//   steps build and run main's copy, never the PR's (#256); BaseCheckerTests pins their commands and runs them.
 // - The rules exist once, in tests/Architecture.Tests/Rules/WindowsPathRule.cs: check_windows_paths.cs takes that file with #:include,
 //   and no other file under .github/ or tests/ declares a WindowsPathRule.
 public partial class WindowsPathCheckJobTests
