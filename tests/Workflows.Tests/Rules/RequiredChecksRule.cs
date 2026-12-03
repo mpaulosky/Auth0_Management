@@ -465,8 +465,8 @@ internal static partial class RequiredChecksRule
 	// the whole doc, comments and code included, since a mask takes it for a code block; line-start hiding covers only the other
 	// refusals. So are a fence or comment opener after an indent, a quote or a list marker, and one after a shown line that may start
 	// an HTML block (H1, H2 on #249's round 6 re-review), each on the raw line only; a control character, or an entity for one; a
-	// "--!>"; and a first line starting "---" (J1, J2, J4 and J5 on #249's round 7 re-review, Q111 1 and Q112 1). A Tag match that isn't StrictTag, or that follows an odd run of backslashes (GitHub shows "\<" as "<"), or
-	// holds a "<" or a backtick past its first character (a code span or a second tag may cut it), and a link target holding
+	// "--!>"; and a first line starting "---" (J1, J2, J4 and J5 on #249's round 7 re-review, Q111 1 and Q112 1). A Tag match that
+	// isn't StrictTag, or that follows an odd run of backslashes (GitHub shows "\<" as "<"), or holds a "<" or a backtick past its first character (a code span or a second tag may cut it), and a link target holding
 	// whitespace or "[", are refused too (G3 on #249's round 6, H3): a reading that drops either could drop text a reader sees.
 	static List<string> RefusedMarkup(string shown, string text)
 	{
