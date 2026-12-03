@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.100">v0.0.100</a></td>
+                <td>2026-12-03</td>
+                <td>chore(squad): Commit the team&#x27;s local state</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-299-chore-squad-commit-the-team-s-local-state.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.99">v0.0.99</a></td>
                 <td>2026-12-03</td>
                 <td>docs(claude): Say the repo now wires the lint hook</td>
@@ -282,12 +288,6 @@
                 <td>chore(ci): Port claude-review.yml&#x27;s answer check to post_claude_review.cs (#7 part D)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-262-chore-ci-port-claude-review-yml-s-answer-check-to-post-claude-review-cs-7-part-d.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.90">v0.0.90</a></td>
-                <td>2026-12-03</td>
-                <td>fix(ci): Cut PR Auto-Merge&#x27;s script under Linux&#x27;s 128 KiB env string limit</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-261-fix-ci-cut-pr-auto-merge-s-script-under-linux-s-128-kib-env-string-limit.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.100</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-299-chore-squad-commit-the-team-s-local-state.md">chore(squad): Commit the team&#x27;s local state</a></h3>
+              <p class="post-excerpt">This release commits the team&#x27;s local Squad state to the repository for the first time since #208: agent histories, the merged decisions log, an archive of older decisions, the governance lockout…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/299">PR #299</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.99</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-262-chore-ci-port-claude-review-yml-s-answer-check-to-post-claude-review-cs-7-part-d.md">chore(ci): Port claude-review.yml&#x27;s answer check to post_claude_review.cs (#7 part D)</a></h3>
               <p class="post-excerpt">Claude Review&#x27;s check that withholds an answer quoting a secret now lives in C#, as an answer subcommand of post_claude_review.cs, instead of in a Python heredoc inside claude-review.yml. That puts…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/262">PR #262</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.90</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-261-fix-ci-cut-pr-auto-merge-s-script-under-linux-s-128-kib-env-string-limit.md">fix(ci): Cut PR Auto-Merge&#x27;s script under Linux&#x27;s 128 KiB env string limit</a></h3>
-              <p class="post-excerpt">Every PR Auto-Merge run had been failing since #223 grew its shared github-script from about 120 KB to 153,547 bytes, past the 131,072-byte limit Linux puts on a single environment string, so node…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/261">PR #261</a></p>
             </article>
           </li>
         </ul>
