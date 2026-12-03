@@ -74,9 +74,9 @@ internal static partial class Steps
 	/// inherited. The working directory is work/ unless the test names one; Processes.Run refuses one in the checkout.
 	/// </para>
 	/// <para>
-	/// A step #7 ports to claude_review_steps.cs runs twice, its Python and then the C# (the checkout's build, linked into RUNNER_TEMP as
-	/// the base's build would be, and a temp folder of the run's own when the test sets no RUNNER_TEMP), from the same files, and each is
-	/// held to the step's recording (<see cref="StepRecordings"/>). The C#'s run is the one returned, and the one whose files are left.
+	/// A step #7 ports to claude_review_steps.cs (or, the answer check, to post_claude_review.cs) runs twice, its Python and then the C#
+	/// (the checkout's build of the script, linked into RUNNER_TEMP as the base's build would be, and a temp folder of the run's own when
+	/// the test sets no RUNNER_TEMP), from the same files, and each is held to the step's recording (<see cref="StepRecordings"/>). The C#'s run is the one returned, and the one whose files are left.
 	/// </para>
 	/// </summary>
 	public static ProcessResult RunStep(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin = null,
@@ -165,9 +165,10 @@ internal static partial class Steps
 		var recorded = new Dictionary<string, string>(env);
 		if (!recorded.TryGetValue("RUNNER_TEMP", out var runnerTemp))
 			recorded["RUNNER_TEMP"] = environment["RUNNER_TEMP"] = runnerTemp = scratch.Folder("runner-temp");
-		var build = Path.Combine(runnerTemp, "claude-review-steps");
+		var port = StepRecordings.Build(step)!;
+		var build = Path.Combine(runnerTemp, port.Link);
 		if (Path.Exists(build))
-			throw new ArgumentException($"RUNNER_TEMP already has claude-review-steps: a ported step's test leaves the build to RunStep", nameof(env));
+			throw new ArgumentException($"RUNNER_TEMP already has {port.Link}: a ported step's test leaves the build to RunStep", nameof(env));
 
 		var before = StepRecordings.Take(recorded, stdin, folder);
 		var python = Run();
@@ -177,7 +178,7 @@ internal static partial class Steps
 		else
 			check!("Python", python);
 		before.Restore();
-		ReviewStepsBuild.Into(runnerTemp);
+		port.Into(runnerTemp);
 		try
 		{
 			before = StepRecordings.Take(recorded, stdin, folder);

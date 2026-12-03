@@ -4,7 +4,8 @@
 // No #! line, unlike the other entry scripts: this is the one a test project compiles, and dotnet format misreads a #! line there.
 // Nothing runs it as an executable: claude-review.yml builds it with dotnet build and runs the dll.
 //
-// Called by .github/workflows/claude-review.yml's post job, once Claude has reviewed the PR. The job holds a token that can post a review
+// Called by .github/workflows/claude-review.yml's post job, once Claude has reviewed the PR (and, as `answer`, by the review job's check of
+// Claude's answer: see AnswerCheck). The job holds a token that can post a review
 // under the marker, so it runs the base's copy of this file, never the PR's: the file alone, taken from the base with git show into a
 // mktemp -d folder with the base's global.json, built there with that folder as the cwd, so no SDK command reads the PR's tree, and run
 // as a dll, which reads no global.json and runs no MSBuild:
@@ -37,9 +38,9 @@
 // empty findings fail the step (exit 1): the post job runs only once Claude has answered, so empty findings mean the answer quoted a secret
 // of the review job and was withheld. A usage error exits 2, as argparse's did.
 //
-// The review job's check, inline in claude-review.yml, is what withholds it, and it redacts anything shaped like a credential before the
-// answer becomes the FINDINGS the post job's log prints. This script redacts again with the same Credential, which must match the
-// workflow's, and warns: those matches are public text from the PR far more often than leaks. The body always starts with Marker: the
+// The review job's check (AnswerCheck, run from the base's build of this file) is what withholds it, and it redacts anything shaped like a
+// credential before the answer becomes the FINDINGS the post job's log prints. This script redacts again with the same rules, the one
+// copy of them, and warns: those matches are public text from the PR far more often than leaks. The body always starts with Marker: the
 // review is posted as github-actions[bot], and the marker is how PR Auto-Merge and the skill's landing decision tell it apart from anything
 // else posted under that login.
 //
@@ -57,6 +58,7 @@ using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Dict = System.Collections.Generic.OrderedDictionary<string, object?>;
 
 #if !BASELINE_TESTS
 return Baseline.PostReview.Script.Run((stdout, stderr) =>
@@ -399,8 +401,8 @@ namespace Baseline.PostReview
 		// Text shaped like a credential, in the formats the tokens are issued in, so a long snake_case name such as
 		// ghs_installation_token_value isn't one: Anthropic keys and OAuth tokens, GitHub tokens (classic, fine-grained and today's
 		// ghs_<digits>_<JWT> installation tokens), and JWTs. No boundary on the left, so text run up against a token (token_ghp_...,
-		// x-eyJ...) can't hide it; a match only warns, so redacting a little too much costs little. The pattern's text is the
-		// workflow's CREDENTIAL, character for character, and every class in it is ASCII, which .NET and Python read alike.
+		// x-eyJ...) can't hide it; a match only warns, so redacting a little too much costs little. Every class in it is ASCII,
+		// which .NET and Python read alike, so the answer check's Python fallback (CREDENTIAL) matches what this matches.
 		public const string CredentialPattern =
 				@"sk-ant-[A-Za-z0-9_-]{20,}"
 				+ @"|gh[pousr]_[0-9]+_eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"
@@ -442,7 +444,7 @@ namespace Baseline.PostReview
 				@"^(`{3,}|~{3,})suggestion[ \t]*\n([" + Space + @"-[\n\r]]*[^" + Space + @"][^\n\r]*)\n\1[ \t]*$",
 				RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
-		static readonly string[] Severities = ["high", "medium", "low"];
+		public static readonly string[] Severities = ["high", "medium", "low"];
 
 		public const string ChangesRecommended = "### 🟡 Changes recommended";
 		public const string NoChangesRecommended = "### 🟢 No changes recommended";
@@ -983,6 +985,11 @@ namespace Baseline.PostReview
 		// was posted. The exit code; a gh call that fails throws, which Script.Run makes exit 1.
 		public static int Run(IReadOnlyList<string> args, Func<string, string?> env, TextWriter stdout, TextWriter stderr, Func<string, GitHub>? github = null)
 		{
+			// The review job's answer check (#7 part D), and has <step>, which tells the step whether this build holds it.
+			if (args is ["answer"])
+				return AnswerCheck.Run(env, stdout);
+			if (args is ["has", var step])
+				return step == "answer" ? 0 : 1;
 			var parser = new Arguments(Prog, "[-h] [--repo REPO] [--pr PR] [--head HEAD] [--effort EFFORT]",
 							"Post Claude Review's findings as one PR review on the head commit.")
 					.Option("--repo", "owner/name")
@@ -1068,6 +1075,1105 @@ namespace Baseline.PostReview
 				stdout.Write(string.Create(CultureInfo.InvariantCulture, $"::warning::Redacted {redacted} credential-shaped string(s) from Claude's review. They aren't this job's secrets (an answer quoting those is ")
 						+ "withheld), so they are most likely sample or placeholder tokens from the PR.\n");
 			return 0;
+		}
+	}
+
+	// claude-review.yml's "Check Claude's answer for secrets" (#7 part D), the review job's check of each batch's answer before it
+	// becomes the job output the post job's log prints: run as dotnet post_claude_review.dll answer, from the base's build. It holds the
+	// one copy of the credential rules (Credential, MaxTokenRun, CredentialStart, RedactCredentials and RedactPath, above), which the
+	// post job redacts with too. The step's Python heredoc is the fallback for a base whose build lacks it, held to the same recordings,
+	// until #7's last part removes it.
+	//
+	// The answer goes out unless it quotes 16 characters in a row of the secret part of CLAUDE_CODE_OAUTH_TOKEN or the job's token (a
+	// token's body after its public prefix, or a JWT's signature), compared as ASCII letters and digits after NFKC and after NFKD; then
+	// only the schema's fields are passed on, a batch's past its share of the review body cut, with credential-shaped text redacted. Pieces
+	// no review read whole, and files nobody read, add a finding that holds the merge, and the log lists their files.
+	//
+	// Values are Python's as json gives them: None (null), bool, int (BigInteger), float (double), str (string), list (List<object?>) and
+	// dict (Dict). Accepted divergences from the Python: json reads a document nested deeper than its recursion limit, which depends on
+	// Python's version, and its walks of the answer stop past theirs, where this stops at MaxDepth; ICU's Unicode version may be newer
+	// than Python's unicodedata; and an environment variable that isn't UTF-8 reads with U+FFFD where Python escaped its bytes.
+	static class AnswerCheck
+	{
+		// The Review steps; a test keeps it the diff step's.
+		public const int MaxBatches = 4;
+
+		const int LeakWindow = 16;
+		static readonly Regex SecretPart = new(
+				@"sk-ant-(?:[a-z]+[0-9]+-)?([A-Za-z0-9_-]{20,})"
+				+ @"|eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)"
+				+ @"|gh[pousr]_([A-Za-z0-9]{36,})"
+				+ @"|github_pat_([A-Za-z0-9_]{82})",
+				RegexOptions.CultureInvariant);
+
+		// The fields that describe the PR: today's overview, changes, files, advisory and not_reviewed, or the summary of an answer from
+		// before them.
+		static readonly string[] ReportFields = ["summary", "overview", "changes", "advisory", "not_reviewed"];
+
+		// A batch's share of the review body, and what a cut adds; see Joined.
+		const int MaxSummaryChars = 10_000;
+		const string CutNote = "\n\n_This batch's text was cut here to fit GitHub's limit on a review's length; its findings are whole._";
+		const string RowsCutNote = "\n\n_This batch's later Changes, File and Advisory rows were left out to fit GitHub's limit on a review's "
+				+ "length; its findings are whole._";
+		const string CloseComment = " -->";
+		const string NoAnswer = "This batch's review ended without an answer, so its pieces weren't reviewed.";
+
+		public static int Run(Func<string, string?> env, TextWriter stdout)
+		{
+			var given = env("BATCHES") ?? "";
+			var count = IsDigit(given) ? (int)BigInteger.Min(BigInteger.Max(Int(given), 1), MaxBatches) : 1;
+			// Each batch's execution file and answer; null for a batch whose review didn't answer.
+			List<(int Number, string Path, object? Answer)> batches = [];
+			for (var number = 1; number <= count; number++)
+			{
+				var path = env($"EXECUTION_FILE_{N(number)}") ?? "";
+				var answered = env($"ANSWERED_{N(number)}") == "true";
+				var answer = path.Length > 0 && answered ? AnswerIn(path) : null;
+				if (answered && answer is null)
+				{
+					// The step says Claude answered, so the file is unreadable or laid out differently, not a leak: fail here, so the post
+					// job, whose error is about a quoted secret, doesn't run.
+					WriteOutputs(env, ("findings", ""), ("redacted", "0"));
+					stdout.Write($"::error::Claude answered batch {N(number)}, but its answer isn't in the action's execution file "
+							+ $"({(path.Length > 0 ? path : "not set")}), so there's nothing to post. A later action pin may have changed the "
+							+ "file's layout.\n");
+					return 1;
+				}
+				batches.Add((number, path, answer));
+			}
+			var answers = batches.Where(batch => batch.Answer is not null).Select(batch => batch.Answer).ToList();
+			if (answers.Count == 0)
+			{
+				// This step runs only when a Review step answered, so its batch is past BATCHES: the outputs disagree.
+				WriteOutputs(env, ("findings", ""), ("redacted", "0"));
+				stdout.Write($"::error::No answer of the {N(count)} batch(es) the diff step made could be read, so there's nothing to post.\n");
+				return 1;
+			}
+			List<string> secrets = [.. new[] { env("OAUTH_TOKEN") ?? "", env("JOB_TOKEN") ?? "" }.Where(secret => secret.Length > 0)];
+			if (answers.Any(answer => QuotesASecret(answer, secrets)))
+			{
+				WriteOutputs(env, ("findings", ""), ("redacted", "0"));
+				stdout.Write("::error::Claude's answer quotes CLAUDE_CODE_OAUTH_TOKEN or the job's GITHUB_TOKEN, so it is withheld and the post "
+						+ "job fails. A prompt-injected diff may have tried to leak it: check the PR, and rotate CLAUDE_CODE_OAUTH_TOKEN (the "
+						+ "job's token expires with the job).\n");
+				return 0;
+			}
+			// One review from the batches' answers: a malformed one withholds them all, as it would alone.
+			var fields = new SortedDictionary<int, Dict>();
+			foreach (var (number, _, answer) in batches)
+			{
+				if (answer is not null)
+					fields[number] = SchemaFields(answer, stdout);
+			}
+			var malformed = fields.Values.FirstOrDefault(value => value.ContainsKey("malformed"));
+			var joined = malformed ?? (count == 1 ? fields[1] : Joined(fields, count));
+			var (redactedAnswer, redacted) = Redact(joined, null);
+			var result = (Dict)redactedAnswer!;
+			// Pieces past the last batch, and listed ones Claude didn't read whole (a Read that failed, came back cut at the token cap or in
+			// part, or never happened, or a batch whose review didn't answer), so a review can't count for more than it read.
+			var folder = PosixPath.NormPath(env("PIECES_DIR") is { Length: > 0 } pieces ? pieces : ".");
+			var unread = new HashSet<string>(Split(env("SKIPPED") ?? ""), StringComparer.Ordinal);
+			foreach (var (number, path, answer) in batches)
+			{
+				var listed = Split(env($"LISTED_{N(number)}") ?? "");
+				var whole = listed.Count > 0 && answer is not null ? ReadWhole(path, folder) : [];
+				unread.UnionWith(listed.Where(name => !whole.Contains(name)));
+			}
+			var sorted = unread.Order(Py.Order).ToList();
+			if (sorted.Count > 0 && result.TryGetValue("findings", out var findings))
+			{
+				// Not on a line of the diff, so the post script puts it in the body under the off-diff marker, and PR Auto-Merge holds the
+				// merge.
+				var names = string.Join(", ", sorted);
+				Append(findings, Held($"Claude Review didn't read all of diff pieces {names}: they're past what {N(MaxBatches)} reviews read, "
+						+ "their batch's review ended without an answer, or a Read of them failed or came back in part. The log of the review "
+						+ "job's \"Check Claude's answer for secrets\" step lists their files. Review those files yourself, then merge by hand."));
+				stdout.Write($"::warning::Claude Review didn't read all of diff pieces {names}, so the review holds the merge. Their files:\n");
+				// A path is the PR author's: no workflow command in it may run.
+				ListFiles(stdout, sorted.ToHashSet(StringComparer.Ordinal), folder);
+			}
+			// Excluded code, binaries, submodule bumps, symlinks and LFS pointers, which nobody read.
+			var held = env("HELD") ?? "";
+			if (IsDigit(held) && !Int(held).IsZero && result.TryGetValue("findings", out var all))
+			{
+				Append(all, Held($"Claude Review didn't read {held} changed file(s): files Copilot code review excludes (such as dist, bin, "
+						+ "vendor or generated files, build configs or lockfiles), files the diff shows only as binary, submodule bumps, symlinks "
+						+ "or Git LFS pointers. The log of the review job's \"Check Claude's answer for secrets\" step lists them. Review them "
+						+ "yourself, then merge by hand."));
+				stdout.Write($"::warning::Claude Review didn't read {held} changed file(s), so the review holds the merge. The files:\n");
+				ListFiles(stdout, new HashSet<string>(StringComparer.Ordinal) { "held" }, folder);
+			}
+			WriteOutputs(env, ("findings", PyValue.Dumps(result)), ("redacted", N(redacted)));
+			if (redacted != 0)
+				stdout.Write($"Redacted {N(redacted)} credential-shaped string(s) from Claude's answer.\n");
+			return 0;
+		}
+
+		static string N(int number) => number.ToString(CultureInfo.InvariantCulture);
+
+		// int() of a str.isdigit() string: a digit int() doesn't read (a superscript) raises ValueError there, uncaught.
+		static BigInteger Int(string text) =>
+				Py.Int(text) ?? throw new PyError("ValueError", $"invalid literal for int() with base 10: {Py.Repr(text)}");
+
+		// str.isdigit(): not empty, and each code point a digit (Unicode's decimal and digit numerics, superscripts among them).
+		public static bool IsDigit(string text)
+		{
+			if (text.Length == 0)
+				return false;
+			for (var i = 0; i < text.Length; i += char.IsSurrogatePair(text, i) ? 2 : 1)
+			{
+				if (CharUnicodeInfo.GetDigitValue(text, i) < 0)
+					return false;
+			}
+			return true;
+		}
+
+		// str.split(): text split at each run of whitespace (str.isspace()), none of the parts empty.
+		public static List<string> Split(string text)
+		{
+			var parts = new List<string>();
+			var start = -1;
+			for (var i = 0; i <= text.Length; i++)
+			{
+				var space = i == text.Length || Py.IsSpace(text[i]);
+				if (space && start >= 0)
+				{
+					parts.Add(text[start..i]);
+					start = -1;
+				}
+				else if (!space && start < 0)
+					start = i;
+			}
+			return parts;
+		}
+
+		static Dict Held(string body) => PyValue.Of(("path", "diff"), ("line", BigInteger.Zero), ("severity", "high"), ("body", body));
+
+		// answer["findings"].append(finding): findings is the list schema_fields made, or the joined one.
+		static void Append(object? findings, Dict finding) => ((List<object?>)findings!).Add(finding);
+
+		// The rows INDEX gives for the named pieces, each as the log shows it, between stop-commands markers.
+		static void ListFiles(TextWriter stdout, HashSet<string> names, string folder)
+		{
+			var token = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+			stdout.Write($"::stop-commands::{token}\n");
+			foreach (var row in FilesOf(names, folder))
+				stdout.Write("  " + row.Replace("\t", "  ", StringComparison.Ordinal) + "\n");
+			stdout.Write($"::{token}::\n");
+		}
+
+		// Appends each output to GITHUB_OUTPUT: an empty one as name=, any other between delimiters no value can hold.
+		static void WriteOutputs(Func<string, string?> env, params (string Name, string Value)[] outputs)
+		{
+			var path = env("GITHUB_OUTPUT") ?? throw new PyError("KeyError", "'GITHUB_OUTPUT'");
+			var text = new StringBuilder();
+			foreach (var (name, value) in outputs)
+			{
+				if (value.Length == 0)
+				{
+					text.Append(name).Append("=\n");
+					continue;
+				}
+				var delimiter = "EOF_" + Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));
+				text.Append(name).Append("<<").Append(delimiter).Append('\n').Append(value).Append('\n').Append(delimiter).Append('\n');
+			}
+			File.AppendAllText(path, text.ToString(), new UTF8Encoding(false));
+		}
+
+		// The execution file's messages, or null where Python's open and json.load raised OSError or ValueError (a file that isn't UTF-8,
+		// isn't JSON, or holds an integer past int()'s limit). A document nested past MaxDepth is a RecursionError, uncaught.
+		static object? Messages(string path)
+		{
+			try
+			{
+				return PyValue.Loads(new UTF8Encoding(false, true).GetString(File.ReadAllBytes(path)));
+			}
+			catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
+					or DecoderFallbackException or PyError { Name: "JSONDecodeError" or "ValueError" })
+			{
+				return null;
+			}
+		}
+
+		// Claude's answer from the execution file: the last result message's structured_output, when it has one; else null.
+		public static object? AnswerIn(string path)
+		{
+			if (Messages(path) is not List<object?> messages)
+				return null;
+			for (var i = messages.Count - 1; i >= 0; i--)
+			{
+				if (messages[i] is Dict message && PyValue.Is(message.GetValueOrDefault("type"), "result")
+						&& PyValue.Truthy(message.GetValueOrDefault("structured_output")))
+					return message["structured_output"];
+			}
+			return null;
+		}
+
+		// The names of the pieces in folder that Claude read whole, from the execution file. A piece counts when a Read of it came back
+		// with no error and the tool's own account of the result (tool_use_result.file) starts at line 1, covers totalLines and wasn't cut
+		// at the token cap (truncatedByTokenCap; the text then carries no banner). A result message holding more than one result, or none
+		// of that account, doesn't count, so a later layout can only hold the merge. A tool use's id is a dict key, so it matches as
+		// Python's hash and == match (1, 1.0 and true alike), and one that can't be hashed (a list or object) is a TypeError, uncaught.
+		public static HashSet<string> ReadWhole(string path, string folder)
+		{
+			HashSet<string> done = new(StringComparer.Ordinal);
+			if (Messages(path) is not List<object?> messages)
+				return done;
+			Dictionary<PyValue.Key, string> calls = [];
+			foreach (var item in messages)
+			{
+				if (item is not Dict message)
+					continue;
+				var content = PyValue.GetOrEmpty(message.GetValueOrDefault("message")).GetValueOrDefault("content");
+				var blocks = content is List<object?> list ? list.OfType<Dict>().ToList() : [];
+				var type = message.GetValueOrDefault("type");
+				if (PyValue.Is(type, "assistant"))
+				{
+					foreach (var block in blocks)
+					{
+						var filePath = PyValue.Is(block.GetValueOrDefault("type"), "tool_use")
+								? PyValue.GetOrEmpty(block.GetValueOrDefault("input")).GetValueOrDefault("file_path") : null;
+						if (PyValue.Is(block.GetValueOrDefault("name"), "Read") && filePath is string file
+								&& PosixPath.DirName(PosixPath.NormPath(file)) == folder)
+							calls[PyValue.Hash(block.GetValueOrDefault("id"))] = PosixPath.BaseName(file);
+					}
+				}
+				else if (PyValue.Is(type, "user"))
+				{
+					var results = blocks.Where(block => PyValue.Is(block.GetValueOrDefault("type"), "tool_result")).ToList();
+					var file = message.GetValueOrDefault("tool_use_result") is Dict account ? account.GetValueOrDefault("file") : null;
+					if (results.Count != 1 || !calls.TryGetValue(PyValue.Hash(results[0].GetValueOrDefault("tool_use_id")), out var name)
+							|| file is not Dict account2)
+						continue;
+					var (lines, total) = (account2.GetValueOrDefault("numLines"), account2.GetValueOrDefault("totalLines"));
+					if (!PyValue.Truthy(results[0].GetValueOrDefault("is_error")) && !PyValue.Truthy(account2.GetValueOrDefault("truncatedByTokenCap"))
+							&& PyValue.EqualsOne(account2.GetValueOrDefault("startLine")) && lines is BigInteger read && total is BigInteger all
+							&& read >= all)
+						// results[0]["tool_use_id"]: a result with none matched a call with none, as None, and has no such key.
+						done.Add(results[0].ContainsKey("tool_use_id") ? name : throw new PyError("KeyError", "'tool_use_id'"));
+				}
+			}
+			return done;
+		}
+
+		// INDEX's lines for the named pieces: each piece's line, then its files' lines (a tab first). A missing INDEX gives none; one that
+		// isn't UTF-8 is a UnicodeDecodeError, uncaught.
+		public static List<string> FilesOf(HashSet<string> names, string folder)
+		{
+			string text;
+			try
+			{
+				var bytes = File.ReadAllBytes(PosixPath.Join(folder, "INDEX"));
+				try
+				{
+					text = new UTF8Encoding(false, true).GetString(bytes);
+				}
+				catch (DecoderFallbackException error)
+				{
+					throw new PyError("UnicodeDecodeError", error.Message);
+				}
+			}
+			catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+			{
+				return [];
+			}
+			// Read as text: \r\n and a lone \r are \n.
+			var rows = Py.SplitLines(text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n')).Skip(1);
+			List<string> shown = [];
+			var keep = false;
+			foreach (var row in rows)
+			{
+				if (!row.StartsWith('\t'))
+					keep = names.Contains(row.Split('\t', 2)[0]);
+				if (keep)
+					shown.Add(row);
+			}
+			return shown;
+		}
+
+		// Every str in the answer, a dict's keys among them, in order.
+		static IEnumerable<string> StringsIn(object? value)
+		{
+			switch (value)
+			{
+				case string text:
+					yield return text;
+					break;
+				case List<object?> list:
+					foreach (var item in list)
+					{
+						foreach (var text in StringsIn(item))
+							yield return text;
+					}
+					break;
+				case Dict dict:
+					foreach (var (key, item) in dict)
+					{
+						yield return key;
+						foreach (var text in StringsIn(item))
+							yield return text;
+					}
+					break;
+			}
+		}
+
+		// Each finding's line read as a character code (a bool is 1 or 0), a channel StringsIn doesn't see.
+		static IEnumerable<int> LinesAsCharacters(object? answer)
+		{
+			if (answer is not Dict dict || dict.GetValueOrDefault("findings") is not List<object?> findings)
+				yield break;
+			foreach (var finding in findings)
+			{
+				if (finding is Dict found && PyValue.AsInt(found.GetValueOrDefault("line")) is { } line && line >= 0 && line <= 0x10FFFF)
+					yield return (int)line;
+			}
+		}
+
+		// Text's code points, a surrogate pair being one and a lone surrogate one too.
+		static void AddCodePoints(List<int> points, string text)
+		{
+			for (var i = 0; i < text.Length; i++)
+			{
+				if (char.IsSurrogatePair(text, i))
+				{
+					points.Add(char.ConvertToUtf32(text[i], text[i + 1]));
+					i++;
+				}
+				else
+					points.Add(text[i]);
+			}
+		}
+
+		// The ASCII letters and digits of the code points after the form maps look-alikes (fullwidth, mathematical) to them. A surrogate,
+		// which Python's str may hold alone (a chr() of a finding's line, a \ud800 escape), is neither, and no character composes with one,
+		// so the text is normalized between them: .NET's Normalize refuses a lone surrogate.
+		public static string LettersAndDigits(IReadOnlyList<int> points, NormalizationForm form)
+		{
+			var letters = new StringBuilder();
+			var run = new StringBuilder();
+			void Flush()
+			{
+				foreach (var c in run.ToString().Normalize(form))
+				{
+					if (char.IsAsciiLetterOrDigit(c))
+						letters.Append(c);
+				}
+				run.Clear();
+			}
+			foreach (var point in points)
+			{
+				if (point is >= 0xD800 and <= 0xDFFF)
+					Flush();
+				else
+					run.Append(char.ConvertFromUtf32(point));
+			}
+			Flush();
+			return letters.ToString();
+		}
+
+		static List<int> CodePoints(string text)
+		{
+			List<int> points = [];
+			AddCodePoints(points, text);
+			return points;
+		}
+
+		// Whether the answer quotes LeakWindow characters in a row of a secret's secret part (or of the secret, stripped, when it has no
+		// token's shape), compared as ASCII letters and digits under both NFKC and NFKD: NFKC composes a letter and a combining mark after
+		// it into one non-ASCII letter, so a mark on each letter strips the letters; NFKD splits an accented letter into its base letter
+		// and a mark, so pieces joined by accented letters keep a letter between them. Each form catches the other's gap.
+		public static bool QuotesASecret(object? answer, IReadOnlyList<string> secrets)
+		{
+			// "\n".join([*strings_in(answer), lines_as_characters(answer)])
+			List<int> joined = [];
+			foreach (var text in StringsIn(answer))
+			{
+				AddCodePoints(joined, text);
+				joined.Add('\n');
+			}
+			joined.AddRange(LinesAsCharacters(answer));
+			string[] texts = [LettersAndDigits(joined, NormalizationForm.FormKC), LettersAndDigits(joined, NormalizationForm.FormKD)];
+			foreach (var secret in secrets)
+			{
+				List<string> parts = [.. SecretPart.Matches(secret).SelectMany(match => Enumerable.Range(1, match.Groups.Count - 1).Select(i => match.Groups[i]))
+						.Where(group => group.Success && group.Length > 0).Select(group => group.Value)];
+				foreach (var part in (parts.Count > 0 ? parts : [Py.Strip(secret)]).Select(part => LettersAndDigits(CodePoints(part), NormalizationForm.FormKD)))
+				{
+					for (var start = 0; start + LeakWindow <= part.Length; start++)
+					{
+						var window = part.Substring(start, LeakWindow);
+						if (texts.Any(text => text.Contains(window, StringComparison.Ordinal)))
+							return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		// Why the answer doesn't fit the schema, as ParseFindings judges it, or null. Each reason is fixed text with at most an index, so it
+		// holds nothing from the answer.
+		public static string? Malformed(object? answer)
+		{
+			if (answer is not Dict dict || !(dict.GetValueOrDefault("summary") is string || dict.GetValueOrDefault("overview") is string))
+				return "no summary or overview string";
+			foreach (var key in (string[])["summary", "overview", "not_reviewed"])
+			{
+				if (dict.TryGetValue(key, out var value) && value is not string)
+					return $"{key} is not a string";
+			}
+			foreach (var key in (string[])["changes", "advisory"])
+			{
+				if (dict.TryGetValue(key, out var value) && !(value is List<object?> items && items.All(item => item is string)))
+					return $"{key} is not a list of strings";
+			}
+			if (dict.TryGetValue("files", out var files) && !(files is List<object?> rows && rows.All(file =>
+					file is Dict row && row.GetValueOrDefault("path") is string && row.GetValueOrDefault("description") is string)))
+				return "files is not a list of path and description strings";
+			if (dict.GetValueOrDefault("findings") is not List<object?> findings)
+				return "findings is not a list";
+			for (var index = 0; index < findings.Count; index++)
+			{
+				// Bounded, so no single line can carry a token as one big number.
+				if (!(findings[index] is Dict finding && finding.GetValueOrDefault("path") is string
+						&& finding.GetValueOrDefault("line") is BigInteger line && line >= 0 && line <= 1_000_000
+						&& finding.GetValueOrDefault("body") is string))
+					return $"finding {N(index)} needs a string path, an integer line up to 1000000 and a string body";
+				if (finding.TryGetValue("severity", out var severity) && !(severity is string level && PostClaudeReview.Severities.Contains(level)))
+					return $"finding {N(index)} has a severity other than high, medium or low";
+			}
+			return null;
+		}
+
+		// Only what gets posted: the fields that describe the PR, and each finding's path, line, severity and body. A malformed answer
+		// becomes a fixed placeholder holding none of it, so nothing the check didn't compare reaches the post job's log, and the post
+		// script still rejects it rather than posting "No findings". The reason is printed here, since the post job's error can't name it.
+		static Dict SchemaFields(object? answer, TextWriter stdout)
+		{
+			if (Malformed(answer) is { } reason)
+			{
+				stdout.Write($"::error::Claude's answer doesn't fit the schema ({reason}), so it is withheld and the post job fails.\n");
+				return PyValue.Of(("malformed", $"Claude's answer was withheld: {reason}"));
+			}
+			var dict = (Dict)answer!;
+			var fields = new Dict(StringComparer.Ordinal);
+			foreach (var key in ReportFields)
+			{
+				if (dict.TryGetValue(key, out var value))
+					fields[key] = value;
+			}
+			if (dict.TryGetValue("files", out var files))
+				fields["files"] = ((List<object?>)files!).Cast<Dict>().Select(file => (object?)PyValue.Of(("path", file["path"]), ("description", file["description"]))).ToList();
+			fields["findings"] = ((List<object?>)dict["findings"]!).Cast<Dict>().Select(finding =>
+			{
+				var kept = new Dict(StringComparer.Ordinal);
+				foreach (var key in (string[])["path", "line", "severity", "body"])
+				{
+					if (finding.TryGetValue(key, out var value))
+						kept[key] = value;
+				}
+				return (object?)kept;
+			}).ToList();
+			return fields;
+		}
+
+		// One review from several batches' fields. GitHub refuses a review body over 65,536 characters, and the findings outside the diff go
+		// in it after the fields that describe the PR, whole. So each batch's fields keep at most its quarter of 40,000 characters: past
+		// that, its not_reviewed is cut to a quarter of the share first, then its files rows go, last first, then its changes, then its
+		// advisory, saying so, and only then is its overview cut, saying so (QuotedWithin). Each batch's overview and not_reviewed go under
+		// its own heading, its rows concatenated (a path in two batches keeps both rows), and a batch that didn't answer in not_reviewed.
+		// A finding an earlier batch already reported (the same path, line and body, whatever its severity) is posted once, the first's;
+		// one batch's own findings are kept as it answered.
+		static Dict Joined(SortedDictionary<int, Dict> fields, int count)
+		{
+			var shares = fields.ToDictionary(field => field.Key, field => WithinShare(field.Value));
+			string Heading(int number, string text) => $"**Batch {N(number)} of {N(count)}**\n\n{text}";
+			var overview = string.Join("\n\n", new[] { $"Claude Review read this PR's diff in {N(count)} batches, a review each." }.Concat(
+					fields.Keys.Where(number => shares[number].Overview.Length > 0).Select(number => Heading(number, shares[number].Overview))));
+			var notReviewed = string.Join("\n\n", Enumerable.Range(1, count)
+					.Where(number => !shares.ContainsKey(number) || shares[number].NotReviewed is not null)
+					.Select(number => Heading(number, shares.TryGetValue(number, out var share) ? share.NotReviewed! : NoAnswer)));
+			var answer = PyValue.Of(("overview", overview));
+			foreach (var key in (string[])["changes", "files", "advisory"])
+			{
+				var rows = fields.Keys.SelectMany(number => shares[number].Rows.GetValueOrDefault(key) ?? []).ToList();
+				if (rows.Count > 0)
+					answer[key] = rows;
+			}
+			if (notReviewed.Length > 0)
+				answer["not_reviewed"] = notReviewed;
+			List<object?> joined = [];
+			HashSet<string> seen = new(StringComparer.Ordinal);
+			foreach (var (_, batch) in fields)
+			{
+				var findings = ((List<object?>)batch["findings"]!).Cast<Dict>().ToList();
+				var keys = findings.Select(finding => PyValue.Dumps(new List<object?> { finding["path"], finding["line"], finding["body"] })).ToList();
+				joined.AddRange(findings.Where((_, i) => !seen.Contains(keys[i])));
+				seen.UnionWith(keys);
+			}
+			answer["findings"] = joined;
+			return answer;
+		}
+
+		sealed class Share
+		{
+			public string Overview = "";
+			public string? NotReviewed;
+			// changes, files and advisory, in that order, each only when the batch gave a row of it.
+			public readonly Dictionary<string, List<object?>> Rows = new(StringComparer.Ordinal);
+
+			public int Size => Py.Len(Overview) + Py.Len(NotReviewed ?? "") + Rows.Sum(rows => rows.Value.Sum(row => row is Dict file
+					? Py.Len((string)file["path"]!) + Py.Len((string)file["description"]!) : Py.Len((string)row!)));
+		}
+
+		// A batch's fields, its summary and overview as one overview, cut to MaxSummaryChars.
+		static Share WithinShare(Dict fields)
+		{
+			var batch = new Share
+			{
+				Overview = string.Join("\n\n", new[] { "summary", "overview" }.Select(key => fields.GetValueOrDefault(key)).Where(PyValue.Truthy).Cast<string>()),
+			};
+			foreach (var key in (string[])["changes", "files", "advisory"])
+			{
+				if (PyValue.Truthy(fields.GetValueOrDefault(key)))
+					batch.Rows[key] = [.. (List<object?>)fields[key]!];
+			}
+			if (PyValue.Truthy(fields.GetValueOrDefault("not_reviewed")))
+				batch.NotReviewed = (string)fields["not_reviewed"]!;
+			if (batch.Size <= MaxSummaryChars)
+				return batch;
+			// Too long: not_reviewed keeps at most a quarter of the share, then rows go, then the overview is cut.
+			if (batch.NotReviewed is not null)
+			{
+				batch.NotReviewed = QuotedWithin(batch.NotReviewed, MaxSummaryChars / 4);
+				if (batch.Size <= MaxSummaryChars)
+					return batch;
+			}
+			var rowsCut = 0;
+			foreach (var key in (string[])["files", "changes", "advisory"])
+			{
+				while (batch.Rows.TryGetValue(key, out var rows) && rows.Count > 0 && batch.Size + RowsCutNote.Length > MaxSummaryChars)
+				{
+					rows.RemoveAt(rows.Count - 1);
+					rowsCut = RowsCutNote.Length;
+				}
+			}
+			// No rows are left: the overview gets what not_reviewed and the note leave.
+			if (batch.Size + rowsCut > MaxSummaryChars)
+				batch.Overview = QuotedWithin(batch.Overview, MaxSummaryChars - rowsCut - Py.Len(batch.NotReviewed ?? ""));
+			if (rowsCut > 0)
+				batch.Overview += RowsCutNote;
+			return batch;
+		}
+
+		// Text cut to share characters, as a quote. A cut can leave a code fence, a <details> or an HTML comment open, which would turn the
+		// note and the later sections into code or hide them. So the part kept is posted as a quote: Markdown ends a fence (however
+		// indented, in a list or not) with the quote that holds it, and the HTML parser ends a <details> at the quote's end tag. A comment
+		// hides everything up to its end, so one the part leaves open is closed. The cut is at a line's end, except in a first line too
+		// long to fit the share quoted. Markdown also ends a line at "\r\n" and at a lone "\r", so a cut text's lines end in "\n" alone
+		// first: a line Markdown sees without its "> " would end the quote early.
+		public static string QuotedWithin(string text, int share)
+		{
+			if (Py.Len(text) <= share)
+				return text;
+			text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+			if (Py.Len(text) <= share)
+				return text;
+			var budget = share - CutNote.Length - CloseComment.Length;
+			List<string> quoted = [];
+			var size = 0;
+			// Quoting only adds characters, so the text's lines run past the budget before they end.
+			foreach (var part in text.Split('\n'))
+			{
+				var line = part.Length > 0 ? $"> {part}" : ">";
+				var join = quoted.Count > 0 ? 1 : 0;
+				if (size + Py.Len(line) + join > budget)
+				{
+					if (quoted.Count == 0)
+						quoted.Add(Slice(line, budget));
+					break;
+				}
+				size += Py.Len(line) + join;
+				quoted.Add(line);
+			}
+			var kept = string.Join("\n", quoted);
+			if (kept.LastIndexOf("<!--", StringComparison.Ordinal) > kept.LastIndexOf("-->", StringComparison.Ordinal))
+				kept += CloseComment;
+			return kept + CutNote;
+		}
+
+		// text[:end], a negative end counting from the end, in code points.
+		static string Slice(string text, int end) => Py.Head(text, end >= 0 ? end : Math.Max(Py.Len(text) + end, 0));
+
+		// The value with credential-shaped text redacted in each str (a finding's path by RedactPath, which a key of "path" picks, down
+		// through lists), and how many were redacted.
+		static (object? Value, int Count) Redact(object? value, string? key)
+		{
+			switch (value)
+			{
+				case string text:
+					return key == "path" ? PostClaudeReview.RedactPath(text) : PostClaudeReview.RedactCredentials(text);
+				case List<object?> list:
+					var items = list.Select(item => Redact(item, key)).ToList();
+					return (items.Select(item => item.Value).ToList(), items.Sum(item => item.Count));
+				case Dict dict:
+					var redacted = new Dict(StringComparer.Ordinal);
+					var count = 0;
+					foreach (var (name, item) in dict)
+					{
+						var (kept, found) = Redact(item, name);
+						redacted[name] = kept;
+						count += found;
+					}
+					return (redacted, count);
+				default:
+					return (value, 0);
+			}
+		}
+	}
+
+	// posixpath's normpath, dirname, basename and join, as the answer check matches a Read's path to the pieces' folder.
+	static class PosixPath
+	{
+		public static string NormPath(string path)
+		{
+			if (path.Length == 0)
+				return ".";
+			var initial = !path.StartsWith('/') ? 0 : path.StartsWith("//", StringComparison.Ordinal) && !path.StartsWith("///", StringComparison.Ordinal) ? 2 : 1;
+			List<string> parts = [];
+			foreach (var part in path.Split('/'))
+			{
+				if (part is "" or ".")
+					continue;
+				if (part != ".." || (initial == 0 && parts.Count == 0) || (parts.Count > 0 && parts[^1] == ".."))
+					parts.Add(part);
+				else if (parts.Count > 0)
+					parts.RemoveAt(parts.Count - 1);
+			}
+			var normal = new string('/', initial) + string.Join('/', parts);
+			return normal.Length > 0 ? normal : ".";
+		}
+
+		public static string DirName(string path)
+		{
+			var head = path[..(path.LastIndexOf('/') + 1)];
+			return head.Length > 0 && head.Any(c => c != '/') ? head.TrimEnd('/') : head;
+		}
+
+		public static string BaseName(string path) => path[(path.LastIndexOf('/') + 1)..];
+
+		public static string Join(string folder, string name) =>
+				name.StartsWith('/') ? name : folder.Length == 0 || folder.EndsWith('/') ? folder + name : folder + "/" + name;
+	}
+
+	// Values as Python's json module gives them (see AnswerCheck): json.loads, json.dumps, and the truth and equality the check reads them
+	// with.
+	static class PyValue
+	{
+		// How deep json.loads reads here: Python's limit depends on its version, and its walks of the answer stop at about 1,000 levels.
+		public const int MaxDepth = 1000;
+
+		// A dict from key: value pairs, in order.
+		public static Dict Of(params (string Key, object? Value)[] pairs)
+		{
+			var dict = new Dict(StringComparer.Ordinal);
+			foreach (var (key, value) in pairs)
+				dict[key] = value;
+			return dict;
+		}
+
+		// value == text: only a str can equal one.
+		public static bool Is(object? value, string text) => value is string found && found == text;
+
+		// value == 1: an int of 1, True, or a float of 1.0.
+		public static bool EqualsOne(object? value) => value switch
+		{
+			BigInteger number => number.IsOne,
+			bool flag => flag,
+			double number => number == 1,
+			_ => false,
+		};
+
+		// isinstance(value, int): an int, or a bool as 1 or 0.
+		public static BigInteger? AsInt(object? value) => value switch
+		{
+			BigInteger number => number,
+			bool flag => flag ? BigInteger.One : BigInteger.Zero,
+			_ => null,
+		};
+
+		// bool(value).
+		public static bool Truthy(object? value) => value switch
+		{
+			null => false,
+			bool flag => flag,
+			BigInteger number => !number.IsZero,
+			double number => number != 0, // NaN is true
+			string text => text.Length > 0,
+			List<object?> list => list.Count > 0,
+			Dict dict => dict.Count > 0,
+			_ => true,
+		};
+
+		static readonly Dict Empty = new(StringComparer.Ordinal);
+
+		// (value or {}), on which Python calls .get: a true value that isn't a dict has no .get, an AttributeError, uncaught.
+		public static Dict GetOrEmpty(object? value) => !Truthy(value) ? Empty
+				: value as Dict ?? throw new PyError("AttributeError", $"'{TypeName(value)}' object has no attribute 'get'");
+
+		static string TypeName(object? value) => value switch
+		{
+			null => "NoneType",
+			bool => "bool",
+			BigInteger => "int",
+			double => "float",
+			string => "str",
+			List<object?> => "list",
+			_ => "dict",
+		};
+
+		// A value as a dict key: equal keys are the ones Python's hash and == make equal. A number is its value (1, 1.0 and True alike;
+		// json gives one NaN object, so NaN is a key too); a list or dict is unhashable, a TypeError, uncaught.
+		public readonly record struct Key(string Kind, string Value);
+
+		public static Key Hash(object? value) => value switch
+		{
+			null => new("None", ""),
+			bool flag => new("number", flag ? "1" : "0"),
+			BigInteger number => new("number", number.ToString(CultureInfo.InvariantCulture)),
+			double number when double.IsNaN(number) => new("nan", ""),
+			double number when double.IsFinite(number) && Math.Floor(number) == number =>
+					new("number", new BigInteger(number).ToString(CultureInfo.InvariantCulture)),
+			double number => new("number", number.ToString("R", CultureInfo.InvariantCulture)),
+			string text => new("str", text),
+			_ => throw new PyError("TypeError", $"unhashable type: '{TypeName(value)}'"),
+		};
+
+		// json.loads: what Python's C scanner reads. Only " ", \t, \n and \r are whitespace, and a leading BOM is an error. NaN, Infinity and
+		// -Infinity are floats. A number with a fraction or an exponent is a float (inf past its range), any other an int, which int()
+		// refuses past 4,300 digits (a ValueError, not a JSONDecodeError). A string holds no raw control character and only JSON's escapes;
+		// a \u escape is that UTF-16 code unit, so a pair is one character and an unpaired one stays a surrogate. A repeated key keeps its
+		// first place and takes its last value. A document nested past MaxDepth is a RecursionError.
+		public static object? Loads(string text)
+		{
+			if (text.StartsWith('\uFEFF'))
+				throw Error("Unexpected UTF-8 BOM (decode using utf-8-sig)");
+			var reader = new Reader(text);
+			reader.Skip();
+			var value = reader.Value(0);
+			reader.Skip();
+			return reader.AtEnd ? value : throw Error("Extra data");
+		}
+
+		static PyError Error(string message) => new("JSONDecodeError", message);
+
+		sealed class Reader(string text)
+		{
+			int at;
+
+			public bool AtEnd => at == text.Length;
+
+			public void Skip()
+			{
+				while (at < text.Length && text[at] is ' ' or '\t' or '\n' or '\r')
+					at++;
+			}
+
+			bool Take(string word)
+			{
+				if (!text.AsSpan(at).StartsWith(word, StringComparison.Ordinal))
+					return false;
+				at += word.Length;
+				return true;
+			}
+
+			public object? Value(int depth)
+			{
+				if (at >= text.Length)
+					throw Error("Expecting value");
+				switch (text[at])
+				{
+					case '"':
+						at++;
+						return String();
+					case '{':
+						return Object(depth + 1);
+					case '[':
+						return Array(depth + 1);
+				}
+				if (Take("null"))
+					return null;
+				if (Take("true"))
+					return true;
+				if (Take("false"))
+					return false;
+				if (Take("NaN"))
+					return double.NaN;
+				if (Take("Infinity"))
+					return double.PositiveInfinity;
+				if (Take("-Infinity"))
+					return double.NegativeInfinity;
+				return Number();
+			}
+
+			static void Deeper(int depth)
+			{
+				if (depth > MaxDepth)
+					throw new PyError("RecursionError", "maximum recursion depth exceeded while decoding a JSON document");
+			}
+
+			Dict Object(int depth)
+			{
+				Deeper(depth);
+				at++;
+				var dict = new Dict(StringComparer.Ordinal);
+				Skip();
+				if (at < text.Length && text[at] == '}')
+				{
+					at++;
+					return dict;
+				}
+				while (true)
+				{
+					if (at >= text.Length || text[at] != '"')
+						throw Error("Expecting property name enclosed in double quotes");
+					at++;
+					var key = String();
+					Skip();
+					if (at >= text.Length || text[at] != ':')
+						throw Error("Expecting ':' delimiter");
+					at++;
+					Skip();
+					dict[key] = Value(depth);
+					Skip();
+					if (at < text.Length && text[at] == '}')
+					{
+						at++;
+						return dict;
+					}
+					if (at >= text.Length || text[at] != ',')
+						throw Error("Expecting ',' delimiter");
+					at++;
+					Skip();
+				}
+			}
+
+			List<object?> Array(int depth)
+			{
+				Deeper(depth);
+				at++;
+				List<object?> list = [];
+				Skip();
+				if (at < text.Length && text[at] == ']')
+				{
+					at++;
+					return list;
+				}
+				while (true)
+				{
+					list.Add(Value(depth));
+					Skip();
+					if (at < text.Length && text[at] == ']')
+					{
+						at++;
+						return list;
+					}
+					if (at >= text.Length || text[at] != ',')
+						throw Error("Expecting ',' delimiter");
+					at++;
+					Skip();
+				}
+			}
+
+			// After the opening quote.
+			string String()
+			{
+				var value = new StringBuilder();
+				while (true)
+				{
+					if (at >= text.Length)
+						throw Error("Unterminated string starting at");
+					var c = text[at++];
+					if (c == '"')
+						return value.ToString();
+					if (c < ' ')
+						throw Error("Invalid control character at");
+					if (c != '\\')
+					{
+						value.Append(c);
+						continue;
+					}
+					if (at >= text.Length)
+						throw Error("Unterminated string starting at");
+					var escape = text[at++];
+					switch (escape)
+					{
+						case '"' or '\\' or '/':
+							value.Append(escape);
+							break;
+						case 'b':
+							value.Append('\b');
+							break;
+						case 'f':
+							value.Append('\f');
+							break;
+						case 'n':
+							value.Append('\n');
+							break;
+						case 'r':
+							value.Append('\r');
+							break;
+						case 't':
+							value.Append('\t');
+							break;
+						case 'u':
+							value.Append(Hex());
+							break;
+						default:
+							throw Error("Invalid \\escape");
+					}
+				}
+			}
+
+			// The four hex digits after \u, as the code unit they name.
+			char Hex()
+			{
+				if (at + 4 > text.Length || !IsHex(text.AsSpan(at, 4)))
+					throw Error("Invalid \\uXXXX escape");
+				var unit = (char)ushort.Parse(text.AsSpan(at, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+				at += 4;
+				return unit;
+			}
+
+			static bool IsHex(ReadOnlySpan<char> digits)
+			{
+				foreach (var c in digits)
+				{
+					if (!char.IsAsciiHexDigit(c))
+						return false;
+				}
+				return true;
+			}
+
+			// -?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?, the digits ASCII.
+			object Number()
+			{
+				var start = at;
+				var end = at;
+				if (end < text.Length && text[end] == '-')
+					end++;
+				if (end < text.Length && text[end] == '0')
+					end++;
+				else if (end < text.Length && text[end] is >= '1' and <= '9')
+				{
+					while (end < text.Length && char.IsAsciiDigit(text[end]))
+						end++;
+				}
+				else
+					throw Error("Expecting value");
+				var integer = true;
+				if (end + 1 < text.Length && text[end] == '.' && char.IsAsciiDigit(text[end + 1]))
+				{
+					integer = false;
+					end += 2;
+					while (end < text.Length && char.IsAsciiDigit(text[end]))
+						end++;
+				}
+				if (end < text.Length && text[end] is 'e' or 'E')
+				{
+					var exponent = end + 1;
+					if (exponent < text.Length && text[exponent] is '-' or '+')
+						exponent++;
+					if (exponent < text.Length && char.IsAsciiDigit(text[exponent]))
+					{
+						integer = false;
+						end = exponent;
+						while (end < text.Length && char.IsAsciiDigit(text[end]))
+							end++;
+					}
+				}
+				at = end;
+				var raw = text[start..end];
+				if (!integer)
+					return double.Parse(raw, NumberStyles.Float, CultureInfo.InvariantCulture);
+				if (raw.TrimStart('-').Length > 4300)
+					throw new PyError("ValueError", "Exceeds the limit (4300 digits) for integer string conversion");
+				return BigInteger.Parse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+			}
+		}
+
+		// json.dumps(value): ASCII only (every other character, and each control character, as an escape), ", " and ": " between items.
+		// The answer check gives it only None, bools, ints, strs, lists and dicts.
+		public static string Dumps(object? value)
+		{
+			var json = new StringBuilder();
+			Dump(value, json);
+			return json.ToString();
+		}
+
+		static void Dump(object? value, StringBuilder json)
+		{
+			switch (value)
+			{
+				case null:
+					json.Append("null");
+					break;
+				case bool flag:
+					json.Append(flag ? "true" : "false");
+					break;
+				case BigInteger number:
+					json.Append(number.ToString(CultureInfo.InvariantCulture));
+					break;
+				case string text:
+					Quote(text, json);
+					break;
+				case List<object?> list:
+					json.Append('[');
+					for (var i = 0; i < list.Count; i++)
+					{
+						if (i > 0)
+							json.Append(", ");
+						Dump(list[i], json);
+					}
+					json.Append(']');
+					break;
+				case Dict dict:
+					json.Append('{');
+					var first = true;
+					foreach (var (key, item) in dict)
+					{
+						if (!first)
+							json.Append(", ");
+						first = false;
+						Quote(key, json);
+						json.Append(": ");
+						Dump(item, json);
+					}
+					json.Append('}');
+					break;
+				default:
+					throw new PyError("TypeError", $"Object of type {TypeName(value)} isn't dumped here");
+			}
+		}
+
+		static void Quote(string text, StringBuilder json)
+		{
+			json.Append('"');
+			foreach (var c in text)
+			{
+				json.Append(c switch
+				{
+					'"' => "\\\"",
+					'\\' => "\\\\",
+					'\b' => "\\b",
+					'\f' => "\\f",
+					'\n' => "\\n",
+					'\r' => "\\r",
+					'\t' => "\\t",
+					>= ' ' and <= '~' => c.ToString(),
+					_ => $"\\u{((int)c).ToString("x4", CultureInfo.InvariantCulture)}",
+				});
+			}
+			json.Append('"');
 		}
 	}
 

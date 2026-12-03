@@ -1,0 +1,1 @@
+{"test":"ClaudeReview.AnswerBatchesTests.AnswerCheck_ABatchWithoutAnOverview_GetsNoHeadingInIt","run":1,"code":0,"stdout":"","stderr":"","files":{"GITHUB_OUTPUT":"findings<<EOF_<R1>\n{\"overview\": \"Claude Review read this PR's diff in 2 batches, a review each.\\n\\n**Batch 2 of 2**\\n\\nsecond\", \"findings\": []}\nEOF_<R1>\nredacted<<EOF_<R2>\n0\nEOF_<R2>\n"}}
