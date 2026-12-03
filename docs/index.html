@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.87">v0.0.87</a></td>
+                <td>2026-12-03</td>
+                <td>fix(ci): Skip the Claude Code review on a PR whose head Copilot has reviewed</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-223-fix-ci-skip-the-claude-code-review-on-a-pr-whose-head-copilot-has-reviewed.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.86">v0.0.86</a></td>
                 <td>2026-12-03</td>
                 <td>chore(ci): Port &quot;Write the PR&#x27;s diff&quot; to claude_review_steps.cs (#7 part C2)</td>
@@ -282,12 +288,6 @@
                 <td>chore(squad): Commit the team&#x27;s local state and ignore .squad/backend/</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-208-chore-squad-commit-the-team-s-local-state-and-ignore-squad-backend.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.77">v0.0.77</a></td>
-                <td>2026-12-02</td>
-                <td>fix(ci): Keep other PRs&#x27; summaries when one Claude call ends without one</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-212-fix-ci-keep-other-prs-summaries-when-one-claude-call-ends-without-one.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.87</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-223-fix-ci-skip-the-claude-code-review-on-a-pr-whose-head-copilot-has-reviewed.md">fix(ci): Skip the Claude Code review on a PR whose head Copilot has reviewed</a></h3>
+              <p class="post-excerpt">The project&#x27;s CI no longer spends a paid Claude review on a pull request whose current head Copilot has already reviewed. Claude Review now checks for Copilot&#x27;s review first and skips itself if it…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/223">PR #223</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.86</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-208-chore-squad-commit-the-team-s-local-state-and-ignore-squad-backend.md">chore(squad): Commit the team&#x27;s local state and ignore .squad/backend/</a></h3>
               <p class="post-excerpt">This release commits the team&#x27;s local Squad state to the repository, so the AI team&#x27;s roster, routing, casting files and per-member histories are now shared instead of living only on one machine. It…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/208">PR #208</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.77</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-212-fix-ci-keep-other-prs-summaries-when-one-claude-call-ends-without-one.md">fix(ci): Keep other PRs&#x27; summaries when one Claude call ends without one</a></h3>
-              <p class="post-excerpt">The release and backfill workflows now keep every other PR&#x27;s summary when a single Claude call ends without one. Previously, a zero-turn error result for one PR failed the whole summarize job and…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/212">PR #212</a></p>
             </article>
           </li>
         </ul>
