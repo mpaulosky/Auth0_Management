@@ -72,9 +72,16 @@ internal static partial class RequiredChecksRule
 	[GeneratedRegex(@"!\[|<img\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
 	private static partial Regex ImageMarkup();
 
-	// A math block's opening fence: up to 3 spaces, 3 or more backticks or tildes, then "math" as the info string's first word. GitHub
-	// renders it as math, though Hidden takes it for a code block (Mal's F10).
-	[GeneratedRegex(@"^ {0,3}(?:`{3,}|~{3,})[ \t]*math(?![A-Za-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	// What Tag may drop as GitHub does: a CommonMark open or closing tag on one line, or a URI or email autolink. Any other Tag match is
+	// refused (G3 on #249's round 6): Tag is looser than CommonMark ("<x it's Requ<b></b>ired checks>" is no tag, and GitHub shows it),
+	// so a reading that drops it could drop text a reader sees.
+	[GeneratedRegex(@"^(?:<[A-Za-z][A-Za-z0-9-]*(?:[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t\n""'=<>`]+|'[^'\n]*'|""[^""\n]*""))?)*[ \t]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t]*>|<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>|<[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>)$")]
+	private static partial Regex StrictTag();
+
+	// A math block's opening fence: 3 or more backticks or tildes, then "math" as the info string's first word, anywhere on a line, so
+	// one in a quote, a list item or an indent counts too (G1 on #249's round 6). GitHub renders it as math, though Hidden takes it for
+	// a code block (Mal's F10). Anywhere errs toward refusing: a code span that holds one is refused too.
+	[GeneratedRegex(@"(?:`{3,}|~{3,})[ \t]*math(?![A-Za-z0-9_-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
 	private static partial Regex MathFence();
 
 	// In one pass, so a decoded "&amp;colon;" stays "&colon;": a backslash escape (a backslash before ASCII punctuation, which GitHub
@@ -97,8 +104,9 @@ internal static partial class RequiredChecksRule
 	[GeneratedRegex(@"not a required (status )?check", RegexOptions.IgnoreCase)]
 	private static partial Regex NotRequired();
 
-	// Text with CRLF line endings folded to LF, so a checkout with Windows line endings reads the same.
-	internal static string Lf(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal);
+	// Text with CRLF and lone CR line endings folded to LF, so a checkout with Windows line endings reads the same, and a lone CR, a
+	// CommonMark line ending, starts a line as GitHub reads it (G5 on #249's round 6).
+	internal static string Lf(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
 
 	// Text with Unicode format characters (ZWSP, ZWJ, a soft hyphen, ...) removed, then NFKC applied, so NBSP reads as a space and a
 	// fullwidth colon as a colon: the text a reader sees, as far as a label goes (#249, River's F2b).
@@ -143,15 +151,65 @@ internal static partial class RequiredChecksRule
 		return hidden;
 	}
 
+	// Which characters of text a reader surely can't see, erring toward showing, the opposite of Hidden (G2 on #249's round 6): only an
+	// HTML comment block opening with "<!--" at a line's start and closed by "-->" ("<!-->" and "<!--->" aside), and a fenced code block
+	// opening and closing at a line's start, read in order so a fence inside a comment, or a comment inside a fence, hides nothing of
+	// its own. A backtick fence whose info string holds a backtick is inline code, and opens nothing. Anything else is shown: a comment
+	// mid-line or in a code span, an unclosed comment or fence, an indented one. The refusals read this mask, so text Hidden takes for
+	// hidden can't escape them, and MentionCount reads both masks.
+	static bool[] SurelyHidden(string text)
+	{
+		var hidden = new bool[text.Length];
+		for (var start = 0; start < text.Length;)
+		{
+			var end = LineEnd(text, start);
+			var line = text[start..end].TrimEnd('\n');
+			var close = -1;
+			if (line.StartsWith("<!--", StringComparison.Ordinal) && !line.StartsWith("<!-->", StringComparison.Ordinal) && !line.StartsWith("<!--->", StringComparison.Ordinal))
+			{
+				var shut = text.IndexOf("-->", start + 4, StringComparison.Ordinal);
+				close = shut < 0 ? -1 : shut + 3;
+			}
+			else if (FenceOpen().Match(line) is { Success: true, Index: 0 } open && line.StartsWith(open.Groups["fence"].Value, StringComparison.Ordinal)
+				&& !(open.Groups["fence"].Value[0] == '`' && line[open.Groups["fence"].Length..].Contains('`')))
+			{
+				var fence = open.Groups["fence"].Value;
+				for (var next = end; next < text.Length && close < 0; next = LineEnd(text, next))
+				{
+					var row = text[next..LineEnd(text, next)].TrimEnd('\n');
+					if (row.StartsWith(fence, StringComparison.Ordinal) && row.TrimEnd(' ', '\t').Trim(fence[0]).Length == 0)
+						close = LineEnd(text, next);
+				}
+			}
+
+			if (close < 0)
+				start = end;
+			else
+			{
+				Array.Fill(hidden, true, start, close - start);
+				start = close;
+			}
+		}
+
+		return hidden;
+	}
+
+	// The index just past text's line that starts at start, its "\n" included.
+	static int LineEnd(string text, int start)
+	{
+		var end = text.AsSpan(start).IndexOf('\n');
+		return end < 0 ? text.Length : start + end + 1;
+	}
+
 	// docs/PROCESS.md's text a reader sees and the text a reader doesn't, LF-folded. Each keeps its own characters and drops the others
 	// with nothing left in their place, so "Req<!-- -->uired" shows as "Required" (River's F3 on #249). The shown text keeps every line
 	// break, so a bullet right after a closing fence still starts a line (Mal's N5); the hidden text needs none, since Fold joins lines.
 	// Fold drops a comment's delimiters in the hidden text, as ASCII punctuation, so the words inside a comment count. Hidden runs on
 	// the doc's own characters, with no Normalize first: GitHub opens no comment at "<!-" + ZWSP + "-" (Mal's N2).
-	static (string Shown, string Unseen) Parts(string processText)
+	static (string Shown, string Unseen) Parts(string processText, Func<string, bool[]>? mask = null)
 	{
 		var text = Lf(processText);
-		var hidden = Hidden(text);
+		var hidden = (mask ?? Hidden)(text);
 		StringBuilder shown = new(text.Length), unseen = new(text.Length);
 		for (var i = 0; i < text.Length; i++)
 		{
@@ -300,34 +358,41 @@ internal static partial class RequiredChecksRule
 		return folded.ToString();
 	}
 
-	// How many times text holds the words as a reader sees them, anywhere (Q93 1 on #249): a bullet, a table cell, a heading, a
-	// sentence, with any separator or none after them. A fold that holds them inside a longer word ("requiredchecksum",
-	// "check_required_checks_docs") counts too: the fold has no word boundaries, so the guard fails closed there. Each reading is
-	// counted, tags dropped or kept and images and link targets dropped or kept, and the most of any is the count: the right bullet is
-	// one mention in each, so any other mention a reading sees fails the guard. The readings that drop no image or link target are
-	// there because Image and LinkTarget are looser than CommonMark (they span blank lines and take a destination with spaces), so a
-	// drop can take text a reader sees (River's R1 on #249, Q97 1).
-	static int MentionCount(string text)
+	// How many times the doc holds the words as a reader sees them, anywhere (Q93 1 on #249), in each reading: a bullet, a table cell, a
+	// heading, a sentence, with any separator or none after them. A fold that holds them inside a longer word ("requiredchecksum",
+	// "check_required_checks_docs") counts too: the fold has no word boundaries, so the guard fails closed there. A reading is a mask
+	// (Hidden, which errs toward hiding, or SurelyHidden, which errs toward showing), tags dropped or kept, and images and link targets
+	// dropped or kept (River's R1 on #249, Q97 1): eight in all, each the shown text's count plus the hidden text's. FindViolations
+	// needs every reading to count exactly one, the bullet (G4 on #249's round 6): a label one reading misses and another mention only
+	// that reading sees would make one in each, though a reader sees two.
+	static List<int> MentionCounts(string processText)
 	{
-		var most = 0;
-		foreach (var dropTags in (bool[])[true, false])
+		var counts = new List<int>(8);
+		foreach (var mask in (Func<string, bool[]>[])[Hidden, SurelyHidden])
 		{
-			foreach (var dropTargets in (bool[])[true, false])
+			var (shown, unseen) = Parts(processText, mask);
+			foreach (var dropTags in (bool[])[true, false])
 			{
-				var folded = Fold(text, dropTags, dropTargets);
-				var count = 0;
-				for (var at = folded.IndexOf(Word, StringComparison.Ordinal); at >= 0; at = folded.IndexOf(Word, at + Word.Length, StringComparison.Ordinal))
-					count++;
-				most = Math.Max(most, count);
+				foreach (var dropTargets in (bool[])[true, false])
+					counts.Add(Count(Fold(shown, dropTags, dropTargets)) + Count(Fold(unseen, dropTags, dropTargets)));
 			}
 		}
 
-		return most;
+		return counts;
 	}
 
-	// Each Markdown feature the guard refuses in the text a reader sees, as "TeX math ($) on line 3", first use only (Q97 1 on #249). A
-	// line is read as written and decoded, so "&#36;" and "\[^" count. A math fence is looked for in the whole doc, since Hidden takes
-	// it for a code block.
+	static int Count(string folded)
+	{
+		var count = 0;
+		for (var at = folded.IndexOf(Word, StringComparison.Ordinal); at >= 0; at = folded.IndexOf(Word, at + Word.Length, StringComparison.Ordinal))
+			count++;
+		return count;
+	}
+
+	// Each Markdown feature the guard refuses in the text SurelyHidden shows, as "TeX math ($) on line 3", first use only (Q97 1 on
+	// #249). A line is read as written and decoded, so "&#36;" and "\[^" count. A math fence is looked for in the whole doc, since a
+	// mask takes it for a code block. A Tag match that isn't StrictTag, and a link target holding whitespace or "[", are refused too
+	// (G3 on #249's round 6): a reading that drops either could drop text a reader sees.
 	static List<string> RefusedMarkup(string shown, string text)
 	{
 		(string Feature, Regex Pattern)[] features =
@@ -348,6 +413,10 @@ internal static partial class RequiredChecksRule
 		var fence = Array.FindIndex(text.Split('\n'), row => MathFence().IsMatch(row) || MathFence().IsMatch(Decode(row)));
 		if (fence >= 0)
 			found.Add($"a math block (```math) on line {fence + 1}");
+		if (Tag().Matches(shown).FirstOrDefault(tag => !StrictTag().IsMatch(tag.Value)) is Match loose)
+			found.Add($"markup GitHub may show as text, not as a tag (<) on line {LineOf(shown, loose.Index)}");
+		if (LinkTarget().Matches(shown).FirstOrDefault(target => target.ValueSpan[2..^1].IndexOfAny(" \t\n[") >= 0) is Match target)
+			found.Add($"a link target with a space or a bracket in it (]) on line {LineOf(shown, target.Index)}");
 		return found;
 	}
 
@@ -391,6 +460,8 @@ internal static partial class RequiredChecksRule
 		return wrong;
 	}
 
+	static int LineOf(string text, int index) => text.AsSpan(0, index).Count('\n') + 1;
+
 	// Every way docs/PROCESS.md's text and ci.yml's text disagree with the list, one message each; empty when they agree.
 	internal static List<string> FindViolations(string processText, string ciText)
 	{
@@ -409,12 +480,16 @@ internal static partial class RequiredChecksRule
 				.Select(group => $"{ProcessDoc}'s Required checks bullet names {group.Key} twice"));
 		}
 
-		var labels = MentionCount(shown) + MentionCount(unseen);
-		if (labels > 1)
-			violations.Add($"{ProcessDoc} has {labels} Required checks labels, counting any in an HTML comment or a code block; keep one");
+		var counts = MentionCounts(processText);
+		if (counts.Max() > 1)
+			violations.Add($"{ProcessDoc} has {counts.Max()} Required checks labels, counting any in an HTML comment or a code block; keep one");
+		if (listed is not null && counts.Min() == 0)
+			violations.Add($"{ProcessDoc}'s Required checks label is lost in a reading that drops a comment, a tag or a link target; write it as plain text, outside any markup");
+		if (listed is not null && !RequiredChecksBullet().IsMatch(ContinuationLine().Replace(shown, " ")))
+			violations.Add($"{ProcessDoc}'s Required checks label is written with a tag, an entity or an escape; write it as \"- **Required checks:**\"");
 
 		var text = Lf(processText);
-		violations.AddRange(RefusedMarkup(shown, text)
+		violations.AddRange(RefusedMarkup(Parts(processText, SurelyHidden).Shown, text)
 			.Select(use => $"{ProcessDoc} uses {use}, which the guard doesn't decode, so it could hide a Required checks label; write the doc without it"));
 
 		var unknown = new List<(int Index, string Entity)>();

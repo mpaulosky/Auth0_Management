@@ -23,10 +23,13 @@
 // reader sees it, not on its spelling: tags with their attributes, comments, images and link targets dropped, escapes and entities
 // decoded, NFKC, then only letters and digits kept, lower-cased. "requiredchecks" anywhere in that text is a mention: in a table, a
 // heading or a sentence, after any separator or none, and inside a longer word ("requiredchecksum"), which fails closed. The text a
-// reader can't see, in comments and code blocks, is folded the same way and its mentions count too. Each reading (tags dropped or
-// kept, images and link targets dropped or kept) is counted, and the highest count wins (River's R1, Q97 1). It refuses TeX math (any
-// "$", or a ```math block), a footnote ("[^") and an image ("![" or <img>) in the text a reader sees, naming the feature and its line,
-// rather than decoding them (Mal's F10-F12, Q97 1).
+// reader can't see, in comments and code blocks, is folded the same way and its mentions count too. There are eight readings: a mask
+// (Hidden, erring toward hiding, or SurelyHidden, erring toward showing) by tags dropped or kept by images and link targets dropped or
+// kept (River's R1, Q97 1). Every reading must count exactly one mention, and the bullet's label must match as written, with no tag,
+// entity or escape (G4 on round 6). A lone CR is a line break, as GitHub reads it (G5). It refuses, naming the feature and its line,
+// rather than decoding them (Mal's F10-F12, Q97 1): TeX math (any "$", or a ```math fence anywhere on a line, G1), a footnote ("[^"),
+// an image ("![" or <img>), a Tag match that isn't a CommonMark tag or autolink, and a link target holding whitespace or "[" (G3).
+// The refusals read SurelyHidden (G2): only a comment or a fence that opens at a line's start and closes hides anything from them.
 //
 // Exit 0 when both agree with the list; 1 on any finding, or when a file can't be read; 2 on a usage error (argparse's: --root is
 // required). The standard library only.

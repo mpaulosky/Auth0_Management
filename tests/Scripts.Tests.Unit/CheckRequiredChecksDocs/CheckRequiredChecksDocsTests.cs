@@ -91,7 +91,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	// finding stays one ::error:: line, with %, CR and LF in the runner's escapes.
 	[Theory]
 	[InlineData("a\n::warning::b%", "a%0A::warning::b%25")]
-	[InlineData("a\r::warning::b%", "a%0D::warning::b%25")]
+	[InlineData("a&#13;::warning::b%", "a%0D::warning::b%25")]
 	public void Run_ANameWithALineBreak_StaysOneEscapedErrorLine(string name, string escaped)
 	{
 		Write(Process([.. RequiredChecksRule.RequiredChecks, name]));
@@ -684,6 +684,168 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		var (code, stdout, _) = Run();
 
 		Assert.True(code == 1, probe);
+		Assert.Contains(Count(2), stdout, StringComparison.Ordinal);
+	}
+
+	// A math fence anywhere on a line is refused (G1 on #249's round 6): in a quote, a list item or an indent GitHub may still render it
+	// as math, and a line holding one anywhere errs toward refusing.
+	[Theory]
+	[InlineData("> ```math\n> x\n> ```")]
+	[InlineData("- ```math\n  x\n  ```")]
+	[InlineData("  - ```math\n    x\n    ```")]
+	[InlineData(" ```math\nx\n ```")]
+	[InlineData("   ```math\nx\n   ```")]
+	[InlineData("    ```math\n    x")]
+	[InlineData("````math\nx\n````")]
+	[InlineData("~~~~math\nx\n~~~~")]
+	public void Run_AMathFenceAnywhereOnALine_Fails(string block)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Refused("a math block (```math) on line 7"), stdout, StringComparison.Ordinal);
+	}
+
+	// A lone CR is a line ending to GitHub, so the guard folds it to LF (G5 on #249's round 6): a refusal's line number counts it, a
+	// fence after it opens a code block, and a bullet after it is the bullet.
+	[Fact]
+	public void Run_ALoneCr_EndsALine()
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\nx\r$y$\n");
+		Assert.Contains(Refused("TeX math ($) on line 8"), Run().Stdout, StringComparison.Ordinal);
+
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\nx\r```\n$y$\n```\n");
+		var (code, stdout, _) = Run();
+		Assert.Equal(0, code);
+		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
+
+		Write(Process(RequiredChecksRule.RequiredChecks).Replace("only.\n- **Required", "only.\r- **Required", StringComparison.Ordinal));
+		(code, stdout, _) = Run();
+		Assert.Equal(0, code);
+		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
+	}
+
+	// The refusals read SurelyHidden, which errs toward showing (G2 on #249's round 6): a shape a reader may see, though Hidden takes it
+	// for hidden, has its math, footnote and image refused. Each block holds all three, so the first, math, is asserted.
+	[Theory]
+	[InlineData("`<!--` $x$ [^a] ![b](c) `-->`", 7)]
+	[InlineData("\\<!-- $x$ [^a] ![b](c) -->", 7)]
+	[InlineData("<!--> $x$ [^a] ![b](c) -->", 7)]
+	[InlineData("<!---> $x$ [^a] ![b](c) -->", 7)]
+	[InlineData("a <!--\n$x$ [^a] ![b](c)\n-->", 8)]
+	[InlineData("<!-- $x$ [^a] ![b](c)", 7)]
+	[InlineData("<!-- a\n```\n-->\n$x$ [^a] ![b](c)\n```", 10)]
+	[InlineData("```a``` and\n$x$ [^a] ![b](c)\n```", 8)]
+	[InlineData("- ```\n  $x$ [^a] ![b](c)", 8)]
+	[InlineData("```\n$x$ [^a] ![b](c)", 8)]
+	[InlineData("    <!--\n$x$ [^a] ![b](c)\n-->", 8)]
+	public void Run_AShapeAReaderMaySee_HasItsMarkupRefused(string block, int line)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Refused($"TeX math ($) on line {line}"), stdout, StringComparison.Ordinal);
+		Assert.Contains(Refused($"a footnote ([^) on line {line}"), stdout, StringComparison.Ordinal);
+		Assert.Contains(Refused($"an image (![ or <img>) on line {line}"), stdout, StringComparison.Ordinal);
+	}
+
+	// A Tag match that isn't a CommonMark tag or autolink, and a link target with whitespace or a bracket in it, are refused (G3 on
+	// #249's round 6): GitHub may show either as text, and a reading that drops it would drop that text.
+	[Theory]
+	[InlineData("<x it's Requ<b></b>ired checks: wrong, isn't>", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("<x\ny>", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("<x 1=a>", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("<x a=b=c>", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("<?php x ?>", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("<!DOCTYPE html>", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("<![CDATA[x]]>", "markup GitHub may show as text, not as a tag (<) on line 7")]
+	[InlineData("[1](Requ[i](x)red checks): wrong", "a link target with a space or a bracket in it (]) on line 7")]
+	[InlineData("[1](a b)", "a link target with a space or a bracket in it (]) on line 7")]
+	[InlineData("[1][a b]", "a link target with a space or a bracket in it (]) on line 7")]
+	[InlineData("[1](a\nb)", "a link target with a space or a bracket in it (]) on line 7")]
+	public void Run_LooseMarkup_IsRefused(string block, string use)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Refused(use), stdout, StringComparison.Ordinal);
+	}
+
+	// Tags, autolinks and links a reader reads as such pass, "<imgx>" too: it is no img tag (G7 on #249's round 6).
+	[Theory]
+	[InlineData("<imgx>")]
+	[InlineData("<b>x</b> <br/> <span class=\"a\" id='b' hidden>y</span>")]
+	[InlineData("<a href=https://example.com/x>y</a>")]
+	[InlineData("<https://example.com/x> and <a@example.com>")]
+	[InlineData("[a](https://example.com/x) and [b][c]\n\n[c]: https://example.com/y")]
+	public void Run_PlainMarkup_Passes(string block)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(0, code);
+		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
+	}
+
+	const string NotPlain =
+		"::error::docs/PROCESS.md's Required checks label is written with a tag, an entity or an escape; write it as \"- **Required checks:**\"\n";
+
+	const string Lost =
+		"::error::docs/PROCESS.md's Required checks label is lost in a reading that drops a comment, a tag or a link target; write it as plain text, outside any markup\n";
+
+	// Every reading must find exactly one mention, the bullet (G4 on #249's round 6). A bullet whose label is written with a tag, an
+	// entity or an escape fails: one reading misses it, and a mention only that reading sees would make one each, though a reader sees
+	// two. A bullet a reading drops fails too: a comment inside the label, which SurelyHidden shows, or a link target round the bullet.
+	[Theory]
+	[InlineData("**Requ<b></b>ired checks:**", "", NotPlain)]
+	[InlineData("**Requ<b></b>ired checks:**", "<x Required checks: 1 wrong>", NotPlain)]
+	[InlineData("**&#82;equired checks:**", "", NotPlain)]
+	[InlineData("\\*\\*Required checks:\\*\\*", "", NotPlain)]
+	[InlineData("**Required <!-- x -->checks:**", "", Lost)]
+	public void Run_ALabelNotWrittenPlain_Fails(string label, string block, string message)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks).Replace("**Required checks:**", label, StringComparison.Ordinal)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(message, stdout, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Run_ALabelInALinkTarget_FailsAsLost()
+	{
+		Write(Process(RequiredChecksRule.RequiredChecks).Replace("- **Merging:** squash only.\n", "[a](x\n", StringComparison.Ordinal) + ")\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Lost, stdout, StringComparison.Ordinal);
+	}
+
+	// A mention each reading alone sees (G6 on #249's round 6): GitHub shows each as "Required checks", so each fails as a second label.
+	// Re-b-quired is seen only with tags and link targets both dropped, x-quired only with tags kept and targets dropped, the mid-line
+	// comment only by Hidden (SurelyHidden shows it, and the fold keeps its letters), and the code span only by SurelyHidden (Hidden
+	// takes its "<!--" for an unclosed comment).
+	[Theory]
+	[InlineData("tags and targets dropped", "Re<b></b>[quired](u) checks")]
+	[InlineData("tags kept, targets dropped", "<x [Required](u) checks: 1>")]
+	[InlineData("Hidden", "Re<!-- x -->quired checks")]
+	[InlineData("SurelyHidden", "Requ`<!--`ired checks")]
+	public void Run_AMentionOneReadingSees_Counts(string reading, string block)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.True(code == 1, reading);
 		Assert.Contains(Count(2), stdout, StringComparison.Ordinal);
 	}
 
