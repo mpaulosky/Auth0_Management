@@ -160,7 +160,155 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		var (code, stdout, _) = Run();
 
 		Assert.Equal(1, code);
-		Assert.Contains("::error::docs/PROCESS.md has no \"- **Required checks:** ...\" bullet\n", stdout, StringComparison.Ordinal);
+		Assert.Contains(NoBullet, stdout, StringComparison.Ordinal);
+	}
+
+	const string NoBullet = "::error::docs/PROCESS.md has no \"- **Required checks:** ...\" bullet outside HTML comments and code blocks\n";
+
+	static string Count(int bullets) =>
+		$"::error::docs/PROCESS.md has {bullets} \"- **Required checks:** ...\" bullets, counting any in an HTML comment or a code block; keep one\n";
+
+	const string NonAscii = "::error::docs/PROCESS.md has a non-ASCII letter or mark, ";
+
+	// The right bullet where a reader can't see it, and no other: the guard reads no list from an HTML comment or a code block, so the
+	// doc has no bullet (Mal's P3 on #249). A comment or a fence left open hides the rest of the doc, as GitHub renders it.
+	public static TheoryData<string> HiddenOnly()
+	{
+		var right = Process(RequiredChecksRule.RequiredChecks);
+		var bullet = right[right.IndexOf("- **Required", StringComparison.Ordinal)..];
+		var head = right[..right.IndexOf("- **Required", StringComparison.Ordinal)];
+		return new()
+		{
+			$"{head}<!--\n{bullet}-->\n",
+			$"{head}<!-- {bullet.Replace("\n", " ", StringComparison.Ordinal)}-->\n",
+			$"{head}<!--\n{bullet}",
+			$"{head}```markdown\n{bullet}```\n",
+			$"{head}~~~\n{bullet}~~~\n",
+			$"{head}````\n```\n{bullet}````\n",
+			$"{head}```\n{bullet}",
+			$"{head}\n    {bullet.Replace("\n", "\n    ", StringComparison.Ordinal).TrimEnd(' ')}",
+			$"{head}\n\t{bullet.Replace("\n", "\n\t", StringComparison.Ordinal).TrimEnd('\t')}",
+			// An entity inside the comment reads as text: "--&gt;" doesn't close it.
+			$"{head}<!-- x --&gt;\n{bullet}-->\n",
+		};
+	}
+
+	[Theory]
+	[MemberData(nameof(HiddenOnly))]
+	public void Run_TheOnlyBullet_InAnHtmlCommentOrACodeBlock_FailsAsNoBullet(string process)
+	{
+		Write(process);
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(NoBullet, stdout, StringComparison.Ordinal);
+		Assert.DoesNotContain("bullets, counting", stdout, StringComparison.Ordinal);
+	}
+
+	// The label spelled any way GitHub renders as "Required checks:", or as a lookalike of it. Each is a label wrong in a different way
+	// from the bytes "**Required checks:**", and each fails as the visible bullet below the right one in a comment, and as a second,
+	// wrong bullet after the right one (Mal's P4 and River's F2b on #249). Expected: the count finding when the spelling reads as the
+	// label, or the non-ASCII finding for a lookalike.
+	public static TheoryData<string, string, string> Respellings() => new()
+	{
+		{ "capital C", "**Required Checks:**", "count" },
+		{ "colon outside the bold", "**Required checks**:", "count" },
+		{ "underscores", "__Required checks:__", "count" },
+		{ "three stars", "***Required checks:***", "count" },
+		{ "NBSP", "**Required\u00A0checks:**", "count" },
+		{ "ZWSP", "**Requ\u200Bired checks:**", "count" },
+		{ "soft hyphen", "**Required check\u00ADs:**", "count" },
+		{ "fullwidth colon", "**Required checks\uFF1A**", "count" },
+		{ "a tab", "**Required\tchecks:**", "count" },
+		{ "wrapped", "**Required\n  checks:**", "count" },
+		{ "&nbsp;", "**Required&nbsp;checks:**", "count" },
+		{ "&#x52;", "**&#x52;equired checks:**", "count" },
+		{ "an empty tag", "**Re<b></b>quired checks:**", "count" },
+		{ "Cyrillic e", "**R\u0435quired checks:**", "U+0435" },
+		{ "a combining mark", "**Req\u0303uired checks:**", "U+0303" },
+		{ "&#x435;", "**R&#x435;quired checks:**", "U+0435" },
+	};
+
+	static string Wrong(string label)
+	{
+		var wrong = Process([.. RequiredChecksRule.RequiredChecks.Where(name => name != "PR size")]);
+		return wrong[wrong.IndexOf("- **Required", StringComparison.Ordinal)..].Replace("**Required checks:**", label, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[MemberData(nameof(Respellings))]
+	public void Run_ARespelledLabel_BelowTheRightBulletInAComment_Fails(string spelling, string label, string expected)
+	{
+		var right = Process(RequiredChecksRule.RequiredChecks);
+		var bullet = right[right.IndexOf("- **Required", StringComparison.Ordinal)..];
+		Write($"# Process\n\n<!--\n{bullet}-->\n\n{Wrong(label)}");
+
+		var (code, stdout, _) = Run();
+
+		Assert.True(code == 1, spelling);
+		if (expected == "count")
+		{
+			Assert.Contains(Count(2), stdout, StringComparison.Ordinal);
+			Assert.Contains("::error::docs/PROCESS.md's Required checks bullet leaves out PR size, which main-rules requires\n", stdout,
+				StringComparison.Ordinal);
+		}
+		else
+			Assert.Contains($"{NonAscii}{expected} on line 8,", stdout, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[MemberData(nameof(Respellings))]
+	public void Run_ARespelledLabel_AsASecondBullet_Fails(string spelling, string label, string expected)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{Wrong(label)}");
+
+		var (code, stdout, _) = Run();
+
+		Assert.True(code == 1, spelling);
+		Assert.Contains(expected == "count" ? Count(2) : $"{NonAscii}{expected} on line 6,", stdout, StringComparison.Ordinal);
+	}
+
+	// Three bullets count as three, not as "more than one" (Mal's FM8 on #249).
+	[Fact]
+	public void Run_ThreeRequiredChecksBullets_FailsCountingThree()
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{Wrong("**Required checks:**")}\n<!--\n{Wrong("**Required checks**:")}-->\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Count(3), stdout, StringComparison.Ordinal);
+	}
+
+	// A non-ASCII letter anywhere fails, naming the first and its line, so no lookalike can spell a label; one from an entity too.
+	[Theory]
+	[InlineData("caf\u00E9", "U+00E9")]
+	[InlineData("caf&eacute;", "U+00E9")]
+	[InlineData("caf&#233;", "U+00E9")]
+	public void Run_ANonAsciiLetter_FailsNamingItAndItsLine(string word, string codePoint)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\nA {word} and a na\u00EFve one.\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Equal(
+			$"{NonAscii}{codePoint} on line 7, so a lookalike could spell a label; write the doc in ASCII\n"
+			+ "::error::docs/PROCESS.md and main-rules disagree: 1 finding. tests/Workflows.Tests/Rules/RequiredChecksRule.cs has the list.\n",
+			stdout);
+	}
+
+	// Only a label with a colon counts: "its required checks pass" in a sentence isn't a bullet (docs/PROCESS.md's line 213 today).
+	[Fact]
+	public void Run_RequiredChecksInASentence_WithNoColon_Passes()
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\nIt merges once its required checks pass and the Required Checks run.\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(0, code);
+		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
 	}
 
 	[Fact]

@@ -46,4 +46,56 @@ public sealed class CheckRequiredChecksDocsEntryTests : IDisposable
 		Assert.Contains("::error::docs/PROCESS.md's Required checks bullet leaves out PR size, which main-rules requires\n", ran.StdoutText,
 			StringComparison.Ordinal);
 	}
+
+	// This repository's Required checks bullet, its first line through its last continuation line.
+	static (string Process, string Bullet) RepoBullet()
+	{
+		var process = RepoProcess();
+		var start = process.IndexOf("- **Required checks:**", StringComparison.Ordinal);
+		Assert.True(start >= 0, "docs/PROCESS.md has no Required checks bullet");
+		var end = start;
+		while ((end = process.IndexOf('\n', end) + 1) > 0 && process[end..].StartsWith("  ", StringComparison.Ordinal))
+		{
+		}
+
+		Assert.True(end > start, "docs/PROCESS.md's Required checks bullet has no end");
+		return (process, process[start..end]);
+	}
+
+	// The probes of Mal's F3 and River's F2b on #249, on this repository's doc. P3: its bullet only in a comment. Each other probe keeps the
+	// right bullet and adds a wrong one, PR size left out, with the label respelled: below the right one in a comment, or after it.
+	public static TheoryData<string, string> Probes()
+	{
+		TheoryData<string, string> probes = new() { { "P3", "" } };
+		foreach (var label in new[] { "P4 **Required Checks:**", "**Required checks**:", "**R\u0435quired checks:**", "**Required\u00A0checks:**",
+			"**Requ\u200Bired checks:**", "__Required checks:__" })
+		{
+			probes.Add("comment", label);
+			probes.Add("second", label);
+		}
+
+		return probes;
+	}
+
+	[Theory(Timeout = 300_000)]
+	[MemberData(nameof(Probes))]
+	public async Task Entry_AProbe_ExitsOne(string form, string label)
+	{
+		var (process, bullet) = RepoBullet();
+		Assert.Contains(" PR size,", bullet, StringComparison.Ordinal);
+		var wrong = bullet.Replace(" PR size,", "", StringComparison.Ordinal)
+			.Replace("**Required checks:**", label.Replace("P4 ", "", StringComparison.Ordinal), StringComparison.Ordinal);
+		var probe = form switch
+		{
+			"P3" => process.Replace(bullet, $"<!--\n{bullet}-->\n", StringComparison.Ordinal),
+			"comment" => process.Replace(bullet, $"<!--\n{bullet}-->\n\n{wrong}", StringComparison.Ordinal),
+			_ => process.Replace(bullet, $"{bullet}\n{wrong}", StringComparison.Ordinal),
+		};
+		Assert.NotEqual(process, probe);
+
+		var ran = await RunAsync(probe, TestContext.Current.CancellationToken);
+
+		Assert.Equal(1, ran.Code);
+		Assert.Contains("::error::", ran.StdoutText, StringComparison.Ordinal);
+	}
 }
