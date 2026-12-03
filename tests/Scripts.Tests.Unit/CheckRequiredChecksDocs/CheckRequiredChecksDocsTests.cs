@@ -60,14 +60,18 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	}
 
 	[Fact]
-	public void Run_ACheckMainRulesDoesntRequire_FailsNamingIt()
+	public void Run_ACheckMainRulesDoesntRequire_InPlaceOfOneItDoes_FailsNamingBoth()
 	{
-		Write(Process([.. RequiredChecksRule.RequiredChecks, "CodeQL"]));
+		Write(Process([.. RequiredChecksRule.RequiredChecks.Where(name => name != "PR size"), "CodeQL"]));
 
 		var (code, stdout, _) = Run();
 
 		Assert.Equal(1, code);
-		Assert.Contains("::error::docs/PROCESS.md's Required checks bullet names CodeQL, which main-rules doesn't require\n", stdout, StringComparison.Ordinal);
+		Assert.Equal(
+			"::error::docs/PROCESS.md's Required checks bullet leaves out PR size, which main-rules requires\n"
+			+ "::error::docs/PROCESS.md's Required checks bullet names CodeQL, which main-rules doesn't require\n"
+			+ "::error::docs/PROCESS.md and main-rules disagree: 2 findings. tests/Workflows.Tests/Rules/RequiredChecksRule.cs has the list.\n",
+			stdout);
 	}
 
 	[Fact]
@@ -79,6 +83,23 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 
 		Assert.Equal(1, code);
 		Assert.Contains("::error::docs/PROCESS.md's Required checks bullet names Hook tests twice\n", stdout, StringComparison.Ordinal);
+	}
+
+	// The bullet's names can run across a line break the fold leaves (one not followed by two spaces), and a name is the PR's text: each
+	// finding stays one ::error:: line, with %, CR and LF in the runner's escapes.
+	[Theory]
+	[InlineData("a\n::warning::b%", "a%0A::warning::b%25")]
+	[InlineData("a\r::warning::b%", "a%0D::warning::b%25")]
+	public void Run_ANameWithALineBreak_StaysOneEscapedErrorLine(string name, string escaped)
+	{
+		Write(Process([.. RequiredChecksRule.RequiredChecks, name]));
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.DoesNotContain('\r', stdout);
+		Assert.All(stdout.TrimEnd('\n').Split('\n'), line => Assert.StartsWith("::error::", line, StringComparison.Ordinal));
+		Assert.Contains($"::error::docs/PROCESS.md's Required checks bullet names {escaped}, which main-rules doesn't require\n", stdout, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -114,6 +135,32 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		Assert.Equal(0, Run().Code);
 	}
 
+	// A CRLF break inside a name, not between two: the fold has to see LF first, or the name keeps a CR in its middle.
+	[Fact]
+	public void Run_CrlfBreakInsideAName_Passes()
+	{
+		var process = Process(RequiredChecksRule.RequiredChecks).Replace("PR watcher script tests", "PR watcher\n  script tests", StringComparison.Ordinal);
+		Assert.Contains("PR watcher\n  script tests", process, StringComparison.Ordinal);
+		Write(process.Replace("\n", "\r\n", StringComparison.Ordinal));
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(0, code);
+		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Run_CrlfCiCallingARequiredJobNotRequired_FailsNamingIt()
+	{
+		Write(Process(RequiredChecksRule.RequiredChecks),
+			"jobs:\r\n  # Not a required status check.\r\n  hook-tests:\r\n    name: Hook tests\r\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains("the Hook tests job calls it not a required check", stdout, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void Run_NoRoot_IsAUsageError()
 	{
@@ -125,14 +172,22 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		Assert.Contains("--root", stderr.ToString(), StringComparison.Ordinal);
 	}
 
-	// A missing file is an error, not a pass: the guard never reads an empty list as the right one.
-	[Fact]
-	public void Run_NoProcessDoc_Throws()
+	// A missing file fails the script, as the entry file runs it (Script.Run): the guard never reads an absent doc as a pass.
+	[Theory]
+	[InlineData("docs/PROCESS.md")]
+	[InlineData(".github/workflows/ci.yml")]
+	public void Run_AFileMissing_FailsNamingIt(string missing)
 	{
-		Directory.CreateDirectory(Path.Combine(root, ".github", "workflows"));
-		File.WriteAllText(Path.Combine(root, ".github", "workflows", "ci.yml"), CleanCi);
+		Write(Process(RequiredChecksRule.RequiredChecks));
+		File.Delete(Path.Combine(root, missing));
+		using StringWriter stdout = new(), stderr = new();
 
-		Assert.Throws<FileNotFoundException>(() => Run());
+		var code = Script.Run((output, error) => CheckRequiredChecksDocs.Run(["--root", root], output, error), stdout, stderr);
+
+		Assert.Equal(1, code);
+		Assert.StartsWith("FileNotFoundException: ", stderr.ToString(), StringComparison.Ordinal);
+		Assert.Contains(Path.Combine(root, missing), stderr.ToString(), StringComparison.Ordinal);
+		Assert.Equal("", stdout.ToString());
 	}
 
 	// This repository's own files pass.

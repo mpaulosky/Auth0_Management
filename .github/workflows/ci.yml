@@ -67,7 +67,8 @@ jobs:
   # so moving code into docs/ or .squad/ still builds. Pushes and manual runs
   # always run it. Every job that doesn't need this one runs on every PR,
   # docs-only or not: Hook tests runs the config pins, which check .squad/
-  # files too, and the Windows path check over every tracked path (#229).
+  # files too, the Windows path check over every tracked path (#229) and the
+  # required-checks docs guard over docs/PROCESS.md (#239).
   changes:
     name: Detect Changes
     runs-on: ubuntu-latest
@@ -393,6 +394,16 @@ jobs:
 
       - name: Check every tracked path can be checked out on Windows
         run: dotnet run --no-build --file .github/scripts/check_windows_paths.cs -- --root .
+
+      # The required-checks docs guard (#239), before the suites for the same reason. The test matrix runs
+      # RequiredChecksDocsTests, but a docs-only PR skips it (Q58 b), and a docs-only PR that edits docs/PROCESS.md is the one
+      # most likely to change its Required checks list. A C# file-based app that takes the list from
+      # tests/Workflows.Tests/Rules/RequiredChecksRule.cs, the only copy of it, and reads docs/PROCESS.md and this file.
+      - name: Build the required-checks docs guard
+        run: dotnet build .github/scripts/check_required_checks_docs.cs
+
+      - name: Check docs/PROCESS.md names the checks main-rules requires
+        run: dotnet run --no-build --file .github/scripts/check_required_checks_docs.cs -- --root .
 
       # lint-edited-file.test.sh's real-linter block needs shfmt v3.14 or a later v3: the gh-repo job's pinned and checked release.
       - name: Install shfmt

@@ -1,0 +1,26 @@
+#!/usr/bin/env dotnet
+#:include Gh.cs
+#:include ../../tests/Workflows.Tests/Rules/RequiredChecksRule.cs
+#:include CheckRequiredChecksDocs.cs
+#:property PublishAot=false
+// Fail when docs/PROCESS.md's Required checks list, or a ci.yml job comment, disagrees with the checks main's ruleset (main-rules)
+// requires. CheckRequiredChecksDocs.cs holds the logic, Gh.cs the argument parser and Script.Run, and
+// tests/Workflows.Tests/Rules/RequiredChecksRule.cs the list and the parsing. That file is the only copy of the list: Workflows.Tests'
+// RequiredChecksDocsTests runs it too, in the test matrix (#229).
+//
+// Run by the Hook tests job in .github/workflows/ci.yml on every PR, docs-only included, after a step that builds it
+// (dotnet build .github/scripts/check_required_checks_docs.cs):
+//
+//     dotnet run --no-build --file .github/scripts/check_required_checks_docs.cs -- --root .
+//
+// The test matrix skips on a PR that changes only docs (Q58 b), and a docs-only PR that edits docs/PROCESS.md is the one most likely to
+// change the list. A wrong list would then merge, caught only on main (#239).
+//
+// It reads docs/PROCESS.md and .github/workflows/ci.yml under --root. Each finding is one ::error:: line, with %, CR and LF in the
+// runner's escapes.
+//
+// Exit 0 when both agree with the list; 1 on any finding, or when a file can't be read; 2 on a usage error (argparse's: --root is
+// required). The standard library only.
+using Baseline;
+
+return Script.Run((stdout, stderr) => CheckRequiredChecksDocs.Run(args, stdout, stderr));
