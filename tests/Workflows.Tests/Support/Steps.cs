@@ -108,8 +108,29 @@ internal static partial class Steps
 		Execute(step, env, stdin, workingDirectory, deadline, check, exceptStderr: false);
 	}
 
+	/// <summary>
+	/// Runs a step #7 ports, its Python and then the C#, as <see cref="RunStep"/> does, but holds the C#'s run to the Python's, part by
+	/// part as a recording would hold it, instead of to a recording: for the runs a test makes that aren't recorded, until #7's last part
+	/// removes the Python. Returns the C#'s run, whose files are left.
+	/// </summary>
+	public static ProcessResult RunAlike(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin = null,
+		string? workingDirectory = null, TimeSpan? deadline = null)
+	{
+		var live = StepRecordings.Live(step);
+		ProcessResult? result = null;
+		Execute(step, env, stdin, workingDirectory, deadline, (which, run) =>
+		{
+			if (which == "Python")
+				live.Python(run);
+			else
+				live.CSharp(result = run);
+		}, exceptStderr: false, live);
+		return result!;
+	}
+
 	static ProcessResult Execute(WorkflowStep step, IReadOnlyDictionary<string, string> env, string? stdin,
-		string? workingDirectory, TimeSpan? deadline, Action<string, ProcessResult>? check, bool exceptStderr)
+		string? workingDirectory, TimeSpan? deadline, Action<string, ProcessResult>? check, bool exceptStderr,
+		StepRecordings.LiveRun? live = null)
 	{
 		ArgumentNullException.ThrowIfNull(step);
 		ArgumentNullException.ThrowIfNull(env);
@@ -150,6 +171,7 @@ internal static partial class Steps
 
 		var before = StepRecordings.Take(recorded, stdin, folder);
 		var python = Run();
+		live?.Taken(before);
 		if (recording is not null)
 			recording.Python(before, python);
 		else
@@ -160,6 +182,7 @@ internal static partial class Steps
 		{
 			before = StepRecordings.Take(recorded, stdin, folder);
 			var result = Run();
+			live?.Taken(before);
 			if (recording is not null)
 				recording.CSharp(before, result, exceptStderr);
 			else
