@@ -161,7 +161,8 @@ in order, the next started from `main` once the one before it merges. Say in eac
 - **Required checks:** Build Solution, Test Suite, Hook tests, Cleanup script tests, PR watcher script tests, Auto-merge tests,
   Branch name, PR title, PR description, PR size, actionlint, zizmor, shellcheck, markdownlint and yamllint. A docs-only PR
   skips the build and tests, and so does a Dependabot GitHub Actions bump; a skipped check counts as passing. Hook tests checks
-  this list against main-rules' on every PR, docs-only included (`.github/scripts/check_required_checks_docs.cs`, #239).
+  this list against main-rules' on every PR, docs-only included (`.github/scripts/check_required_checks_docs.cs`, #239). It
+  reads only a list a reader sees, takes one Required checks label in this file, and fails on any non-ASCII letter in it.
 - **Copilot's review stands in for Claude's** (#217, decision Q61 a): a PR whose current head Copilot code review has
   reviewed (a review by `copilot-pull-request-reviewer[bot]` of the head commit that carries Copilot's overview) gets no
   Claude review, and Claude Review is the fallback for a head Copilot hasn't reviewed. A Copilot review of an older head

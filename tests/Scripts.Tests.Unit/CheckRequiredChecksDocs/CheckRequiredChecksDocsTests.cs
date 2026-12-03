@@ -115,7 +115,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
 	}
 
-	// Every "**Required checks:**" in the doc counts as a bullet, one in an HTML comment or a code block included, and more than one is a
+	// Every Required checks label in the doc counts as a bullet, one in an HTML comment or a code block included, and more than one is a
 	// finding: the guard never picks one list and passes on it while the doc shows another (River's and Mal's F2 on #249).
 	public static TheoryData<string> TwoBullets()
 	{
@@ -185,6 +185,8 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 			$"{head}```markdown\n{bullet}```\n",
 			$"{head}~~~\n{bullet}~~~\n",
 			$"{head}````\n```\n{bullet}````\n",
+			$"{head}```\n```js\n{bullet}```\n",
+			$"{head}```\n~~~\n{bullet}```\n",
 			$"{head}```\n{bullet}",
 			$"{head}\n    {bullet.Replace("\n", "\n    ", StringComparison.Ordinal).TrimEnd(' ')}",
 			$"{head}\n\t{bullet.Replace("\n", "\n\t", StringComparison.Ordinal).TrimEnd('\t')}",
@@ -224,6 +226,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		{ "wrapped", "**Required\n  checks:**", "count" },
 		{ "&nbsp;", "**Required&nbsp;checks:**", "count" },
 		{ "&#x52;", "**&#x52;equired checks:**", "count" },
+		{ "&#x200B;", "**Requ&#x200B;ired checks:**", "count" },
 		{ "an empty tag", "**Re<b></b>quired checks:**", "count" },
 		{ "Cyrillic e", "**R\u0435quired checks:**", "U+0435" },
 		{ "a combining mark", "**Req\u0303uired checks:**", "U+0303" },
@@ -266,7 +269,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		var (code, stdout, _) = Run();
 
 		Assert.True(code == 1, spelling);
-		Assert.Contains(expected == "count" ? Count(2) : $"{NonAscii}{expected} on line 6,", stdout, StringComparison.Ordinal);
+		Assert.Contains(expected == "count" ? Count(2) : $"{NonAscii}{expected} on line 7,", stdout, StringComparison.Ordinal);
 	}
 
 	// Three bullets count as three, not as "more than one" (Mal's FM8 on #249).
