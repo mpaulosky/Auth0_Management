@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Cleans up after merged work: run it in the primary checkout, on main, with a clean tree.
+# Cleans up after merged work: run it in the primary checkout, on main, with no tracked changes (staged or not). Untracked files on main are left alone and
+# don't stop it, unless the fast-forward would overwrite one: git refuses, and so does the run, before anything is removed. A worktree's untracked files still keep its branch.
 #
 #   scripts/cleanup.sh [--dry-run] [--include-closed]
 #
@@ -51,7 +52,8 @@ check_name="$root/scripts/check-branch-name.sh"
 [[ -f "$check_name" ]] || die "scripts/check-branch-name.sh is missing: restore it from main first"
 [[ "$(git rev-parse --git-dir)" == "$(git rev-parse --git-common-dir)" ]] || die "run this in the primary checkout, not a linked worktree"
 [[ "$(git branch --show-current)" == "main" ]] || die "run this on main"
-[[ -z "$(git status --porcelain --untracked-files=all)" ]] || die "main has uncommitted changes"
+# Tracked changes only: untracked files on main (notes, scratch folders) don't stop the run (#300). A worktree is still judged with --untracked-files=all, below.
+[[ -z "$(git status --porcelain --untracked-files=no)" ]] || die "main has uncommitted changes"
 command -v gh > /dev/null || die "gh is needed to read PR states" # gh-repo: ok
 
 # slug_of <url> -> owner/name of a github.com URL, else nothing. Forms: https://, http://, ssh://, git:// (userinfo, a numeric port, .git and a trailing / allowed) and
@@ -178,7 +180,7 @@ git fetch --prune --quiet origin || die "can't fetch origin"
 if [[ "$dry" == true ]]; then
   echo "   would: git merge --ff-only origin/main"
 else
-  git merge --ff-only --quiet origin/main || die "main has commits origin/main lacks, so it can't fast-forward: resolve them first"
+  git merge --ff-only --quiet origin/main || die "main can't fast-forward to origin/main: it has commits origin/main lacks, or an untracked file is in the way (git names it above). Resolve that first"
 fi
 
 # verdict <branch> <tip-sha> -> merged | merged-other:<base> | closed | open | capped | none. Exits 1 (the caller's $(...) fails) when gh does.

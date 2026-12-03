@@ -633,14 +633,41 @@ o=$(bash scripts/cleanup.sh 2>&1)
 st=$?
 git checkout -q -- scripts
 check "refuses a dirty main" "[[ $st != 0 ]] && grep -q 'uncommitted changes' <<<\"\$o\" && has_local feature/1-merged"
+# Untracked files on main (#300): the owner keeps some there (README.badges.md, .squad/scratch/), so they don't stop the run; a tracked change still does.
 echo x > untracked-file
-git config status.showUntrackedFiles no
-o=$(bash scripts/cleanup.sh 2>&1)
+mkdir -p .squad/scratch
+echo x > .squad/scratch/note.md
+o=$(bash scripts/cleanup.sh --dry-run 2>&1)
+st=$?
+check "runs on a main with untracked files only, and leaves them" "[[ $st == 0 ]] && ! grep -q 'main has uncommitted changes' <<\"\$o\" && grep -q 'would: git update-ref --no-deref -d refs/heads/feature/1-merged' <<<\"\$o\" && [[ -f untracked-file && -f .squad/scratch/note.md ]]"
+git config status.showUntrackedFiles all
+o=$(bash scripts/cleanup.sh --dry-run 2>&1)
 st=$?
 git config --unset status.showUntrackedFiles
-command rm -f untracked-file
-check "refuses a main with an untracked file even when status.showUntrackedFiles is no" "[[ $st != 0 ]] && grep -q 'uncommitted changes' <<<\"\$o\" && has_local feature/1-merged"
+check "runs on a main with untracked files only even when status.showUntrackedFiles is all" "[[ $st == 0 ]] && ! grep -q 'main has uncommitted changes' <<\"\$o\""
+echo dirt >> scripts/check-branch-name.sh
+o=$(bash scripts/cleanup.sh 2>&1)
+st=$?
+git checkout -q -- scripts
+check "refuses a tracked change on main when untracked files are there too" "[[ $st != 0 ]] && grep -q 'uncommitted changes' <<<\"\$o\" && has_local feature/1-merged && [[ \$(git rev-parse main) == $main_before ]]"
+git add untracked-file
+o=$(bash scripts/cleanup.sh 2>&1)
+st=$?
+git rm -q --cached untracked-file
+check "refuses a new file staged on main" "[[ $st != 0 ]] && grep -q 'uncommitted changes' <<<\"\$o\" && has_local feature/1-merged && [[ \$(git rev-parse main) == $main_before ]]"
 wt_at chore/x-untracked "$work/wt/chore-x-untracked"
+echo x > "$work/wt/chore-x-untracked/new-file"
+o=$(bash scripts/cleanup.sh --dry-run 2>&1)
+st=$?
+check "keeps a worktree with an untracked file while main has untracked files too" "[[ $st == 0 ]] && grep -q 'keep   chore/x-untracked: its worktree has uncommitted changes' <<<\"\$o\" && ! grep -q 'would: git worktree remove .*chore-x-untracked' <<<\"\$o\""
+# origin/main adds from-someone-else: an untracked file of that name on main is in the fast-forward's way, so a real run stops before it removes anything, and the file is kept.
+echo mine > from-someone-else
+o=$(bash scripts/cleanup.sh 2>&1)
+st=$?
+check "stops a real run when an untracked file on main is in the fast-forward's way, and keeps the file" "[[ $st == 1 ]] && grep -q \"can't fast-forward.*an untracked file is in the way\" <<<\"\$o\" && grep -q '^[[:space:]]*from-someone-else$' <<<\"\$o\" && [[ \$(< from-someone-else) == mine ]] && [[ \$(git rev-parse main) == $main_before ]] && has_local feature/1-merged && has_local chore/x-untracked && [[ -d $work/wt/feature-1-merged ]]"
+command rm -rf untracked-file .squad/scratch from-someone-else
+rmdir .squad 2> /dev/null
+check "the untracked files on main are cleaned up before the next scenario" "[[ -z \$(git status --porcelain --untracked-files=all) ]]"
 echo x > "$work/wt/chore-x-untracked/new-file"
 git config status.showUntrackedFiles no
 o=$(bash scripts/cleanup.sh --dry-run 2>&1)
