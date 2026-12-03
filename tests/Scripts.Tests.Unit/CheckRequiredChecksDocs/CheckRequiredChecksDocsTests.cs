@@ -654,12 +654,15 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	}
 
 	// The refused features where a reader can't see them, in a comment or a code block other than a math one, render as nothing or as
-	// written, so the guard passes them. A fence line with text after it closes nothing: GitHub reads it as code.
+	// written, so the guard passes them. A fence line with text after it closes nothing, nor does one of the other character: GitHub
+	// reads either as code.
 	[Theory]
 	[InlineData("<!-- $x$ ![a](b.png) [^c] <img src=d> -->")]
 	[InlineData("```bash\necho \"$HOME\" ![a](b.png) [^c]\n```")]
 	[InlineData("```mathematics\nx\n```")]
 	[InlineData("```\n``` a\n$x$\n```")]
+	[InlineData("~~~\n$x$ [^a] ![b](c)\n~~~")]
+	[InlineData("~~~\n```\n$x$\n~~~")]
 	public void Run_TexMathAFootnoteOrAnImage_HiddenFromAReader_Passes(string block)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
