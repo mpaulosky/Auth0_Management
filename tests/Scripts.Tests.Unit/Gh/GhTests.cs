@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Workflows.Tests.Support;
 
 namespace Baseline.Tests;
 
@@ -417,5 +418,138 @@ public class GhTests
 
 		Assert.Equal(1, Script.Run((_, _) => throw new CalledProcessError(["git", "diff"], 128, "fatal: bad revision\n"), new StringWriter(), err));
 		Assert.StartsWith("CalledProcessError: Command 'git diff' returned non-zero exit status 128. It said: fatal: bad revision\n", err.ToString());
+	}
+
+	// How long a test lets Capture run before it calls Capture hung: well past the deadline the test gives it.
+	static readonly TimeSpan Hung = TimeSpan.FromSeconds(30);
+
+	// A child that never exits, with a child of its own (#240): Capture gives up at its deadline with TimeoutExpired, which names the
+	// command, and kills both. Capture runs on a task the test bounds, so a Capture with no deadline fails here instead of hanging the
+	// suite, and the test kills whatever is left either way.
+	[Fact]
+	public async Task ScriptCapture_ChildNeverExits_TimesOutAndKillsTheTree()
+	{
+		if (!OperatingSystem.IsLinux())
+			return; // the scripts run on Linux, and Alive reads /proc
+		using var folder = new TempFolder();
+		var pids = folder.File("pids");
+		string[] argv = ["sh", "-c", $"sleep 600 & echo $$ $! > '{pids}'; wait"];
+
+		var capture = Task.Run(() => Script.Capture(argv, deadline: TimeSpan.FromSeconds(2)), TestContext.Current.CancellationToken);
+		try
+		{
+			var finished = await Task.WhenAny(capture, Task.Delay(Hung, TestContext.Current.CancellationToken));
+
+			Assert.True(finished == capture, $"Capture still hadn't returned {Hung.TotalSeconds} seconds on");
+			var error = await Assert.ThrowsAsync<TimeoutExpired>(() => capture);
+			Assert.Equal($"Command '{string.Join(" ", argv)}' timed out after 2 seconds", error.Message);
+			var left = Pids(pids);
+			Assert.Equal(2, left.Length);
+			Assert.All(left, pid => Assert.False(Alive(pid), $"process {pid} was left running"));
+		}
+		finally
+		{
+			KillLeft(pids);
+		}
+	}
+
+	// A child that exits but leaves a process holding its output open: the deadline covers the reads too, so Capture doesn't wait on that
+	// process. Capture can't reach it (it is no longer under the child), so the test kills it.
+	[Fact]
+	public async Task ScriptCapture_OrphanHoldsTheOutput_TimesOut()
+	{
+		if (!OperatingSystem.IsLinux())
+			return;
+		using var folder = new TempFolder();
+		var pids = folder.File("pids");
+		string[] argv = ["sh", "-c", $"sleep 600 & echo $! > '{pids}'"];
+
+		var capture = Task.Run(() => Script.Capture(argv, deadline: TimeSpan.FromSeconds(2)), TestContext.Current.CancellationToken);
+		try
+		{
+			var finished = await Task.WhenAny(capture, Task.Delay(Hung, TestContext.Current.CancellationToken));
+
+			Assert.True(finished == capture, $"Capture still hadn't returned {Hung.TotalSeconds} seconds on");
+			var error = await Assert.ThrowsAsync<TimeoutExpired>(() => capture);
+			Assert.Equal($"Command '{string.Join(" ", argv)}' timed out after 2 seconds", error.Message);
+		}
+		finally
+		{
+			KillLeft(pids);
+		}
+	}
+
+	// A program that finishes in time: Capture returns its exit code and the bytes it wrote, as it did before it had a deadline.
+	[Fact]
+	public void ScriptCapture_ProgramFinishesInTime_ReturnsItsOutputAndCode()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+
+		var ran = Script.Capture(["sh", "-c", "printf 'out\\377'; printf err >&2; exit 3"], deadline: TimeSpan.FromSeconds(30));
+
+		Assert.Equal(3, ran.Code);
+		Assert.Equal(new byte[] { 0x6f, 0x75, 0x74, 0xff }, ran.Stdout);
+		Assert.Equal("err"u8.ToArray(), ran.Stderr);
+	}
+
+	// A program that closes its outputs before it exits: Capture still waits for its exit, inside the deadline, for its exit code.
+	[Fact]
+	public void ScriptCapture_OutputsCloseBeforeTheExit_WaitsForTheExitCode()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+
+		var ran = Script.Capture(["sh", "-c", "printf out; exec >&- 2>&-; sleep 1; exit 3"], deadline: TimeSpan.FromSeconds(30));
+
+		Assert.Equal(3, ran.Code);
+		Assert.Equal("out"u8.ToArray(), ran.Stdout);
+	}
+
+	// The pids the shell wrote, once it has written them.
+	static int[] Pids(string file)
+	{
+		var text = File.Exists(file) ? File.ReadAllText(file) : "";
+		return [.. text.Split([' ', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(pid => int.Parse(pid, System.Globalization.CultureInfo.InvariantCulture))];
+	}
+
+	// Whether pid is a live process (a zombie isn't), waiting up to 5 seconds for a killed one to go.
+	static bool Alive(int pid)
+	{
+		var clock = Stopwatch.StartNew();
+		while (true)
+		{
+			string stat;
+			try
+			{
+				stat = File.ReadAllText($"/proc/{pid}/stat");
+			}
+			catch (IOException)
+			{
+				return false;
+			}
+			if (stat[stat.LastIndexOf(')') + 2] == 'Z')
+				return false;
+			if (clock.Elapsed > TimeSpan.FromSeconds(5))
+				return true;
+			Thread.Sleep(50);
+		}
+	}
+
+	// Kills every process in the pids file that is still running, so a failing run leaves nothing behind either.
+	static void KillLeft(string file)
+	{
+		foreach (var pid in Pids(file))
+		{
+			try
+			{
+				using var process = Process.GetProcessById(pid);
+				process.Kill();
+			}
+			catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+			{
+				// It is gone already.
+			}
+		}
 	}
 }

@@ -385,7 +385,7 @@ public sealed partial class PostClaudeReviewTests
 		Assert.Equal((LongName, 0), PostClaudeReview.RedactPath(LongName));
 	}
 
-	// The script is one file (the checker layout), so it carries its own copies of Gh.cs's Arguments, CalledProcessError, Ran, Script,
+	// The script is one file (the checker layout), so it carries its own copies of Gh.cs's Arguments, CalledProcessError, TimeoutExpired, Ran, Script,
 	// SurrogateEscape and Py, one tab further in. They must stay Gh.cs's: a fix there is a fix here, made by copying the block again.
 	[Fact]
 	public void PostClaudeReviewCs_CopiesOfGhCs_MatchGhCsLineForLine()
