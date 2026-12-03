@@ -223,6 +223,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		{ "ZWSP", "**Requ\u200Bired checks:**", "list" },
 		{ "soft hyphen", "**Required check\u00ADs:**", "list" },
 		{ "fullwidth colon", "**Required checks\uFF1A**", "list" },
+		{ "a fullwidth R", "**\uFF32equired checks:**", "list" },
 		{ "a tab", "**Required\tchecks:**", "list" },
 		{ "wrapped", "**Required\n  checks:**", "list" },
 		{ "&nbsp;", "**Required&nbsp;checks:**", "list" },
@@ -327,6 +328,8 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("See the **Required checks\u2236** Build Solution and Test Suite.")]
 	[InlineData("See the **Required checks** \u2014 Build Solution and Test Suite.")]
 	[InlineData("See the Re<!-- -->quired checks: Build Solution and Test Suite.")]
+	// Not a tag ("1" is no attribute name), so GitHub shows it as text.
+	[InlineData("See the <x Required checks: 1> list.")]
 	[InlineData("See the\n**Required\nchecks:** Build Solution and Test Suite.")]
 	public void Run_ALabelInAParagraph_Fails(string paragraph)
 	{

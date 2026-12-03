@@ -216,7 +216,9 @@ in order, the next started from `main` once the one before it merges. Say in eac
   Branch name, PR title, PR description, PR size, actionlint, zizmor, shellcheck, markdownlint and yamllint. A docs-only PR
   skips the build and tests, and so does a Dependabot GitHub Actions bump; a skipped check counts as passing. Hook tests checks
   this list against main-rules' on every PR, docs-only included (`.github/scripts/check_required_checks_docs.cs`, #239). It
-  reads only a list a reader sees, takes one Required checks label in this file, and fails on any non-ASCII letter in it.
+  reads only a list a reader sees, and fails on any non-ASCII letter in this file, on an entity it doesn't decode, and on a
+  second label. It finds a label in the text a reader sees, with tags, comments, entities, escapes, emphasis, links and spaces
+  dropped: the two words, then a colon, or the two words opening a block. A sentence's "required checks pass" isn't a label.
 - **Copilot's review stands in for Claude's** (#217, decision Q61 a): a PR whose current head Copilot code review has
   reviewed (a review by `copilot-pull-request-reviewer[bot]` of the head commit that carries Copilot's overview) gets no
   Claude review, and Claude Review is the fallback for a head Copilot hasn't reviewed. A Copilot review of an older head

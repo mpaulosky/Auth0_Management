@@ -25,16 +25,13 @@ internal static partial class RequiredChecksRule
 
 	internal const string CiWorkflow = ".github/workflows/ci.yml";
 
-	// The bullet's label, as GitHub renders "Required checks:": any case, the colon in or out of the bold, ** or __ or neither, any
-	// whitespace between the words (NBSP and a line break included). Read on text Normalize has run on (#249, Mal's P4, River's F2b).
+	// The bullet the list is read from: "- " at a line's start, then the label in any case, the colon in or out of the bold, ** or __ or
+	// neither, any whitespace between the words. Read on the visible text, tags dropped and entities decoded (Read). Only the list is
+	// read from it: what counts as a label is Fold's and LabelCount's, which read far more spellings than this one.
 	const string Label = @"[*_]*required\s+checks[*_]*\s*:";
 
 	[GeneratedRegex(@"^- " + Label + @"[*_]*[ \t]*(?<names>[^.]*)\.", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
 	private static partial Regex RequiredChecksBullet();
-
-	// The label wherever it stands, a sentence's "required checks pass" not included: it has no colon.
-	[GeneratedRegex(Label, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-	private static partial Regex BulletLabel();
 
 	// An HTML comment, or one left open to the end of the doc, as GitHub hides it.
 	[GeneratedRegex(@"<!--[\s\S]*?(?:-->|\z)")]
@@ -44,9 +41,27 @@ internal static partial class RequiredChecksRule
 	[GeneratedRegex(@"^ {0,3}(?<fence>`{3,}|~{3,})")]
 	private static partial Regex FenceOpen();
 
-	// An HTML tag with no attributes, such as <b>, </b> or <wbr/>: GitHub shows none of it, so it can sit inside a label.
-	[GeneratedRegex(@"</?[A-Za-z][A-Za-z0-9-]*\s*/?>")]
-	private static partial Regex EmptyTag();
+	// Markup GitHub shows none of: an HTML tag with its attributes, quoted ones holding a ">" included (<b>, </b>, <wbr/>,
+	// <span title="a>b">), an autolink's brackets and URL, a processing instruction, a declaration and CDATA.
+	[GeneratedRegex(@"</?[A-Za-z][A-Za-z0-9-]*(?:[^<>""']|""[^""]*""|'[^']*')*>|<\?[\s\S]*?\?>|<![A-Za-z][^>]*>|<!\[CDATA\[[\s\S]*?\]\]>")]
+	private static partial Regex Tag();
+
+	// An image, which shows as a picture and none of its text: ![alt](target) or ![alt][ref].
+	[GeneratedRegex(@"!\[[^\]]*\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\])")]
+	private static partial Regex Image();
+
+	// A link's target, which GitHub doesn't show: "(url)" or "[ref]" after a link's text, one level of nested parentheses included.
+	[GeneratedRegex(@"\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\])")]
+	private static partial Regex LinkTarget();
+
+	// In one pass, so a decoded "&amp;colon;" stays "&colon;": a backslash escape (a backslash before ASCII punctuation, which GitHub
+	// shows as the punctuation) or an entity, decimal, hex or named, ";" required as CommonMark requires it.
+	[GeneratedRegex(@"\\(?<escaped>[!-/:-@\[-`{-~])|&(?:#(?<decimal>[0-9]{1,7})|#[xX](?<hex>[0-9A-Fa-f]{1,6})|(?<name>[A-Za-z][A-Za-z0-9]{0,31}));")]
+	private static partial Regex EscapeOrEntity();
+
+	// A line's block markers: a quote's ">", a heading's "#"s, a bullet or a numbered item's marker, each followed by a space or the end.
+	[GeneratedRegex(@"^(?:[ \t]*(?:>|#{1,6}(?=[ \t]|$)|[-+*](?=[ \t])|[0-9]{1,9}[.)](?=[ \t]|$)))*")]
+	private static partial Regex BlockMarker();
 
 	[GeneratedRegex(@"\n  (?=\S)")]
 	private static partial Regex ContinuationLine();
@@ -109,34 +124,144 @@ internal static partial class RequiredChecksRule
 		return hidden;
 	}
 
-	// text's characters that hidden marks as shown (or, with shown false, as hidden), the others made spaces, line breaks kept; then each
-	// empty tag dropped and each entity decoded, and Normalize run again on what the entities gave.
-	static string Part(string text, bool[] hidden, bool shown)
-	{
-		var part = new StringBuilder(text.Length);
-		for (var i = 0; i < text.Length; i++)
-			part.Append(hidden[i] != shown || text[i] == '\n' ? text[i] : ' ');
-		return Read(part.ToString());
-	}
-
-	static string Read(string text) => Normalize(WebUtility.HtmlDecode(EmptyTag().Replace(text, "")));
-
-	// docs/PROCESS.md's text a reader sees and the text a reader doesn't, each normalised.
+	// docs/PROCESS.md's text a reader sees and the text a reader doesn't, LF-folded. Each keeps its own characters and drops the others
+	// with nothing left in their place, so "Req<!-- -->uired" shows as "Required" (River's F3 on #249), and keeps every line break, so
+	// a bullet right after a closing fence still starts a line (Mal's N5). Fold drops a comment's delimiters in the hidden text, as
+	// ASCII punctuation, so a label inside a comment reads as one. Hidden runs on the doc's own characters, with no Normalize first:
+	// GitHub opens no comment at "<!-" + ZWSP + "-" (Mal's N2).
 	static (string Shown, string Unseen) Parts(string processText)
 	{
-		var text = Normalize(Lf(processText));
+		var text = Lf(processText);
 		var hidden = Hidden(text);
-		return (Part(text, hidden, shown: true), Part(text, hidden, shown: false));
+		StringBuilder shown = new(text.Length), unseen = new(text.Length);
+		for (var i = 0; i < text.Length; i++)
+		{
+			if (text[i] == '\n' || !hidden[i])
+				shown.Append(text[i]);
+			if (text[i] == '\n' || hidden[i])
+				unseen.Append(text[i]);
+		}
+
+		return (shown.ToString(), unseen.ToString());
 	}
+
+	// The line breaks inside a match, which a dropped match leaves behind so the lines around it stay where they were.
+	static string Lines(Match match) => new('\n', match.ValueSpan.Count('\n'));
+
+	// HTML5 named entities that give ASCII, a space or a format character, past the HTML 4 set WebUtility.HtmlDecode knows. Any other
+	// name is an entity the guard doesn't decode, and FindViolations fails on it: it could give a letter (&Ropf; is U+211D, which NFKC
+	// makes "R").
+	static readonly Dictionary<string, string> Html5Entities = new(StringComparer.Ordinal)
+	{
+		["Tab"] = "\t", ["NewLine"] = "\n", ["excl"] = "!", ["QUOT"] = "\"", ["num"] = "#", ["dollar"] = "$", ["percnt"] = "%",
+		["AMP"] = "&", ["apos"] = "'", ["lpar"] = "(", ["rpar"] = ")", ["ast"] = "*", ["midast"] = "*", ["plus"] = "+", ["comma"] = ",",
+		["period"] = ".", ["sol"] = "/", ["colon"] = ":", ["semi"] = ";", ["LT"] = "<", ["equals"] = "=", ["GT"] = ">", ["quest"] = "?",
+		["commat"] = "@", ["lsqb"] = "[", ["lbrack"] = "[", ["bsol"] = "\\", ["rsqb"] = "]", ["rbrack"] = "]", ["Hat"] = "^",
+		["lowbar"] = "_", ["UnderBar"] = "_", ["grave"] = "`", ["DiacriticalGrave"] = "`", ["lcub"] = "{", ["lbrace"] = "{",
+		["verbar"] = "|", ["vert"] = "|", ["VerticalLine"] = "|", ["rcub"] = "}", ["rbrace"] = "}", ["fjlig"] = "fj",
+		["NonBreakingSpace"] = " ", ["ZeroWidthSpace"] = "​", ["NegativeVeryThinSpace"] = "​",
+		["NegativeThinSpace"] = "​", ["NegativeMediumSpace"] = "​", ["NegativeThickSpace"] = "​", ["NoBreak"] = "⁠",
+		["ThinSpace"] = " ", ["hairsp"] = " ", ["VeryThinSpace"] = " ", ["MediumSpace"] = " ", ["emsp13"] = " ",
+		["emsp14"] = " ", ["numsp"] = " ", ["puncsp"] = " ", ["ApplyFunction"] = "⁡", ["af"] = "⁡",
+		["InvisibleTimes"] = "⁢", ["it"] = "⁢", ["InvisibleComma"] = "⁣", ["ic"] = "⁣", ["Colon"] = "∷",
+		["ratio"] = "∶",
+	};
+
+	// text with each backslash escape and entity as GitHub shows it, in one pass. A named entity neither WebUtility.HtmlDecode nor
+	// Html5Entities knows stays as written and goes to unknown, with its index.
+	static string Decode(string text, List<(int Index, string Entity)>? unknown = null) =>
+		EscapeOrEntity().Replace(text, match =>
+		{
+			if (match.Groups["escaped"].Success)
+				return match.Groups["escaped"].Value;
+			if (match.Groups["decimal"].Success)
+				return CodePoint(int.Parse(match.Groups["decimal"].Value, CultureInfo.InvariantCulture));
+			if (match.Groups["hex"].Success)
+				return CodePoint(int.Parse(match.Groups["hex"].Value, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture));
+			var html4 = WebUtility.HtmlDecode(match.Value);
+			if (html4 != match.Value)
+				return html4;
+			if (Html5Entities.TryGetValue(match.Groups["name"].Value, out var html5))
+				return html5;
+			unknown?.Add((match.Index, match.Value));
+			return match.Value;
+		});
+
+	// A numeric entity's character; U+FFFD for 0, a surrogate or one past U+10FFFF, as CommonMark has it.
+	static string CodePoint(int value) => Rune.IsValid(value) && value != 0 ? char.ConvertFromUtf32(value) : "�";
+
+	// The visible text the list is read from: tags dropped, escapes and entities decoded, then Normalize.
+	static string Read(string shown) => Normalize(Decode(Tag().Replace(shown, Lines)));
 
 	// docs/PROCESS.md's visible bullet, "A, B, ... and Z.", folded onto one line and split into names; null when the doc has no such bullet
 	// outside its HTML comments and code blocks.
-	internal static List<string>? ListedChecks(string processText) => Listed(Parts(processText).Shown);
+	internal static List<string>? ListedChecks(string processText) => Listed(Read(Parts(processText).Shown));
 
 	static List<string>? Listed(string shown)
 	{
 		var match = RequiredChecksBullet().Match(ContinuationLine().Replace(shown, " "));
 		return match.Success ? [.. Separator().Split(match.Groups["names"].Value).Select(name => name.Trim())] : null;
+	}
+
+	// The label as folded: the words with nothing between them.
+	const string Word = "requiredchecks";
+
+	// text as a reader sees it, as far as a label goes, its lines joined (#249, Mal's F4, River's round-3 F1-F4). Tags dropped when
+	// dropTags (attributes included), images and link targets dropped, escapes and entities decoded, each line's block markers dropped,
+	// then NFKC. Then only letters, digits, marks and ":" are kept, letters folded to lower case: so emphasis, code, link and escape
+	// punctuation, whitespace, and format, control, unassigned and private-use characters all go. With signsAsColons, a non-ASCII
+	// punctuation mark or symbol (U+2236 RATIO, an em dash) reads as ":"; without it, such a sign is dropped like a space, as
+	// U+2800 BRAILLE BLANK shows.
+	// BlockStarts holds the offset where each block's first line begins: a line with a block marker, or one after a blank line.
+	static (string Folded, HashSet<int> BlockStarts) Fold(string text, bool dropTags, bool signsAsColons)
+	{
+		if (dropTags)
+			text = Tag().Replace(text, Lines);
+		text = Decode(LinkTarget().Replace(Image().Replace(text, Lines), match => "]" + Lines(match)));
+		var folded = new StringBuilder(text.Length);
+		var blockStarts = new HashSet<int>();
+		var blank = true;
+		foreach (var line in text.Split('\n'))
+		{
+			var marker = BlockMarker().Match(line).Value;
+			if (blank || marker.Trim().Length > 0)
+				blockStarts.Add(folded.Length);
+			blank = line.Trim().Length == 0;
+			foreach (var rune in line[marker.Length..].Normalize(NormalizationForm.FormKC).EnumerateRunes())
+			{
+				if (rune.Value == ':' || Rune.IsLetterOrDigit(rune) || IsMark(Rune.GetUnicodeCategory(rune)))
+					folded.Append(Rune.ToLowerInvariant(rune));
+				else if (signsAsColons && !rune.IsAscii && (Rune.IsPunctuation(rune) || Rune.IsSymbol(rune)))
+					folded.Append(':');
+			}
+		}
+
+		return (folded.ToString(), blockStarts);
+	}
+
+	// How many Required checks labels text holds: the folded words where ":" follows them (so "its required checks pass" isn't one), or
+	// where a block's first line opens with them, with no colon. Each reading of Fold is counted, and the most of any is the count: the
+	// right bullet is one label in every reading, so any other label any reading sees fails the guard.
+	static int LabelCount(string text)
+	{
+		var most = 0;
+		foreach (var dropTags in (bool[])[true, false])
+		{
+			foreach (var signsAsColons in (bool[])[true, false])
+			{
+				var (folded, blockStarts) = Fold(text, dropTags, signsAsColons);
+				var count = 0;
+				for (var at = folded.IndexOf(Word, StringComparison.Ordinal); at >= 0; at = folded.IndexOf(Word, at + Word.Length, StringComparison.Ordinal))
+				{
+					if (blockStarts.Contains(at) || folded.AsSpan(at + Word.Length).StartsWith(":", StringComparison.Ordinal))
+						count++;
+				}
+
+				most = Math.Max(most, count);
+			}
+		}
+
+		return most;
 	}
 
 	// The first letter or mark outside ASCII, as "U+0435 on line 3", or null. docs/PROCESS.md has none, and a lookalike (a Cyrillic е in
@@ -184,7 +309,7 @@ internal static partial class RequiredChecksRule
 	{
 		var violations = new List<string>();
 		var (shown, unseen) = Parts(processText);
-		var listed = Listed(shown);
+		var listed = Listed(Read(shown));
 		if (listed is null)
 			violations.Add($"{ProcessDoc} has no \"- **Required checks:** ...\" bullet outside HTML comments and code blocks");
 		else
@@ -197,12 +322,16 @@ internal static partial class RequiredChecksRule
 				.Select(group => $"{ProcessDoc}'s Required checks bullet names {group.Key} twice"));
 		}
 
-		var bullets = BulletLabel().Count(shown) + BulletLabel().Count(unseen);
-		if (bullets > 1)
-			violations.Add($"{ProcessDoc} has {bullets} \"- **Required checks:** ...\" bullets, counting any in an HTML comment or a code block; keep one");
+		var labels = LabelCount(shown) + LabelCount(unseen);
+		if (labels > 1)
+			violations.Add($"{ProcessDoc} has {labels} Required checks labels, counting any in an HTML comment or a code block; keep one");
 
-		if (FirstNonAscii(Read(Normalize(Lf(processText)))) is string first)
+		var text = Lf(processText);
+		var unknown = new List<(int Index, string Entity)>();
+		if (FirstNonAscii(Normalize(Decode(text, unknown))) is string first)
 			violations.Add($"{ProcessDoc} has a non-ASCII letter or mark, {first}, so a lookalike could spell a label; write the doc in ASCII");
+		if (unknown.Count > 0)
+			violations.Add($"{ProcessDoc} has an entity the guard doesn't decode, {unknown[0].Entity} on line {text.AsSpan(0, unknown[0].Index).Count('\n') + 1}, so it could spell a label; write the doc in ASCII");
 
 		violations.AddRange(RequiredJobsCalledNotRequired(Lf(ciText).Split('\n'))
 			.Select(name => $"{CiWorkflow}'s comment above the {name} job calls it not a required check, but main-rules requires it"));
