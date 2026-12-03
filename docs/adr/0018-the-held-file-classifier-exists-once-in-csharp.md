@@ -35,9 +35,10 @@ O(1) `blankBefore` closed. Two causes keep producing them:
 
 The JavaScript copy also costs script size. actions/github-script passes its `script:` input to node as the environment variable
 `INPUT_SCRIPT`, and Linux limits one environment string to `MAX_ARG_STRLEN`, 131,072 bytes. #223 grew merge-when-ready's script from
-120,408 to 153,547 bytes, so every PR Auto-Merge job failed with "Argument list too long" (#260, run 47012116261). The hotfix, PR #261,
-cuts the script's comments to 127,595 bytes, about 3.4 KB under the limit, and adds a test that fails any step's environment string
-past it (`Workflow_NoStepsEnvironmentString_IsPastMaxArgStrlen`). No code line changes, so the classifier's JavaScript stays in it.
+120,408 to 153,547 bytes, so every PR Auto-Merge job failed with "Argument list too long" (#260, run 47012116261). The hotfix, PR #261
+(open), cuts the script's comments to fit under `MAX_ARG_STRLEN` with an 8 KiB margin, and adds a guard test that fails any step's
+environment string past the limit (`Workflow_NoStepsEnvironmentString_IsPastMaxArgStrlen`). No code line changes, so the classifier's
+JavaScript stays in it.
 
 The owner chose Q86 a on 2026-12-03: the classifier exists once, in C#, and both workflows call it.
 
@@ -191,5 +192,5 @@ H2 doesn't move it. In `pr-automerge.test.mjs`:
 - R13 (Q83 c), the C# and the runner's python3 drifting apart in Unicode version, doesn't reach pr-automerge, which runs no Python. It
   stays a risk to the test oracle only, until part E removes the Python, as #237 records.
 - **Script size:** H2 takes the classifier's JavaScript out of merge-when-ready's github-script `script:`, so it no longer counts
-  against `MAX_ARG_STRLEN` in `INPUT_SCRIPT`. That removes the pressure #261 leaves, about 3.4 KB of room, and #261's test still fails
-  a PR that grows the rest of the script past the limit.
+  against `MAX_ARG_STRLEN` in `INPUT_SCRIPT`. That removes the pressure #261 (open) leaves at its 8 KiB margin, and #261's guard test
+  still fails a PR that grows the rest of the script past the limit.
