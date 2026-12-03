@@ -205,3 +205,172 @@ Mal rejected fd1c2bd because the recording parts over 4 KiB were stored only as 
 - 2026-12-02 #206 Claude re-review (Low, ReleasePost.cs:700): a pin FAIL whose hit list parsed no line was silent. Fixed at b6a68fb: TermLines reports `missed` when hit lists < FAIL lines or an entry isn't `docs/blogs/<n>.md` (the only form config-pins prints for the scratch repo; variants are warned, not parsed); RedactTerms removes what parsed, then warns without quoting output; TitleNamesATerm counts a miss as a hit. 18 new test cases; 11/11 mutants killed. Learnings: run mutant `dotnet test` with cwd at the worktree root (global.json picks the MTP runner, else VSTest build-fails); main's check-pr-description.sh needs its tests/config-pins.test.sh beside it.
 
 - 2026-12-02 PR #206 (Claude review, PRRT_kwDOV_wei86-hF80): SummaryPassesPostChecks checked only the raw post, but the docs/index.html card (PostExcerpt/PlainText, Html.Escape) can join a term written in pieces; term pins git-grep every tracked file, index.html included. Fix 1ee5d4e: the card, as the page writes it, is checked as a second scratch post (ai-summary-check-card.md, under a heading). Only the post and the card publish the summary. Sweep in ReleasePostTests.TermReadings.cs: 22 cases red before the fix (* and ** emphasis, code spans, backslash escapes, numeric entities, &period;, links, images); comments already joined in the post (SanitizeMarkdown drops them); Shorten's mid-word cut can make a term with no markup. 8 mutants on the new code, 7 killed, 1 equivalent (no Html.Escape). Lesson: a test file's comment that names a pin term fails config-pins once staged; stage new files before running the pins.
+
+- 2026-12-02 PR #210 (#7 part C1) round 2 at cf5f5ce: REJECT. A limit mutant made by editing the constant is a false kill when the test builds its inputs from that same constant (DiffStep.Constant): leave the constant line and append `NAME += 1` instead. That left 9 comparisons unpinned from above (PIECE_BYTES, CONTEXT_BYTES, TOTAL_BYTES). Also test .NET-default divergences as Python mutants (byte vs char lengths, `\w` with combining marks, TrimEnd). A recording with a Python temp path fails when the test host sets TMPDIR (the step env doesn't inherit it). Mutate a heredoc without editing YAML: a scratch-only env hook in the C# step loader; run the xunit v3 dll directly with `-class`.
+
+### 2026-12-02 — PR #215 (#213) round 1 revision for Zoe's REJECT (successor to Kaylee), head 066db73
+
+- **Making a pin agree with the code it emulates:** don't patch the one divergence a review found. Emulate the code's output literally, meaning the file as ReleasePost leaves it with its blocks emptied and the markers kept. Then add an oracle test that runs the real code and the real pin over the same layouts, and check across TWO releases. A README START with no END is owed by the next release, not this one.
+- **Divergences a regex port hides:**
+  - .NET's `\s` is Unicode, so it matches a no-break space; perl matches that only once the text is `utf8::decode`d.
+  - ReadText treats a lone `\r` as a newline.
+  - The order of substitutions matters when markers nest.
+  - An earlier removal step can swallow a later block's START.
+- **Mutate both sides:**
+  - Shell mutants: the shell suite plus the C# theory.
+  - C# mutants of the emulated code: rebuild each one, and clear bin/obj after the last so it isn't left holding a mutant build.
+  - Re-run every mutant after adding cases, because the counts shift.
+- **Stage new files BEFORE running config pins.** A pin greps tracked files only. My new C# file's field name and a regex literal (`COPILOT_SYNC_PATTERN`) both tripped #197, and only the pre-push hook caught it. Read a pin's pattern via `^[A-Z]+_SYNC_PATTERN=` with `.Single()`, so the test never spells the name.
+- **shellcheck SC2319** flags `[[ ]]; result "x" $?` when a later `$?` in the same function follows. The fix is a helper that does the `[[ ]]` and `result` in one place.
+
+## 2026-12-02: PR #210 round-2 re-review at 896949f (REJECT)
+
+- Learning: check each "equivalent" survivor against every caller of the mutated function. `kind_of` gets git's quoted ASCII path from pr.diff but raw paths from `context_files`, so a reason that holds for one caller can be false for another. Prove it with a scratch run that diffs the output with and without the mutant.
+- Useful: re-running the author's whole mutant list through their hook in a scratch clone, and re-recording with WORKFLOWS_TESTS_RECORD=1 to confirm the recordings, are both cheap.
+
+### 2026-12-02: PR #208 round-4 body fix (successor to Wash) and PR #216 final review (REJECT)
+
+- #208 body only, head b9cae55, lockout pr208-team-state-r4 submitted. Linters: markdownlint skips `.squad/`, `.claude/agents/` and `.github/agents/`, which together hold all 18 of the PR's Markdown files. yamllint skips `.squad/` but not `.claude/agents/`; a probe confirmed it. The casting paragraph now says `squad upgrade` writes the flat `casting-*.json` (init copies only the manifest entries it doesn't overwrite on upgrade), and that no reader of those flat paths was found. The class sweep also corrected:
+  - `.squad/backend/` comes from the opt-in `squad_backend_*` tools (`--experimental-backend` or `SQUAD_EXPERIMENTAL_BACKEND=1`) on the local state backend, and holds `harnesses/` too.
+  - nap archives entries more than 30 days old first. The size walk is only a fallback, and it reads the first date in each `###` heading.
+  - nap moves the history sections before the last five, Core Context aside, in a history over 15 KB.
+  - The pre-push summary's "N ran" includes the skipped steps.
+  - More markdownlint rules than line length, headings and lists report.
+- #216 final at bb927f9: REJECT. The archive keeps 9 MD012 runs, the class #208 round 2 rejected and b9cae55 fixed only in #208's diff. The body also states nap's fallback as its whole rule.
+- Lessons:
+  - When a PR is split, the fix for a defect class lands only in the half that was reviewed. Re-check the other half for every class fixed after the split.
+  - Read the tool's source for a claimed rule. A comment or a run's outcome can hide a branch the source takes first.
+  - `grep` here is ugrep. Long `.{0,N}` context patterns over UTF-8 hit its complexity limit, so use `python3 -I` for masked context.
+
+### 2026-12-02 — PR #215 (#213) Claude review round, two Lows fixed at d6ab983
+
+- F1: `unmatched_but_releases` treated a failed `git ls-files` as "untracked" and skipped the file. Fix: capture its status. On failure, print a `config-pins:` error, add 1 to GREP_FAILED and return 2. The test came first: a git shim whose `$3 == ls-files` exits 128, checking the exit, the message and GREP_FAILED+1 in one substitution (`echo "exit $?, GREP_FAILED $GREP_FAILED" >&2` inside it). Sweep: an unchecked `mkdir -p`. `released_case`'s setup was unchecked too, so a failed `git add` made a pass case pass vacuously. A mutant that fails `add` now fails all 33 cases.
+- F2: a static readonly field initializer that reads a file → TypeInitializationException for EVERY test in the partial class (148 failed at 066db73). Now a static method: only the 44 theory rows fail. Lesson: never read files in a static initializer of a big partial test class.
+- Proof-mutant gotcha: appending a line AFTER a script's final `[[ $FAILED -eq 0 ]]` changes its exit code and adds a false failure. Insert scratch breakage mid-file.
+- Copilot left 3 comments at d6ab983 (I didn't act on them): utf8::decode's result is ignored, so invalid UTF-8 still gets its blocks exempted; a duplicate of F1; and no direct tests for the mktemp/released failure branches.
+
+## 2026-12-02: PR #210 re-review at 866f601 (REJECT)
+
+- "Never yields a surrogate" held for git paths decoded with `replace`, not for `os.walk` names (surrogateescape) reaching the same `printable`. List every source of a function's argument (git, filesystem, env) before accepting an "equivalent" survivor. I missed this one at 896949f.
+- .NET lists a non-UTF-8 file name with U+FFFD and can't open it (FileNotFoundException): a standing trap for Python-to-C# ports that walk the filesystem.
+- An order case for surrogate names needs a character between U+DC80 and U+FFFD (U+FF21); `é` alone doesn't kill a U+FFFD-order sort.
+- `git checkout -- tests` in a scratch copy also reverts a scratch hook kept under tests/; restore paths one by one.
+
+
+## 2026-12-02: PR #216 final re-review at 9c26439 (APPROVE) and PR #208 body cut
+
+- Verify a "only blank lines removed" claim by rebuilding the new file from the old one and comparing bytes, then lint both with the ignores off and compare per-rule counts.
+- Under Q55 a / Q57 a, correct but leftover wording goes to a follow-up issue (#220), not a REJECT.
+- Q53 b body cut: keep what the diff shows, test and privacy results, the piece count with the over-target reason (docs/PROCESS.md asks for it) and the Review rounds rows unchanged.
+- #208 body edited only (head b9cae55); a size quoted from a sibling PR goes stale when that PR gets a commit, so name the sibling's SHA beside it.
+
+### 2026-12-02 — PR #210 r4 (lockout pr210-7c1-r4): os.walk surrogate names
+
+- A name from os.walk is a str with surrogateescape: a non-UTF-8 byte becomes U+DC80, which git's replace-decoded output never makes. "Only git names reach X" isn't enough to call a printable() mutant equivalent. Check every walk.
+- To pin a sort's order for such names, add a name whose code point sits between U+DC80 and U+FFFD, like U+FF21 (Ａ). With é before it, one case separates Python's order from a U+FFFD-replace order and from a UTF-8 byte order.
+- The folder sort (dirs[:] = sorted) is the same class as the file sort. Mutate and pin both.
+- A mutant `sorted(x for x in y, key=k)` is a SyntaxError. It "kills" every test and proves nothing. Parenthesize the generator, and check that a mutant fails only the expected tests before you count it.
+- Check a kill with WORKFLOWS_TESTS_RECORD=1 as well. Then the asserts alone must kill the mutant, not just the recording diff.
+
+
+### 2026-12-02 — PR #210 Copilot threads fixed at 84ad821 (head b61238d)
+
+- `unshare -r` runs a test as namespace root (uid 0, DAC override on your own files) with no sudo. Use it to probe a "fails as root" claim and to show the skip works.
+- A recorder normalization (like StepRecordings.Sorted on stems.N) goes untested until some fixture has more than one line for it to sort. Check that a fixture exercises each normalization, or a mutant that drops it survives.
+- Mutant runs must restore fixtures with `git checkout HEAD -- Recorded`, and only after the re-recording is committed. A bare `git checkout -- Recorded` reverted my uncommitted re-record and made a fix-side mutant pass invalid.
+- When the branch is checked out in another worktree, use `git worktree add --detach <path> origin/<branch>`, then `git push origin HEAD:refs/heads/<branch>`.
+
+- 2026-12-02 #222 (PR #225, draft, 74a42a5): SanitizeText now sends a code span matching Q38's home-path pattern through CodeHtml. ReleasePost.HomePathPattern is pinned to config-pins.test.sh's home_path_files grep by HomePathPattern_IsThePinsOwn. 17 new tests (8 red first). Killed mutants: no boundary lookahead (4 fail), encode every span (9 fail), pin drift (1 fail). Lessons: SanitizeMarkdown strips a trailing newline, so unit inputs mustn't end in \n. Mutate the runtime Regex, not the const, so the behaviour tests catch it and not just the equality test. pre-push-review can't run as a teammate: no scripts/gate.sh on main, and it needs subagents.
+
+- 2026-12-02 PR #231 (#214, 2bc1f9d): REJECT (decision 04352c7f). A config-pins case that reads only the real index never tests its own logic, because a clean repo passes whatever the logic is. Mutate the glob to match nothing and the filter (drop `grep -x`) and see whether anything fails. Narrow a broad .gitignore rule to `/src/*/` to see whether nested and non-src paths are pinned. In /tmp worktrees `rm` is aliased to gio trash, which fails there, so use `/bin/rm`.
+- 2026-12-02 PR #231 (#214) re-review at da73736: APPROVE (decision d171bf90). Zoe's scratch-repo self-tests kill every mutant from 04352c7f. To test git isolation in a test that runs git inside a scratch repo, extract the function and run it alone with GIT_DIR/GIT_INDEX_FILE pointing at a throwaway clone and a hostile GIT_CONFIG_GLOBAL, then compare that clone's index and config. The whole config-pins suite on origin/main already rewrites a foreign index under those variables, so a full-suite probe is too noisy to show anything. A defensive guard whose removal no test catches is an advisory, not a REJECT, unless the issue or a required change asks for it.
+
+- 2026-12-02 PR #233 r2 (after River's REJECT 3d6bc623 at 8af8ac5), head 76b6f49: added "PR description" to RequiredChecksDocsTests (red first) and PROCESS.md (074e010). Added IsolatedGit for Scripts.Tests.Unit (76b6f49): it drops every GIT_* var, then applies Workflows.Tests' GitEnvironment.Isolated (linked into the csproj, not copied) to the process env. It runs in a DisableParallelization collection, because the script runs git in-process via Script.Capture, which inherits the process env. Hostile theory with 6 rows (GLOBAL, HOME, XDG, SYSTEM, PARAMETERS, GIT_DIR): all 6 red against a no-op stub, 5 ran fsmonitor. Lessons:
+  - An in-process script's git can only be isolated through the process env, so use a non-parallel collection (same as ReleasePostScratchTests).
+  - Once every GIT_* var is dropped and HOME is a temp folder, GIT_CONFIG_GLOBAL=/dev/null is an equivalent mutant. Call it a second guard, not a gap.
+  - Put the marker assert first, so the red run shows the side effect and not just a count diff.
+  - `squad lockout submit` needs `--author <name>`.
+
+- 2026-12-02 PR #233 r2 threads (head 0040490, origin/main merged at 7eff742):
+  - 30FB is fixed in 123f134. RequiredChecksDocsTests now walks up to the nearest "  key:" line. Red came from a synthetic Test Suite job; the mutant was a header above ci.yml's `report:`.
+  - 3LVC was already fixed by f2b0af9.
+  - 30EW and 30Ev were answered with no change: CI runs these tests only on ubuntu, #2 bans skips, and Script.Which is shared code. I flagged it to the lead as a Windows bug.
+  - A new Copilot thread, 4ip1, was right: after the inner isolation scope was disposed, a git call ran fsmonitor under the hostile env, and the marker was checked before that call. Fixed in 0040490; the mutant fails 5 rows.
+  - Lessons:
+    - Keep every git call inside the isolation scope, and check side-effect markers after the last one.
+    - check-pr-description wants the Fix commit cell to be exactly a SHA or `none`, so put reasons in Finding.
+    - The pre-push hook rejects a detached HEAD on branch name, so run `git checkout -B <branch>` first.
+
+- 2026-12-02 PR #233 r3 (head 3b81d18): 3 Copilot threads plus River's advisory from 45a3c95f.
+  - 469P is fixed in 95e9c34: added a CR row, and stdout must hold no raw \r. The no-%0D mutant passed before and fails after.
+  - The advisory is fixed in a466347: the HOME and XDG rows now plant git's default excludes file (<XDG>/git/ignore, <HOME>/.config/git/ignore). Mutant F fails both rows.
+  - 4686 is fixed in 3b81d18: the helper now uses Processes.Run, linked into the project. The deadline test was red against the old helper (TimeoutException at 20 s). Gh.cs is #240.
+  - 469w is filed as #239.
+  - The failed timing test was a flake from before this PR. Lessons:
+    - To tell whether my collection caused a CI flake, get the run's TRX artifact (gh run download -n test-results-<id>) and compare start and end times by collection. xUnit v3 runs DisableParallelization collections one after another, after all the parallel ones, so they never overlap.
+    - A git config planted under HOME or XDG proves nothing while GIT_CONFIG_GLOBAL=/dev/null is set. Plant the default excludes file, <XDG>/git/ignore, which git reads with no config at all. Keeping only HOME is then an equivalent mutant, because XDG_CONFIG_HOME wins over HOME.
+    - Linking Workflows.Tests' RequiredTools into an assembly that isn't marked for Linux and macOS raises CA1416. Suppress it with a type-scoped SuppressMessage, not an assembly-wide SupportedOSPlatform.
+    - dotnet format wants a blank line between the System.* using group and the others. Run the PREPUSH_ONLY=30 step before pushing.
+    - A `sleep 60` in pgrep may be another session's watcher loop. Compare the before and after PID sets, not just whether any sleep exists.
+
+- 2026-12-02 PR #223 round 5 (successor after River's REJECT 7704345e at 1614ae8), e644a0e + db95ecc, head db95ecc. blankBefore is O(1) via a leading-blank count (1 MB patch 13.4 s → well under 1 s). A moved file's blob over 1 MiB holds before getBlob; a non-base64 blob throws; HTML blocks 3 (`<?`..`?>`) and 5 (CDATA) are HTML to their closer; merge-when-ready has timeout-minutes 15. R6/R7 are pinned. Copilot's 5s-t is fixed: pathReason settles path/mode before any blob read. 19 mutants killed. Lessons:
+  - Make a perf test's red unambiguous. My first shape (alternating lines) was only 1064 ms against a 1 s bound. The worst case for a walk-per-query loop puts every item it walks (blank lines) before every query (version lines).
+  - Adding a fail-closed cap can regress a path that used to settle without the capped read (a big moved media or excluded file now held as unreadable). Check what the code answers before the capped call.
+  - "Mark as HTML" vs "blank" both fail closed in most cases. They differ only when a heading sits inside a block that closes before the real record, so that case is what pins the choice.
+  - `squad lockout submit` must run from the team root, not a /tmp worktree ("No lockout record").
+  - The pre-push hook refuses a branch behind main, and main can move between your merge and your push. Fetch and merge right before pushing.
+
+- 2026-12-02 PR #223 round 5, kind 4 (2dc5a3b, head 4933b28): `<!` plus a letter is HTML to the first line holding `>`, past blank lines. HTML_OPEN drops `[?!]`. Lessons:
+  - Once a dedicated branch handles an opener, the old catch-all alternative for it becomes dead and its mutant survives. Remove the dead alternative and re-point the test, so each rule has one owner.
+  - Pin an opener's indentation per branch, not just for the main regex: R7's ` {0,3}` gap recurred in the new kinds 3/4/5 regex (K3 survived until a 3-space case was added).
+  - Owner rule Q87 1 for #223's JS classifier: fix only fail-open findings; a fail-closed or polish finding gets a reply naming ADR 0018 H2 and is resolved with no code change.
+
+### 2026-12-02: #250 (PR #254) and the automerge E2BIG hotfix (PR #261, issue #260)
+
+- actions/github-script passes `script:` as INPUT_SCRIPT. Linux caps each "NAME=value" env string at MAX_ARG_STRLEN (131,072 bytes, NUL included), and node fails with E2BIG past it. #223 took pr-automerge.yml's shared script to 153,547 bytes and every job failed open. Guard: `Workflow_NoStepsEnvironmentString_IsPastMaxArgStrlen` checks every step's inputs and env. After the comment trim, headroom is about 3.4 KB.
+- pull_request_target runs main's file, so a fix to it can't be proven by its own PR's checks. Prove it locally: start node with the same INPUT_SCRIPT before and after.
+- Branch names need an issue number (`hotfix/{issue}-{slug}`). Open the issue before the push, not after the pre-push hook rejects the branch.
+- Check a reviewer's claimed limit against the file. Claude Review's "108 > 106" came from a stale comment; the job's limit is 110. The fix was to the comment, not the budget.
+- Scripts.Tests.Unit failed once in the pre-push hook, then passed 3524/3524 alone and on the retry. Keep the hook log (`> file`) so a flake's name isn't lost.
+
+- 2026-12-02 PR #262 round 1 (successor after Mal's REJECT at a0d5926): c42e2de adds 4 recorded AnswerBatchesTests (M07 unanswered batch with whole Reads still holds; M11 dedupe keys on body; M03 last result's answer; M25 first malformed reason). Each kills its mutant in both the C# (Mal's /tmp/mal262m) and the Python (my /tmp/simon262y PM*.yml). Head 35f7e6d after merging main twice. Recordings: 69/121 at a0d5926, 73/125 now. Lessons:
+  - The zsh/bash `ls` here is aliased with -a, so `ls | wc -l` counts ./ and ../. Count recordings with `git ls-tree <sha> <dir> | wc -l`; that was Mal's 71-vs-69 finding.
+  - A sed mutant of a function in claude-review.yml can hit more than one step (answer_in's `reversed(...)` loop appears at 2273 and 2707). Mutate by line number so only the step under test changes.
+  - Steps.RunStep runs the Python then the C#, both held to the recording, so one recorded test kills a mutant in either copy. Record with WORKFLOWS_TESTS_RECORD=1 while the yml is unchanged.
+  - If the PR branch is checked out in the locked-out author's worktree, `git checkout -B <branch>` fails. Commit on a local `<type>/<issue>-...` branch and push `HEAD:<pr-branch>`; the pre-push hook accepts that.
+  - Main moves often (blog commits). Re-run watch-pr after a push, merge what it reports as behind, and keep body SHAs true for the commits they name.
+
+- 2026-12-02 #267 (PR #272, head ff492b7): check-pr-description.sh now applies PR Auto-Merge's Final-row rule. A Final row whose Finding starts with approved (any case, after any * or _) must be `Approved at <SHA>` in the Re-review, or a Finding of exactly `Approved at <SHA>` with an optional ` (decision <id>)`, plus none and n/a. A Final Reviewer that names River must start with River. Tests: 24 red at 68af650, 284/0 at 655f9df and ff492b7. 13 check mutants killed, plus 2 parser-drift mutants killed by grep -F pins of finalApproval's and RIVER_REVIEWER's regexes. Lessons:
+  - gawk --posix refuses a function parameter named like a function (fix, rereview); the suite's gawk --posix case catches it.
+  - The parser's clean-approval form also requires Fix `none` and Re-review `n/a`, not just the Finding regex, so read the whole condition.
+  - When a check can't know the parser's inputs (changed files for River), refuse the form that is always wrong (River named, not first) rather than the condition.
+  - `scripts/watch-pr.sh --once` with nothing to report prints nothing and exits 1.
+
+- 2026-12-03 PR #249 round 3 (successor after Mal's F3 and River's F2b REJECTs at 341611b): 4a251a0 (tests red), 35c3a93 (fix), head d9ded10 (main merged). The rule reads the list only outside HTML comments and fences (an open one runs to the end), but counts every label, hidden ones too. Label `(?i)[*_]*required\s+checks[*_]*\s*:` after removing Cf, NFKC, dropping empty tags and decoding entities. Any non-ASCII letter or mark fails. 23 mutants killed. 13 entry probes went from exit 0 to exit 1. Lessons:
+  - "Strip, but still count hidden labels" makes over-hiding fail closed. The guard can pass only on one label, and only when that label is visible. Prefer this to a separate "label in a comment" finding, which is redundant on exit code and leaves an equivalent mutant.
+  - Find hidden text before decoding entities, or `--&gt;` closes a comment early (M17).
+  - A regex anchored at `^- ` already owns indented code blocks. The indented rule and its tab width were equivalent mutants (M7, M8), so I removed them. The same went for a fence's same-character test, which its bare-closer test already covers (M25).
+  - Restrict a non-ASCII rule to letters and marks (L*, M*): main brought in a `×` (Sm) the same day. Also cover combining marks, since NFKC composes nothing for q+U+0303.
+  - A mutation harness that rewrites a file and restores it at exit: don't edit that file while it runs. Also check its search strings after a refactor: M3 and M5 hit PATTERN COUNT 0 and needed a re-run.
+  - `.NET` analyzers: CA1307 wants a StringComparison on IndexOf(char, int), and CA1865 wants a char over a one-character string. Use `text.AsSpan(start).IndexOf('\n')`, which satisfies both.
+
+### 2026-12-02 — PR #272 round 3 (successor to Kaylee), head e0e56a3
+- The check now refuses a record line indented 4+ columns, counted the way the parser's indentOf counts them (a tab goes to the next stop of 4). Pinned the parser's line and cell trim() calls and its indentOf refusal in the test suite.
+- Learning: never run several mutants in sequence with one shared /tmp/bak while a background job also runs. A cp restore wrote the wrong file over pr-automerge.yml. Give each mutant its own backup, and run `git status` after each batch.
+- Learning: a shell-script awk program that sits in single quotes needs '"'"' for every apostrophe, comments included. One raw apostrophe made 351 tests fail.
+- Learning: watch-pr.sh --once exits 1 with no output when nothing needs action. The PR number goes last.
+- The full suite takes about 2 minutes, so put mutant batches in the background.
+
+- 2026-12-03 #280 (PR #290, head 405e0f7; cleared in pre-push review at 52165ec): two flaky Scripts.Tests.Unit tests fixed at the cause.
+  - ETXTBSY: ScriptStartTests now links to checked-in ScriptStart/* fixtures and asserts each exists with the right execute bit (S1).
+  - Broken pipe: the redaction Python reads stdin first, and a 1 MiB stdin test pins it (S2).
+  - Evidence: a stress test of the real test with 4 fork threads gave 28/3000 at c5d663a and 0/3000 on the fix. Neither the 20-run loop at c5d663a nor the one on the fix showed a target failure. Follow-up for the other write-then-run sites: #283.
+  - Lessons:
+    - `pgrep -f X` and `pkill -f X` match the very shell whose command line holds X, so an until-wait never ends and pkill kills itself (exit 144). Wait on a PID or use `pgrep -f '[l]oop2.sh'`.
+    - A full-suite loop rarely reproduces a race in a microsecond window, so 0/20 at baseline proves nothing. Stress the real test method from a temporary [Fact] with fork threads to get counts for before and after.
+    - A symlinked fixture can dangle and still give the expected errno (ENOENT), so assert that the target exists before linking.
+    - For a stdin-pipe race, an input bigger than the 64 KB pipe buffer makes an unread stdin fail every time.
+    - Put the command and SHA beside every count in a PR body, and say which tree a control ran on when a file was reverted.
+    - A wall-clock test (ReleasePostTimingTests) failed in 3 of 40 runs under load. It's a separate flake, not yet filed.
+
+- 2026-12-03, #249 (R2, a88b267): refused `<!-->` and `<!--->` anywhere, raw or decoded, in RequiredChecksRule.RefusedMarkup. I confirmed the probe exited 0 on the guard built at c9a3ef9 before the fix and exits 1 after. Learnings: (1) Each new `Array.FindIndex` refusal needs a line-1 case; `>= 0` to `> 0` survived until I added one. Check this for the other refusals too. (2) A "raw or decoded" check where Decode can't touch the needle (no `&` and no backslash in it) makes removing the raw branch an equivalent mutant. Say so; don't hunt for a killer. (3) `if (false)` mutants hit CS0162, so use a never-true condition such as `x < -1`. (4) Raw `<!-->` in a PR-body table cell hides text on GitHub, so wrap it in backticks. (5) Run check-pr-description.sh from main's copy, with PR_* env vars, not a file argument.
