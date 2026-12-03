@@ -7141,7 +7141,17 @@ test("#217: a malformed or spoofed Review rounds record never approves", async (
     // The comment runs on past its first lines: a record on its third line or later, then a blank line, is still hidden.
     "a record deep in a long HTML comment": `## Review rounds\n\n<!--\nwithdrawn\n\n${table([approving])}\n-->\n`,
     "a heading and record in an HTML comment": `<!--\n## Review rounds\n\n${table([approving])}-->\n`,
-    "a comment that opens inside the record": `## Review rounds\n\n${table([approving]).replace("| --- | --- | --- | --- | --- |\n", "| --- | --- | --- | --- | --- |\n<!--\n")}-->\n`
+    "a comment that opens inside the record": `## Review rounds\n\n${table([approving]).replace("| --- | --- | --- | --- | --- |\n", "| --- | --- | --- | --- | --- |\n<!--\n")}-->\n`,
+    // #279 (Zoe's decision f58d120f): check-pr-description.sh reads a line the reader doesn't see straight after the
+    // table, or before it, as a record line and fails it, so the parser holds too, rather than read the table above it.
+    "a one-line comment straight after the table": `## Review rounds\n\n${table([approving])}<!-- claude-session -->\n`,
+    "a comment straight after the table, then prose": `## Review rounds\n\n${table([approving])}<!-- note -->\n\nCloses #1\n`,
+    "a two-line comment straight after the table": `## Review rounds\n\n${table([approving])}<!-- a\nnote -->\n`,
+    "a comment between the heading and the table": `## Review rounds\n\n<!-- note -->\n${table([approving])}`,
+    "a comment and a blank line before the table": `## Review rounds\n\n<!-- note -->\n\n${table([approving])}`,
+    "a fence straight after the table": `## Review rounds\n\n${table([approving])}\`\`\`\ncode\n\`\`\`\n`,
+    "a raw <pre> straight after the table": `## Review rounds\n\n${table([approving])}<pre>x</pre>\n`,
+    "indented code straight under the heading": `## Review rounds\n    <!-- x -->\n\n${table([approving])}`
   };
   for (const reviewed of [{}, { claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } }]) {
     for (const [name, body] of Object.entries(missing)) {
@@ -7164,7 +7174,10 @@ test("#217: a malformed or spoofed Review rounds record never approves", async (
         approving
       ])}\nCloses #1\n`,
       "a comment before the section and one after the record": `<!-- a note -->\n\n## Review rounds\n\n${table([approving])}\n<!-- claude-session -->\n`,
-      "a one-line comment between sections": `## Why\n\n<!--\nhidden\n-->\n\n## Review rounds\n\n${table([approving])}`
+      "a one-line comment between sections": `## Why\n\n<!--\nhidden\n-->\n\n## Review rounds\n\n${table([approving])}`,
+      // #279: a fence after the record's block is code, which the check skips too, rows and all; so is a comment there.
+      "a fenced row after the record": `## Review rounds\n\n${table([approving])}\n\`\`\`\n| Final | Mal | F3 | 3c4d5e6 | pending |\n\`\`\`\n`,
+      "a two-line comment after a blank line under the record": `## Review rounds\n\n${table([approving])}\n<!-- a\nnote -->\n`
     };
     for (const [name, body] of Object.entries(approvingRecords)) {
       const result = await evaluate(readyPr({ ...reviewed, body }));

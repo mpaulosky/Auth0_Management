@@ -131,6 +131,19 @@ non-breaking and other Unicode spaces included. A record line (the header row, t
 columns or more, a tab reaching the next stop of 4, fails, as the parser reads it as no row. Prose may follow after a blank line, as `Fixes #n` and a footer do, but
 a table row may not. Its failures name the row and the cell.
 
+PR Auto-Merge reads only a heading that is exactly `## Review rounds` (trailing spaces or tabs allowed), so any other
+heading whose text starts with `review round` fails the check, and the failure names the heading and its line (#279).
+That covers any case, any spacing, invisible or non-ASCII character, `*`, `_` or `` ` `` before or between the words, and
+anything after them: `## Review rounds:`, `## Review  rounds`, `### Review round 2`, `## **Review rounds**`, a heading
+with a zero-width space after it. It also covers a heading at another level, in a quote or a list item, with no space
+after its `#`s, indented as code, or written as a setext heading (a line of `=` or `-` under it). Such a heading would
+otherwise leave the PR waiting with nothing saying why. The section stays optional. The heading is printed with only
+letters, digits, spaces and `#:.,()*_-` kept, each other character as `?`.
+
+A line the reader doesn't see (an HTML comment, a code fence, raw HTML such as `<pre>`, or indented code) in the
+record's block, or between the heading and the block, fails the check, which reads it as a record line, and PR
+Auto-Merge doesn't read that record either (#279). Put a comment after a blank line under the record.
+
 The record stays in the merged PR's description, and the release blog post in `docs/blogs/` keeps a copy from when the
 PR merged. The squash commit doesn't hold it (its message is the commit messages, as above). `.squad/decisions.md`
 keeps one line per merged PR that points to its Review rounds.

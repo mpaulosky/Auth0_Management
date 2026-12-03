@@ -1674,9 +1674,10 @@ jobs:
 
             // A PR body's lines with what GitHub doesn't render as Markdown blanked:
             // fenced and indented code, CommonMark HTML blocks 1 and 2. Each line is
-            // { text, html }: html marks a line of any other HTML block, which the
-            // caller fails closed on. Blocks 3 to 5 run to their closer or the end;
-            // any other tag line is html to the next blank line.
+            // { text, html, source }: html marks a line of any other HTML block,
+            // which the caller fails closed on, and source is the line as written.
+            // Blocks 3 to 5 run to their closer or the end; any other tag line is
+            // html to the next blank line.
             function shownMarkdown(body) {
               const lines = String(body ?? "").split("\n").map((line) => line.replace(/\r$/, ""));
               const RAW_OPEN = /^ {0,3}<(pre|script|style|textarea)([ \t>]|$)/i;
@@ -1686,7 +1687,7 @@ jobs:
               let endsHtml = false;
               let codeMayStart = true;
               let html = false;
-              return lines.map((line) => {
+              const show = (line) => {
                 if (ends) {
                   const shown = endsHtml ? { text: line, html: true } : { text: "", html: false };
                   if (ends(line)) {
@@ -1747,15 +1748,17 @@ jobs:
                 }
                 codeMayStart = /^ {0,3}#{1,6}([ \t]|$)/.test(line);
                 return { text: line, html: false };
-              });
+              };
+              return lines.map((line) => ({ ...show(line), source: line }));
             }
 
             // The commit the team's final review approved (Q54 a, #217): the SHA the
             // last Final row of the body's Review rounds record approves, when every
             // Final row approves one ("Approved at <SHA>" in its Re-review, or in a
             // clean review's Finding). The record is the first block under the one
-            // "## Review rounds" heading; code or raw HTML ends it, and a row indented
-            // 4 or more holds. Anything else is null, so the PR waits (fails closed).
+            // "## Review rounds" heading. Code, a comment or raw HTML in it or
+            // before it, a table row after it and a row indented 4 or more hold.
+            // Anything else is null, so the PR waits (fails closed).
             // Otherwise { sha, river }: the SHAs River's Final rows approve.
             function finalApproval(pr) {
               let sections = 0;
@@ -1764,7 +1767,8 @@ jobs:
               let blockDone = false;
               let strayRow = false;
               let rawHtml = false;
-              for (const { text: line, html } of shownMarkdown(pr.body)) {
+              let hidden = false;
+              for (const { text: line, html, source } of shownMarkdown(pr.body)) {
                 if (/^ {0,3}#{1,6}([ \t]|$)/.test(line)) {
                   inSection = /^## Review rounds[ \t]*$/.test(line);
                   if (inSection) sections++;
@@ -1782,13 +1786,21 @@ jobs:
                   if (/^[ \t]*\|/.test(line)) strayRow = true;
                   continue;
                 }
+                // A line the reader doesn't see (a comment, a fence, raw HTML or
+                // indented code) in the record's block, or before it, fails
+                // check-pr-description.sh, which reads it as a record line, so it
+                // holds here too (#279, Zoe's decision f58d120f).
+                if (line.trim() === "" && source.trim() !== "") {
+                  hidden = true;
+                  continue;
+                }
                 if (line.trim() === "") {
                   if (block.length > 0) blockDone = true;
                   continue;
                 }
                 block.push(line);
               }
-              if (sections !== 1 || block.length < 3 || strayRow || rawHtml) {
+              if (sections !== 1 || block.length < 3 || strayRow || rawHtml || hidden) {
                 return null;
               }
               const cells = (line) => {

@@ -30,8 +30,10 @@
 #     is a number from 1, Final, or Claude Review with an optional (n); its Reviewer and Finding are free text, not
 #     empty; its Fix commit is a lowercase commit SHA (7 to 40 hex characters, in backticks or not) or body edit, either
 #     with an optional (name), or none; its Re-review is Approved at <SHA>, Rejected at <SHA> with optional text after
-#     it, pending or n/a. A heading in a fence isn't the section; any other heading that reads "review rounds" must be
-#     "## Review rounds". A failure names the row and the cell, never the PR's text.
+#     it, pending or n/a. A heading in a fence isn't the section; any other heading whose text starts with review round
+#     (any case, spacing or trailing text; ATX at any level, quoted, listed, indented or with no space, or setext) fails
+#     unless it is "## Review rounds", naming the heading with only safe characters kept, and its line (#279). Any
+#     other failure names the row and the cell, never the PR's text.
 #   - Final rows (#267): a Final row PR Auto-Merge won't read fails. One whose Finding starts with approved (any case,
 #     after any * or _), or whose Re-review is n/a and Finding isn't pending, approves in its form: Approved at <SHA> in
 #     the Re-review, or a Finding of exactly Approved at <SHA> with an optional " (decision <id>)", a none Fix commit
@@ -707,6 +709,95 @@ for heading in "### Review rounds" "## review rounds" "# Review Rounds" "## Revi
   expect_fail "a \"$heading\" heading fails, naming the one to use" "$TITLE" "$(printf '%s\n\nNone yet.\n' "$heading")" "" \
     "$SHAPE" "## Review rounds"
 done
+# A near-miss heading (#279, decision Q102 1): any heading whose text starts with review round, in any case, with any
+# spacing, invisible character or * _ ` between or before the words and anything after them, is named, unless it is
+# exactly ## Review rounds. PR Auto-Merge's parser finds only /^## Review rounds[ \t]*$/, so each of these turned the
+# check and the parser off together, and the PR never merged with nothing saying why. The failure prints the heading
+# with only [A-Za-z0-9 #:.,()*_-] kept, every other character a ?, and its line in the description.
+declare -A NEAR=([colon]="## Review rounds:" [two_spaces]="## Review  rounds" [tab]=$'## Review\trounds'
+  [NEL]=$'## Review rounds\xc2\x85' [MVS]=$'## Review rounds\xe1\xa0\x8e' [FS]=$'## Review rounds\x1c'
+  [ZWSP]=$'## Review rounds\xe2\x80\x8b' [ZWSP_between]=$'## Review\xe2\x80\x8brounds' [ZWSP_before]=$'## \xe2\x80\x8bReview rounds'
+  [NBSP_between]=$'## Review\xc2\xa0rounds' [no_space]="## Reviewrounds" [singular]="## Review round 2"
+  [bold]="## **Review rounds**" [code]="## \`Review rounds\`" [notes]="## Review rounds notes" [h3_colon]="### REVIEW ROUNDS:")
+for near in "${!NEAR[@]}"; do
+  for mode in "${WS_MODES[@]}"; do
+    ws_run "$mode" "$(RR="${NEAR[$near]}" rounds "None yet.")"
+    if [[ $STATUS -eq 1 && "$OUTPUT" == *"is not ## Review rounds"* && "$OUTPUT" == *"description line 5"* ]]; then
+      pass "a near-miss heading ($near) fails under $mode, naming it and its line"
+    else
+      fail "a near-miss heading ($near) fails under $mode, naming it and its line" \
+        "exit $STATUS, want 1 and the output naming the heading's line 5 and ## Review rounds"
+    fi
+  done
+done
+# The heading itself is named, with each character outside the kept set a ?: one per byte in C, per character in UTF-8.
+expect_fail "a near-miss heading with a colon is named as written" "$TITLE" "$(RR="## Review rounds:" rounds "None yet.")" "" \
+  "$SHAPE" "(## Review rounds:)" "description line 5"
+expect_fail "a near-miss heading with two spaces is named as written" "$TITLE" "$(RR="## Review  rounds" rounds "None yet.")" "" \
+  "$SHAPE" "(## Review  rounds)"
+expect_fail "a near-miss heading ending in U+0085 is named with a ? for it" "$TITLE" \
+  "$(RR=$'## Review rounds\xc2\x85' rounds "None yet.")" "" "$SHAPE" "(## Review rounds?"
+run "$TITLE" "$(RR=$'## Review rounds\x1c::error::x"`$(id)' rounds "None yet.")" ""
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"(## Review rounds?::error::x???(id))"* && "$OUTPUT" != *"\$(id)"* ]]; then
+  pass "a near-miss heading is printed with only the kept characters, so its text can't run a workflow command"
+else
+  fail "a near-miss heading is printed with only the kept characters, so its text can't run a workflow command" \
+    "exit $STATUS, want 1 and the heading with each other character a ?"
+fi
+LONG="## Review rounds $(printf 'x%.0s' {1..200})"
+run "$TITLE" "$(RR="$LONG" rounds "None yet.")" ""
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"(## Review rounds xxx"*"...)"* && "$OUTPUT" != *"$(printf 'x%.0s' {1..100})"* ]]; then
+  pass "a long near-miss heading is cut to its first 80 characters"
+else
+  fail "a long near-miss heading is cut to its first 80 characters" "exit $STATUS, want 1 and the heading cut with ..."
+fi
+# A heading that only looks like ATX to the author is named too: no space after the #s, 7 #s, in a quote or a list, or
+# indented as code. The parser reads none of them as the section.
+for heading in "#Review rounds" "####### Review rounds" "> ## Review rounds" ">## Review rounds" "- ## Review rounds" \
+  "1. ## Review rounds" "> - ## Review rounds:" "    ## Review rounds"; do
+  expect_fail "a heading-like \"$heading\" line fails, naming it" "$TITLE" \
+    "$(printf '## Why\n\nIt was broken.\n\n%s\n\nNone yet.\n' "$heading")" "" "$SHAPE" "is not ## Review rounds" \
+    "description line 5"
+done
+# A setext heading (a paragraph, then a line of = or -) is a heading that the parser doesn't read either.
+for underline in "---" "===" "   -" "=== "; do
+  expect_fail "a setext Review rounds heading over \"$underline\" fails, naming it" "$TITLE" \
+    "$(printf '## Why\n\nIt was broken.\n\nReview rounds\n%s\n\nNone yet.\n' "$underline")" "" "$SHAPE" \
+    "(Review rounds)" "description line 5"
+done
+expect_fail "a setext heading in a quote fails" "$TITLE" "$(printf '> Review rounds\n> ---\n\nNone yet.\n')" "" \
+  "$SHAPE" "is not ## Review rounds"
+expect_fail "a setext heading is named by its paragraph's first line" "$TITLE" \
+  "$(printf 'Before.\n\nReview rounds\nso far\n---\n')" "" "$SHAPE" "description line 3"
+expect_pass "a setext heading whose paragraph starts with other words passes" "$TITLE" \
+  "$(printf 'Notes on\nreview rounds\n---\n\nNone yet.\n')" ""
+expect_pass "a paragraph that starts with review rounds, then a blank line and ---, passes" "$TITLE" \
+  "$(printf 'Review rounds found nothing.\n\n---\n')" ""
+expect_pass "a list item that starts with review rounds, then ---, passes" "$TITLE" \
+  "$(printf -- '- Review rounds found nothing.\n---\n')" ""
+expect_pass "a --- after a fence that ends with review rounds passes" "$TITLE" \
+  "$(printf '%s\nReview rounds\n%s\n---\n' "$FENCE" "$FENCE")" ""
+# A fence or an ATX heading ends the paragraph above it, so a --- after them underlines nothing.
+expect_pass "a fence after a review rounds paragraph ends it, so a --- after the fence passes" "$TITLE" \
+  "$(printf 'Review rounds found nothing.\n%s\ncode\n%s\n---\n' "$FENCE" "$FENCE")" ""
+expect_pass "a heading after a review rounds paragraph ends it, so a --- after the heading passes" "$TITLE" \
+  "$(printf 'Review rounds found nothing.\n## Notes\n---\n')" ""
+# Words that don't start a heading with review round pass: in prose, after another word, or in a fence.
+for heading in "## Reviews" "## Round 2 review" "## The review rounds" "## Reviewer rounds" "## Review"; do
+  expect_pass "a \"$heading\" heading passes" "$TITLE" "$(printf '%s\n\nText.\n' "$heading")" ""
+done
+expect_pass "a near-miss heading in a fence is an example, not a heading" "$TITLE" \
+  "$(printf '%s\n## Review rounds:\nReview rounds\n---\n%s\n' "$FENCE" "$FENCE")" ""
+expect_pass "## Review rounds with trailing spaces and tabs is the section, as the parser reads it" "$TITLE" \
+  "$(RR=$'## Review rounds \t ' rounds "None yet.")" ""
+# The section's heading is the parser's: a change to its regex fails here until the check follows it.
+if grep -qF -- 'inSection = /^## Review rounds[ \t]*$/.test(line);' "$ROOT/.github/workflows/pr-automerge.yml"; then
+  pass "PR Auto-Merge's parser still finds the section at /^## Review rounds[ \\t]*\$/ only"
+else
+  OUTPUT=""
+  fail "PR Auto-Merge's parser still finds the section at /^## Review rounds[ \\t]*\$/ only" \
+    "pr-automerge.yml no longer has it; make the check's heading rule follow it"
+fi
 expect_fail "a table after a blank line under None yet. fails" \
   "$TITLE" "$(printf '%s\n\nNone yet.\n\n%s\n%s\n%s\n' "$RR" "$HEAD_ROW" "$DELIM" "$ROW1")" "" "$SHAPE" "line 2" "outside"
 expect_fail "a row after a blank line under the table fails" \

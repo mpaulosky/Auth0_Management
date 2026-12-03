@@ -33,7 +33,10 @@ fi
 # an approval, or any Finding but pending in a row whose Re-review is n/a, is one in its form, and an approving row whose
 # Reviewer names River starts with River. Each cell is trimmed of the whitespace PR Auto-Merge's parser trims (WS).
 # Every PR's record is checked, one that gets no post too. A failure names the row and the
-# cell, never the text, which is untrusted where the log runs workflow commands. A heading in a fence isn't one, and a
+# cell, never the text, which is untrusted where the log runs workflow commands. Any heading but ## Review rounds whose
+# text starts with review round fails, the parser reading only that one (#279, decision Q102 1): ATX at any level, in
+# a quote or a list, with no space after its #s or indented, or setext. Its failure names it, with only safe
+# characters kept, and its line. A heading in a fence isn't one, and a
 # fence is CommonMark's: it opens on up to 3 spaces and 3 or more backticks or tildes (a backtick opener's info string
 # holds no backtick), and closes only on up to 3 spaces, the same character at least as many times, then only
 # whitespace. Any other fence-looking line inside it is code, and a fence never closed runs to the end of the
@@ -55,6 +58,22 @@ rounds_script='
   }
   function trim(s) { sub(WS_LEAD, "", s); sub(WS_TAIL, "", s); return s }
   function bad(msg) { print "Review rounds" msg; errors++ }
+  # nearmiss(s): whether a heading'"'"'s text s starts with review round (#279, decision Q102 1): in any case, after and
+  # between the words any run of space, control or non-ASCII character (an invisible one too) or * _ `, and anything
+  # after. [^!-~] is every character but printable ASCII, a byte in a C locale and a character in a UTF-8 one alike.
+  function nearmiss(s) {
+    s = tolower(s)
+    sub(/^([^!-~]|[*_`])+/, "", s)
+    return s ~ /^review([^!-~]|[*_`])*round/
+  }
+  # named(at, s): fails the heading s on description line at, which starts with review round but isn'"'"'t the section'"'"'s
+  # heading. The text is untrusted where the log runs workflow commands, so it prints only [A-Za-z0-9 #:.,()*_-], each
+  # other character a ? (each byte in a C locale), and its first 80 characters.
+  function named(at, s) {
+    gsub(/[^A-Za-z0-9 #:.,()*_-]/, "?", s)
+    if (length(s) > 80) s = substr(s, 1, 80) "..."
+    bad(": the heading (" s ") on description line " at " starts with review round but is not ## Review rounds; write ## Review rounds, or start the heading with another word")
+  }
   # indent(s): the columns of space and tab s starts with, a tab reaching the next stop of 4, as the parser'"'"'s indentOf
   # counts them (#272 round 3).
   function indent(s,    i, c, cols) {
@@ -197,22 +216,34 @@ rounds_script='
     return n >= flen && substr(s, n + 1) ~ /^[ \t]*$/
   }
   { sub(/\r$/, "") }
-  !fence && /^ ? ? ?(```|~~~)/ && opens() { fence = 1; if (in_section) take(); next }
+  !fence && /^ ? ? ?(```|~~~)/ && opens() { fence = 1; para = ""; if (in_section) take(); next }
   fence && closes() { fence = 0; if (in_section) take(); next }
   fence { if (in_section && $0 ~ /[^ \t]/) lines++; next }
+  # A setext heading (#279): a paragraph, in a quote or not, then a line of = or -. Its text is the paragraph, so the
+  # paragraph'"'"'s first line is what starts with review round. A blank line ends a paragraph.
+  { cur = $0; sub(/^[ \t]*(>[ \t]*)*/, "", cur) }
+  cur !~ /[^ \t]/ { para = "" }
+  para != "" && cur ~ /^ ? ? ?(=+|-+)[ \t]*$/ { if (nearmiss(para)) named(para_at, para); para = "" }
   /^ ? ? ?#+([ \t]|$)/ && match($0, /#+/) && RLENGTH <= 6 {
+    para = ""
     if (in_section) { check(); in_section = 0 }
-    text = tolower(trim(substr($0, RSTART + RLENGTH)))
-    sub(/[ \t]+#+$/, "", text)
-    if (text != "review rounds") next
+    if (!nearmiss(substr($0, RSTART + RLENGTH))) next
     if ($0 != "## Review rounds" && $0 !~ /^## Review rounds[ \t]+$/) {
-      bad(": a heading names review rounds but is not ## Review rounds; write ## Review rounds")
+      named(NR, $0)
       next
     }
     if (++sections > 1) { bad(": the description has more than one Review rounds section"); next }
     in_section = 1
     next
   }
+  # A line an author may take for an ATX heading that is none (#279): #s with no space after them, more than 6 of them,
+  # in a quote or a list item, or indented 4 columns or more. The parser reads none of them as the section.
+  {
+    s = $0
+    sub(/^[ \t]*((>|[-*+]|[0-9]+[.)])[ \t]*)*/, "", s)
+    if (s ~ /^#/) { sub(/^#+/, "", s); if (nearmiss(s)) named(NR, $0) }
+  }
+  cur ~ /[^ \t]/ && para == "" { para = cur; para_at = NR }
   in_section && /[^ \t]/ { take(); next }
   in_section && count > 0 { done = 1 }
   # Exit 3 for a malformed section: an awk that cannot run the program exits 1 or 2, which is a tool failure.
