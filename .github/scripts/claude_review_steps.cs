@@ -696,11 +696,11 @@ namespace Baseline.ReviewSteps
 		/// gh's stdout. One deadline, timeout, covers gh's exit and both its outputs closing, as Python's communicate(timeout=) did: past it,
 		/// gh and every process still under it are killed: TimeoutExpired. That holds when gh has exited but a process it left behind keeps
 		/// its output open (#201), which is left to its own end, with nothing waiting on it. Then either output that isn't UTF-8:
-		/// UnicodeDecodeError; then a failed gh: CalledProcessError. A gh that isn't on PATH throws FileNotFoundException, uncaught.
+		/// UnicodeDecodeError; then a failed gh: CalledProcessError. A gh that doesn't start throws, uncaught (Script.Start).
 		/// </summary>
 		public static string Run(IReadOnlyList<string> args, TimeSpan timeout)
 		{
-			var start = new ProcessStartInfo(Script.Which("gh", Environment.GetEnvironmentVariable("PATH")))
+			var start = new ProcessStartInfo
 			{
 				RedirectStandardOutput = true,
 				RedirectStandardError = true,
@@ -708,7 +708,7 @@ namespace Baseline.ReviewSteps
 			};
 			foreach (var arg in args)
 				start.ArgumentList.Add(arg);
-			using var run = Process.Start(start)!;
+			using var run = Script.Start(start, "gh", Environment.GetEnvironmentVariable("PATH"));
 			MemoryStream output = new(), err = new();
 			var done = Task.WhenAll(run.WaitForExitAsync(), run.StandardOutput.BaseStream.CopyToAsync(output),
 				run.StandardError.BaseStream.CopyToAsync(err));
@@ -730,7 +730,7 @@ namespace Baseline.ReviewSteps
 		}
 	}
 
-	// git, as the check step's subprocess.run(["git", ...]) ran it: from PATH (Script.Which), in the current folder, stdin inherited.
+	// git, as the check step's subprocess.run(["git", ...]) ran it: from PATH (Script.Start), in the current folder, stdin inherited.
 	static class Git
 	{
 		/// <summary>
@@ -742,7 +742,7 @@ namespace Baseline.ReviewSteps
 			var start = Start(args);
 			start.RedirectStandardOutput = true;
 			start.RedirectStandardError = true;
-			using var run = Process.Start(start)!;
+			using var run = Started(start);
 			using MemoryStream output = new(), err = new();
 			Task.WaitAll(run.StandardOutput.BaseStream.CopyToAsync(output), run.StandardError.BaseStream.CopyToAsync(err));
 			run.WaitForExit();
@@ -762,18 +762,20 @@ namespace Baseline.ReviewSteps
 		/// <summary>subprocess.run(["git", *args]).returncode: git's output goes to this process's own.</summary>
 		public static int Status(IReadOnlyList<string> args)
 		{
-			using var run = Process.Start(Start(args))!;
+			using var run = Started(Start(args));
 			run.WaitForExit();
 			return run.ExitCode;
 		}
 
 		static ProcessStartInfo Start(IReadOnlyList<string> args)
 		{
-			var start = new ProcessStartInfo(Script.Which("git", Environment.GetEnvironmentVariable("PATH"))) { UseShellExecute = false };
+			var start = new ProcessStartInfo { UseShellExecute = false };
 			foreach (var arg in args)
 				start.ArgumentList.Add(arg);
 			return start;
 		}
+
+		static Process Started(ProcessStartInfo start) => Script.Start(start, "git", Environment.GetEnvironmentVariable("PATH"));
 	}
 
 	// A dict that Python's dict.update filled from values json gave it, as the resolved step's AUTHOR: only its string keys are read back.
@@ -1485,22 +1487,34 @@ namespace Baseline.ReviewSteps
 			}
 		}
 
-		// The first executable file called name in a folder of path (PATH's form), as execvp finds it but for the folders that aren't
-		// absolute, which are skipped: .NET's own lookup tries the program's folder and the current one before PATH, and a step runs from
-		// the pull request's checkout, where a file of that name is the PR's. None found throws FileNotFoundException, as starting a missing
-		// program did. Kept equal to post_claude_review.cs's Script.Which.
-		public static string Which(string name, string? path)
+		// Starts start as the program name from a folder of path (PATH's form), as Python's subprocess starts one (CPython's
+		// Modules/_posixsubprocess.c, child_exec): each folder's in turn, going on past every one that fails to start, and when none
+		// starts, throwing the first failure that isn't ENOENT or ENOTDIR, or else the last (a Win32Exception of its errno). Folders that
+		// aren't absolute are skipped: .NET's own lookup tries the program's folder and the current one before PATH, and a step runs from
+		// the pull request's checkout, where a file of that name is the PR's. With no absolute folder: FileNotFoundException.
+		public static Process Start(ProcessStartInfo start, string name, string? path)
 		{
+			Win32Exception? first = null, last = null;
 			foreach (var folder in (path ?? "").Split(':'))
 			{
 				if (!Path.IsPathRooted(folder))
 					continue;
-				var candidate = Path.Combine(folder, name);
-				if (File.Exists(candidate) && (OperatingSystem.IsWindows() || (File.GetUnixFileMode(candidate) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0))
-					return candidate;
+				start.FileName = Path.Combine(folder, name);
+				try
+				{
+					return Process.Start(start)!;
+				}
+				catch (Win32Exception error)
+				{
+					last = error;
+					if (first is null && error.NativeErrorCode is not (Enoent or Enotdir))
+						first = error;
+				}
 			}
-			throw new FileNotFoundException($"{name} isn't on PATH (only its absolute folders are searched)", name);
+			throw first ?? last ?? (Exception)new FileNotFoundException($"{name} isn't on PATH (only its absolute folders are searched)", name);
 		}
+
+		const int Enoent = 2, Enotdir = 20;
 	}
 	// The diff step's limits: its Python's constants, by their names there. A test sets them, as it sets the Python's, through --limits
 	// (tests/Workflows.Tests/ClaudeReview/DiffStep.cs's WithLimits); the workflow never passes it, so the step runs at these.
@@ -2213,7 +2227,7 @@ namespace Baseline.ReviewSteps
 			/// </summary>
 			internal static (int Code, string Stdout) GitBytes(string[] args, TimeSpan? timeout)
 			{
-				var start = new ProcessStartInfo(Script.Which("git", Environment.GetEnvironmentVariable("PATH")))
+				var start = new ProcessStartInfo
 				{
 					RedirectStandardOutput = true,
 					RedirectStandardError = true,
@@ -2221,7 +2235,7 @@ namespace Baseline.ReviewSteps
 				};
 				foreach (var arg in (string[])["-c", "core.quotePath=false", .. args])
 					start.ArgumentList.Add(arg);
-				using var run = Process.Start(start)!;
+				using var run = Script.Start(start, "git", Environment.GetEnvironmentVariable("PATH"));
 				var output = new MemoryStream();
 				var done = Task.WhenAll(run.WaitForExitAsync(), run.StandardOutput.BaseStream.CopyToAsync(output),
 					run.StandardError.BaseStream.CopyToAsync(Stream.Null));
