@@ -176,11 +176,11 @@ internal static partial class RequiredChecksRule
 			}
 		}
 
-		var longest = new int[closers.Count + 1, 2];
+		int[][] longest = [new int[closers.Count + 1], new int[closers.Count + 1]];
 		for (var at = closers.Count - 1; at >= 0; at--)
 		{
 			for (var kind = 0; kind < 2; kind++)
-				longest[at, kind] = Math.Max(longest[at + 1, kind], closers[at].Fence == "`~"[kind] ? closers[at].Run : 0);
+				longest[kind][at] = Math.Max(longest[kind][at + 1], closers[at].Fence == "`~"[kind] ? closers[at].Run : 0);
 		}
 
 		var searchComments = true;
@@ -199,12 +199,12 @@ internal static partial class RequiredChecksRule
 				(to, close) = shut < 0 ? (-1, -1) : (shut + 3, LineEnd(text, shut));
 			}
 			else if (FenceOpen().Match(line) is { Success: true, Index: 0 } open && line.StartsWith(open.Groups["fence"].Value, StringComparison.Ordinal)
-				&& !(open.Groups["fence"].Value[0] == '`' && line[open.Groups["fence"].Length..].Contains('`')))
+				&& !(open.Groups["fence"].Value[0] == '`' && line[open.Groups["fence"].Length..].Contains('`', StringComparison.Ordinal)))
 			{
 				var fence = open.Groups["fence"].Value;
 				while (first < closers.Count && closers[first].Start < end)
 					first++;
-				if (longest[first, fence[0] == '`' ? 0 : 1] >= fence.Length)
+				if (longest[fence[0] == '`' ? 0 : 1][first] >= fence.Length)
 				{
 					var at = first;
 					while (closers[at].Fence != fence[0] || closers[at].Run < fence.Length)
