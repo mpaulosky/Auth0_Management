@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.87](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.87) | 2026-12-03 | fix(ci): Skip the Claude Code review on a PR whose head Copilot has reviewed | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-223-fix-ci-skip-the-claude-code-review-on-a-pr-whose-head-copilot-has-reviewed.md) |
 | [v0.0.86](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.86) | 2026-12-03 | chore(ci): Port "Write the PR's diff" to claude_review_steps.cs (#7 part C2) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-237-chore-ci-port-write-the-pr-s-diff-to-claude-review-steps-cs-7-part-c2.md) |
 | [v0.0.85](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.85) | 2026-12-03 | chore(ci): Run the Windows path check on every PR, docs-only and .squad/-only included | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-233-chore-ci-run-the-windows-path-check-on-every-pr-docs-only-and-squad-only-included.md) |
 | [v0.0.84](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.84) | 2026-12-02 | chore: Keep stray pnpm lockfiles and workspace files out of commits (#214) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-231-chore-keep-stray-pnpm-lockfiles-and-workspace-files-out-of-commits-214.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.80](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.80) | 2026-12-02 | fix(ci): Keep a release post's card and tables from failing a pin that exempts docs/blogs | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-215-fix-ci-keep-a-release-post-s-card-and-tables-from-failing-a-pin-that-exempts-docs-blogs.md) |
 | [v0.0.79](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.79) | 2026-12-02 | chore(squad): Commit the decisions archive that squad nap wrote | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-216-chore-squad-commit-the-decisions-archive-that-squad-nap-wrote.md) |
 | [v0.0.78](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.78) | 2026-12-02 | chore(squad): Commit the team's local state and ignore .squad/backend/ | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-208-chore-squad-commit-the-team-s-local-state-and-ignore-squad-backend.md) |
-| [v0.0.77](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.77) | 2026-12-02 | fix(ci): Keep other PRs' summaries when one Claude call ends without one | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-212-fix-ci-keep-other-prs-summaries-when-one-claude-call-ends-without-one.md) |
 
 <!-- RELEASES_END -->
 
