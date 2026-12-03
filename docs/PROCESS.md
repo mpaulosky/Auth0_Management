@@ -123,8 +123,8 @@ heading, whose first block (up to a blank line) is `None yet.` alone or the tabl
 and 5 cells a row, each in the form above. A heading with nothing under it before the next heading or the end, or with
 only the description's footer (`Generated with [Claude Code](https://claude.com/claude-code)`), is an empty section,
 the same as `None yet.`. It checks the form of the Round, Fix commit and Re-review cells and that the
-Reviewer and Finding aren't empty. The free text is checked only in a `Final` row: a Finding that starts with
-`Approved` (any case), or any Finding but `pending` in a row whose Re-review is `n/a`, must be an approval in one of the
+Reviewer and Finding aren't empty. The free text is checked only in a `Final` row: a Finding
+whose first word is `approved` (any case, after any `*` or `_`), or any Finding but `pending` in a row whose Re-review is `n/a`, must be an approval in one of the
 forms above, and an approving row whose Reviewer names River must start with River. So a row PR Auto-Merge won't read
 fails here, not as a PR that silently doesn't merge (#267). Each cell is trimmed of the same whitespace the parser trims,
 non-breaking and other Unicode spaces included. Prose may follow after a blank line, as `Fixes #n` and a footer do, but

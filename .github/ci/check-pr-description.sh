@@ -55,8 +55,22 @@ rounds_script='
   }
   function trim(s) { sub(WS_LEAD, "", s); sub(WS_TAIL, "", s); return s }
   function bad(msg) { print "Review rounds" msg; errors++ }
-  # cells(line): the trimmed cells, in C, of a row written with a leading and a closing pipe; their count, or -1.
+  # indent(s): the columns of space and tab s starts with, a tab reaching the next stop of 4, as the parser'"'"'s indentOf
+  # counts them (#272 round 3).
+  function indent(s,    i, c, cols) {
+    cols = 0
+    for (i = 1; i <= length(s); i++) {
+      c = substr(s, i, 1)
+      if (c == " ") cols++
+      else if (c == "\t") cols += 4 - cols % 4
+      else break
+    }
+    return cols
+  }
+  # cells(line): the trimmed cells, in C, of a row written with a leading and a closing pipe; their count, or -1. A
+  # line indented 4 or more columns is -1, as the parser'"'"'s cells() reads it as no row (indentOf >= 4).
   function cells(line,    n, i, part) {
+    if (indent(line) >= 4) return -1
     gsub(/\\\|/, "\001", line)
     line = trim(line)
     if (line !~ /^\|/ || line !~ /\|$/ || length(line) < 2) return -1

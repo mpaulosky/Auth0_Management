@@ -533,13 +533,45 @@ ws_expect 0 "a Final row with NBSP before River, U+2003 in **River** and NBSP af
 ZWSP=$'\xe2\x80\x8b'
 ws_expect 1 "a Final row with a zero-width space before River fails, as the parser doesn't count it as River's" \
   "$(table "| Final | ${ZWSP}River | Approved at 1a2b3c4 | none | n/a |")" "$RIVER_FIRST"
+# JavaScript's trim() and \s don't take U+0085, U+180E or U+001C to U+001F, so neither does the check (#272 round 3):
+# an approval with one after its SHA is no approval the parser reads.
+for ws in $'\xc2\x85' $'\xe1\xa0\x8e' $'\x1c' $'\x1f'; do
+  ws_expect 1 "a Final row with $(printf '%q' "$ws") after its approval's SHA fails, as the parser doesn't trim it" \
+    "$(table "| Final | Mal | Approved at 1a2b3c4$ws | none | n/a |")" "$SHAPE" "row 1" "Finding" "$FINAL_FORMS"
+  ws_expect 1 "a Final row with $(printf '%q' "$ws") before River fails, as RIVER_REVIEWER's \\s doesn't take it" \
+    "$(table "| Final | ${ws}River | Approved at 1a2b3c4 | none | n/a |")" "$RIVER_FIRST"
+done
+# The parser trims each line before it reads its pipes, so NBSP before the first | and after the last is no cell.
+ws_expect 0 "a Final row with NBSP before its first | and after its last passes, as the parser trims the line" \
+  "$(table "${WS[NBSP]}| Final | Mal | Approved at 1a2b3c4 | none | n/a |${WS[NBSP]}")"
+# The parser's cells() reads a line indented 4 or more columns (a tab to the next stop of 4) as no row (indentOf), so
+# the check refuses it rather than read an approval the parser never sees (#272 round 3).
+for indent in "    " $'\t' $'  \t' $' \t' "     "; do
+  expect_fail "a Final row indented $(printf '%q' "$indent") fails, as the parser's cells() reads no row in it" "$TITLE" \
+    "$(table "$indent| Final | Mal | Approved at 1a2b3c4 | none | n/a |")" "" "$SHAPE" "row 1" "is not a table row"
+done
+expect_pass "a Final row indented 3 spaces passes, as the parser reads it" "$TITLE" \
+  "$(table "   | Final | Mal | Approved at 1a2b3c4 | none | n/a |")" ""
+expect_fail "a header row indented 4 spaces fails" "$TITLE" \
+  "$(rounds "    $HEAD_ROW" "$DELIM" "| Final | Mal | Approved at 1a2b3c4 | none | n/a |")" "" "$SHAPE" "header row"
+expect_fail "a table indented 4 spaces whole fails, as the parser reads it as code" "$TITLE" \
+  "$(rounds "    $HEAD_ROW" "    $DELIM" "    | Final | Mal | Approved at 1a2b3c4 | none | n/a |")" "" "$SHAPE" "header row"
+# A heading with NBSP after it is no section to the parser (/^## Review rounds[ \t]*$/), so the check names it rather
+# than skip it: its trim takes NBSP, so the heading reads as review rounds (#272 round 3).
+expect_fail "## Review rounds with NBSP after it fails, naming the heading" "$TITLE" \
+  "$(RR="## Review rounds${WS[NBSP]}" rounds "None yet.")" "" "$SHAPE" "is not ## Review rounds"
 # The rule is the parser's, so the patterns above are pinned to it: a change to either regex there fails here, until
-# this check and its cases follow it.
+# this check and its cases follow it. So are its line and cell trim() calls and its indentOf refusal, which the
+# check's WS trim and indent() follow.
 AUTOMERGE="$ROOT/.github/workflows/pr-automerge.yml"
 for pattern in '/^Approved at (`?)([0-9a-f]{7,40})\1$/.exec(row[4])' \
   'row[3] === "none" && row[4] === "n/a" &&' \
   '/^Approved at (`?)([0-9a-f]{7,40})\1( \(decision [0-9A-Za-z-]+\))?$/.exec(row[2])' \
-  'const RIVER_REVIEWER = /^[*_\s]*River\b/i;'; do
+  'const RIVER_REVIEWER = /^[*_\s]*River\b/i;' \
+  'if (indentOf(line) >= 4) return null;' \
+  'const row = line.replace(/\\\|/g, "\u0001").trim();' \
+  'return row.slice(1, -1).split("|").map((cell) => cell.trim());' \
+  'columns += 4 - (columns % 4);'; do
   if grep -qF -- "$pattern" "$AUTOMERGE"; then
     pass "PR Auto-Merge's Final-row parser still reads $pattern"
   else
