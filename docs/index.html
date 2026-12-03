@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.91">v0.0.91</a></td>
+                <td>2026-12-03</td>
+                <td>chore(ci): Port claude-review.yml&#x27;s answer check to post_claude_review.cs (#7 part D)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-262-chore-ci-port-claude-review-yml-s-answer-check-to-post-claude-review-cs-7-part-d.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.90">v0.0.90</a></td>
                 <td>2026-12-03</td>
                 <td>fix(ci): Cut PR Auto-Merge&#x27;s script under Linux&#x27;s 128 KiB env string limit</td>
@@ -282,12 +288,6 @@
                 <td>fix(ci): Encode Q38 home paths in a release post&#x27;s code spans</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-225-fix-ci-encode-q38-home-paths-in-a-release-post-s-code-spans.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.81">v0.0.81</a></td>
-                <td>2026-12-02</td>
-                <td>chore(ci): Record the diff step&#x27;s parity suite from the unchanged Python (#7 part C1)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-210-chore-ci-record-the-diff-step-s-parity-suite-from-the-unchanged-python-7-part-c1.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.91</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-262-chore-ci-port-claude-review-yml-s-answer-check-to-post-claude-review-cs-7-part-d.md">chore(ci): Port claude-review.yml&#x27;s answer check to post_claude_review.cs (#7 part D)</a></h3>
+              <p class="post-excerpt">Claude Review&#x27;s check that withholds an answer quoting a secret now lives in C#, as an answer subcommand of post_claude_review.cs, instead of in a Python heredoc inside claude-review.yml. That puts…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/262">PR #262</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.90</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-225-fix-ci-encode-q38-home-paths-in-a-release-post-s-code-spans.md">fix(ci): Encode Q38 home paths in a release post&#x27;s code spans</a></h3>
               <p class="post-excerpt">Release posts generated from a PR body copy its code spans verbatim, so a span naming a /home/&lt;name&gt; path could land in docs/blogs/ and trip Q38, the CI pin that forbids any tracked file from naming…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/225">PR #225</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.81</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-210-chore-ci-record-the-diff-step-s-parity-suite-from-the-unchanged-python-7-part-c1.md">chore(ci): Record the diff step&#x27;s parity suite from the unchanged Python (#7 part C1)</a></h3>
-              <p class="post-excerpt">This pull request adds a test-only parity suite, DiffParityTests, that records 46 runs of the &quot;Write the PR&#x27;s diff&quot; step in claude-review.yml from the unchanged Python, stored as JSONL under…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/210">PR #210</a></p>
             </article>
           </li>
         </ul>
