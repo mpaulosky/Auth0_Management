@@ -33,9 +33,11 @@
 #     it, pending or n/a. A heading in a fence isn't the section; any other heading that reads "review rounds" must be
 #     "## Review rounds". A failure names the row and the cell, never the PR's text.
 #   - Final rows (#267): a Final row PR Auto-Merge won't read fails. One whose Finding starts with approved (any case,
-#     after any * or _) approves in its form: Approved at <SHA> in the Re-review, or a Finding of exactly Approved at
-#     <SHA> with an optional " (decision <id>)", a none Fix commit and an n/a Re-review. One whose Reviewer names River
-#     starts with River. The parser's regexes in pr-automerge.yml are pinned, so a change there fails here.
+#     after any * or _), or whose Re-review is n/a and Finding isn't pending, approves in its form: Approved at <SHA> in
+#     the Re-review, or a Finding of exactly Approved at <SHA> with an optional " (decision <id>)", a none Fix commit
+#     and an n/a Re-review. An approving one whose Reviewer names River (_ ends the word) starts with River. Each cell is
+#     trimmed of the whitespace JavaScript's trim() takes, as the parser trims it, under gawk and gawk --posix in the C
+#     and C.UTF-8 locales. The parser's regexes in pr-automerge.yml are pinned, so a change there fails here.
 #   - Exempt, with a notice: a PR by dependabot[bot] (PR_AUTHOR) or whose title holds [skip-release], matched
 #     case-sensitively, as ReleaseQueue.Owed matches them, since neither gets a post. Every other PR is checked, and the
 #     job has no if:, so the required check reports on every PR.
@@ -406,8 +408,11 @@ done
 # #262's Final row, as its description had it: an approval PR Auto-Merge refused (the Finding has text after the SHA)
 # and River's approval in a row whose Reviewer starts with Mal.
 R262="| Final | Mal (code), River (security), Rai (🟡 Yellow, advisory) | Approved at 35f7e6d (Mal decision 4a2e1f8e; ...) | none | n/a |"
-expect_fail "#262's Final row fails, naming the approval forms and River's row" "$TITLE" "$(table "$R262")" "" \
-  "$SHAPE" "row 1" "$FINAL_FORMS" "Approved at <SHA> (decision <id>)" "$RIVER_FIRST"
+expect_fail "#262's Final row fails, naming the approval forms" "$TITLE" "$(table "$R262")" "" \
+  "$SHAPE" "row 1" "$FINAL_FORMS" "Approved at <SHA> (decision <id>)"
+# With its Finding in the parser's form, the row approves, so it fails on River's place in it instead.
+expect_fail "#262's Final row with its Finding fixed fails, naming River's row" "$TITLE" \
+  "$(table "${R262/(Mal decision 4a2e1f8e; ...)/(decision 4a2e1f8e)}")" "" "$SHAPE" "row 1" "Reviewer" "$RIVER_FIRST"
 for row in "| Final | Mal | Approved at 35f7e6d (Mal decision 4a2e1f8e; ...) | none | n/a |" \
   "| Final | Mal | Approved at 1a2b3c4 (decision 1943d50d) and Rai's advisory | none | n/a |" \
   "| Final | Mal | Approved at 1a2b3c4, decision 1943d50d | none | n/a |" \
@@ -470,9 +475,11 @@ expect_pass "a pending Final row with an n/a Re-review passes, as #249's does" "
 # Whitespace: PR Auto-Merge's parser trims each cell with JavaScript's trim() and lets RIVER_REVIEWER's \s lead River,
 # which take \t, \n, \v, \f, \r, space, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and
 # U+FEFF. The check trims and reads the same set, as bytes, under gawk and gawk --posix, in the C and C.UTF-8 locales.
-CR=$'\r' NBSP=$'\xc2\xa0' EN_QUAD=$'\xe2\x80\x80' EM_SPACE=$'\xe2\x80\x83' IDEO=$'\xe3\x80\x80' BOM=$'\xef\xbb\xbf'
-OGHAM=$'\xe1\x9a\x80' HAIR=$'\xe2\x80\x8a' LSEP=$'\xe2\x80\xa8' PSEP=$'\xe2\x80\xa9' NNBSP=$'\xe2\x80\xaf'
-MMSP=$'\xe2\x81\x9f' VT=$'\v' FF=$'\f'
+declare -A WS=([CR]=$'\r' [NBSP]=$'\xc2\xa0' [EN_QUAD]=$'\xe2\x80\x80' [U2001]=$'\xe2\x80\x81' [U2002]=$'\xe2\x80\x82'
+  [EM_SPACE]=$'\xe2\x80\x83' [U2004]=$'\xe2\x80\x84' [U2005]=$'\xe2\x80\x85' [U2006]=$'\xe2\x80\x86' [U2007]=$'\xe2\x80\x87'
+  [U2008]=$'\xe2\x80\x88' [U2009]=$'\xe2\x80\x89' [HAIR]=$'\xe2\x80\x8a' [IDEO]=$'\xe3\x80\x80' [LSEP]=$'\xe2\x80\xa8'
+  [PSEP]=$'\xe2\x80\xa9' [BOM]=$'\xef\xbb\xbf' [OGHAM]=$'\xe1\x9a\x80' [NNBSP]=$'\xe2\x80\xaf' [MMSP]=$'\xe2\x81\x9f'
+  [VT]=$'\v' [FF]=$'\f')
 WS_MODES=(default)
 if command -v gawk > /dev/null; then
   mkdir -p "$TMP/ws-gawk" "$TMP/ws-posix"
@@ -510,18 +517,19 @@ ws_expect() {
 }
 for ws in CR NBSP EN_QUAD HAIR EM_SPACE IDEO LSEP BOM VT FF; do
   ws_expect 1 "#262's Final row with $ws before its Finding fails, as the parser trims it off" \
-    "$(table "| Final | Mal (code), River (security), Rai (🟡 Yellow, advisory) | ${!ws}Approved at 35f7e6d (Mal decision 4a2e1f8e; ...) | none | n/a |")" \
+    "$(table "| Final | Mal (code), River (security), Rai (🟡 Yellow, advisory) | ${WS[$ws]}Approved at 35f7e6d (Mal decision 4a2e1f8e; ...) | none | n/a |")" \
     "$SHAPE" "row 1" "Finding" "$FINAL_FORMS"
 done
-for ws in CR NBSP EN_QUAD HAIR EM_SPACE IDEO LSEP PSEP BOM OGHAM NNBSP MMSP VT FF; do
+for ws in CR NBSP EN_QUAD U2001 U2002 EM_SPACE U2004 U2005 U2006 U2007 U2008 U2009 HAIR IDEO LSEP PSEP BOM OGHAM \
+  NNBSP MMSP VT FF; do
   ws_expect 0 "a Final row with $ws before River and after each other cell passes, as the parser trims it" \
-    "$(table "| Final${!ws} | ${!ws}River | Approved at 1a2b3c4${!ws} | none${!ws} | n/a${!ws} |")"
+    "$(table "| Final${WS[$ws]} | ${WS[$ws]}River | Approved at 1a2b3c4${WS[$ws]} | none${WS[$ws]} | n/a${WS[$ws]} |")"
   ws_expect 0 "a Final row with $ws inside **River** passes, as RIVER_REVIEWER's \\s reads it" \
-    "$(table "| Final | **${!ws}River** | Approved at 1a2b3c4 | none | n/a |")"
+    "$(table "| Final | **${WS[$ws]}River** | Approved at 1a2b3c4 | none | n/a |")"
 done
 ws_expect 0 "a Final row with NBSP before River, U+2003 in **River** and NBSP after its approval passes" \
-  "$(table "| Final | ${NBSP}River | Approved at 1a2b3c4 | none | n/a |" \
-    "| Final | **${EM_SPACE}River** | Approved at 1a2b3c4${NBSP} | none | n/a |")"
+  "$(table "| Final | ${WS[NBSP]}River | Approved at 1a2b3c4 | none | n/a |" \
+    "| Final | **${WS[EM_SPACE]}River** | Approved at 1a2b3c4${WS[NBSP]} | none | n/a |")"
 ZWSP=$'\xe2\x80\x8b'
 ws_expect 1 "a Final row with a zero-width space before River fails, as the parser doesn't count it as River's" \
   "$(table "| Final | ${ZWSP}River | Approved at 1a2b3c4 | none | n/a |")" "$RIVER_FIRST"
