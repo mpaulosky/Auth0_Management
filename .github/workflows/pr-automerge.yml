@@ -1867,7 +1867,9 @@ jobs:
 
             // Whether the PR still needs River's final review (Q80 b): it changes a
             // file under .github/workflows/ or .github/ci/ (old paths too) and no
-            // Final row of River's covers the head. A failed read throws (closed).
+            // Final row of River's covers the head. River's is a Reviewer cell that
+            // starts with River, bold or not ("River (security)" too). A failed
+            // read throws (closed).
             const RIVER_REVIEWER = /^[*_\s]*River\b/i;
             const RIVER_PATHS = /^\.github\/(workflows|ci)\//;
             async function riverHolds(pullNumber, pr) {
@@ -2277,7 +2279,8 @@ jobs:
 
             // PR-controlled text made safe to quote as github-actions: control and
             // bidi characters escaped, & < > @ [ ] defused, so it can't ping, open a
-            // tag or link, or forge EXHAUSTED_MARKER. Cut at EXHAUSTION_LINE_CHARS.
+            // tag or link, or forge EXHAUSTED_MARKER (isExhaustionRecord trusts any
+            // github-actions comment holding it). Cut at EXHAUSTION_LINE_CHARS.
             function quoted(text) {
               const chars = [...String(text ?? "").split(/\r?\n/)[0].trim()];
               const line = chars.length > EXHAUSTION_LINE_CHARS ? chars.slice(0, EXHAUSTION_LINE_CHARS).join("") + "…" : chars.join("");
@@ -2632,8 +2635,7 @@ jobs:
                 } else if (loop.exhausted || loop.markerNewest) {
                   loopHold = `its review loop is exhausted (${EXHAUSTED_BY})`;
                 } else {
-                  // Nor below a file Claude's review would hold (decision
-                  // Q79 a): a person merges that PR.
+                  // Nor below a file Claude's review would hold (Q79 a).
                   const held = await heldFiles(pullNumber, head).catch(() => null);
                   if (held === null) {
                     loopHold = "its changed files can't all be classified";
@@ -2959,8 +2961,8 @@ jobs:
               }
 
               if (!reviewedHead && loop.exhausted) {
-                // An exhausted loop holds an uncovered head (#125, f053cc75): no
-                // Claude, no update; the exhaustion is documented at once.
+                // An exhausted loop holds an uncovered head (#125): no Claude,
+                // no update; it's documented at once.
                 const labelOff = labelRemoved ?? !pr.labels.nodes.some((label) => label.name === CLAUDE_LABEL);
                 if (!(await documentExhaustion(pullNumber, pr, loop, [], null, { reviewedHead, labelOff }))) {
                   core.info(`Waiting on PR #${pullNumber}: the exhausted review loop isn't documented yet.`);
@@ -2973,8 +2975,8 @@ jobs:
                 );
                 return;
               }
-              // A head Copilot reviewed needs no Claude review (#217, Q61 a, Q62 a),
-              // except while a documented exhaustion is the newest word (Q65 a).
+              // A head Copilot reviewed needs no Claude review (#217), except
+              // while a documented exhaustion is the newest word (Q65 a).
               if (!reviewedHead && loop.markerNewest && copilotReviewed(pr)) {
                 core.notice(
                   `PR #${pullNumber}: Copilot reviewed ${pr.headRefOid}, but its review loop was exhausted and documented, ` +
@@ -2983,7 +2985,7 @@ jobs:
                 );
                 return;
               }
-              // Nor while that word can't be read (Copilot's thread 48YK).
+              // Nor while that word can't be read.
               if (!reviewedHead && exhaustionUnknown(loop) && copilotReviewed(pr)) {
                 core.notice(
                   `PR #${pullNumber}: Copilot reviewed ${pr.headRefOid}, but its review loop reached the cap and its comments ` +
@@ -3066,7 +3068,7 @@ jobs:
                 let approvedHead;
                 let riverMissing = false;
                 try {
-                  // River's final review, for a workflow or CI change (decision Q80 b).
+                  // River's final review, for a workflow or CI change (Q80 b).
                   if (await approvalCovers(snapshot)) {
                     riverMissing = await riverHolds(pullNumber, snapshot);
                     approvedHead = !riverMissing;
