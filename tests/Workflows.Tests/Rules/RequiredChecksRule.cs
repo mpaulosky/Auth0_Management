@@ -25,6 +25,11 @@ internal static partial class RequiredChecksRule
 	[GeneratedRegex(@"^- \*\*Required checks:\*\* (?<names>[^.]*)\.", RegexOptions.Multiline)]
 	private static partial Regex RequiredChecksBullet();
 
+	// The bullet's label wherever it stands: at a line's start, after "<!--" or in a code block. Each counts as a bullet, so a list kept
+	// in a comment or a code block can't stand in for a different visible one (#249, River's and Mal's F2).
+	[GeneratedRegex(@"\*\*Required checks:\*\*")]
+	private static partial Regex BulletLabel();
+
 	[GeneratedRegex(@"\n  (?=\S)")]
 	private static partial Regex ContinuationLine();
 
@@ -87,6 +92,10 @@ internal static partial class RequiredChecksRule
 			violations.AddRange(listed.GroupBy(name => name, StringComparer.Ordinal).Where(group => group.Count() > 1)
 				.Select(group => $"{ProcessDoc}'s Required checks bullet names {group.Key} twice"));
 		}
+
+		var bullets = BulletLabel().Count(processText);
+		if (bullets > 1)
+			violations.Add($"{ProcessDoc} has {bullets} \"- **Required checks:** ...\" bullets, counting any in an HTML comment or a code block; keep one");
 
 		violations.AddRange(RequiredJobsCalledNotRequired(Lf(ciText).Split('\n'))
 			.Select(name => $"{CiWorkflow}'s comment above the {name} job calls it not a required check, but main-rules requires it"));
