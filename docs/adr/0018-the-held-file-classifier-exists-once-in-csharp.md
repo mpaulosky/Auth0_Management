@@ -11,16 +11,20 @@ Two copies of that rule exist, in two languages, reading two different inputs:
 
 - **claude-review.yml's Python,** `held()` and the code around it in "Write the PR's diff". It reads the bytes of
   `git --attr-source=BASE -c core.quotePath=true diff --no-color --no-ext-diff --no-textconv --no-renames BASE...HEAD`.
-  PR #237 (#7 part C2) ports it to `Held` in `.github/scripts/claude_review_steps.cs`. That PR holds the port to C1's recordings of the
-  Python byte for byte (Q31 a). Part E removes the Python heredoc and leaves the C#.
-- **pr-automerge.yml's JavaScript,** `heldReason`, `heldFiles`, `pyStrip`, `pyRegex` and `blankBefore`, added by PR #223 (#217) under
-  Q79 a. When Copilot's review stands in for Claude's, no Claude run classifies the files, so pr-automerge does it itself. It reads
-  GitHub's API, not git: `pulls.listFiles` patches, the head's tree and, for a renamed file, its blob.
+  PR #237 (#7 part C2, merged as ebf5ac5) ported it to `Held` in `.github/scripts/claude_review_steps.cs` and holds the port to C1's
+  recordings of the Python byte for byte (Q31 a). Part E removes the Python heredoc and leaves the C#.
+- **pr-automerge.yml's JavaScript,** `heldReason`, `pathReason`, `heldFiles`, `wholePatch`, `pyStrip`, `pyRegex` and `blankBefore`,
+  added by PR #223 (#217, merged as 36bf575) under Q79 a. When Copilot's review stands in for Claude's, no Claude run classifies the
+  files, so pr-automerge does it itself. It reads GitHub's API, not git: `pulls.listFiles` patches, the head's tree and, for a renamed
+  or copied file that its path and mode don't settle, its blob, read whole up to `WHOLE_BLOB_MAX_BYTES` (1 MiB). A moved file over that
+  isn't read and holds the PR.
 
 Copilot's rounds 3 and 4 on #223 found difference after difference between the two copies: Unicode whitespace in `strip()`, Python's
 `\w` and `\d`, a renamed LFS pointer whose patch omits its unchanged lines, a binary emptied in place, a pointer line at a high line
 number, and the changes GitHub lists with no patch. Several let a PR merge that Claude's path would have held, against Q79 a. Each
-fix brought the JavaScript closer to the Python, but the next round found another axis. Two causes keep producing them:
+fix brought the JavaScript closer to the Python, but the next round found another axis. Round 5 (River's REJECT at 1614ae8) was about
+cost, not answers: the blank-line check was quadratic and a large blob was decoded in memory several times, which the 1 MiB cap and an
+O(1) `blankBefore` closed. Two causes keep producing them:
 
 1. **The inputs differ.** An API patch isn't `git diff --no-renames`: it shows a rename's changed hunks only, omits a binary's
    `Binary files` line, and has none at all for some changes. The JavaScript rebuilds the git view from the API, and each rebuilt case is
@@ -46,6 +50,14 @@ The owner chose Q86 a on 2026-12-03: the classifier exists once, in C#, and both
   means every file was classified, and no line means none is held. Any other exit is a failure. It writes no file and reads no
   environment variable it doesn't name. `has held` answers as for the other steps.
 - **The diff step and `held` call one function** for the list of held files, so INDEX's "held" list and `held`'s output can't drift.
+- **`held` starts git with `Script.Start`,** as the diff step does since #237, so the git it runs comes from an absolute `PATH` folder,
+  never from the current directory or the program's.
+- **`Held`'s blank-line check becomes linear.** The ported `BlankBefore` loops over the line numbers below each version line, so a
+  patch with many blank lines and many version lines costs their product: the cost River rejected in the JavaScript at 1614ae8. H1
+  ports #223's form (count the leading blank lines once, then compare each version line's number with that count). The answers don't
+  change, so every recording still passes.
+- **No size cap.** `held` reads what `git diff` prints, with no counterpart to the JavaScript's 1 MiB blob cap. As Q89 c sets for the
+  diff step's reads, the step's timeout bounds the cost, and a timeout makes the PR wait.
 
 ### How pr-automerge.yml runs base-built C# safely
 
@@ -61,7 +73,9 @@ pr-automerge.yml runs main's copy of itself on every trigger and checks out no P
   `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null` and hooks off, as the test isolation in #2 does.
 - **The script runs the dll with an allowlisted environment.** github-script's process holds `INPUT_GITHUB-TOKEN` and, in
   merge-when-ready, `PAT_TOKEN`. The child gets an explicit environment (`PATH`, `HOME` set to a temp folder, the `DOTNET_*` opt-outs and
-  the git isolation above), never `process.env`. It gets a timeout, and its `HEAD` is the SHA the merge is pinned to.
+  the git isolation above), never `process.env`. It gets a timeout, and its `HEAD` is the SHA the merge is pinned to. merge-when-ready
+  has `timeout-minutes: 15` since #223's round 5, so its build steps get their own `timeout-minutes` and the child's timeout leaves
+  the sweep room for its other PRs.
 - **It fails closed (Q79 a).** No dll, a failed build, a failed fetch, a timeout, any exit but 0, or a line that isn't `reason<TAB>path`:
   the PR waits with "its changed files can't all be classified", as the API path does today. The build steps are `continue-on-error`,
   as claude-review.yml's are, so a failed build leaves the job's other work (turning auto-merge off, sweeping) running, and every PR
@@ -81,7 +95,10 @@ Q31 a for every input C1 thought of. The cases Copilot found on #223 weren't amo
   - `\w` and `\d` in `ext-N-name` and `size N`: a combining mark, a non-ASCII decimal digit and a non-decimal number;
   - a pointer renamed or copied with and without an edit, and one moved into and out of an excluded path or a data path;
   - a binary emptied in place, renamed to empty or changed in mode to empty, and a new empty file;
-  - a pointer's `version` line at line 1, after blank lines, after a non-blank line, and at a high line number;
+  - a renamed or copied file over 1 MiB, one pointer-shaped (blank lines, then pointer lines) and one not, where the JavaScript holds
+    both unread;
+  - a pointer's `version` line at line 1, after blank lines, after a non-blank line, and at a high line number, and many version
+    lines after many blank lines (the cost case, which a test also bounds in time);
   - the changes the API lists with no patch: a pure rename, a mode-only change, a diff too large to show, and a binary;
   - a submodule and a symlink at an excluded path, and deleting each held class.
 - **`held` is held to the diff step,** not to a recording of its own. For every recording under `Recorded/diff/`, C1's and the new ones,
@@ -93,23 +110,26 @@ Q31 a for every input C1 thought of. The cases Copilot found on #223 weren't amo
 
 ### The order of work
 
-1. **#223 merges with its JavaScript copy,** as a stopgap. Until step 4, a review finding on #223 or later that the JavaScript differs
-   from the Python is fixed when the difference lets a PR merge that the Python would hold (fail-open, against Q79 a). A difference that
-   only makes a PR wait is answered with a link to this ADR and resolved.
-2. **#237 (#7 part C2) merges.** Main's build then has `Held` and the diff step.
+1. **#223 merges with its JavaScript copy,** as a stopgap. Done: merged as 36bf575. Until step 4, Q87 1 governs a review finding
+   that the JavaScript differs from the Python, on any PR that touches it: one that lets a PR merge that the Python would hold
+   (fail-open, against Q79 a) is fixed, test-first. One that only makes a PR wait, or is polish, is answered with a link to this ADR
+   and H2, and resolved without a code change.
+2. **#237 (#7 part C2) merges.** Done: merged as ebf5ac5. Main's build has `Held`, the diff step and `Script.Start`.
 3. **H1: record the new cases and add `held`, before part E.** The new recordings need the live Python as their source, so this PR has
-   to land while the heredoc is there. It moves the git command into the C#, adds `held` and its tests, and changes no workflow but the
-   diff step's use of the git constant. Part D can land before or after it. Part E waits for it.
+   to land while the heredoc is there. It moves the git command into the C#, makes `BlankBefore` linear, adds `held` and its tests, and
+   changes no workflow but the diff step's use of the git constant. Part D can land before or after it. Part E waits for it.
 4. **H2: pr-automerge.yml calls `held`.** It adds the build steps, the fetch and the call, and removes the JavaScript copy. It needs H1 on
    main and nothing from E. A workflow PR, so River's final row is needed (Q80 b).
 5. **#7 part E** removes the heredocs as it planned. E closes #7 and H2 removes the JavaScript, so after both one classifier remains.
 
 ### The JavaScript copy and its tests
 
-H2 deletes `heldReason`, `heldFiles`, `changedFiles`, `wholePatch`, `shownLines`, `pyStrip`, `pyRegex`, `PY_SPACE`, `PY_CLASSES`, the
-copied lists and patterns, and `MAX_LISTED_FILES`. In `pr-automerge.test.mjs`:
+H2 deletes `heldReason`, `pathReason`, `heldFiles`, `changedFiles`, `wholePatch`, `shownLines`, `pyStrip`, `pyRegex`, `PY_SPACE`,
+`PY_CLASSES`, the copied lists and patterns, `MAX_LISTED_FILES` and `WHOLE_BLOB_MAX_BYTES`. It keeps `filesOf` and the tree reads the
+review-coverage code uses. In `pr-automerge.test.mjs`:
 
-- **Deleted:** the classification tests (each held class, Unicode, renames, emptied files, line numbers) and the tests that keep the
+- **Deleted:** the classification tests (each held class, Unicode, renames, emptied files, line numbers, the blob cap and the blob
+  reads `pathReason` skips) and the tests that keep the
   JavaScript's lists and patterns equal to claude-review.yml's. Their cases move to the C# as recordings (step 3) where they aren't already
   there.
 - **Kept, with the step stubbed:** every test of what a held result does (a Copilot-only PR with a held file waits, an exhausted loop
