@@ -2452,17 +2452,28 @@ namespace Baseline.PostReview
 			throw new FileNotFoundException($"{name} isn't on PATH (only its absolute folders are searched)", name);
 		}
 
-		// How long Capture lets a program run when its caller names no deadline: far longer than any git or gh call the scripts make takes,
-		// and shorter than the 5-minute jobs that run most of them, so a call that stalls fails with its command named, not at the job's timeout.
+		// How long Capture lets a program run when its caller names no deadline. A git or gh call, or one of the bash checks the scripts run,
+		// that stalls then fails within minutes with its command named, not at its job's timeout (up to 6 hours where the job sets none).
 		public static readonly TimeSpan Deadline = TimeSpan.FromMinutes(2);
 
+		// The deadline Capture waits on: the caller's, or Deadline when it names none. One of zero or less, or past int.MaxValue milliseconds
+		// (more than Task.Wait takes), throws ArgumentOutOfRangeException.
+		public static TimeSpan DeadlineOf(TimeSpan? deadline)
+		{
+			var limit = deadline ?? Deadline;
+			if (limit <= TimeSpan.Zero || limit > TimeSpan.FromMilliseconds(int.MaxValue))
+				throw new ArgumentOutOfRangeException(nameof(deadline), limit, "a deadline runs from one tick to int.MaxValue milliseconds");
+			return limit;
+		}
+
 		// Runs argv (the program first, found by Which) in cwd, or the current folder, with stdin from /dev/null and both outputs read whole,
-		// as subprocess.run(capture_output=True, timeout=) does. One deadline, by default Deadline, covers the program's exit and both its
-		// outputs closing (its stdin is closed before anything waits). Past it, the program and every process still under it are killed, and
-		// it throws TimeoutExpired, naming the command. That holds when the program has exited but a process it left behind holds its output
-		// open; that process is no longer under it, so it is left to its own end, with nothing waiting on it.
+		// as subprocess.run(capture_output=True, timeout=) does. One deadline, DeadlineOf's (checked before the program starts), covers the
+		// program's exit and both its outputs closing (its stdin is closed before anything waits). Past it, the program and every process still
+		// under it are killed, and it throws TimeoutExpired, naming the command. That holds when the program has exited but a process it left
+		// behind holds its output open; that process is no longer under it, so it is left to its own end, with nothing waiting on it.
 		public static Ran Capture(IReadOnlyList<string> argv, string? cwd = null, TimeSpan? deadline = null)
 		{
+			var limit = DeadlineOf(deadline);
 			var start = new ProcessStartInfo(Which(argv[0], Environment.GetEnvironmentVariable("PATH")))
 			{
 				RedirectStandardInput = true,
@@ -2478,7 +2489,6 @@ namespace Baseline.PostReview
 			// Not disposed: past the deadline the reads may still be writing to them.
 			MemoryStream output = new(), err = new();
 			var done = Task.WhenAll(run.WaitForExitAsync(), run.StandardOutput.BaseStream.CopyToAsync(output), run.StandardError.BaseStream.CopyToAsync(err));
-			var limit = deadline ?? Deadline;
 			if (!done.Wait(limit))
 			{
 				if (!run.HasExited)
