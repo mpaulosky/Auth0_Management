@@ -12,7 +12,7 @@ namespace Scripts.Tests.Unit.ClaudeReviewSteps;
 [SupportedOSPlatform("linux")]
 public sealed class ScriptStartTests : IDisposable
 {
-	const UnixFileMode Executable = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+	static readonly string[] Tools = ["runs", "no-interpreter", "not-executable", "not-a-program"];
 
 	readonly DirectoryInfo scratch = Directory.CreateTempSubdirectory("script-start-");
 	int folders;
@@ -20,6 +20,11 @@ public sealed class ScriptStartTests : IDisposable
 	public void Dispose() => scratch.Delete(recursive: true);
 
 	/// <summary>A PATH folder holding a tool of the kind given, by its name in the test: its path.</summary>
+	/// <remarks>
+	/// The tool is a link to the checked-in ScriptStart/{kind} (#280). Writing an executable and running it would race: a process forked for
+	/// a parallel test, in the window before its exec, holds the write handle the File call had open, and starting the file then fails with
+	/// ETXTBSY ("Text file busy", errno 26) instead of the error the test expects. The test host never opens a file it runs for writing.
+	/// </remarks>
 	string Folder(string kind)
 	{
 		var folder = Path.Combine(scratch.FullName, $"{folders++}-{kind}");
@@ -27,32 +32,14 @@ public sealed class ScriptStartTests : IDisposable
 			return folder;
 		if (kind == "file")
 		{
+			// Never run: a PATH entry that is a file, so folder/tool fails with ENOTDIR.
 			File.WriteAllText(folder, "a file\n");
 			return folder;
 		}
-		var tool = Path.Combine(Directory.CreateDirectory(folder).FullName, "tool");
-		switch (kind)
-		{
-			case "runs":
-				// Prints its own folder, so a test can tell which one ran.
-				File.WriteAllText(tool, "#!/bin/sh\nprintf '%s' \"${0%/tool}\"\n");
-				File.SetUnixFileMode(tool, Executable);
-				break;
-			case "no-interpreter":
-				File.WriteAllText(tool, "#!/nonexistent/interpreter\n");
-				File.SetUnixFileMode(tool, Executable);
-				break;
-			case "not-executable":
-				File.WriteAllText(tool, "#!/bin/sh\n");
-				File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-				break;
-			case "not-a-program":
-				File.WriteAllBytes(tool, [0x01, 0x02, 0x03, (byte)'\n']);
-				File.SetUnixFileMode(tool, Executable);
-				break;
-			default:
-				throw new ArgumentException(kind, nameof(kind));
-		}
+		if (!Tools.Contains(kind))
+			throw new ArgumentException(kind, nameof(kind));
+		File.CreateSymbolicLink(Path.Combine(Directory.CreateDirectory(folder).FullName, "tool"),
+				Repo.Path("tests", "Scripts.Tests.Unit", "ClaudeReviewSteps", "ScriptStart", kind));
 		return folder;
 	}
 
