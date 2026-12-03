@@ -8,8 +8,13 @@
 // tests/Workflows.Tests/Rules/RequiredChecksRule.cs the list and the parsing. That file is the only copy of the list: Workflows.Tests'
 // RequiredChecksDocsTests runs it too, in the test matrix (#229).
 //
-// Run by the Hook tests job in .github/workflows/ci.yml on every PR, docs-only included, after a step that builds it
-// (dotnet build .github/scripts/check_required_checks_docs.cs):
+// Run by the Hook tests job in .github/workflows/ci.yml on every PR, docs-only included. It runs the base's copy, so a PR can't
+// change the rule that judges it (#256): it takes this file, the files it includes, the .github/scripts MSBuild files and
+// global.json from the base commit into $RUNNER_TEMP/base, builds it there and runs the dll over the PR's tree:
+//
+//     dotnet "$RUNNER_TEMP/base-out/check_required_checks_docs/check_required_checks_docs.dll" --root "$GITHUB_WORKSPACE"
+//
+// To run the branch's own copy, build it (dotnet build .github/scripts/check_required_checks_docs.cs), then:
 //
 //     dotnet run --no-build --file .github/scripts/check_required_checks_docs.cs -- --root .
 //

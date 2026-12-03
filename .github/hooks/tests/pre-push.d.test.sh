@@ -17,7 +17,7 @@
 # The step contract (.github/hooks/pre-push.d/README.md and the team's design):
 #   10-repo-tests  runs each .github/ci/tests/*.test.sh, with bash
 #   12-central-pins  dotnet build .github/scripts/check_central_pins.cs, then dotnet run --no-build --file
-#                  .github/scripts/check_central_pins.cs -- --root ., as CI's build job does
+#                  .github/scripts/check_central_pins.cs -- --root ., the branch's own copy (CI's build job runs the base's)
 #   20-prepare     bash .github/ci/prepare.sh build (before the build: pnpm's verifyDepsBeforeRun)
 #   30-format      dotnet format <the one *.slnx> --verify-no-changes; exit 1 unless there is exactly one .slnx
 #   40-build       dotnet build <slnx> --configuration Release -warnaserror

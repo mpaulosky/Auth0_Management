@@ -7,10 +7,21 @@ namespace Baseline.Tests;
 // This repo's ci.yml, release.yml, backfill-blog-posts.yml and security-audit.yml run each C# script the same way: built in an earlier step of its job, after the job's
 // setup-dotnet, then run with dotnet run --no-build, so the run's log (and a captured stdout, as release.yml's BODY) holds only what the
 // script prints. A build step never has TEST_ENV, the secret load_test_env.cs reads, in its environment, and no step runs a ported script's .py.
+// A checker that judges the PR (#256) runs the base's copy instead: built in RUNNER_TEMP/base from the base's files, then run as a dll
+// from there, so the same holds for it with its own build line.
 public partial class CiScriptStepsTests
 {
-	[GeneratedRegex(@"dotnet run --no-build --file \.github/scripts/(?<script>[A-Za-z_]+)\.cs --")]
+	[GeneratedRegex(@"dotnet run --no-build --file \.github/scripts/(?<script>[A-Za-z_]+)\.cs --|dotnet ""\$RUNNER_TEMP/base-out/(?<script>[A-Za-z_]+)/\k<script>\.dll""")]
 	private static partial Regex RunsScript();
+
+	// The step that builds a script, for each of the two ways a step runs it.
+	static string Build(Match run) => run.Value.StartsWith("dotnet run", StringComparison.Ordinal)
+			? $"dotnet build .github/scripts/{run.Groups["script"].Value}.cs"
+			: $"""
+			cd "$RUNNER_TEMP/base"
+			NUGET_PACKAGES="$RUNNER_TEMP/base-nuget" MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 \
+			  dotnet build .github/scripts/{run.Groups["script"].Value}.cs -o "$RUNNER_TEMP/base-out/{run.Groups["script"].Value}" -p:UseSharedCompilation=false
+			""";
 
 	// Each job of the workflow: its name, its env's names, and its steps in order (each step's run, its env's names, and whether it is setup-dotnet).
 	static List<(string Job, HashSet<string> Env, List<(string Run, HashSet<string> Env, bool SetupDotnet)> Steps)> Jobs(string workflow = "ci.yml")
@@ -49,7 +60,7 @@ public partial class CiScriptStepsTests
 				foreach (Match run in RunsScript().Matches(steps[i].Run))
 				{
 					runs++;
-					var build = $"dotnet build .github/scripts/{run.Groups["script"].Value}.cs";
+					var build = Build(run);
 					var built = steps.FindIndex(step => step.Run.Trim() == build);
 					Assert.True(built >= 0 && built < i, $"{job}: no step before the run of {run.Value} is exactly '{build}'");
 					Assert.True(steps.FindIndex(step => step.SetupDotnet) is var setup && setup >= 0 && setup < built, $"{job}: no setup-dotnet before '{build}'");
@@ -75,7 +86,7 @@ public partial class CiScriptStepsTests
 	{
 		var steps = Jobs(workflow).SelectMany(job => job.Steps).ToList();
 		Assert.All(steps, step => Assert.DoesNotContain($".github/scripts/{script}.py", step.Run));
-		Assert.Contains(steps, step => step.Run.Contains($"--file .github/scripts/{script}.cs --", StringComparison.Ordinal));
+		Assert.Contains(steps, step => RunsScript().Matches(step.Run).Any(run => run.Groups["script"].Value == script));
 	}
 
 	[Fact]
