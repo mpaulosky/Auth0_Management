@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.90">v0.0.90</a></td>
+                <td>2026-12-03</td>
+                <td>fix(ci): Cut PR Auto-Merge&#x27;s script under Linux&#x27;s 128 KiB env string limit</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-261-fix-ci-cut-pr-auto-merge-s-script-under-linux-s-128-kib-env-string-limit.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.89">v0.0.89</a></td>
                 <td>2026-12-03</td>
                 <td>docs(adr): Record ADR 0018, one held-file classifier in C# for both workflows (Q86 a)</td>
@@ -282,12 +288,6 @@
                 <td>chore(ci): Record the diff step&#x27;s parity suite from the unchanged Python (#7 part C1)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-210-chore-ci-record-the-diff-step-s-parity-suite-from-the-unchanged-python-7-part-c1.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.80">v0.0.80</a></td>
-                <td>2026-12-02</td>
-                <td>fix(ci): Keep a release post&#x27;s card and tables from failing a pin that exempts docs/blogs</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-215-fix-ci-keep-a-release-post-s-card-and-tables-from-failing-a-pin-that-exempts-docs-blogs.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.90</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-261-fix-ci-cut-pr-auto-merge-s-script-under-linux-s-128-kib-env-string-limit.md">fix(ci): Cut PR Auto-Merge&#x27;s script under Linux&#x27;s 128 KiB env string limit</a></h3>
+              <p class="post-excerpt">Every PR Auto-Merge run had been failing since #223 grew its shared github-script from about 120 KB to 153,547 bytes, past the 131,072-byte limit Linux puts on a single environment string, so node…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/261">PR #261</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.89</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-210-chore-ci-record-the-diff-step-s-parity-suite-from-the-unchanged-python-7-part-c1.md">chore(ci): Record the diff step&#x27;s parity suite from the unchanged Python (#7 part C1)</a></h3>
               <p class="post-excerpt">This pull request adds a test-only parity suite, DiffParityTests, that records 46 runs of the &quot;Write the PR&#x27;s diff&quot; step in claude-review.yml from the unchanged Python, stored as JSONL under…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/210">PR #210</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.80</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-215-fix-ci-keep-a-release-post-s-card-and-tables-from-failing-a-pin-that-exempts-docs-blogs.md">fix(ci): Keep a release post&#x27;s card and tables from failing a pin that exempts docs/blogs</a></h3>
-              <p class="post-excerpt">A CI pin that bans the removed Copilot review-sync tooling exempted docs/blogs, since a release post for a PR that touched that tooling has to name it. But the release also copies that post&#x27;s title…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/215">PR #215</a></p>
             </article>
           </li>
         </ul>
