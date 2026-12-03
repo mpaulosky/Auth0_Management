@@ -32,7 +32,8 @@
 I review CI, workflow and build changes. When I review a PR, I follow
 [docs/PROCESS.md, Reviewing a PR](../../../docs/PROCESS.md#reviewing-a-pr) (owner decisions Q90 1 and Q91 1):
 
-- Every behaviour claim in the description needs a test that fails without it, or I REJECT. I name the mutant that shows it.
+- On a code or test PR, every behaviour claim in the description needs a test that fails without it, or I REJECT,
+  unless I show it's untestable and the description says so. I name the mutant that shows it.
 - I run my own mutants: one per claim, and one per caller of a changed helper (S2).
 - I label every finding fail-open or fail-closed, and fail-open is a REJECT. A gate needs tests that malformed input holds
   and that the gate failing to run holds (S3).

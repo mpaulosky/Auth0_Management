@@ -147,7 +147,7 @@ coordinator makes Rai a gate. They come from the owner's decisions Q90 1 and Q91
 - **Counts name their command and SHA (S5).** Each count in a description or a verdict names the command that made it
   and the SHA it ran at. Recording files and runs are counted separately. Re-run at least one count yourself.
 - **Record the PR's state and head at the start and the end (G5).** The verdict gives both, as
-  `start OPEN <sha>; end OPEN <sha>`, so a push during the review shows.
+  `start <state> <sha>; end <state> <sha>`, so a push, a merge or a close during the review shows.
 - **Re-review what a merge of `main` changed (S4 d).** After `main` is merged into the PR, re-review every file `main`
   changed that the PR touches or calls.
 - **A pre-existing gap needs an issue or an escape entry (G4).** A gap the verdict finds that the PR didn't make carries an
@@ -160,20 +160,20 @@ coordinator makes Rai a gate. They come from the owner's decisions Q90 1 and Q91
 
 ### The escape log
 
-An escape is a flaw found after a reviewer approved the head that holds it: by Claude Review, a later round, a
-post-merge review or production. The coordinator appends an entry to `.squad/log/escapes.md` (the `squad_state` key
-`log/escapes.md`; the file is local state, not committed) with the date, the PR, the approvals it got past, the flaw,
-who found it and how, and the follow-up (Q90 1). The entry lists every approval it got past, earliest first, and says
-what would have caught it (S6). Each retro reviews the log, to see whether the rules are working.
+An escape is a flaw found after a reviewer approved the head that holds it: by an AI reviewer (Claude Review or
+Copilot), a later round, a post-merge review or production. The coordinator appends an entry to `.squad/log/escapes.md`
+(the `squad_state` key `log/escapes.md`; the file is local state, not committed) with the date, the PR, every approval
+it got past (reviewer and SHA), earliest first, the flaw, who found it and how, and the follow-up (Q90 1, S6). The
+entry also says what would have caught it (S6). Each retro reviews the log, to see whether the rules are working.
 
 ### Final rows
 
-Record your approval in a `Final` row in one of the two forms PR Auto-Merge reads, which **The team's final approval
-gates the merge** under [Checks, review and merging](#checks-review-and-merging) sets out. Any other wording, such as
+Record your approval in a `Final` row in one of the forms PR Auto-Merge reads, as listed in **The team's final approval
+gates the merge** under [Checks, review and merging](#checks-review-and-merging). Any other wording, such as
 `APPROVE at <sha>` or a note after the SHA, isn't read as an approval, so the PR waits. River's approval goes in a
 `Final` row of her own, whose Reviewer cell starts with `River`; an approval of hers written into another reviewer's
-row doesn't count. This was learned on #262. Until issue #267 makes the PR description check refuse a `Final` row PR
-Auto-Merge won't read, the check passes such a row, so the reviewer checks the form.
+row doesn't count. This was learned on #262. Issue #267 tracks making the PR description check refuse a `Final` row
+PR Auto-Merge won't read.
 
 ## PR size
 
