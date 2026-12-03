@@ -33,6 +33,12 @@ O(1) `blankBefore` closed. Two causes keep producing them:
    Python's, one finding at a time. The C# has the same problem against the Python, and Q83 c records that it is closed on the runner:
    .NET 11 and Python 3.14.4 share Unicode 16.0, with 0 code points differing on the questions the code asks.
 
+The JavaScript copy also costs script size. actions/github-script passes its `script:` input to node as the environment variable
+`INPUT_SCRIPT`, and Linux limits one environment string to `MAX_ARG_STRLEN`, 131,072 bytes. #223 grew merge-when-ready's script from
+120,408 to 153,547 bytes, so every PR Auto-Merge job failed with "Argument list too long" (#260, run 47012116261). The hotfix, PR #261,
+cuts the script's comments to 127,595 bytes, about 3.4 KB under the limit, and adds a test that fails any step's environment string
+past it (`Workflow_NoStepsEnvironmentString_IsPastMaxArgStrlen`). No code line changes, so the classifier's JavaScript stays in it.
+
 The owner chose Q86 a on 2026-12-03: the classifier exists once, in C#, and both workflows call it.
 
 ## Decision
@@ -57,7 +63,9 @@ The owner chose Q86 a on 2026-12-03: the classifier exists once, in C#, and both
   ports #223's form (count the leading blank lines once, then compare each version line's number with that count). The answers don't
   change, so every recording still passes.
 - **No size cap.** `held` reads what `git diff` prints, with no counterpart to the JavaScript's 1 MiB blob cap. As Q89 c sets for the
-  diff step's reads, the step's timeout bounds the cost, and a timeout makes the PR wait.
+  diff step's reads, the step's timeout bounds the cost, and a timeout makes the PR wait. The owner revisits the no-cap rule at #7
+  part E, when the Python goes and Q31 a's byte-for-byte parity no longer binds the C# (decision 619288de,
+  [#7's comment](https://github.com/mpaulosky/Auth0_Management/issues/7#issuecomment-7364307683), #250).
 
 ### How pr-automerge.yml runs base-built C# safely
 
@@ -112,11 +120,11 @@ Q31 a for every input C1 thought of. The cases Copilot found on #223 weren't amo
 
 ### The order of work
 
-1. **#223 merges with its JavaScript copy,** as a stopgap. Done: merged as 36bf575. Until step 4, Q87 1 governs a review finding
-   that the JavaScript differs from the Python, on any PR that touches it: one that lets a PR merge that the Python would hold
-   (fail-open, against Q79 a) is fixed, test-first. One that only makes a PR wait, or is polish, is answered with a link to this ADR
-   and H2, and resolved without a code change.
-2. **#237 (#7 part C2) merges.** Done: merged as ebf5ac5. Main's build has `Held`, the diff step and `Script.Start`.
+1. **#237 (#7 part C2) merges.** Done: merged as ebf5ac5. Main's build has `Held`, the diff step and `Script.Start`.
+2. **#223 merges with its JavaScript copy,** as a stopgap. Done: merged as 36bf575, after #237 (ebf5ac5 is an ancestor of 36bf575).
+   Until step 4, Q87 1 governs a review finding that the JavaScript differs from the Python, on any PR that touches it: one that lets
+   a PR merge that the Python would hold (fail-open, against Q79 a) is fixed, test-first. One that only makes a PR wait, or is polish,
+   is answered with a link to this ADR and H2, and resolved without a code change.
 3. **H1: record the new cases and add `held`, before part E.** The new recordings need the live Python as their source, so this PR has
    to land while the heredoc is there. It moves the git command into the C#, makes `BlankBefore` linear, adds `held` and its tests, and
    changes no workflow but the diff step's use of the git constant. Part D can land before or after it. Part E waits for it.
@@ -126,9 +134,12 @@ Q31 a for every input C1 thought of. The cases Copilot found on #223 weren't amo
 
 ### The JavaScript copy and its tests
 
-H2 deletes `heldReason`, `pathReason`, `heldFiles`, `changedFiles`, `wholePatch`, `shownLines`, `pyStrip`, `pyRegex`, `PY_SPACE`,
-`PY_CLASSES`, the copied lists and patterns, `MAX_LISTED_FILES` and `WHOLE_BLOB_MAX_BYTES`. It keeps `filesOf` and the tree reads the
-review-coverage code uses. In `pr-automerge.test.mjs`:
+H2 deletes `heldReason`, `pathReason`, `heldFiles`, `wholePatch`, `shownLines`, `pyStrip`, `pyRegex`, `PY_SPACE`,
+`PY_CLASSES`, the copied lists and patterns, and `WHOLE_BLOB_MAX_BYTES`. It keeps `filesOf` and the tree reads the
+review-coverage code uses. It also keeps `changedFiles` and `MAX_LISTED_FILES`: `riverHolds`, added by #223, calls `changedFiles` to
+learn whether a PR changes `.github/workflows/` or `.github/ci/` and so needs River's Final row (Q80 b; pr-automerge.yml:2137 and
+:2148 at 9fe393b). It reads each file's `previous_filename` too, so a renamed workflow counts. That gate isn't classification, and
+H2 doesn't move it. In `pr-automerge.test.mjs`:
 
 - **Deleted:** the classification tests (each held class, Unicode, renames, emptied files, line numbers, the blob cap and the blob
   reads `pathReason` skips) and the tests that keep the
@@ -158,8 +169,10 @@ review-coverage code uses. In `pr-automerge.test.mjs`:
 ## Consequences
 
 - One rule, one input, one language. A change to what holds a PR is made once, in `Held`, and its recordings show the change.
-- pr-automerge classifies `git diff --no-renames` with base attributes, as claude-review does. GitHub's 3000-file cap on `listFiles`,
-  its patchless changes and its rename hunks stop mattering. The tree and blob API calls go, and a sweep uses fewer REST calls.
+- pr-automerge classifies `git diff --no-renames` with base attributes, as claude-review does. `listFiles`'s patchless changes and
+  rename hunks stop mattering to classification. Its 3000-file cap still matters to `riverHolds`: `changedFiles` throws at the cap
+  (pr-automerge.yml:1637 to 1642 at 9fe393b), and the caller fails closed, so a PR with 3000 or more listed files waits for River's
+  gate. The tree and blob API calls go, and a sweep uses fewer REST calls.
 - Every run of the three jobs sets up .NET and builds the dll, about a minute, including the 15-minute sweeps. The runners are free for
   this public repository. A failed setup or build makes every Copilot-only PR wait. It can't make one merge.
 - merge-when-ready, which holds the PAT, gains `actions/setup-dotnet`, a sparse checkout of main and a child process. The setup action is
@@ -170,7 +183,10 @@ review-coverage code uses. In `pr-automerge.test.mjs`:
   checked out, so no filter or hook runs. A large history or diff costs time against the step's timeout and waits; it doesn't merge. A
   push after the classification changes the head, and the merge is pinned to the classified SHA, so it fails rather than merging unseen
   files. A PR that weakens `Held` is judged by main's `Held`, and as a change under `.github/` it needs River's final row.
-- **Interim risk:** until H2 lands, the JavaScript copy decides Copilot-only PRs. Step 1's rule fixes the fail-open differences found
+- **Interim risk:** until H2 lands, the JavaScript copy decides Copilot-only PRs. Step 2's rule fixes the fail-open differences found
   in that time. Those not found are the residual risk. It ends when H2 merges.
 - R13 (Q83 c), the C# and the runner's python3 drifting apart in Unicode version, doesn't reach pr-automerge, which runs no Python. It
   stays a risk to the test oracle only, until part E removes the Python, as #237 records.
+- **Script size:** H2 takes the classifier's JavaScript out of merge-when-ready's github-script `script:`, so it no longer counts
+  against `MAX_ARG_STRLEN` in `INPUT_SCRIPT`. That removes the pressure #261 leaves, about 3.4 KB of room, and #261's test still fails
+  a PR that grows the rest of the script past the limit.
