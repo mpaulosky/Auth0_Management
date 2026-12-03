@@ -1468,13 +1468,13 @@ jobs:
       #
       # A failed read warns, and the review goes on without them, as before.
       # It has a minute, and each GraphQL call CALL_TIMEOUT seconds. A job
-      # past its 106 minutes fails "Review with Claude", which leaves the PR
+      # past its 110 minutes fails "Review with Claude", which leaves the PR
       # UNSTABLE, and PR Auto-Merge never merges it. With this step's minute, the notes step's
-      # minute, the four Review steps' 25 each and the diff step's 4, 2
+      # minute, the four Review steps' 25 each and the diff step's 4, 4
       # minutes are left for what has no limit of its own: job setup, the full-history
       # checkout and the answer check. That
       # they fit is an assumption, which holds for this repo's size; the
-      # tests check only that the limits leave that room.
+      # tests check only that the limits leave at least 2.
       - name: Read the PR's resolved review threads
         id: resolved
         if: steps.secret.outputs.enabled == 'true'
