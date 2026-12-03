@@ -157,6 +157,9 @@ public sealed partial class BaseCheckerTests
 	[InlineData("ok; true\nnext line")]
 	[InlineData("ok; :\nnext")]
 	[InlineData("set -e\nok || true\nmore")]
+	[InlineData("ok; true  ")]
+	[InlineData("ok; :  \nnext")]
+	[InlineData("ok; true\r\nnext")]
 	public void TheIgnoredExitCodeScan_FindsEachForm(string run) => Assert.Matches(IgnoredExitCode(), run);
 
 	[Theory]
@@ -331,7 +334,8 @@ public sealed partial class BaseCheckerTests
 				var (code, output) = pr.Run(check.Bad.Event, eventName: eventName, gitRef: gitRef);
 
 				Assert.True(code != 0, $"{eventName} on \"{gitRef}\":\n{output}");
-				Assert.Contains("::error::Only main's commit can judge itself", output, StringComparison.Ordinal);
+				Assert.Contains($"::error::Only main's commit can judge itself, and this {eventName} run is on {gitRef}.", output,
+					StringComparison.Ordinal);
 			}
 		}
 	}
