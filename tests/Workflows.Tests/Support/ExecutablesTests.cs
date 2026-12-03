@@ -170,17 +170,70 @@ public class ExecutablesTests
 		Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"took {clock.Elapsed}");
 		Assert.Empty(Directory.GetFileSystemEntries(scratch));
 		Assert.True(File.Exists(pidFile), "the fake install was ended before it wrote its sleep's pid");
-		Assert.True(Ended(int.Parse(File.ReadAllText(pidFile).Trim(), System.Globalization.CultureInfo.InvariantCulture)),
-			"install's sleep outlived it");
+		Assert.True(Ended(int.Parse(File.ReadAllText(pidFile).Trim(), System.Globalization.CultureInfo.InvariantCulture),
+			RequiredTools.Require("ps"), TimeSpan.FromSeconds(10)), "install's sleep outlived it");
 	}
 
-	// Whether the sleep with pid has ended within 10 seconds of a kill that was sent but not waited for. ps reads its state and name
-	// in one go; a zombie (state Z) has ended and waits only to be reaped, and a pid that has gone, or is now another program's, has too.
-	static bool Ended(int pid)
+	// Ended is the hang test's only proof that the sleep died, so a ps that can't answer (here false, which exits 1 with no output as
+	// ps does for a pid that has gone, and true, which exits 0 with none) must fail the test, not pass it (R38).
+	[Theory]
+	[InlineData("false")]
+	[InlineData("true")]
+	public void Ended_WhenPsCannotAnswer_Throws(string ps)
+	{
+		var sleep = Sleep();
+		try
+		{
+			var thrown = Assert.Throws<InvalidOperationException>(() => Ended(sleep.Id, RequiredTools.Require(ps), TimeSpan.FromSeconds(1)));
+
+			Assert.Contains("ps", thrown.Message, StringComparison.Ordinal);
+		}
+		finally
+		{
+			Stop(sleep);
+		}
+	}
+
+	[Fact]
+	public void Ended_ASleepThatRuns_IsFalse_AndOnceKilledAndReaped_IsTrue()
 	{
 		var ps = RequiredTools.Require("ps");
+		var sleep = Sleep();
+		var pid = sleep.Id;
+		try
+		{
+			Assert.False(Ended(pid, ps, TimeSpan.FromMilliseconds(300)));
+		}
+		finally
+		{
+			Stop(sleep);
+		}
+
+		Assert.True(Ended(pid, ps, TimeSpan.FromSeconds(10)));
+	}
+
+	static Process Sleep()
+	{
+		var start = new ProcessStartInfo(RequiredTools.Require("sleep")) { UseShellExecute = false };
+		start.ArgumentList.Add("600");
+		return Process.Start(start)!;
+	}
+
+	static void Stop(Process process)
+	{
+		using (process)
+		{
+			process.Kill();
+			process.WaitForExit();
+		}
+	}
+
+	// Whether the sleep with pid has ended within wait of a kill that was sent but not waited for. ps reads its state and name
+	// in one go; a zombie (state Z) has ended and waits only to be reaped, and a pid that has gone, or is now another program's, has too.
+	static bool Ended(int pid, string ps, TimeSpan wait)
+	{
 		var clock = Stopwatch.StartNew();
-		while (clock.Elapsed < TimeSpan.FromSeconds(10))
+		while (clock.Elapsed < wait)
 		{
 			var start = new ProcessStartInfo(ps) { RedirectStandardOutput = true, UseShellExecute = false };
 			foreach (var arg in (string[])["-o", "stat=,comm=", "-p", pid.ToString(System.Globalization.CultureInfo.InvariantCulture)])
