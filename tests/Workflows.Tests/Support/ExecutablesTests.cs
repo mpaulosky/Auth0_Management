@@ -101,11 +101,16 @@ public class ExecutablesTests
 	}
 
 	// The source sits in /tmp until install has read it, so its folder is the owner's only, as Directory.CreateTempSubdirectory makes one.
+	// A umask of 077 makes every new folder 700, so under it the test can't tell and is skipped.
 	[Fact]
 	public void Write_KeepsTheSourceInAFolderOnlyTheOwnerCanOpen()
 	{
 		using var folder = new TempFolder();
 		var scratch = folder.Folder("scratch");
+		var others = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute | UnixFileMode.OtherRead
+			| UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+		if ((File.GetUnixFileMode(scratch) & others) == 0)
+			Assert.Skip("the umask gives every new folder mode 700, so the test can't tell");
 		var log = folder.File("mode");
 		var install = Executables.Write(folder.File("install"),
 			$"#!/bin/sh\nd=$(dirname \"$4\")\nstat -c %a \"$d\" > '{log}' 2>/dev/null || stat -f %Lp \"$d\" > '{log}'\n");
@@ -145,54 +150,57 @@ public class ExecutablesTests
 	}
 
 	// An install that never exits would hang the test host: Write ends it, and the process it started, at the deadline and fails. The
-	// fake writes its sleep's pid before it waits, well inside the 300 ms deadline.
+	// fake starts a sleep and puts its pid in a file (whole, through a rename) before it waits: about 2 ms on the author's machine at a
+	// load average of 12 to 47 (100 runs of the fake's lines in sh, at d836137), so the 3 s deadline is over 1000 times that.
 	[Fact]
 	public void Write_AnInstallThatHangs_IsEndedWithItsChildrenAtTheDeadline_AndThrows()
 	{
 		using var folder = new TempFolder();
 		var scratch = folder.Folder("scratch");
 		var pidFile = folder.File("pid");
-		var install = Executables.Write(folder.File("install"), $"#!/bin/sh\nsleep 60 &\necho $! > '{pidFile}'\nwait\n");
+		var install = Executables.Write(folder.File("install"),
+			$"#!/bin/sh\nsleep 600 &\necho $! > '{pidFile}.new' && mv '{pidFile}.new' '{pidFile}'\nwait\n");
 		var clock = Stopwatch.StartNew();
 
 		var thrown = Assert.Throws<IOException>(() =>
-			Executables.Write(folder.File("tool"), "x"u8.ToArray(), Executables.Rwx, scratch, install, TimeSpan.FromMilliseconds(300)));
+			Executables.Write(folder.File("tool"), "x"u8.ToArray(), Executables.Rwx, scratch, install, TimeSpan.FromSeconds(3)));
 
 		Assert.Contains("didn't finish", thrown.Message, StringComparison.Ordinal);
-		// The deadline is 300 ms, so 30 s is 100 times it: only a Write that waited for the 60 s sleep goes over.
+		// 30 s is 10 times the deadline, and only a Write that waited for the 600 s sleep goes over it.
 		Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"took {clock.Elapsed}");
 		Assert.Empty(Directory.GetFileSystemEntries(scratch));
+		Assert.True(File.Exists(pidFile), "the fake install was ended before it wrote its sleep's pid");
 		Assert.True(Ended(int.Parse(File.ReadAllText(pidFile).Trim(), System.Globalization.CultureInfo.InvariantCulture)),
 			"install's sleep outlived it");
 	}
 
-	// Whether the process with pid has gone within 10 seconds: the kill is sent, but the reaping that ends it isn't waited for.
+	// Whether the sleep with pid has ended within 10 seconds of a kill that was sent but not waited for. ps reads its state and name
+	// in one go; a zombie (state Z) has ended and waits only to be reaped, and a pid that has gone, or is now another program's, has too.
 	static bool Ended(int pid)
 	{
+		var ps = RequiredTools.Require("ps");
 		var clock = Stopwatch.StartNew();
 		while (clock.Elapsed < TimeSpan.FromSeconds(10))
 		{
-			try
-			{
-				using var process = Process.GetProcessById(pid);
-				if (process.HasExited || process.ProcessName != "sleep")
-					return true;
-			}
-			catch (ArgumentException)
-			{
+			var start = new ProcessStartInfo(ps) { RedirectStandardOutput = true, UseShellExecute = false };
+			foreach (var arg in (string[])["-o", "stat=,comm=", "-p", pid.ToString(System.Globalization.CultureInfo.InvariantCulture)])
+				start.ArgumentList.Add(arg);
+			using var child = Process.Start(start)!;
+			var line = child.StandardOutput.ReadToEnd().Trim();
+			child.WaitForExit();
+			if (line.Length == 0 || line[0] == 'Z' || !line.EndsWith("sleep", StringComparison.Ordinal))
 				return true;
-			}
 			Thread.Sleep(50);
 		}
 		return false;
 	}
 
-	// The #280 reproduction, a stress test: a thread forks as a parallel test does while the test makes an executable and starts it at
-	// once. With the write in the test host this loop failed 19 of its 1000 starts with ETXTBSY, a one-off measurement on the author's
-	// machine at b6885da: the Executables.Write line below replaced by File.WriteAllText(path, text) and File.SetUnixFileMode(path,
-	// Executables.Rwx), then dotnet test --project tests/Workflows.Tests -- --filter-class Workflows.Tests.Support.ExecutablesTests. How
-	// often depends on the machine and its load, so a pass with the in-host write is unlikely but possible. Through Executables.Write the host never holds a write handle on the
-	// file, and none fails.
+	// The #280 reproduction, a stress test: a thread forks as a parallel test does while the test makes an executable and starts it
+	// at once. With the write in the test host this loop failed 19 of its 1000 starts with ETXTBSY, a one-off measurement on the
+	// author's machine at b6885da: the Executables.Write line below replaced by File.WriteAllText(path, "#!/bin/sh\nexit 0\n") and
+	// File.SetUnixFileMode(path, Executables.Rwx), then dotnet test --project tests/Workflows.Tests -- --filter-class
+	// Workflows.Tests.Support.ExecutablesTests. How often depends on the machine and its load, so a pass with the in-host write is
+	// unlikely but possible. Through Executables.Write the host never holds a write handle on the file, and none fails.
 	[Fact]
 	public void Write_ThenStartAtOnceWhileAnotherThreadForks_NeverFailsWithTextFileBusy()
 	{

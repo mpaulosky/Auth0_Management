@@ -59,6 +59,11 @@ public class ExecutableWriteRuleTests
 	[InlineData("info.UnixFileMode |= UnixFileMode.UserExecute;")]
 	[InlineData("info.UnixFileMode ^= UnixFileMode.GroupExecute;")]
 	[InlineData("info.UnixFileMode|=mode;")]
+	[InlineData("info.UnixFileMode += 64;")]
+	[InlineData("info.UnixFileMode -= 1;")]
+	[InlineData("info.UnixFileMode ??= mode;")]
+	[InlineData("info.UnixFileMode <<= 6;")]
+	[InlineData("info.UnixFileMode >>>= 1;")]
 	public void FindViolations_AModeThatMayHoldAnExecuteBit_IsReported(string call)
 	{
 		// Act
@@ -80,6 +85,9 @@ public class ExecutableWriteRuleTests
 	[InlineData("if (info.UnixFileMode == UnixFileMode.None) return;")]
 	[InlineData("UnixFileMode Mode(X x) => x.UnixFileMode => UnixFileMode.UserExecute;")]
 	[InlineData("info.UnixFileMode &= UnixFileMode.UserExecute;")]
+	[InlineData("if (info.UnixFileMode != UnixFileMode.UserExecute) return;")]
+	[InlineData("if (info.UnixFileMode >= UnixFileMode.UserExecute) return;")]
+	[InlineData("if (info.UnixFileMode <= UnixFileMode.UserExecute) return;")]
 	[InlineData("info.UnixFileMode |= UnixFileMode.UserRead;")]
 	[InlineData("var info = new FileInfo(tool) { UnixFileMode = UnixFileMode.UserRead } ?? Fallback(UnixFileMode.UserExecute);")]
 	[InlineData("var x = new X { UnixFileMode = UnixFileMode.UserRead, Other = (UnixFileMode.UserExecute) };")]

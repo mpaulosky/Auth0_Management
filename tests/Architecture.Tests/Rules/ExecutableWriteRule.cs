@@ -15,10 +15,10 @@ namespace Architecture.Tests.Rules;
 // runs it, or has git or a script run it, races every process the host forks for a parallel test: the forked child holds the host's
 // write handle until its own exec, and starting the file in that window fails with ETXTBSY ("Text file busy", errno 26) (#280). Such a
 // test goes through tests/Workflows.Tests/Support/Executables.cs's Write, which has a child process make the file, or links a
-// checked-in file. So the rule reports every File.SetUnixFileMode call, and every =, |= or ^= to a FileSystemInfo's UnixFileMode (an &=
-// only clears bits), whose mode isn't a set of UnixFileMode flags written out with no execute bit among them, and every UnixCreateMode, except a call this list
-// exempts by its file and first argument: one that sets a folder's mode, or marks a file nothing runs. An exemption covers each such
-// call in its file. The list is checked too: an exemption that matches no call, or is listed twice, is reported, so it can't outlive
+// checked-in file. So the rule reports every File.SetUnixFileMode call, and every assignment to a FileSystemInfo's UnixFileMode (=
+// or any compound one but &=, which only clears bits), whose mode isn't a set of UnixFileMode flags written out with no execute bit
+// among them, and every UnixCreateMode, except a call this list exempts by its file and first argument: one that sets a folder's
+// mode, or marks a file nothing runs. An exemption covers each such call in its file. The list is checked too: an exemption that matches no call, or is listed twice, is reported, so it can't outlive
 // its call and let a new one through.
 //
 // It reads text, not syntax: a line whose first text is // is skipped, and anything else that names the call is read as one (a call in
@@ -51,8 +51,9 @@ internal static partial class ExecutableWriteRule
 		"tests/Architecture.Tests/ExecutableWriteTests.cs",
 	};
 
-	// A setter is UnixFileMode after a . { or , with =, |=, ^= or &= (not == or =>); op is the operator's first character when it has two.
-	[GeneratedRegex(@"\bSetUnixFileMode\s*\(|\bUnixCreateMode\b|(?<=[.{,]\s*)\bUnixFileMode\s*(?<op>[|^&])?=(?![=>])")]
+	// A setter is UnixFileMode after a . { or , with = or a compound assignment (not ==, =>, <=, >= or !=); op is what comes before
+	// the = of a compound one.
+	[GeneratedRegex(@"\bSetUnixFileMode\s*\(|\bUnixCreateMode\b|(?<=[.{,]\s*)\bUnixFileMode\s*(?<op>\?\?|<<|>>>|>>|[-+*/%|^&])?=(?![=>])")]
 	private static partial Regex Call();
 
 	[GeneratedRegex(@"^\(*\s*UnixFileMode\.(None|UserRead|UserWrite|GroupRead|GroupWrite|OtherRead|OtherWrite)\s*\)*$")]

@@ -66,14 +66,8 @@ internal static class Executables
 			var stderr = child.StandardError.ReadToEndAsync();
 			if (!child.WaitForExit(deadline))
 			{
-				try
-				{
-					child.Kill(entireProcessTree: true);
-				}
-				catch (InvalidOperationException) when (child.HasExited)
-				{
-					// It finished between the deadline and the kill; it still missed the deadline.
-				}
+				// Kill returns quietly when install has exited since the deadline, and it still missed the deadline.
+				child.Kill(entireProcessTree: true);
 				child.WaitForExit();
 				throw new IOException($"install didn't finish making {path} in {deadline}, so it was ended");
 			}
