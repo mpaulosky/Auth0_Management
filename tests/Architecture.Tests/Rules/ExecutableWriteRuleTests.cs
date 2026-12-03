@@ -144,11 +144,15 @@ public class ExecutableWriteRuleTests
 		violations.Should().BeEmpty();
 	}
 
-	// A line break is \n, \r\n or a lone \r: a comment ends at each, and the line a call is reported on counts each once.
+	// A line break is \n, \r\n, a lone \r, or U+0085, U+2028 or U+2029, which end a // comment in C# too: a comment ends at each, and
+	// the line a call is reported on counts each once.
 	[Theory]
 	[InlineData("// a\nb\nFile.SetUnixFileMode(tool, mode);")]
 	[InlineData("// a\r\nb\r\nFile.SetUnixFileMode(tool, mode);")]
 	[InlineData("// a\rb\rFile.SetUnixFileMode(tool, mode);")]
+	[InlineData("// a\u0085b\u0085File.SetUnixFileMode(tool, mode);")]
+	[InlineData("// a\u2028b\u2028File.SetUnixFileMode(tool, mode);")]
+	[InlineData("// a\u2029b\u2029File.SetUnixFileMode(tool, mode);")]
 	public void FindViolations_EachLineBreak_EndsAComment_AndCountsAsALine(string text)
 	{
 		// Act
@@ -244,6 +248,49 @@ public class ExecutableWriteRuleTests
 		// Assert
 		violations.Should().ContainSingle().Which.Should()
 			.Be($"{Source}: the exemption for locked with UnixFileMode.UserRead | UnixFileMode.UserExecute matches no call; remove it");
+	}
+
+	// The same, with the unused mode's exemption listed second, after the one its target's call uses.
+	[Fact]
+	public void FindViolations_AnExemptionForAModeTheTargetNoLongerGets_ListedSecond_IsReported()
+	{
+		// Act
+		IReadOnlyList<string> violations = Violations($"File.SetUnixFileMode(locked, {HookMode});\n",
+			new(Source, "locked", HookMode, "a folder, made writable again"),
+			new(Source, "locked", "UnixFileMode.UserRead | UnixFileMode.UserExecute", "a folder the step can't write to"));
+
+		// Assert
+		violations.Should().ContainSingle().Which.Should()
+			.Be($"{Source}: the exemption for locked with UnixFileMode.UserRead | UnixFileMode.UserExecute matches no call; remove it");
+	}
+
+	// Only a File.SetUnixFileMode call with two arguments can be exempted: a UnixCreateMode or a UnixFileMode setter is reported
+	// whatever the list holds, and the exemption that names it matches no call.
+	[Theory]
+	[InlineData("new FileStreamOptions { UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserExecute };", "UnixCreateMode")]
+	[InlineData("info.UnixFileMode = UnixFileMode.UserRead | UnixFileMode.UserExecute;", "info")]
+	public void FindViolations_AnExemptionForACreateModeOrASetter_ExemptsNothing(string call, string target)
+	{
+		// Act
+		IReadOnlyList<string> violations = Violations($"{call}\n",
+			new ExecutableWriteRule.Exemption(Source, target, "UnixFileMode.UserRead | UnixFileMode.UserExecute", "can't be exempted"));
+
+		// Assert
+		violations.Should().HaveCount(2);
+		violations[0].Should().StartWith($"{Source}:1: ");
+		violations[1].Should().Be(
+			$"{Source}: the exemption for {target} with UnixFileMode.UserRead | UnixFileMode.UserExecute matches no call; remove it");
+	}
+
+	// Skipped is the rule's own three files and nothing else: any other file there would go unread.
+	[Fact]
+	public void Skipped_IsTheRulesOwnFiles()
+	{
+		// Assert
+		ExecutableWriteRule.Skipped.Should().BeEquivalentTo(
+			"tests/Architecture.Tests/Rules/ExecutableWriteRule.cs",
+			"tests/Architecture.Tests/Rules/ExecutableWriteRuleTests.cs",
+			"tests/Architecture.Tests/ExecutableWriteTests.cs");
 	}
 
 	[Fact]

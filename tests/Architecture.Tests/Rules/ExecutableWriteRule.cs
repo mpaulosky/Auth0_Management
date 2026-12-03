@@ -7,6 +7,7 @@
 // Project Name :  Architecture.Tests
 // =============================================
 
+using System.Buffers;
 using System.Text.RegularExpressions;
 
 namespace Architecture.Tests.Rules;
@@ -17,15 +18,16 @@ namespace Architecture.Tests.Rules;
 // test goes through tests/Workflows.Tests/Support/Executables.cs's Write, which has a child process make the file, or links a
 // checked-in file. So the rule reports every File.SetUnixFileMode call, and every assignment to a FileSystemInfo's UnixFileMode (=
 // or any compound one but &=, which only clears bits), whose mode isn't a set of UnixFileMode flags written out with no execute bit
-// among them, and every UnixCreateMode, except a call this list exempts by its file, first argument and mode (R12): one that sets a
-// folder's mode, or marks a file nothing runs. An exemption covers each call in its file with that target and that mode, so a second
-// such call there passes too; a call that gives the target another mode is reported. The list is checked too: an exemption that
-// matches no call, or is listed twice, is reported, so it can't outlive its call and let a new one through.
+// among them, and every UnixCreateMode. Only a File.SetUnixFileMode call with two arguments can be exempted, by its file, first
+// argument and mode (R12): one that sets a folder's mode, or marks a file nothing runs. An exemption covers each such call in its file
+// with that target and that mode, so a second one there passes too; a call that gives the target another mode is reported. The list
+// is checked too: an exemption that matches no call, or is listed twice, is reported, so it can't outlive its call and let a new one
+// through.
 //
-// It reads text, not syntax: a line whose first text is // is skipped, and anything else that names the call is read as one (a call in
-// a string or a /* */ comment is reported). It doesn't see a mode set by a chmod or install the test starts, a P/Invoke, or File.Copy
-// of a file that already has one; a test that copies an executable in the host (Folders.Copy does) starts the copy through bash, never
-// itself. Nor does it see a write in the host over a file that is already executable (File.WriteAllText on a fake a test made
+// It reads text, not syntax: a line whose first text is // is skipped (a line ends at each break C# knows), and anything else that
+// names the call is read as one (a call in a string or a /* */ comment is reported). It doesn't see a mode set by a chmod or install
+// the test starts, a P/Invoke, or File.Copy of a file that already has one; a test that copies an executable in the host
+// (Folders.Copy does) starts the copy through bash, never itself. Nor does it see a write in the host over a file that is already executable (File.WriteAllText on a fake a test made
 // through Executables.Write, then runs again): that write sets no mode, so nothing here names it, and it races the same way. #310
 // tracks finding those writes and the copies.
 internal static partial class ExecutableWriteRule
@@ -143,15 +145,19 @@ internal static partial class ExecutableWriteRule
 		return violations;
 	}
 
+	// The characters that end a line in C#: \n, \r, U+0085, U+2028 and U+2029.
+	private static readonly SearchValues<char> LineBreaks = SearchValues.Create("\n\r\u0085\u2028\u2029");
+
 	// Whether index is on a line whose first text is // (or ///). A // later on a line may be in a string, so it isn't read as a comment.
 	private static bool InComment(string text, int index)
 	{
-		int start = text.AsSpan(0, index).LastIndexOfAny('\n', '\r') + 1;
+		int start = text.AsSpan(0, index).LastIndexOfAny(LineBreaks) + 1;
 		return text.AsSpan(start, index - start).TrimStart().StartsWith("//", StringComparison.Ordinal);
 	}
 
-	// The line breaks in text: \n, \r\n and a lone \r each count once.
-	private static int Lines(ReadOnlySpan<char> text) => text.Count('\n') + text.Count('\r') - text.Count("\r\n");
+	// The line breaks in text: \n, \r\n, a lone \r, U+0085, U+2028 and U+2029 each count once.
+	private static int Lines(ReadOnlySpan<char> text) =>
+		text.Count('\n') + text.Count('\r') - text.Count("\r\n") + text.Count('\u0085') + text.Count('\u2028') + text.Count('\u2029');
 
 	// The value assigned from start up to the ; , ) ] or } that ends it at its depth, with its whitespace collapsed.
 	private static string Value(string text, int start)
