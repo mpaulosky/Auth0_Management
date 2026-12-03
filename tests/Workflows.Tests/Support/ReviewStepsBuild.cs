@@ -1,28 +1,37 @@
 namespace Workflows.Tests.Support;
 
 /// <summary>
-/// The checkout's .github/scripts/claude_review_steps.cs, built once per test run as claude-review.yml's "Build the base's review steps"
-/// builds the base's: the file alone, with the repository's global.json, in a temp folder of its own, with dotnet build -o out. A step
-/// runs it from RUNNER_TEMP/claude-review-steps/out/claude_review_steps.dll, so a test links that folder into its RUNNER_TEMP.
+/// A script in the checkout's .github/scripts, built once per test run as claude-review.yml's review job builds the base's: the file
+/// alone, with the repository's global.json, in a temp folder of its own, with dotnet build -o out. A step runs it from
+/// RUNNER_TEMP/&lt;link&gt;/out/&lt;script&gt;.dll, so a test links that folder into its RUNNER_TEMP.
 /// </summary>
-internal static class ReviewStepsBuild
+internal sealed class ScriptBuild(string script, string link)
 {
-	static readonly Lazy<string> Built = new(Build);
+	readonly Lazy<string> built = new(() => Build(script));
 
-	/// <summary>The folder the build step leaves, holding out/claude_review_steps.dll.</summary>
-	public static string Folder => Built.Value;
+	/// <summary>The script's file name, such as claude_review_steps.cs.</summary>
+	public string Script { get; } = script;
 
-	/// <summary>Links runnerTemp/claude-review-steps to the build, as the build step leaves it in RUNNER_TEMP; returns runnerTemp.</summary>
-	public static string Into(string runnerTemp)
+	/// <summary>The folder under RUNNER_TEMP the review job builds it in.</summary>
+	public string Link { get; } = link;
+
+	/// <summary>The folder the build step leaves, holding out/&lt;script&gt;.dll.</summary>
+	public string Folder => built.Value;
+
+	/// <summary>The built dll.</summary>
+	public string Dll => Path.Combine(Folder, "out", Path.ChangeExtension(Script, ".dll"));
+
+	/// <summary>Links runnerTemp/&lt;link&gt; to the build, as the build step leaves it in RUNNER_TEMP; returns runnerTemp.</summary>
+	public string Into(string runnerTemp)
 	{
 		Directory.CreateDirectory(runnerTemp);
-		File.CreateSymbolicLink(Path.Combine(runnerTemp, "claude-review-steps"), Folder);
+		File.CreateSymbolicLink(Path.Combine(runnerTemp, Link), Folder);
 		return runnerTemp;
 	}
 
-	static string Build()
+	static string Build(string script)
 	{
-		var folder = Directory.CreateTempSubdirectory("workflows-tests-review-steps-").FullName;
+		var folder = Directory.CreateTempSubdirectory($"workflows-tests-{Path.GetFileNameWithoutExtension(script).Replace('_', '-')}-").FullName;
 		AppDomain.CurrentDomain.ProcessExit += (_, _) =>
 		{
 			try
@@ -34,7 +43,7 @@ internal static class ReviewStepsBuild
 				// The system's temp cleanup takes it.
 			}
 		};
-		File.Copy(Repo.Path(".github", "scripts", "claude_review_steps.cs"), Path.Combine(folder, "claude_review_steps.cs"));
+		File.Copy(Repo.Path(".github", "scripts", script), Path.Combine(folder, script));
 		File.Copy(Repo.Path("global.json"), Path.Combine(folder, "global.json"));
 		var env = new Dictionary<string, string>
 		{
@@ -51,10 +60,33 @@ internal static class ReviewStepsBuild
 			if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value)
 				env[name] = value;
 		}
-		var built = Processes.Run("dotnet", ["build", "claude_review_steps.cs", "-o", Path.Combine(folder, "out"), "-p:UseSharedCompilation=false"], env,
+		var done = Processes.Run("dotnet", ["build", script, "-o", Path.Combine(folder, "out"), "-p:UseSharedCompilation=false"], env,
 			workingDirectory: folder, deadline: TimeSpan.FromMinutes(5));
-		if (built.ExitCode != 0)
-			throw new InvalidOperationException($"dotnet build claude_review_steps.cs exited {built.ExitCode}:\n{built.Stdout}{built.Stderr}");
+		if (done.ExitCode != 0)
+			throw new InvalidOperationException($"dotnet build {script} exited {done.ExitCode}:\n{done.Stdout}{done.Stderr}");
 		return folder;
 	}
+}
+
+/// <summary>
+/// The checkout's claude_review_steps.cs, built as "Build the base's review steps" builds the base's, in RUNNER_TEMP/claude-review-steps.
+/// </summary>
+internal static class ReviewStepsBuild
+{
+	public static readonly ScriptBuild Build = new("claude_review_steps.cs", "claude-review-steps");
+
+	/// <summary>The folder the build step leaves, holding out/claude_review_steps.dll.</summary>
+	public static string Folder => Build.Folder;
+
+	/// <summary>Links runnerTemp/claude-review-steps to the build, as the build step leaves it in RUNNER_TEMP; returns runnerTemp.</summary>
+	public static string Into(string runnerTemp) => Build.Into(runnerTemp);
+}
+
+/// <summary>
+/// The checkout's post_claude_review.cs, built as "Build the base's post script" builds the base's, in RUNNER_TEMP/claude-review-post,
+/// for the answer check (#7 part D).
+/// </summary>
+internal static class PostScriptBuild
+{
+	public static readonly ScriptBuild Build = new("post_claude_review.cs", "claude-review-post");
 }

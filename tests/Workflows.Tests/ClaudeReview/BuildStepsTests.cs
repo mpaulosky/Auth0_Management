@@ -10,10 +10,12 @@ namespace Workflows.Tests.ClaudeReview;
 public class BuildStepsTests
 {
 	const string Script = ".github/scripts/claude_review_steps.cs";
+	const string PostScript = ".github/scripts/post_claude_review.cs";
 
-	static Dictionary<string, string?> Files(string copy, bool globalJson = true) => new()
+	static Dictionary<string, string?> Files(string copy, bool globalJson = true, bool post = false) => new()
 	{
 		[Script] = $"{copy} copy\n",
+		[PostScript] = post ? $"{copy} post copy\n" : null,
 		["global.json"] = globalJson ? $"{{\"sdk\": \"{copy}\"}}\n" : null,
 	};
 
@@ -79,6 +81,8 @@ public class BuildStepsTests
 
 		public string Dll => System.IO.Path.Combine(RunnerTemp, "claude-review-steps", "out", "claude_review_steps.dll");
 
+		public string PostDll => System.IO.Path.Combine(RunnerTemp, "claude-review-post", "out", "post_claude_review.dll");
+
 		public string Output => File.Exists(System.IO.Path.Combine(RunnerTemp, "output")) ? File.ReadAllText(System.IO.Path.Combine(RunnerTemp, "output")) : "";
 
 		public void Dispose() => scratch.Dispose();
@@ -132,6 +136,54 @@ public class BuildStepsTests
 			StringComparison.Ordinal);
 	}
 
+	// The answer check runs the base's post_claude_review.cs (#7 part D), built as the post job builds it but from the event's base.
+	[Fact]
+	public void PostBuildStep_BuildsTheBasesPostScriptNotThePrs()
+	{
+		using var repo = new PrRepo(Files("base", post: true), Files("pr", post: true));
+
+		var done = repo.Run("Build the base's post script");
+
+		Assert.True(done.ExitCode == 0, done.Stderr + done.Stdout);
+		Assert.Equal("ran from the base post copy\n", File.ReadAllText(repo.PostDll));
+		Assert.Equal("{\"sdk\": \"base\"}\n", File.ReadAllText(Path.Combine(repo.RunnerTemp, "claude-review-post", "global.json")));
+		Assert.False(File.Exists(repo.Dll));
+	}
+
+	[Fact]
+	public void PostBuildStep_ABaseWithNoPostScript_SaysSoAndLeavesNoDll()
+	{
+		using var repo = new PrRepo(Files("base"), Files("pr", post: true));
+
+		var done = repo.Run("Build the base's post script");
+
+		Assert.Equal(0, done.ExitCode);
+		Assert.Equal("The base has no .github/scripts/post_claude_review.cs, so the answer check runs its Python.\n", done.Stdout);
+		Assert.False(File.Exists(repo.PostDll));
+	}
+
+	[Fact]
+	public void PostBuildStep_ABasePostScriptThatDoesntBuild_PrintsTheLogAndFailsTheJob()
+	{
+		using var repo = new PrRepo(Files("base", post: true), Files("pr", post: true));
+
+		var done = repo.Run("Build the base's post script", failBuild: true);
+
+		Assert.Equal(1, done.ExitCode);
+		Assert.EndsWith("::error::The base's .github/scripts/post_claude_review.cs didn't build, so Claude Review can't run.\n", done.Stdout,
+			StringComparison.Ordinal);
+	}
+
+	// Only once the base's SDK is installed, which needs the base's global.json: a base older than claude_review_steps.cs runs the
+	// answer check's Python, as it runs every other step's.
+	[Fact]
+	public void PostBuildStep_RunsOnlyOnceTheBasesSdkIsInstalled() =>
+		Assert.Equal("steps.sdk.outputs.needed == 'true'", ReviewStepsTests.Get(Job[IndexOf("Build the base's post script")], "if"));
+
+	[Fact]
+	public void PostBuildStep_ComesRightAfterTheReviewStepsBuild() =>
+		Assert.Equal(IndexOf("Build the base's review steps") + 1, IndexOf("Build the base's post script"));
+
 	[Theory]
 	[InlineData(true, true, true)]
 	[InlineData(true, false, false)]
@@ -173,6 +225,7 @@ public class BuildStepsTests
 	[Theory]
 	[InlineData("Take the base's SDK pin")]
 	[InlineData("Build the base's review steps")]
+	[InlineData("Build the base's post script")]
 	public void BuildSteps_GetTheBaseCommitAndNoToken(string name)
 	{
 		var step = WorkflowFiles.Step("claude-review.yml", "review", name);
@@ -277,6 +330,70 @@ public class BuildStepsTests
 			new Dictionary<string, string> { ["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "" });
 
 		Assert.Equal((code, "", ""), (has.ExitCode, has.Stdout, has.Stderr));
+	}
+
+	[Theory]
+	[InlineData("answer", 0)]
+	[InlineData("Answer", 1)]
+	[InlineData("check", 1)]
+	[InlineData("warn", 1)]
+	public void Has_SaysWhetherThePostBuildHasAStep(string step, int code)
+	{
+		var has = Processes.Run("dotnet", [PostScriptBuild.Build.Dll, "has", step],
+			new Dictionary<string, string> { ["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "" });
+
+		Assert.Equal((code, "", ""), (has.ExitCode, has.Stdout, has.Stderr));
+	}
+
+	// The answer check runs the post build's (#7 part D). A base's post_claude_review.cs from before it has no has, and its argument
+	// parser refuses one with a usage error on stderr, which the step leaves out of its log.
+	[Fact]
+	public void TheAnswerCheck_RunsThePostBuildWhenItHasIt_AndThePythonOtherwise()
+	{
+		var run = AnswerCheck.Step.Run;
+
+		Assert.StartsWith("""
+			post="${RUNNER_TEMP}/claude-review-post/out/post_claude_review.dll"
+			if [ -f "$post" ] && dotnet "$post" has answer > /dev/null 2>&1; then
+			  exec dotnet "$post" answer
+			fi
+			python3 -I - <<'PY'
+
+			""", run, StringComparison.Ordinal);
+		Assert.EndsWith("\nPY\n", run, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void TheAnswerCheck_WithABuildThatLacksIt_RunsItsPython()
+	{
+		// A base's post_claude_review.cs from before the port: its dll is there, and has answer is a usage error. A fake dotnet stands in.
+		using var tmp = new TempFolder();
+		var bin = tmp.Folder("bin");
+		var calls = tmp.File("calls");
+		File.WriteAllText(Path.Combine(bin, "dotnet"),
+			$"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> '{calls}'\necho 'post_claude_review.cs: error: unrecognized arguments: has answer' >&2\nexit 2\n");
+		File.SetUnixFileMode(Path.Combine(bin, "dotnet"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		var dll = Path.Combine(tmp.Folder("runner"), "claude-review-post", "out", "post_claude_review.dll");
+		Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
+		File.WriteAllText(dll, "");
+		var output = tmp.File("output");
+		File.WriteAllText(output, "");
+		var execution = tmp.File("execution.json");
+		File.WriteAllText(execution, "[{\"type\": \"result\", \"structured_output\": {\"summary\": \"s\", \"findings\": []}}]");
+
+		// Run as a step with no name, so it isn't one of the step's recorded runs, which RunStep makes in pairs.
+		var done = Steps.RunStep(AnswerCheck.Step with { Id = null, Name = null }, new Dictionary<string, string>
+		{
+			["PATH"] = $"{bin}:{Environment.GetEnvironmentVariable("PATH")}",
+			["RUNNER_TEMP"] = Path.Combine(tmp.Path, "runner"),
+			["GITHUB_OUTPUT"] = output,
+			["EXECUTION_FILE_1"] = execution,
+			["ANSWERED_1"] = "true",
+		});
+
+		Assert.Equal((0, "", ""), (done.ExitCode, done.Stdout, done.Stderr));
+		Assert.Equal($"{dll} has answer\n", File.ReadAllText(calls));
+		Assert.Contains("findings<<EOF_", File.ReadAllText(output), StringComparison.Ordinal);
 	}
 
 	[Fact]

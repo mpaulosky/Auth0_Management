@@ -1,0 +1,1 @@
+{"test":"ClaudeReview.AnswerBatchesTests.AnswerCheck_AnExecutionFileWithTwoResults_PostsTheLastOnesAnswer","run":1,"code":0,"stdout":"","stderr":"","files":{"GITHUB_OUTPUT":"findings<<EOF_<R1>\n{\"summary\": \"s\", \"findings\": [{\"path\": \"a.py\", \"line\": 3, \"body\": \"x\"}]}\nEOF_<R1>\nredacted<<EOF_<R2>\n0\nEOF_<R2>\n"}}
