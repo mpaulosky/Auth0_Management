@@ -1327,9 +1327,9 @@ static class ReleasePost
 	// Characters that make a code span unsafe to leave between backticks: a parser that pairs the backticks differently would read them as
 	// HTML, an attribute list, Liquid or a link.
 	static readonly Regex CodeSpanRisk = R(@"[<{\]]");
-	// Q38's pattern, home_path_files' in config-pins.test.sh (ReleasePostTests pins the two together): a /home/<name> path but CI's runner or a
-	// placeholder, which no tracked file may name, posts included (#222). A code span it matches is written as <code>, which renders the same
-	// text with no path in the file.
+	// Q38's pattern, HOME_PATH_PATTERN in config-pins.test.sh, which home_path_files greps for (ReleasePostTests pins the two
+	// together): a /home/<name> path but CI's runner or a placeholder, which no tracked file may name, posts included (#222). A code
+	// span it matches is written as <code>, which renders the same text with no path in the file.
 	public const string HomePathPattern = @"/home/(?!(?:runner|user|username|u)(?![\w.-]))[\w.-]";
 	// What the generator matches: the pin's pattern with each [\w.-] widened to [\w\p{N}\p{Cs}\p{Cn}.-] (a test pins this to the shell's line).
 	// git grep -P under CI's UTF-8 locale reads \w as Unicode letters, numbers and _, by code point and from its own Unicode tables. .NET's \w
