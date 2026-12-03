@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.93">v0.0.93</a></td>
+                <td>2026-12-03</td>
+                <td>chore(skills): Add the pre-push-review skill adapted to this repo</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-276-chore-skills-add-the-pre-push-review-skill-adapted-to-this-repo.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.92">v0.0.92</a></td>
                 <td>2026-12-03</td>
                 <td>docs: Write the owner&#x27;s reviewer rules into PROCESS.md and the reviewer charters</td>
@@ -282,12 +288,6 @@
                 <td>chore: Keep stray pnpm lockfiles and workspace files out of commits (#214)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-231-chore-keep-stray-pnpm-lockfiles-and-workspace-files-out-of-commits-214.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.83">v0.0.83</a></td>
-                <td>2026-12-02</td>
-                <td>chore(ci): Skip the build and tests on a PR that changes only docs or .squad/</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-228-chore-ci-skip-the-build-and-tests-on-a-pr-that-changes-only-docs-or-squad.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.93</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-276-chore-skills-add-the-pre-push-review-skill-adapted-to-this-repo.md">chore(skills): Add the pre-push-review skill adapted to this repo</a></h3>
+              <p class="post-excerpt">The repo now ships a pre-push-review skill under .claude/skills/, giving authors a heavy local review to run on their branch before handing work in. It reviews the whole diff against origin/main…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/276">PR #276</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.92</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-231-chore-keep-stray-pnpm-lockfiles-and-workspace-files-out-of-commits-214.md">chore: Keep stray pnpm lockfiles and workspace files out of commits (#214)</a></h3>
               <p class="post-excerpt">This project runs pnpm as a workspace from the repository root, but running pnpm install inside src/UI/ would quietly write a stray pnpm-lock.yaml and pnpm-workspace.yaml there, which were easy to…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/231">PR #231</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.83</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-228-chore-ci-skip-the-build-and-tests-on-a-pr-that-changes-only-docs-or-squad.md">chore(ci): Skip the build and tests on a PR that changes only docs or .squad/</a></h3>
-              <p class="post-excerpt">CI no longer spends time building and testing pull requests that only touch Squad&#x27;s team state. Previously, a PR changing nothing but .squad/*.json ran the full build, test matrix and coverage, even…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/228">PR #228</a></p>
             </article>
           </li>
         </ul>
