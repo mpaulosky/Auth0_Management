@@ -229,6 +229,18 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.95">v0.0.95</a></td>
+                <td>2026-12-03</td>
+                <td>fix(ci): Report only the newest run of each check in watch-pr.sh (#281)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-284-fix-ci-report-only-the-newest-run-of-each-check-in-watch-pr-sh-281.md">Post</a></td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.94">v0.0.94</a></td>
+                <td>2026-12-03</td>
+                <td>fix(ci): Make the description check refuse a Final row PR Auto-Merge won&#x27;t read</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-272-fix-ci-make-the-description-check-refuse-a-final-row-pr-auto-merge-won-t-read.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.93">v0.0.93</a></td>
                 <td>2026-12-03</td>
                 <td>chore(skills): Add the pre-push-review skill adapted to this repo</td>
@@ -276,18 +288,6 @@
                 <td>chore(ci): Port &quot;Write the PR&#x27;s diff&quot; to claude_review_steps.cs (#7 part C2)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-237-chore-ci-port-write-the-pr-s-diff-to-claude-review-steps-cs-7-part-c2.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.85">v0.0.85</a></td>
-                <td>2026-12-03</td>
-                <td>chore(ci): Run the Windows path check on every PR, docs-only and .squad/-only included</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-233-chore-ci-run-the-windows-path-check-on-every-pr-docs-only-and-squad-only-included.md">Post</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.84">v0.0.84</a></td>
-                <td>2026-12-02</td>
-                <td>chore: Keep stray pnpm lockfiles and workspace files out of commits (#214)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-231-chore-keep-stray-pnpm-lockfiles-and-workspace-files-out-of-commits-214.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,22 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.95</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-284-fix-ci-report-only-the-newest-run-of-each-check-in-watch-pr-sh-281.md">fix(ci): Report only the newest run of each check in watch-pr.sh (#281)</a></h3>
+              <p class="post-excerpt">scripts/watch-pr.sh no longer reports failures that a later run of the same check has already replaced. Before this fix, watch-pr.sh --once 272 printed check-failed: PR description even though…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/284">PR #284</a></p>
+            </article>
+          </li>
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.94</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-272-fix-ci-make-the-description-check-refuse-a-final-row-pr-auto-merge-won-t-read.md">fix(ci): Make the description check refuse a Final row PR Auto-Merge won&#x27;t read</a></h3>
+              <p class="post-excerpt">The PR description check now refuses a Final row in the Review rounds table that PR Auto-Merge&#x27;s parser wouldn&#x27;t read, so a PR no longer sits waiting with both approvals recorded, as #262 did when…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/272">PR #272</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.93</span></p>
@@ -360,22 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-237-chore-ci-port-write-the-pr-s-diff-to-claude-review-steps-cs-7-part-c2.md">chore(ci): Port &quot;Write the PR&#x27;s diff&quot; to claude_review_steps.cs (#7 part C2)</a></h3>
               <p class="post-excerpt">The Claude Review workflow&#x27;s &quot;Write the PR&#x27;s diff&quot; step, which cuts a pull request&#x27;s diff into pieces and batches for reviewers, has moved from an inline Python heredoc to C# in…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/237">PR #237</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.85</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-233-chore-ci-run-the-windows-path-check-on-every-pr-docs-only-and-squad-only-included.md">chore(ci): Run the Windows path check on every PR, docs-only and .squad/-only included</a></h3>
-              <p class="post-excerpt">Every PR now gets checked for file names that Git for Windows can&#x27;t check out, including PRs that touch only docs or .squad/. Until now that check ran only in the test matrix, which docs-only and…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/233">PR #233</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.84</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-231-chore-keep-stray-pnpm-lockfiles-and-workspace-files-out-of-commits-214.md">chore: Keep stray pnpm lockfiles and workspace files out of commits (#214)</a></h3>
-              <p class="post-excerpt">This project runs pnpm as a workspace from the repository root, but running pnpm install inside src/UI/ would quietly write a stray pnpm-lock.yaml and pnpm-workspace.yaml there, which were easy to…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/231">PR #231</a></p>
             </article>
           </li>
         </ul>
