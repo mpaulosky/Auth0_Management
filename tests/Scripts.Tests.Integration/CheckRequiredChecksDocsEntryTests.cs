@@ -74,6 +74,17 @@ public sealed class CheckRequiredChecksDocsEntryTests : IDisposable
 			probes.Add("second", label);
 		}
 
+		// Mal's F4 and River's F1-F4 on #249 at d9ded10: spellings GitHub renders as the label, each a second, visible bullet.
+		foreach (var label in new[]
+		{
+			"**Required checks&colon;**", "**Required checks\\:**", "**Req<!-- -->uired checks:**", "**Re<!-- -->quired checks:**",
+			"**Required** **checks:**", "**Required _checks_:**", "**Req**uired checks:", "**[Required](https://example.com) checks:**",
+			"**`Required` checks:**", "[Required checks](#x):", "**Required ![x](x.png) checks:**",
+			"**Required <span title=\"x\">checks</span>:**", "**Required <span class=\"x\">checks:</span>**",
+			"**Required checks<b id=\"x\">:</b>**",
+		})
+			probes.Add("second", label);
+
 		return probes;
 	}
 

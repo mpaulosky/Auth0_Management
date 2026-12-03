@@ -147,8 +147,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 
 		Assert.Equal(1, code);
 		Assert.Contains(
-			"::error::docs/PROCESS.md has 2 \"- **Required checks:** ...\" bullets, counting any in an HTML comment or a code block; keep one\n",
-			stdout, StringComparison.Ordinal);
+			Count(2), stdout, StringComparison.Ordinal);
 		Assert.EndsWith("has the list.\n", stdout, StringComparison.Ordinal);
 	}
 
@@ -165,8 +164,8 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 
 	const string NoBullet = "::error::docs/PROCESS.md has no \"- **Required checks:** ...\" bullet outside HTML comments and code blocks\n";
 
-	static string Count(int bullets) =>
-		$"::error::docs/PROCESS.md has {bullets} \"- **Required checks:** ...\" bullets, counting any in an HTML comment or a code block; keep one\n";
+	static string Count(int labels) =>
+		$"::error::docs/PROCESS.md has {labels} Required checks labels, counting any in an HTML comment or a code block; keep one\n";
 
 	const string NonAscii = "::error::docs/PROCESS.md has a non-ASCII letter or mark, ";
 
@@ -210,27 +209,51 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 
 	// The label spelled any way GitHub renders as "Required checks:", or as a lookalike of it. Each is a label wrong in a different way
 	// from the bytes "**Required checks:**", and each fails as the visible bullet below the right one in a comment, and as a second,
-	// wrong bullet after the right one (Mal's P4 and River's F2b on #249). Expected: the count finding when the spelling reads as the
-	// label, or the non-ASCII finding for a lookalike.
+	// wrong bullet after the right one (Mal's P4 and F4, River's F2b and round-3 F1-F4 on #249). Expected: "list" when the spelling
+	// counts as a label and the wrong list is read from it, "count" when it counts as a label but no list is read from it (the right
+	// list stays hidden in the comment, so the doc also has no bullet), the non-ASCII finding for a lookalike, or the entity finding for
+	// an entity the guard doesn't decode.
 	public static TheoryData<string, string, string> Respellings() => new()
 	{
-		{ "capital C", "**Required Checks:**", "count" },
-		{ "colon outside the bold", "**Required checks**:", "count" },
-		{ "underscores", "__Required checks:__", "count" },
-		{ "three stars", "***Required checks:***", "count" },
-		{ "NBSP", "**Required\u00A0checks:**", "count" },
-		{ "ZWSP", "**Requ\u200Bired checks:**", "count" },
-		{ "soft hyphen", "**Required check\u00ADs:**", "count" },
-		{ "fullwidth colon", "**Required checks\uFF1A**", "count" },
-		{ "a tab", "**Required\tchecks:**", "count" },
-		{ "wrapped", "**Required\n  checks:**", "count" },
-		{ "&nbsp;", "**Required&nbsp;checks:**", "count" },
-		{ "&#x52;", "**&#x52;equired checks:**", "count" },
-		{ "&#x200B;", "**Requ&#x200B;ired checks:**", "count" },
-		{ "an empty tag", "**Re<b></b>quired checks:**", "count" },
+		{ "capital C", "**Required Checks:**", "list" },
+		{ "colon outside the bold", "**Required checks**:", "list" },
+		{ "underscores", "__Required checks:__", "list" },
+		{ "three stars", "***Required checks:***", "list" },
+		{ "NBSP", "**Required\u00A0checks:**", "list" },
+		{ "ZWSP", "**Requ\u200Bired checks:**", "list" },
+		{ "soft hyphen", "**Required check\u00ADs:**", "list" },
+		{ "fullwidth colon", "**Required checks\uFF1A**", "list" },
+		{ "a tab", "**Required\tchecks:**", "list" },
+		{ "wrapped", "**Required\n  checks:**", "list" },
+		{ "&nbsp;", "**Required&nbsp;checks:**", "list" },
+		{ "&#x52;", "**&#x52;equired checks:**", "list" },
+		{ "&#x200B;", "**Requ&#x200B;ired checks:**", "list" },
+		{ "an empty tag", "**Re<b></b>quired checks:**", "list" },
+		{ "<wbr/>", "**Re<wbr/>quired checks:**", "list" },
+		{ "<wbr />", "**Re<wbr />quired checks:**", "list" },
+		{ "&colon;", "**Required checks&colon;**", "list" },
+		{ "\\:", "**Required checks\\:**", "list" },
+		{ "Req<!-- -->uired", "**Req<!-- -->uired checks:**", "list" },
+		{ "Re<!-- -->quired", "**Re<!-- -->quired checks:**", "list" },
+		{ "a span with a title", "**Required <span title=\"x\">checks</span>:**", "list" },
+		{ "a span with a class", "**Required <span class=\"x\">checks:</span>**", "list" },
+		{ "a tag with an id round the colon", "**Required checks<b id=\"x\">:</b>**", "list" },
+		{ "a quoted > in a tag", "**Required <span title=\"a>b\">checks</span>:**", "list" },
+		{ "split bold", "**Required** **checks:**", "count" },
+		{ "one word in italics", "**Required _checks_:**", "count" },
+		{ "bold on part of a word", "**Req**uired checks:", "count" },
+		{ "a link on one word", "**[Required](https://example.com/a(b)c) checks:**", "count" },
+		{ "a reference link on one word", "**[Required][x] checks:**", "count" },
+		{ "a code span on one word", "**`Required` checks:**", "count" },
+		{ "a link round the label", "[Required checks](#x):", "count" },
+		{ "an image between the words", "**Required ![x](x.png) checks:**", "count" },
+		{ "a braille blank", "**Required\u2800checks:**", "count" },
+		{ "no colon", "**Required checks**", "count" },
+		{ "a ratio sign for the colon", "**Required checks\u2236**", "count" },
 		{ "Cyrillic e", "**R\u0435quired checks:**", "U+0435" },
 		{ "a combining mark", "**Req\u0303uired checks:**", "U+0303" },
 		{ "&#x435;", "**R&#x435;quired checks:**", "U+0435" },
+		{ "&Ropf;", "**&Ropf;equired checks:**", "&Ropf;" },
 	};
 
 	static string Wrong(string label)
@@ -238,6 +261,11 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		var wrong = Process([.. RequiredChecksRule.RequiredChecks.Where(name => name != "PR size")]);
 		return wrong[wrong.IndexOf("- **Required", StringComparison.Ordinal)..].Replace("**Required checks:**", label, StringComparison.Ordinal);
 	}
+
+	const string LeavesOutPrSize = "::error::docs/PROCESS.md's Required checks bullet leaves out PR size, which main-rules requires\n";
+
+	static string Unknown(string entity, int line) =>
+		$"::error::docs/PROCESS.md has an entity the guard doesn't decode, {entity} on line {line}, so it could spell a label; write the doc in ASCII\n";
 
 	[Theory]
 	[MemberData(nameof(Respellings))]
@@ -250,14 +278,23 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		var (code, stdout, _) = Run();
 
 		Assert.True(code == 1, spelling);
-		if (expected == "count")
+		switch (expected)
 		{
-			Assert.Contains(Count(2), stdout, StringComparison.Ordinal);
-			Assert.Contains("::error::docs/PROCESS.md's Required checks bullet leaves out PR size, which main-rules requires\n", stdout,
-				StringComparison.Ordinal);
+			case "list":
+				Assert.Contains(Count(2), stdout, StringComparison.Ordinal);
+				Assert.Contains(LeavesOutPrSize, stdout, StringComparison.Ordinal);
+				break;
+			case "count":
+				Assert.Contains(Count(2), stdout, StringComparison.Ordinal);
+				Assert.Contains(NoBullet, stdout, StringComparison.Ordinal);
+				break;
+			case ['&', ..]:
+				Assert.Contains(Unknown(expected, 8), stdout, StringComparison.Ordinal);
+				break;
+			default:
+				Assert.Contains($"{NonAscii}{expected} on line 8,", stdout, StringComparison.Ordinal);
+				break;
 		}
-		else
-			Assert.Contains($"{NonAscii}{expected} on line 8,", stdout, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -269,7 +306,84 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		var (code, stdout, _) = Run();
 
 		Assert.True(code == 1, spelling);
-		Assert.Contains(expected == "count" ? Count(2) : $"{NonAscii}{expected} on line 7,", stdout, StringComparison.Ordinal);
+		Assert.Contains(
+			expected switch
+			{
+				"list" or "count" => Count(2),
+				['&', ..] => Unknown(expected, 7),
+				_ => $"{NonAscii}{expected} on line 7,",
+			},
+			stdout, StringComparison.Ordinal);
+	}
+
+	// A label inside a paragraph counts when a colon, or a sign that reads as one, follows it as the reader sees it (River's F1 and F2
+	// on #249). The right bullet stays, so the doc has two labels.
+	[Theory]
+	[InlineData("See the **Required checks:** Build Solution and Test Suite.")]
+	[InlineData("See the **Required checks&colon;** Build Solution and Test Suite.")]
+	[InlineData("See the **Required checks&#58;** Build Solution and Test Suite.")]
+	[InlineData("See the **Required checks\\:** Build Solution and Test Suite.")]
+	[InlineData("See the **Required checks<b id=\"x\">:</b>** Build Solution and Test Suite.")]
+	[InlineData("See the **Required checks\u2236** Build Solution and Test Suite.")]
+	[InlineData("See the **Required checks** \u2014 Build Solution and Test Suite.")]
+	[InlineData("See the Re<!-- -->quired checks: Build Solution and Test Suite.")]
+	[InlineData("See the\n**Required\nchecks:** Build Solution and Test Suite.")]
+	public void Run_ALabelInAParagraph_Fails(string paragraph)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{paragraph}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Count(2), stdout, StringComparison.Ordinal);
+	}
+
+	// A block that opens with "Required checks" (a list item, a heading, a quote or a paragraph's first line) counts with no colon: a
+	// reader takes what follows as the list.
+	[Theory]
+	[InlineData("- **Required checks** Build Solution and Test Suite.")]
+	[InlineData("* Required checks - Build Solution and Test Suite.")]
+	[InlineData("1. Required checks = Build Solution and Test Suite.")]
+	[InlineData("## Required checks")]
+	[InlineData("> **Required checks** Build Solution and Test Suite.")]
+	[InlineData("Required checks are Build Solution and Test Suite.")]
+	[InlineData("<p>Required checks</p> Build Solution and Test Suite.")]
+	public void Run_ABlockOpeningWithTheLabel_WithNoColon_Fails(string block)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Count(2), stdout, StringComparison.Ordinal);
+	}
+
+	// Text a reader sees that isn't a label, and constructs that leave the right bullet ({bullet}) visible, pass. Each case pins one
+	// reading against a mutant that over-reads it (Mal's F6 on #249).
+	[Theory]
+	// "required checks" opening a line inside a paragraph, as docs/PROCESS.md's line 268 would read wrapped there.
+	[InlineData("{bullet}\nIt merges once its\nrequired checks pass.\n")]
+	// A symbol GitHub shows, U+00D7, as docs/PROCESS.md has today.
+	[InlineData("{bullet}\nA 2 \u00D7 3 grid of required checks.\n")]
+	// N1: entities are decoded after tags are dropped, so "&lt;b&gt;" shows as "<b>" and splits the word.
+	[InlineData("{bullet}\nThe text Requ&lt;b&gt;ired checks: shows as written.\n")]
+	// Entities are decoded once: "&amp;colon;" shows as "&colon;", not as a colon.
+	[InlineData("{bullet}\nThe text Required checks&amp;colon; shows as written.\n")]
+	// N2: a format character inside "<!--" stops it opening a comment, so the bullet below it stays visible.
+	[InlineData("<!-\u200B- not a comment\n\n{bullet}\n-->\n")]
+	// N5: a bullet right after a closing fence starts its own line.
+	[InlineData("```\ncode\n```\n{bullet}")]
+	// N8: a fence indented 4 spaces is indented code, not a fence, so it hides nothing below it.
+	[InlineData("Text.\n\n    ```\n\n{bullet}")]
+	public void Run_TextThatIsntALabel_Passes(string process)
+	{
+		var right = Process(RequiredChecksRule.RequiredChecks);
+		Write($"# Process\n\n{process.Replace("{bullet}", right[right.IndexOf("- **Required", StringComparison.Ordinal)..], StringComparison.Ordinal)}");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(0, code);
+		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
 	}
 
 	// Three bullets count as three, not as "more than one" (Mal's FM8 on #249).

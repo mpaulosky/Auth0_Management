@@ -44,6 +44,14 @@ public class RequiredChecksDocsTests
 		Assert.Equal(["Test Suite"], RequiredChecksRule.RequiredJobsCalledNotRequired(lines));
 	}
 
+	// ListedChecks reads the list a reader sees, never one in an HTML comment (Mal's N7 and River's C4 on #249).
+	[Fact]
+	public void ListedChecks_ReadsOnlyTheVisibleBullet()
+	{
+		Assert.Null(RequiredChecksRule.ListedChecks("# Process\n\n<!--\n- **Required checks:** A and B.\n-->\n"));
+		Assert.Equal(["C", "D"], RequiredChecksRule.ListedChecks("<!--\n- **Required checks:** A and B.\n-->\n- **Required checks:** C and D.\n"));
+	}
+
 	// FindViolations, the guard's whole check, finds nothing in this repository's own files.
 	[Fact]
 	public void FindViolations_ThisRepository_FindsNothing() =>
