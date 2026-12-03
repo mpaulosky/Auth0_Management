@@ -4,7 +4,8 @@ namespace Scripts.Tests.Integration;
 
 // Runs a .github/scripts/<script>.cs entry file as CI does, a built program in a child process, so a test can pin what CI acts on: its
 // exit code. A unit test calls the script's logic, never the entry file's top-level statements, so it can't see an entry that drops the
-// logic's exit code (River's E1 on #249). Any entry script can use this; the first is check_required_checks_docs.cs (#239).
+// logic's exit code (River's E1 on #249). Any entry script can use this: check_required_checks_docs.cs (#239) and check_windows_paths.cs
+// (#271) do.
 static class EntryScripts
 {
 	static readonly TimeSpan Limit = TimeSpan.FromSeconds(120);
@@ -22,18 +23,19 @@ static class EntryScripts
 		return ran;
 	}
 
-	// BuildEnvironment() without any GIT_* variable (a hook's GIT_DIR or GIT_INDEX_FILE would point git at this repository), with no
-	// global or system config and no repository looked for above ceiling, so a git the entry runs, and a fixture's, see only the
-	// fixture (#2).
-	public static Dictionary<string, string> GitIsolated(string ceiling)
+	// An environment for an entry that runs git, and for its test's fixture git (#2's rule): from (BuildEnvironment() by default) with
+	// every GIT_* variable dropped, as a hook's GIT_DIR or GIT_INDEX_FILE would point git at this repository, then Workflows.Tests'
+	// GitEnvironment.Isolated(home) on top but its PATH (from's stays, so dotnet and git are found): home as HOME and XDG_CONFIG_HOME's
+	// parent, no global or system config, hooks off. GIT_CEILING_DIRECTORIES is ceiling, so git looks for no repository above it; git
+	// compares it with the folder's path with no symbolic link in it, so pass that one. home must exist.
+	public static Dictionary<string, string> GitIsolated(string home, string ceiling, IReadOnlyDictionary<string, string>? from = null)
 	{
-		var environment = ScriptBuilds.BuildEnvironment();
+		var environment = new Dictionary<string, string>(from ?? ScriptBuilds.BuildEnvironment(), StringComparer.Ordinal);
 		foreach (var name in environment.Keys.Where(name => name.StartsWith("GIT_", StringComparison.Ordinal)).ToList())
 			environment.Remove(name);
-		environment["GIT_CONFIG_GLOBAL"] = "/dev/null";
-		environment["GIT_CONFIG_NOSYSTEM"] = "1";
+		foreach (var (name, value) in Workflows.Tests.Support.GitEnvironment.Isolated(home).Where(variable => variable.Key != "PATH"))
+			environment[name] = value;
 		environment["GIT_CEILING_DIRECTORIES"] = ceiling;
-		environment["GIT_TERMINAL_PROMPT"] = "0";
 		return environment;
 	}
 
