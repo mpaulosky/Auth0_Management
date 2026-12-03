@@ -150,8 +150,10 @@ _Avoid_: Pre-commit check, CI (that is the remote copy), smoke test, gate script
 
 **Pre-push hook**:
 `.github/hooks/pre-push`, which git runs on every push once a clone sets `core.hooksPath` to `.github/hooks`. It refuses a push to a
-protected branch, a bad branch name, an unclean tree or a branch behind `origin/main`, then runs the Pre-push steps in order and stops at the
-first that fails. See [ADR 0014](docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md).
+protected branch, a bad branch name, an unclean tree, a branch behind `origin/main`, or any push while a Squad sync hook could run in
+the clone, then runs the Pre-push steps in order and stops at the first that fails. See
+[ADR 0014](docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md) and
+[ADR 0019](docs/adr/0019-squad-state-moves-to-the-orphan-backend.md).
 _Avoid_: Gate script, pre-push review (there is none)
 
 **Pre-push step**:

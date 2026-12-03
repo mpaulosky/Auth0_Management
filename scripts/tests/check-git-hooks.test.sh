@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/check-git-hooks.sh, the Claude Code SessionStart hook that
-# warns when core.hooksPath isn't .github/hooks. Wiring it in (.claude/settings.json)
-# is each repo's own.
+# warns when core.hooksPath isn't .github/hooks, and of its wiring: this repo's
+# .claude/settings.json runs it at SessionStart (#302), and the last case holds the two together.
 # Usage: scripts/tests/check-git-hooks.test.sh
 set -uo pipefail
 

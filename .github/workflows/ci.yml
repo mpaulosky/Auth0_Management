@@ -366,6 +366,8 @@ jobs:
   # every .github/ci script with a .github/ci/tests suite, and for scripts/check-branch-name.sh, check-pr-title.sh,
   # work-issue.sh, check-git-hooks.sh, squad-state-sync.sh, squad-state-cutover.mjs, lib/squad-hooks-guard.sh and
   # .claude/hooks/lint-edited-file.sh. A required status check on main-rules.
+  # The Squad state suites (#316) took 42s together on a busy dev machine (guard 6s, sync 14s, cutover 21s, the hooks 1s);
+  # they need node (ubuntu-latest has it) and git 2.31 or later, for rev-parse --path-format=absolute.
   # cleanup.sh's and watch-pr.sh's suites, the slowest, run in their own jobs below, in parallel with this one: in a row
   # they took this job to about 4 minutes of its 5, and a slow runner cancelled it with no test failing (#45). Each of the
   # three now has about twice its slowest run as headroom, and tests/Workflows.Tests/CiHookTestsLayoutTests.cs pins the layout.
