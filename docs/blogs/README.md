@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-03 | [fix(ci): Cut PR Auto-Merge's script under Linux's 128 KiB env string limit](2026-12-03-pr-261-fix-ci-cut-pr-auto-merge-s-script-under-linux-s-128-kib-env-string-limit.md) | release,automation |
 | 2026-12-03 | [docs(adr): Record ADR 0018, one held-file classifier in C# for both workflows (Q86 a)](2026-12-03-pr-253-docs-adr-record-adr-0018-one-held-file-classifier-in-c-for-both-workflows-q86-a.md) | release,automation |
 | 2026-12-03 | [test(ci): Pin every Script.Start caller so none can run the PR's git or gh](2026-12-03-pr-254-test-ci-pin-every-script-start-caller-so-none-can-run-the-pr-s-git-or-gh.md) | release,automation |
 | 2026-12-03 | [fix(ci): Skip the Claude Code review on a PR whose head Copilot has reviewed](2026-12-03-pr-223-fix-ci-skip-the-claude-code-review-on-a-pr-whose-head-copilot-has-reviewed.md) | release,automation |
