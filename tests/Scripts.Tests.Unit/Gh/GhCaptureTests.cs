@@ -11,10 +11,11 @@ namespace Baseline.Tests;
 [Collection(nameof(ReleasePostTimingTests))]
 public sealed class GhCaptureTests
 {
-	// The deadline the timeout tests give Capture: long enough for sh to start and write its pids on a busy machine.
+	// The deadline the timeout tests give Capture. sh starts and writes its pids in 3 to 4 ms on an idle machine (measured for #240), so
+	// 5 seconds is over 1000 times that.
 	static readonly TimeSpan Short = TimeSpan.FromSeconds(5);
 
-	// How long a test lets Capture run before it calls Capture hung: well past Short.
+	// How long a test lets Capture run before it calls Capture hung: 12 times Short.
 	static readonly TimeSpan Hung = TimeSpan.FromSeconds(60);
 
 	// A caller that names no deadline gets Script.Deadline, 2 minutes; one that names a deadline gets that one.
@@ -48,7 +49,8 @@ public sealed class GhCaptureTests
 		var marker = folder.File("started");
 
 		Assert.Throws<ArgumentOutOfRangeException>(() => Script.Capture(["sh", "-c", $"touch '{marker}'"], deadline: TimeSpan.FromTicks(ticks)));
-		Thread.Sleep(TimeSpan.FromSeconds(1)); // time for a program that did start to touch the marker
+		// Time for a program that did start to touch the marker. A slow start could only miss a program that started, never fail this test.
+		Thread.Sleep(TimeSpan.FromSeconds(1));
 		Assert.False(File.Exists(marker), "the program started");
 	}
 
@@ -135,6 +137,20 @@ public sealed class GhCaptureTests
 		Assert.Equal("out"u8.ToArray(), ran.Stdout);
 	}
 
+	// A program that reads its stdin to the end: Capture closes it before anything waits, so the program sees its end at once, not at
+	// the deadline.
+	[Fact]
+	public void ScriptCapture_ProgramReadsStdin_SeesItsEnd()
+	{
+		if (OperatingSystem.IsWindows())
+			Assert.Skip("sh isn't on Windows' PATH");
+
+		var ran = Script.Capture(["sh", "-c", "cat; echo done"], deadline: TimeSpan.FromSeconds(30));
+
+		Assert.Equal(0, ran.Code);
+		Assert.Equal("done\n"u8.ToArray(), ran.Stdout);
+	}
+
 	// The pids the shell wrote, once it has written them.
 	static int[] Pids(string file)
 	{
@@ -165,17 +181,21 @@ public sealed class GhCaptureTests
 		}
 	}
 
-	// Kills every process in the pids file that is still running, so a failing run leaves nothing behind either.
+	// Kills every process in the pids file that is still running, so a failing run leaves nothing behind either. A pid whose process
+	// is no longer the test's sh or sleep (gone, and the pid reused) is left alone.
 	static void KillLeft(string file)
 	{
 		foreach (var pid in Pids(file))
 		{
 			try
 			{
+				var program = File.ReadAllText($"/proc/{pid}/cmdline").Split('\0')[0];
+				if (program is not ("sh" or "sleep"))
+					continue;
 				using var process = Process.GetProcessById(pid);
 				process.Kill();
 			}
-			catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception)
+			catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException or Win32Exception)
 			{
 				// It is gone already.
 			}

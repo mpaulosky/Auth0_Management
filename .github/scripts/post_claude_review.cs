@@ -2456,8 +2456,8 @@ namespace Baseline.PostReview
 		// that stalls then fails within minutes with its command named, not at its job's timeout (up to 6 hours where the job sets none).
 		public static readonly TimeSpan Deadline = TimeSpan.FromMinutes(2);
 
-		// The deadline Capture waits on: the caller's, or Deadline when it names none. One of zero or less, or past int.MaxValue milliseconds
-		// (more than Task.Wait takes), throws ArgumentOutOfRangeException.
+		// The deadline Capture waits on: the caller's, or Deadline when it names none. One of zero or less (Task.Wait would read -1 ms as no
+		// deadline at all), or past int.MaxValue milliseconds (Task.Wait's limit, in whole milliseconds), throws ArgumentOutOfRangeException.
 		public static TimeSpan DeadlineOf(TimeSpan? deadline)
 		{
 			var limit = deadline ?? Deadline;
