@@ -364,7 +364,8 @@ jobs:
   # and step runner) with fake steps, for the steps in .github/hooks/pre-push.d/
   # with stubbed tools (the suite needs jq, which ubuntu-latest has), for
   # every .github/ci script with a .github/ci/tests suite, and for scripts/check-branch-name.sh, check-pr-title.sh,
-  # work-issue.sh, check-git-hooks.sh and .claude/hooks/lint-edited-file.sh. A required status check on main-rules.
+  # work-issue.sh, check-git-hooks.sh, squad-state-sync.sh, squad-state-cutover.mjs, lib/squad-hooks-guard.sh and
+  # .claude/hooks/lint-edited-file.sh. A required status check on main-rules.
   # cleanup.sh's and watch-pr.sh's suites, the slowest, run in their own jobs below, in parallel with this one: in a row
   # they took this job to about 4 minutes of its 5, and a slow runner cancelled it with no test failing (#45). Each of the
   # three now has about twice its slowest run as headroom, and tests/Workflows.Tests/CiHookTestsLayoutTests.cs pins the layout.
@@ -445,6 +446,18 @@ jobs:
 
       - name: Run git-hooks check script tests
         run: bash scripts/tests/check-git-hooks.test.sh
+
+      # The Squad hook guard (#316), its bash copy and the cutover's Node port held to the same cases.
+      - name: Run Squad hook guard tests
+        run: bash scripts/tests/squad-hooks-guard.test.sh
+
+      # squad-state-sync.sh in a throwaway clone with a bare origin and a stub git for the failures git won't produce.
+      - name: Run squad-state sync script tests
+        run: bash scripts/tests/squad-state-sync.test.sh
+
+      # squad-state-cutover.mjs against a fixture squad-cli package and a fake migrate-backend.js; it never runs a real squad.
+      - name: Run squad-state cutover script tests
+        run: bash scripts/tests/squad-state-cutover.test.sh
 
       # The hook's own cases use stub linters. Its real-shellcheck block runs when the job has shellcheck (ubuntu-latest does), shfmt v3.14
       # or a later v3 and a root .editorconfig, and skips with a note when it doesn't; every flag the hook passes is also checked against

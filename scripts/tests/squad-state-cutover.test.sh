@@ -1,0 +1,530 @@
+#!/usr/bin/env bash
+# Tests for scripts/squad-state-cutover.mjs, the one-off move of the working-tree state onto squad-state (#316; design
+# revision 3, §5; ADR 0019).
+#
+# Each case runs a copy of the script against a fresh clone (W) with a bare origin (O), and a fixture Squad CLI first
+# on PATH. The fixture is a package laid out as pnpm and npm lay out the real one, with a fake migrate-backend.js that
+# does what 2.0.0's does (an orphan branch, then the state files lifted onto it and removed from the working tree).
+# FAKE_LIFT makes the fake misbehave in one way, so a case can reach a post-check a faithful lift never trips. The copy
+# is the script with its PINS block swapped for the fixture's version and hashes, the same way a mutant is made: the
+# script has no test-only flag.
+#
+# The mutants each case is there to kill are named beside it (N1, N5, M-*: design §5 and River's review 3). The pnpm
+# shim case is A7's, and the PATH case is M-plugin-skip's.
+#
+# What a case plants (a home path, a token) is built from parts here, so this file never holds one.
+# Usage: scripts/tests/squad-state-cutover.test.sh
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+SCRIPT="$ROOT/scripts/squad-state-cutover.mjs"
+
+PASSED=0
+FAILED=0
+
+# Two checked steps, and the trap only after both (#105): a failed mktemp -d or cd stops the suite before it writes anywhere.
+tmp="$(mktemp -d)" || {
+  echo "::error::could not make a scratch directory"
+  exit 1
+}
+WORK="$(cd -P -- "$tmp" && pwd -P)" || {
+  echo "::error::could not enter the scratch directory $tmp"
+  rm -rf "$tmp"
+  exit 1
+}
+trap 'rm -rf "$WORK"' EXIT
+
+export HOME="$WORK" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$WORK/gitconfig" GIT_CEILING_DIRECTORIES="$WORK"
+printf '[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n' > "$GIT_CONFIG_GLOBAL"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR SQUAD_CLI FAKE_LIFT FAKE_VERSION
+NOREPLY='1+k@users.noreply.github.com'
+export GIT_AUTHOR_NAME=k GIT_COMMITTER_NAME=k GIT_AUTHOR_EMAIL="$NOREPLY" GIT_COMMITTER_EMAIL="$NOREPLY"
+mkdir -p "$WORK/tmp"
+export TMPDIR="$WORK/tmp"
+
+HOME_PLANT="see /home""/alice/notes"
+TOKEN_PLANT="ghp_$(printf 'a%.0s' {1..36})"
+MARK='# --- squad-'"sync-hook ---"
+
+# PATH without any squad on it, so the fixture's is the only one a case sees. A squad can share a directory with git or
+# node (/usr/bin, pnpm's bin), so BASE_PATH is one directory linking every command on PATH but squad, the first of
+# each name winning as it would on PATH.
+BASE_PATH="$WORK/base-bin"
+mkdir -p "$BASE_PATH"
+IFS=: read -r -a path_dirs <<< "$PATH"
+for d in "${path_dirs[@]}"; do
+  [[ -n $d && -d $d ]] || continue
+  for f in "$d"/*; do
+    name="${f##*/}"
+    [[ $name != squad && -x $f && ! -d $f && ! -e "$BASE_PATH/$name" ]] || continue
+    ln -s "$f" "$BASE_PATH/$name"
+  done
+done
+
+pass() {
+  PASSED=$((PASSED + 1))
+  echo "ok   - $1"
+}
+
+fail() {
+  FAILED=$((FAILED + 1))
+  echo "FAIL - $1"
+  shift
+  local line
+  for line in "$@"; do echo "       | $line"; done
+}
+
+# ── The fixture CLI ──────────────────────────────────────────────────────────
+
+# make_cli <dir> <kind>: a fixture squad-cli 2.0.0 and squad-sdk in <dir>/store, and <dir>/bin/squad of <kind>:
+# pnpm (a shell shim with # cmd-shim-target=), link (npm's symlink) or shebang (a node script inside the package).
+# Sets CLI_BIN (the directory to put on PATH) and PKG.
+make_cli() {
+  local dir="$1" kind="$2" sdk
+  PKG="$dir/store/node_modules/@bradygaster/squad-cli"
+  sdk="$dir/store/node_modules/@bradygaster/squad-sdk"
+  mkdir -p "$PKG/dist/cli/commands" "$sdk/dist" "$dir/bin"
+  printf '{ "name": "@bradygaster/squad-cli", "version": "2.0.0", "type": "module" }\n' > "$PKG/package.json"
+  printf '{ "name": "@bradygaster/squad-sdk", "version": "2.0.0", "type": "module" }\n' > "$sdk/package.json"
+  printf 'export const backend = "fixture";\n' > "$sdk/dist/state-backend.js"
+  printf 'export function installGitHooks() {}\n' > "$PKG/dist/cli/commands/install-hooks.js"
+  cat > "$PKG/dist/cli-entry.js" << 'EOF'
+#!/usr/bin/env node
+if (process.argv.includes('--version')) console.log(process.env.FAKE_VERSION || '2.0.0');
+EOF
+  cp "$WORK/fake-migrate-backend.js" "$PKG/dist/cli/commands/migrate-backend.js"
+  case $kind in
+    pnpm)
+      cat > "$dir/bin/squad" << EOF
+#!/bin/sh
+basedir=\$(dirname "\$0")
+if [ -x "\$basedir/node" ]; then
+  exec "\$basedir/node"  "\$basedir/../store/node_modules/@bradygaster/squad-cli/dist/cli-entry.js" "\$@"
+else
+  exec node  "\$basedir/../store/node_modules/@bradygaster/squad-cli/dist/cli-entry.js" "\$@"
+fi
+# cmd-shim-target=$PKG/dist/cli-entry.js
+EOF
+      chmod +x "$dir/bin/squad"
+      CLI_BIN="$dir/bin"
+      ;;
+    link)
+      chmod +x "$PKG/dist/cli-entry.js"
+      ln -s "$PKG/dist/cli-entry.js" "$dir/bin/squad"
+      CLI_BIN="$dir/bin"
+      ;;
+    shebang)
+      mkdir -p "$PKG/bin"
+      cp "$PKG/dist/cli-entry.js" "$PKG/bin/squad"
+      chmod +x "$PKG/bin/squad"
+      CLI_BIN="$PKG/bin"
+      ;;
+  esac
+}
+
+# The fake lift: 2.0.0's ensureOrphanBranch and liftInitMutableStateOntoOrphan in small, with FAKE_LIFT's faults.
+cat > "$WORK/fake-migrate-backend.js" << 'EOF'
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+const knob = process.env.FAKE_LIFT ?? '';
+if (knob === 'rehash') fs.appendFileSync(new URL('./install-hooks.js', import.meta.url), '// changed on import\n');
+const git = (dest, args, input, env) =>
+  execFileSync('git', args, { cwd: dest, encoding: 'utf8', input, env: { ...process.env, ...env } }).trim();
+export function ensureOrphanBranch(dest) {
+  if (knob === 'nobranch') return false;
+  const blob = git(dest, ['hash-object', '-w', '--stdin'], '# Squad State\n');
+  const tree = git(dest, ['mktree'], `100644 blob ${blob}\tREADME.md\n`);
+  const c = git(dest, ['commit-tree', tree, '-m', 'init: squad-state orphan branch']);
+  git(dest, ['update-ref', 'refs/heads/squad-state', c, '0'.repeat(40)]);
+  return true;
+}
+export function liftInitMutableStateOntoOrphan(dest) {
+  const sq = path.join(dest, '.squad');
+  const files = [];
+  if (fs.existsSync(path.join(sq, 'decisions.md'))) files.push('decisions.md');
+  for (const a of fs.existsSync(path.join(sq, 'agents')) ? fs.readdirSync(path.join(sq, 'agents')) : []) {
+    if (fs.existsSync(path.join(sq, 'agents', a, 'history.md'))) files.push(`agents/${a}/history.md`);
+  }
+  const walk = (rel) => {
+    if (!fs.existsSync(path.join(sq, rel))) return;
+    for (const e of fs.readdirSync(path.join(sq, rel), { withFileTypes: true })) {
+      if (e.isDirectory()) walk(`${rel}/${e.name}`); else files.push(`${rel}/${e.name}`);
+    }
+  };
+  walk('memory');
+  walk('decisions/inbox');
+  const env = { GIT_INDEX_FILE: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fake-lift-')), 'index') };
+  if (knob === 'identity') Object.assign(env, { GIT_AUTHOR_EMAIL: 'k@corp' + '.io' });
+  const parent = git(dest, ['rev-parse', 'refs/heads/squad-state']);
+  git(dest, ['read-tree', parent], undefined, env);
+  files.forEach((f, i) => {
+    let content = fs.readFileSync(path.join(sq, f));
+    if (knob === 'content' && i === 0) content = Buffer.concat([content, Buffer.from('x')]);
+    const blob = git(dest, ['hash-object', '-w', '--stdin'], content, env);
+    git(dest, ['update-index', '--add', '--cacheinfo', `100644,${blob},${f}`], undefined, env);
+  });
+  const tree = git(dest, ['write-tree'], undefined, env);
+  const c = git(dest, ['commit-tree', tree, '-p', parent, '-m', 'migrate: import working-tree state'], undefined, env);
+  git(dest, ['update-ref', 'refs/heads/squad-state', c, parent]);
+  for (const f of files) fs.unlinkSync(path.join(sq, f));
+  if (knob === 'short') files.pop();
+  if (knob === 'hook') fs.writeFileSync(path.join(dest, '.github/hooks/extra'), '#!/bin/sh\n');
+  if (knob === 'gitignore') fs.appendFileSync(path.join(dest, '.gitignore'), '.squad/\n');
+  if (knob === 'config') fs.writeFileSync(path.join(sq, 'config.json'), '{ "version": 1, "stateBackend": "orphan" }\n');
+  // An inbox entry written while the lift ran (an agent ignoring the freeze): the lift never saw it.
+  if (knob === 'straggler') fs.writeFileSync(path.join(sq, 'decisions/inbox/late.md'), 'late\n');
+  if (knob === 'marker') fs.writeFileSync(path.join(dest, '.git/hooks/post-commit'), `#!/bin/sh\n${'# --- squad-' + 'sync-hook ---'}\n`);
+  return files;
+}
+EOF
+
+# The copy under test: the script with the fixture's pins, beside the sync script, the guard library and the pins file
+# it reads its patterns from. copy_cutover <dir> [<sed program for the pins file>]. Sets CUTOVER.
+make_cli "$WORK/pinsource" pnpm
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+FIXTURE_PINS="export const PINS = {
+  version: '2.0.0',
+  cli: {
+    'dist/cli/commands/migrate-backend.js': '$(sha "$PKG/dist/cli/commands/migrate-backend.js")',
+    'dist/cli/commands/install-hooks.js': '$(sha "$PKG/dist/cli/commands/install-hooks.js")',
+  },
+  sdk: { 'dist/state-backend.js': '$(sha "$WORK/pinsource/store/node_modules/@bradygaster/squad-sdk/dist/state-backend.js")' },
+};"
+copy_cutover() {
+  local dir="$1"
+  mkdir -p "$dir/scripts/lib" "$dir/.github/ci/tests"
+  # shellcheck disable=SC2016 # the JavaScript is meant literally
+  FIXTURE_PINS="$FIXTURE_PINS" node -e '
+    const fs = require("fs");
+    const [src, dst] = process.argv.slice(1);
+    const text = fs.readFileSync(src, "utf8");
+    const out = text.replace(/^\/\/ PINS: begin\n[\s\S]*?\n\/\/ PINS: end$/m, `// PINS: begin\n${process.env.FIXTURE_PINS}\n// PINS: end`);
+    if (out === text) { console.error("no PINS block in " + src); process.exit(1); }
+    fs.writeFileSync(dst, out);
+  ' "$SCRIPT" "$dir/scripts/squad-state-cutover.mjs" || return 1
+  cp "$ROOT/scripts/squad-state-sync.sh" "$dir/scripts/"
+  cp "$ROOT/scripts/lib/squad-hooks-guard.sh" "$dir/scripts/lib/"
+  sed "${2:-}" "$ROOT/.github/ci/tests/config-pins.test.sh" > "$dir/.github/ci/tests/config-pins.test.sh"
+  CUTOVER="$dir/scripts/squad-state-cutover.mjs"
+}
+if [[ -f $SCRIPT ]] && copy_cutover "$WORK/copy"; then
+  PINNED="$CUTOVER"
+else
+  PINNED="$WORK/copy/scripts/squad-state-cutover.mjs"
+fi
+
+# ── The repository fixture ───────────────────────────────────────────────────
+
+# fresh <name> [<cli kind>]: a clone W of a bare origin O, on main, with .github/hooks as core.hooksPath, tracked
+# state (decisions.md, a history, a memory file) and a gitignored inbox file; and a fixture CLI (default pnpm).
+N=0
+fresh() {
+  N=$((N + 1))
+  D="$WORK/$N-$1" W="$WORK/$N-$1/w" O="$WORK/$N-$1/o.git"
+  git init -q --bare "$O"
+  git init -q "$W"
+  mkdir -p "$W/.github/hooks" "$W/.squad/agents/zoe" "$W/.squad/memory" "$W/.squad/decisions/inbox"
+  printf '#!/bin/sh\nexit 0\n' > "$W/.github/hooks/pre-push"
+  chmod +x "$W/.github/hooks/pre-push"
+  printf '.squad/decisions/inbox/\n' > "$W/.gitignore"
+  printf '{ "version": 1 }\n' > "$W/.squad/config.json"
+  printf '# Decisions\n\nclean\n' > "$W/.squad/decisions.md"
+  printf '# Zoe\n\nclean\n' > "$W/.squad/agents/zoe/history.md"
+  printf 'a memory\n' > "$W/.squad/memory/a.md"
+  git -C "$W" add -A
+  git -C "$W" -c core.hooksPath=/dev/null commit -qm init
+  printf 'an inbox entry\n' > "$W/.squad/decisions/inbox/zoe-x.md"
+  git -C "$W" remote add origin "$O"
+  git -C "$W" -c core.hooksPath=/dev/null push -q origin main
+  git -C "$W" config core.hooksPath .github/hooks
+  make_cli "$D/cli" "${2:-pnpm}"
+  RUN_PATH="$CLI_BIN:$BASE_PATH"
+  CUTOVER="$PINNED"
+}
+
+# cutover: runs the copy from W (or RUN_DIR). Sets OUT and STATUS.
+cutover() {
+  OUT="$(cd "${RUN_DIR:-$W}" && PATH="$RUN_PATH" node "$CUTOVER" 2>&1)"
+  STATUS=$?
+}
+
+local_branch() { git -C "$W" rev-parse -q --verify refs/heads/squad-state; }
+
+# refused <label> <text>: the run fails, says <text>, and changed nothing: no squad-state, the state files in place.
+refused() {
+  local label="$1" text="$2"
+  cutover
+  local problems=()
+  [[ $STATUS -ne 0 ]] || problems+=("exit 0, want a refusal")
+  [[ $OUT == *"$text"* ]] || problems+=("output lacks: $text")
+  [[ -z "$(local_branch)" || -n ${KEEP_BRANCH:-} ]] || problems+=("a squad-state branch was made")
+  [[ -f "$W/.squad/decisions.md" && -f "$W/.squad/decisions/inbox/zoe-x.md" ]] || problems+=("state files were moved")
+  if [[ ${#problems[@]} -eq 0 ]]; then pass "$label"; else fail "$label" "${problems[@]}" "output: $OUT"; fi
+}
+
+# undone <label> <text>: a post-check fails after the lift: the run fails, says <text>, prints how to undo it, and
+# pushes nothing.
+undone() {
+  local label="$1" text="$2"
+  cutover
+  local problems=()
+  [[ $STATUS -ne 0 ]] || problems+=("exit 0, want a refusal")
+  [[ $OUT == *"$text"* ]] || problems+=("output lacks: $text")
+  [[ $OUT == *"git update-ref -d refs/heads/squad-state"* && $OUT == *"git restore .squad"* ]] \
+    || problems+=("no undo commands")
+  [[ -z "$(git -C "$O" rev-parse -q --verify refs/heads/squad-state)" ]] || problems+=("squad-state reached origin")
+  if [[ ${#problems[@]} -eq 0 ]]; then pass "$label"; else fail "$label" "${problems[@]}" "output: $OUT"; fi
+}
+
+# done_ok <label>: the run succeeds, squad-state holds every state file with its content, main's tree is clean, the
+# inbox entry is gone from the work tree and kept in the backup, and nothing was pushed.
+done_ok() {
+  local label="$1" f problems=() backup
+  local -A want=(
+    ["decisions.md"]="$(cat "$W/.squad/decisions.md")"
+    ["agents/zoe/history.md"]="$(cat "$W/.squad/agents/zoe/history.md")"
+    ["memory/a.md"]="$(cat "$W/.squad/memory/a.md")"
+    ["decisions/inbox/zoe-x.md"]="$(cat "$W/.squad/decisions/inbox/zoe-x.md")"
+  )
+  cutover
+  [[ $STATUS -eq 0 ]] || problems+=("exit $STATUS")
+  for f in "${!want[@]}"; do
+    [[ "$(git -C "$W" cat-file blob "squad-state:$f" 2> /dev/null)" == "${want[$f]}" ]] \
+      || problems+=("squad-state:$f isn't the work tree's")
+  done
+  [[ -z "$(git -C "$W" status --porcelain)" ]] || problems+=("main isn't clean: $(git -C "$W" status --porcelain)")
+  [[ ! -e "$W/.squad/decisions/inbox/zoe-x.md" ]] || problems+=("the inbox entry is still in the work tree")
+  backup="$(find "$TMPDIR" -maxdepth 1 -name 'squad-state-backup-*' -newer "$W/.git/HEAD" | head -1)"
+  [[ -n $backup && "$(stat -c %a "$backup")" == 700 ]] || problems+=("no mode-700 backup in $TMPDIR")
+  [[ -n $backup ]] && [[ -n "$(find "$backup" -name zoe-x.md)" ]] || problems+=("the inbox entry isn't in the backup")
+  [[ -z "$(git -C "$O" rev-parse -q --verify refs/heads/squad-state)" ]] || problems+=("squad-state reached origin")
+  if [[ ${#problems[@]} -eq 0 ]]; then pass "$label"; else fail "$label" "${problems[@]}" "output: $OUT"; fi
+}
+
+# ── The happy paths, one per kind of squad on PATH (N5) ─────────────────────
+
+fresh pnpm pnpm
+done_ok "a pnpm shim with # cmd-shim-target= resolves, and the lift completes"
+if [[ $OUT == *"$D/cli/store/node_modules/@bradygaster/squad-cli"* ]]; then
+  pass "... and it pinned the fixture package"
+else
+  fail "... and it pinned the fixture package" "output: $OUT"
+fi
+
+fresh link link
+done_ok "an npm-style symlink resolves, and the lift completes"
+
+fresh shebang shebang
+done_ok "a node script inside the package resolves, and the lift completes"
+
+fresh plugin-first # M-plugin-skip
+mkdir -p "$D/plugin/bin" "$D/plugin/scripts"
+printf '#!/usr/bin/env node\nconsole.log("9.9.9")\n' > "$D/plugin/bin/squad"
+chmod +x "$D/plugin/bin/squad"
+: > "$D/plugin/scripts/squad.mjs"
+RUN_PATH="$D/plugin/bin:$RUN_PATH"
+done_ok "the plugin's own bin/squad first on PATH is skipped (M-plugin-skip)"
+
+fresh not-executable
+mkdir -p "$D/noexec"
+printf '#!/usr/bin/env node\n' > "$D/noexec/squad"
+RUN_PATH="$D/noexec:$RUN_PATH"
+done_ok "a squad on PATH that isn't executable is skipped"
+
+# ── N5: which CLI, which file, which package ─────────────────────────────────
+
+fresh squad-cli-env
+SQUAD_CLI="$PKG/dist/cli-entry.js" refused "SQUAD_CLI set refuses: the plugin would run that CLI" "SQUAD_CLI"
+fresh local-copy # M-local-copy
+mkdir -p "$W/node_modules/@bradygaster/squad-cli"
+refused "a project-local node_modules CLI refuses (M-local-copy)" "node_modules"
+fresh no-squad
+RUN_PATH="$BASE_PATH"
+refused "no squad on PATH refuses" "no squad"
+fresh shim-gone
+rm "$PKG/dist/cli-entry.js"
+refused "a shim whose target is gone refuses" "cmd-shim-target"
+fresh shim-exec # A7
+sed -i 's|/store/node_modules/@bradygaster/squad-cli/dist/cli-entry.js" "\$@"|/elsewhere/cli-entry.js" "$@"|' "$D/cli/bin/squad"
+refused "a shim whose exec line runs another file than its cmd-shim-target refuses (A7)" "exec"
+fresh neither
+printf '#!/bin/sh\necho 2.0.0\n' > "$D/cli/bin/squad"
+refused "a squad that's no link, pnpm shim or node script refuses" "neither"
+fresh no-package
+mkdir -p "$D/loose"
+printf '#!/usr/bin/env node\n' > "$D/loose/squad"
+chmod +x "$D/loose/squad"
+RUN_PATH="$D/loose:$RUN_PATH"
+refused "an entry with no squad-cli package above it refuses" "no @bradygaster/squad-cli package"
+
+# ── N5: version and hashes ───────────────────────────────────────────────────
+
+fresh version
+sed -i 's/"2.0.0"/"2.0.1"/' "$PKG/package.json"
+refused "a package.json version other than the pin refuses" "version 2.0.1"
+fresh version-run # M-version-run
+FAKE_VERSION=2.0.1 refused "an entry whose --version prints another version refuses (M-version-run)" "--version"
+fresh hash-migrate
+echo '// edited' >> "$PKG/dist/cli/commands/migrate-backend.js"
+# The check before the import, not the re-hash after it, must be what refuses.
+refused "a changed migrate-backend.js refuses" "migrate-backend.js in"
+fresh hash-install
+echo '// edited' >> "$PKG/dist/cli/commands/install-hooks.js"
+refused "a changed install-hooks.js refuses" "install-hooks.js in"
+fresh hash-sdk
+echo '// edited' >> "$D/cli/store/node_modules/@bradygaster/squad-sdk/dist/state-backend.js"
+refused "a changed SDK state-backend.js refuses" "state-backend.js in"
+fresh no-sdk
+rm -rf "$D/cli/store/node_modules/@bradygaster/squad-sdk"
+refused "an SDK that doesn't resolve from the package refuses" "squad-sdk"
+fresh rehash
+FAKE_LIFT=rehash refused "a pinned file that changes while the module loads refuses before the lift" "after the import"
+
+# ── Preconditions ────────────────────────────────────────────────────────────
+
+fresh linked
+git -C "$W" worktree add -q "$D/linked" -b other
+RUN_DIR="$D/linked" refused "a linked worktree refuses: only the main checkout" "main worktree"
+fresh branch
+git -C "$W" checkout -q -b other
+refused "a branch other than main refuses" "on main"
+fresh dirty
+echo changed >> "$W/.gitignore"
+refused "an uncommitted change outside the state files refuses" "uncommitted"
+fresh dirty-state
+echo more >> "$W/.squad/decisions.md"
+done_ok "an uncommitted change to a state file is what the lift takes"
+fresh exists-local
+git -C "$W" branch squad-state
+KEEP_BRANCH=1 refused "a local squad-state refuses" "already exists here"
+fresh exists-origin
+git -C "$W" -c core.hooksPath=/dev/null push -q origin main:refs/heads/squad-state
+refused "a squad-state on origin refuses" "already exists on origin"
+fresh unreachable
+git -C "$W" remote set-url origin "$D/no-such.git"
+refused "an origin that can't be reached refuses" "ls-remote"
+fresh hooks-off # N1
+git -C "$W" config --unset core.hooksPath
+refused "core.hooksPath unset refuses, before any Squad hook exists (N1)" "git runs hooks from"
+fresh hooks-stale # N1
+printf '#!/bin/sh\n%s\n' "$MARK" > "$W/.git/hooks/pre-push"
+refused "a marker in .git/hooks while core.hooksPath is set refuses (N1)" "Squad sync hook found"
+fresh hooks-installed # N1
+git -C "$W" config --unset core.hooksPath
+for h in pre-commit pre-push post-checkout post-commit post-merge post-rewrite; do
+  printf '#!/bin/sh\n%s\nsquad sync\n' "$MARK" > "$W/.git/hooks/$h"
+done
+refused "a clone with the installer's fresh hooks refuses (N1)" "Squad sync hook found"
+
+# ── Pre-scan, over the files the lift takes ─────────────────────────────────
+
+fresh scan-home
+printf '%s\n' "$HOME_PLANT" >> "$W/.squad/agents/zoe/history.md"
+refused "a home path in a history refuses" "home pattern"
+if [[ $OUT != *"/alice/notes"* ]]; then
+  pass "... and the refusal names the file, not the text"
+else
+  fail "... and the refusal names the file, not the text" "output: $OUT"
+fi
+fresh scan-inbox
+printf 'token %s\n' "$TOKEN_PLANT" >> "$W/.squad/decisions/inbox/zoe-x.md"
+refused "a token in a gitignored inbox entry refuses" "token pattern"
+fresh scan-nul
+printf 'a\0b' > "$W/.squad/memory/a.md"
+refused "a memory file with a NUL byte refuses" "NUL"
+fresh scan-link
+ln -s ../decisions.md "$W/.squad/memory/link.md"
+refused "a symbolic link in memory/ refuses" "isn't a regular file"
+fresh no-pattern
+copy_cutover "$D/copy" '/^HOME_PATH_PATTERN=/d'
+refused "a HOME_PATH_PATTERN that can't be read refuses" "HOME_PATH_PATTERN"
+fresh bad-pattern
+copy_cutover "$D/copy" "s/^HOME_PATH_PATTERN='.*'\$/HOME_PATH_PATTERN='(unclosed'/"
+refused "a pattern git grep can't run refuses in the pre-scan" "pre-scan: git grep failed"
+
+# ── The lift and the post-checks ────────────────────────────────────────────
+
+fresh no-branch
+FAKE_LIFT=nobranch refused "ensureOrphanBranch failing refuses" "ensureOrphanBranch"
+fresh lift-short
+FAKE_LIFT=short undone "a lift that returns fewer files than it was given fails" "returned"
+fresh lift-content
+FAKE_LIFT=content undone "a file whose squad-state content isn't the backup's fails" "content"
+fresh lift-hook
+FAKE_LIFT=hook undone "a lift that adds a file under .github fails" ".github"
+fresh lift-gitignore
+FAKE_LIFT=gitignore undone "a lift that edits .gitignore fails" ".gitignore"
+fresh lift-config
+FAKE_LIFT=config undone "a lift that edits .squad/config.json fails" "config.json"
+fresh lift-marker # N1: the cutover's own check, not the sync script's, which would refuse the same marker later.
+FAKE_LIFT=marker undone "a lift that leaves a Squad hook fails (N1, again after the lift)" "hooks, after the lift"
+fresh lift-identity
+FAKE_LIFT=identity undone "a lift whose commit squad-state-sync.sh --scan-only refuses fails" "scan-only"
+fresh straggler # A4
+FAKE_LIFT=straggler cutover
+backup="$(find "$TMPDIR" -maxdepth 1 -name 'squad-state-backup-*' -newer "$W/.git/HEAD" | head -1)"
+if [[ $STATUS -eq 0 && ! -e "$W/.squad/decisions/inbox/late.md" && -f "$backup/inbox-left/late.md" ]]; then
+  pass "an inbox entry the lift left behind moves to the backup's inbox-left (A4)"
+else
+  fail "an inbox entry the lift left behind moves to the backup's inbox-left (A4)" "exit $STATUS" \
+    "work tree: $(ls "$W/.squad/decisions/inbox" 2>&1)" "backup: $backup" "output: $OUT"
+fi
+
+# ── The script itself ───────────────────────────────────────────────────────
+
+# shellcheck disable=SC2016 # the JavaScript is meant literally
+if node --input-type=module -e '
+  const m = await import(process.argv[1]);
+  const p = m.PINS;
+  const ok = p.version === "2.0.0"
+    && p.cli["dist/cli/commands/migrate-backend.js"] === "07b1cbe5acbc3f192165e33b175837df68dcd67d1e47336a99f6972ce80b54e4"
+    && p.cli["dist/cli/commands/install-hooks.js"] === "22a79b2a4b5da178aa844c9f93d193f42ac1a9e3d212f16554e39b579ea76357"
+    && p.sdk["dist/state-backend.js"] === "7669df95c3d1bba3f07d889c53c282c98cd8977fab032335dd4e8e60a054a453"
+    && Object.keys(p.cli).length === 2 && Object.keys(p.sdk).length === 1;
+  process.exit(ok ? 0 : 1);
+' "$SCRIPT" 2> /dev/null; then
+  pass "PINS holds 2.0.0 and the three reviewed hashes, and nothing else"
+else
+  fail "PINS holds 2.0.0 and the three reviewed hashes, and nothing else"
+fi
+
+# Importing it runs nothing: squad-hooks-guard.test.sh imports hooksProblem from it.
+out="$(cd "$WORK" && CUTOVER="$SCRIPT" node --input-type=module -e '
+  const m = await import(process.env.CUTOVER);
+  console.log(typeof m.hooksProblem);
+' 2>&1)"
+if [[ $out == function ]]; then
+  pass "importing the script exports hooksProblem and runs nothing"
+else
+  fail "importing the script exports hooksProblem and runs nothing" "$out"
+fi
+
+# The patterns the sync script hard-codes are the cutover's too, character for character.
+same=1
+for name in TOKEN_RE SECRET_RE; do
+  sync_re="$(sed -n "s/^$name='\(.*\)'\$/\1/p" "$ROOT/scripts/squad-state-sync.sh")"
+  cut_re="$(sed -n "s/^const $name = String.raw\`\(.*\)\`;\$/\1/p" "$SCRIPT")"
+  [[ -n $sync_re && $sync_re == "$cut_re" ]] || same=0
+done
+if [[ $same == 1 ]]; then
+  pass "TOKEN_RE and SECRET_RE are the same in the sync script and the cutover"
+else
+  fail "TOKEN_RE and SECRET_RE are the same in the sync script and the cutover"
+fi
+
+if grep -q "^process.env.GIT_NO_REPLACE_OBJECTS = '1';$" "$SCRIPT"; then
+  pass "the cutover sets GIT_NO_REPLACE_OBJECTS=1 (S2)"
+else
+  fail "the cutover sets GIT_NO_REPLACE_OBJECTS=1 (S2)"
+fi
+if grep -q 'stricter than the plugin' "$SCRIPT"; then
+  pass "the cutover says its CLI order is stricter than the plugin's (A6)"
+else
+  fail "the cutover says its CLI order is stricter than the plugin's (A6)"
+fi
+
+echo
+echo "$PASSED passed, $FAILED failed"
+[[ $FAILED -eq 0 ]]

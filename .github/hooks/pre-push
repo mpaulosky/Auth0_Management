@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pre-push hook: guards (protected branches, branch names, the pushed commit is HEAD, a clean tree, up to date with main), then
+# Pre-push hook: guards (no Squad sync hook, protected branches, branch names, the pushed commit is HEAD, a clean tree, up to date with main), then
 # the steps in .github/hooks/pre-push.d/, which do the checking.
 #
 # The runner runs each .github/hooks/pre-push.d/[0-9][0-9]-*.sh in name order, with bash, from the repo root, each in its own
@@ -13,7 +13,26 @@
 # doesn't exist is refused, and so is a run with no steps at all: the steps are the checks, so the hook fails closed.
 #
 # Everything here runs from the repo: nothing outside it is called and nothing is downloaded.
+#
+# The file ends in a top-level exit, like the other five hooks Squad's installer writes, so whatever an installer appends
+# never runs (#316; .github/ci/tests/squad-hooks.test.sh pins it).
 set -euo pipefail
+
+# ── No Squad hook can run (#316) ───────────────────────────────────────────
+# Squad's installer writes a hook that runs squad sync, after a marker line, into core.hooksPath or else .git/hooks. One
+# in .git/hooks is dormant while core.hooksPath is .github/hooks and live the moment it's unset. Refuse while the marker
+# is in either. The check is scripts/lib/squad-hooks-guard.sh, loaded from beside this file; failing to load it refuses.
+SQUAD_GUARD="$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/squad-hooks-guard.sh"
+# shellcheck source=/dev/null
+if ! source "$SQUAD_GUARD" 2> /dev/null; then
+  echo -e "\033[0;31m❌ Can't load ${SQUAD_GUARD}, so this hook can't check for a Squad sync hook: the push is refused.\033[0m"
+  exit 1
+fi
+if ! SQUAD_HOOKS="$(squad_hook_markers)"; then
+  echo -e "\033[0;31m❌ A Squad sync hook could run in this clone, so the push is refused:\033[0m"
+  echo "$SQUAD_HOOKS"
+  exit 1
+fi
 
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
@@ -215,3 +234,4 @@ for step in ${STEPS[@]+"${STEPS[@]}"}; do
 done
 
 echo -e "\n${GREEN}━━━ Pre-push checks passed (${RAN} ran, ${SKIPPED} skipped) — pushing ✅ ━━━━━━━━━━━━━━━━${RESET}\n"
+exit 0

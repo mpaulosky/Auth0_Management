@@ -197,6 +197,37 @@ else
   fail "scripts/check-git-hooks.sh is executable"
 fi
 
+# --- the wiring (#302) ---
+# The header says the script is Claude Code's SessionStart hook, run from .claude/settings.json. Hold the two together:
+# settings.json runs it as a SessionStart command, with no matcher (so on startup, resume, clear and compact alike), and
+# the header still says so. A header that claimed a hook settings.json doesn't run is how #302 happened.
+SETTINGS="$ROOT/.claude/settings.json"
+# shellcheck disable=SC2016 # $CLAUDE_PROJECT_DIR is the literal text settings.json holds; Claude Code expands it.
+wired="$(node -e '
+  const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+  const want = "\"$CLAUDE_PROJECT_DIR\"/scripts/check-git-hooks.sh";
+  const groups = (s.hooks && s.hooks.SessionStart) || [];
+  const hits = groups.filter((g) => !g.matcher && (g.hooks || []).some((h) => h.type === "command" && h.command === want));
+  process.stdout.write(String(hits.length));
+' -- "$SETTINGS" 2>&1)"
+if [[ "$wired" == 1 ]]; then
+  pass ".claude/settings.json runs scripts/check-git-hooks.sh once as a SessionStart command, for every source"
+else
+  fail ".claude/settings.json runs scripts/check-git-hooks.sh once as a SessionStart command, for every source" "found: $wired"
+fi
+if grep -q "^# Claude Code's SessionStart hook (.claude/settings.json)" "$SCRIPT"; then
+  pass "the header still names the SessionStart hook that .claude/settings.json runs"
+else
+  fail "the header still names the SessionStart hook that .claude/settings.json runs"
+fi
+# A8: the cloud and CI exemption trusts two environment variables that whoever starts the session sets. The header says
+# so, so nobody reads the exemption as a boundary against the person running it.
+if grep -q 'CLAUDE_CODE_REMOTE and GITHUB_ACTIONS are trusted' "$SCRIPT"; then
+  pass "the header says the cloud and CI exemption trusts CLAUDE_CODE_REMOTE and GITHUB_ACTIONS (A8)"
+else
+  fail "the header says the cloud and CI exemption trusts CLAUDE_CODE_REMOTE and GITHUB_ACTIONS (A8)"
+fi
+
 echo
 echo "$PASSED passed, $FAILED failed"
 [[ $FAILED -eq 0 ]]
