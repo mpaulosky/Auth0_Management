@@ -1034,6 +1034,13 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("a&#133;b", "&#133;", 7)]
 	[InlineData("a&NewLine;b", "&NewLine;", 7)]
 	[InlineData("a&Tab;b", "&Tab;", 7)]
+	[InlineData("a\u001fb\u009fc", "U+001F", 7)]
+	[InlineData("a\u009fb", "U+009F", 7)]
+	[InlineData("a&#31;b", "&#31;", 7)]
+	[InlineData("a&#127;b", "&#127;", 7)]
+	[InlineData("a&#159;b", "&#159;", 7)]
+	[InlineData("a\fb &#10;", "U+000C", 7)]
+	[InlineData("&#10; a\fb", "&#10;", 7)]
 	public void Run_AControlCharacter_IsRefused(string block, string what, int line)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
@@ -1042,6 +1049,18 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 
 		Assert.Equal(1, code);
 		Assert.Contains(Refused($"{Control} ({what}) on line {line}"), stdout, StringComparison.Ordinal);
+	}
+
+	// The characters on either side of the control ranges pass, raw and as entities, as does an escaped ampersand before a number.
+	[Fact]
+	public void Run_ACharacterBesideTheControlRanges_Passes()
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\na&#32;b&#126;c&#160;d\u00a0e \\&#10;\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(0, code);
+		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
 	}
 
 	// HTML5 ends a comment at "--!>" as well as "-->", and GitHub shows what follows, so "--!>" is refused anywhere (J2 on #249's round 7

@@ -534,8 +534,7 @@ internal static partial class RequiredChecksRule
 		{
 			if (raw >= 0 && match.Index > raw)
 				break;
-			if (match.Groups["escaped"].Success)
-				continue;
+			// An escape decodes to ASCII punctuation, never a control character.
 			var control = match.Groups["decimal"].Success ? IsControl(int.Parse(match.Groups["decimal"].Value, CultureInfo.InvariantCulture))
 				: match.Groups["hex"].Success ? IsControl(int.Parse(match.Groups["hex"].Value, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture))
 				: Decode(match.Value).Any(char.IsControl);
