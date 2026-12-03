@@ -239,8 +239,8 @@ in order, the next started from `main` once the one before it merges. Say in eac
   also fails on any non-ASCII letter or mark in this file, on an entity it doesn't decode, and, naming the feature and its
   line, anywhere in the file, comments and code blocks included: on a `math`, `mermaid`, `geojson`, `topojson` or `stl`
   fence anywhere on a line, with any whitespace before the word; on a fence or comment opener after an indent, a quote or a
-  list marker, or after a shown line that starts with a left angle bracket and a letter, a slash, a question mark or an
-  exclamation mark (an HTML block's start, an autolink too); on a control character other than a tab or a line break, or
+  list marker, or after a shown line that starts, after any indent, quote or list marker, with a left angle bracket and a
+  letter, a slash, a question mark or an exclamation mark (an HTML block's start, an autolink too); on a control character other than a tab or a line break, or
   an entity for any control character; on a comment end written with an exclamation mark before the closing bracket; and
   on a first line that starts with three hyphens (front matter). It also fails on TeX math (any dollar sign), a footnote (a
   bracket and caret), an image (an exclamation mark and bracket, or an `img` or `image` tag), a `pre` tag with an

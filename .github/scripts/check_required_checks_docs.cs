@@ -29,10 +29,10 @@
 // entity or escape (G4 on round 6). A lone CR is a line break, as GitHub reads it (G5). It refuses, naming the feature and its line,
 // rather than decoding them (Mal's F10-F12, Q97 1). Anywhere in the doc, comments and code included: a ```math fence (G1), a
 // ```mermaid one (G11, Q107 1) or a ```geojson, ```topojson or ```stl one (J4, Q112 1) anywhere on a line, any whitespace before
-// the word (J1); a fence or comment opener after an indent, a quote or a list marker (H1); one after a shown line starting with "<"
-// and a letter, "/", "?" or "!", an HTML block's start or an autolink (H2); a control character other than a tab or a line feed, or
-// an entity for any (J1, Q111 1); "--!>", which HTML5 reads as a comment's end (J2); and a first line starting "---", front matter
-// (J5). A fence and "--!>" are looked for raw and decoded, an opener raw only. In the text SurelyHidden shows (G2), where only a
+// the word (J1); a fence or comment opener after an indent, a quote or a list marker (H1); one after a shown line starting, after
+// any indent, quote or list marker, with "<" and a letter, "/", "?" or "!", an HTML block's start or an autolink (H2, K5); a
+// control character other than a tab or a line feed, or an entity for any (J1, Q111 1); "--!>", which HTML5 reads as a comment's
+// end (J2); and a first line starting "---", front matter (J5). A fence and "--!>" are looked for raw and decoded, an opener raw only. In the text SurelyHidden shows (G2), where only a
 // comment or a fence that opens at a line's start and closes hides anything: TeX math (any "$"), a footnote ("[^"), an image ("![",
 // <img> or <image>, H11), a <pre> with an attribute (H10: GitHub draws <pre lang="mermaid">), a Tag match that isn't a CommonMark tag
 // or autolink, follows an odd run of backslashes, or holds "<" or a backtick past its first character (G3, H3), and a link target

@@ -1147,6 +1147,25 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
 	}
 
+	// A shape one character short of a refused one passes: a first line of two hyphens is no front matter, and a comment end
+	// missing its "-", "!" or ">" is text, raw or decoded (K3, K4 on #249's last pre-push review).
+	[Theory]
+	[InlineData("-- a\n", "")]
+	[InlineData("", "a --! b")]
+	[InlineData("", "a !> b")]
+	[InlineData("", "a -!> b")]
+	[InlineData("", "a -&#45;! b")]
+	[InlineData("", "a &#33;&gt; b")]
+	public void Run_ANearMissOfARefusedShape_Passes(string front, string tail)
+	{
+		Write($"{front}{Process(RequiredChecksRule.RequiredChecks)}\n{tail}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(0, code);
+		Assert.DoesNotContain("::error::", stdout, StringComparison.Ordinal);
+	}
+
 	// This repository's own files pass.
 	[Fact]
 	public void Run_ThisRepository_Passes()

@@ -92,9 +92,9 @@ internal static partial class RequiredChecksRule
 	private static partial Regex AnyOpener();
 
 	// A line that may start an HTML block (H2 on #249's round 6 re-review): GitHub reads the lines after it as HTML to a blank line or an
-	// end tag, so a fence or comment opener there opens nothing, and SurelyHidden would hide what GitHub shows. Any shown line starting
-	// with "<" and a letter, "/", "?" or "!" counts, an autolink or a shown "<!--" included: refusing an opener after one that starts no
-	// HTML block only over-refuses.
+	// end tag, so a fence or comment opener there opens nothing, and SurelyHidden would hide what GitHub shows. Any shown line starting,
+	// after any indent, quote or list marker (BlockPrefix), with "<" and a letter, "/", "?" or "!" counts, an autolink or a shown "<!--"
+	// included: refusing an opener after one that starts no HTML block only over-refuses (K5 on #249's last pre-push review).
 	[GeneratedRegex("^" + BlockPrefix + @"*<[A-Za-z/?!]")]
 	private static partial Regex HtmlBlockStart();
 
@@ -520,7 +520,7 @@ internal static partial class RequiredChecksRule
 
 	// The first control character other than a tab or a line feed, as "U+000C", or the first entity for any control character, tab,
 	// line feed and NUL included, as written ("&#10;", "&NewLine;"), with its index; null when there is none (J1 on #249's round 7
-	// re-review, Q111 1). A numeric entity counts by its number, so "&#0;" and "&#133;" count though Decode shows other characters.
+	// re-review, Q111 1). A numeric entity counts by its number, so "&#0;" counts though Decode shows U+FFFD (K6).
 	static (string What, int Index)? FirstControl(string text)
 	{
 		var raw = -1;
