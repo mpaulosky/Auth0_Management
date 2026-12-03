@@ -27,7 +27,7 @@ internal static partial class RequiredChecksRule
 
 	// The bullet the list is read from: "- " at a line's start, then the label in any case, the colon in or out of the bold, ** or __ or
 	// neither, any whitespace between the words. Read on the visible text, tags dropped and entities decoded (Read). Only the list is
-	// read from it: what counts as a label is Fold's and LabelCount's, which read far more spellings than this one.
+	// read from it: what counts as a mention of the words is Fold's and MentionCount's, which read far more spellings than this one.
 	const string Label = @"[*_]*required\s+checks[*_]*\s*:";
 
 	[GeneratedRegex(@"^- " + Label + @"[*_]*[ \t]*(?<names>[^.]*)\.", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -58,10 +58,6 @@ internal static partial class RequiredChecksRule
 	// shows as the punctuation) or an entity, decimal, hex or named, ";" required as CommonMark requires it.
 	[GeneratedRegex(@"\\(?<escaped>[!-/:-@\[-`{-~])|&(?:#(?<decimal>[0-9]{1,7})|#[xX](?<hex>[0-9A-Fa-f]{1,6})|(?<name>[A-Za-z][A-Za-z0-9]{0,31}));")]
 	private static partial Regex EscapeOrEntity();
-
-	// A line's block markers: a quote's ">", a heading's "#"s, a bullet or a numbered item's marker, each followed by a space or the end.
-	[GeneratedRegex(@"^(?:[ \t]*(?:>|#{1,6}(?=[ \t]|$)|[-+*](?=[ \t])|[0-9]{1,9}[.)](?=[ \t]|$)))*")]
-	private static partial Regex BlockMarker();
 
 	[GeneratedRegex(@"\n  (?=\S)")]
 	private static partial Regex ContinuationLine();
@@ -125,10 +121,10 @@ internal static partial class RequiredChecksRule
 	}
 
 	// docs/PROCESS.md's text a reader sees and the text a reader doesn't, LF-folded. Each keeps its own characters and drops the others
-	// with nothing left in their place, so "Req<!-- -->uired" shows as "Required" (River's F3 on #249), and keeps every line break, so
-	// a bullet right after a closing fence still starts a line (Mal's N5). Fold drops a comment's delimiters in the hidden text, as
-	// ASCII punctuation, so a label inside a comment reads as one. Hidden runs on the doc's own characters, with no Normalize first:
-	// GitHub opens no comment at "<!-" + ZWSP + "-" (Mal's N2).
+	// with nothing left in their place, so "Req<!-- -->uired" shows as "Required" (River's F3 on #249). The shown text keeps every line
+	// break, so a bullet right after a closing fence still starts a line (Mal's N5); the hidden text needs none, since Fold joins lines.
+	// Fold drops a comment's delimiters in the hidden text, as ASCII punctuation, so the words inside a comment count. Hidden runs on
+	// the doc's own characters, with no Normalize first: GitHub opens no comment at "<!-" + ZWSP + "-" (Mal's N2).
 	static (string Shown, string Unseen) Parts(string processText)
 	{
 		var text = Lf(processText);
@@ -138,7 +134,7 @@ internal static partial class RequiredChecksRule
 		{
 			if (text[i] == '\n' || !hidden[i])
 				shown.Append(text[i]);
-			if (text[i] == '\n' || hidden[i])
+			if (hidden[i])
 				unseen.Append(text[i]);
 		}
 
@@ -256,62 +252,44 @@ internal static partial class RequiredChecksRule
 		return match.Success ? [.. Separator().Split(match.Groups["names"].Value).Select(name => name.Trim())] : null;
 	}
 
-	// The label as folded: the words with nothing between them.
+	// The words as folded: nothing between them.
 	const string Word = "requiredchecks";
 
-	// text as a reader sees it, as far as a label goes, its lines joined (#249, Mal's F4, River's round-3 F1-F4). Tags dropped when
-	// dropTags (attributes included), images and link targets dropped, escapes and entities decoded, each line's block markers dropped,
-	// then NFKC. Then only letters, digits and ":" are kept, letters folded to lower case: so emphasis, code, link and escape
-	// punctuation, whitespace, marks (FirstNonAscii fails on any), and format, control, unassigned and private-use characters all
-	// go. With signsAsColons, a non-ASCII punctuation mark or symbol (U+2236 RATIO, an em dash) reads as ":"; without it, such a
-	// sign is dropped like a space, as U+2800 BRAILLE BLANK shows.
-	// BlockStarts holds the offset where each block's first line begins: a line with a block marker, or one after a blank line.
-	static (string Folded, HashSet<int> BlockStarts) Fold(string text, bool dropTags, bool signsAsColons)
+	// text as a reader sees it, as far as the words go, its lines joined (#249, Mal's F4 and F7, River's round-3 F1-F4). Tags dropped
+	// when dropTags (attributes included), images and link targets dropped, escapes and entities decoded, then NFKC. Then only letters
+	// and digits are kept, letters folded to lower case: so markup, emphasis, code, link, table and escape punctuation, every separator,
+	// whitespace and line break, marks (FirstNonAscii fails on any), symbols, and format, control, unassigned and private-use
+	// characters all go. A digit stays, so "required 2 checks" isn't the words.
+	static string Fold(string text, bool dropTags)
 	{
 		if (dropTags)
-			text = Tag().Replace(text, Lines);
-		text = Decode(LinkTarget().Replace(Image().Replace(text, Lines), match => "]" + Lines(match)));
+			text = Tag().Replace(text, "");
+		text = Decode(LinkTarget().Replace(Image().Replace(text, ""), "]"));
 		var folded = new StringBuilder(text.Length);
-		var blockStarts = new HashSet<int>();
-		var blank = true;
-		foreach (var line in text.Split('\n'))
+		foreach (var rune in text.Normalize(NormalizationForm.FormKC).EnumerateRunes())
 		{
-			var marker = BlockMarker().Match(line).Value;
-			if (blank || marker.Trim().Length > 0)
-				blockStarts.Add(folded.Length);
-			blank = line.Trim().Length == 0;
-			foreach (var rune in line[marker.Length..].Normalize(NormalizationForm.FormKC).EnumerateRunes())
-			{
-				if (rune.Value == ':' || Rune.IsLetterOrDigit(rune))
-					folded.Append(Rune.ToLowerInvariant(rune));
-				else if (signsAsColons && !rune.IsAscii && (Rune.IsPunctuation(rune) || Rune.IsSymbol(rune)))
-					folded.Append(':');
-			}
+			if (Rune.IsLetterOrDigit(rune))
+				folded.Append(Rune.ToLowerInvariant(rune));
 		}
 
-		return (folded.ToString(), blockStarts);
+		return folded.ToString();
 	}
 
-	// How many Required checks labels text holds: the folded words where ":" follows them (so "its required checks pass" isn't one), or
-	// where a block's first line opens with them, with no colon. Each reading of Fold is counted, and the most of any is the count: the
-	// right bullet is one label in every reading, so any other label any reading sees fails the guard.
-	static int LabelCount(string text)
+	// How many times text holds the words as a reader sees them, anywhere (Q93 1 on #249): a bullet, a table cell, a heading, a
+	// sentence, with any separator or none after them. A fold that holds them inside a longer word ("requiredchecksum",
+	// "check_required_checks_docs") counts too: the fold has no word boundaries, so the guard fails closed there. Each reading (tags
+	// dropped or kept) is counted, and the most of either is the count: the right bullet is one mention in both, so any other mention
+	// either reading sees fails the guard.
+	static int MentionCount(string text)
 	{
 		var most = 0;
 		foreach (var dropTags in (bool[])[true, false])
 		{
-			foreach (var signsAsColons in (bool[])[true, false])
-			{
-				var (folded, blockStarts) = Fold(text, dropTags, signsAsColons);
-				var count = 0;
-				for (var at = folded.IndexOf(Word, StringComparison.Ordinal); at >= 0; at = folded.IndexOf(Word, at + Word.Length, StringComparison.Ordinal))
-				{
-					if (blockStarts.Contains(at) || folded.AsSpan(at + Word.Length).StartsWith(":", StringComparison.Ordinal))
-						count++;
-				}
-
-				most = Math.Max(most, count);
-			}
+			var folded = Fold(text, dropTags);
+			var count = 0;
+			for (var at = folded.IndexOf(Word, StringComparison.Ordinal); at >= 0; at = folded.IndexOf(Word, at + Word.Length, StringComparison.Ordinal))
+				count++;
+			most = Math.Max(most, count);
 		}
 
 		return most;
@@ -375,7 +353,7 @@ internal static partial class RequiredChecksRule
 				.Select(group => $"{ProcessDoc}'s Required checks bullet names {group.Key} twice"));
 		}
 
-		var labels = LabelCount(shown) + LabelCount(unseen);
+		var labels = MentionCount(shown) + MentionCount(unseen);
 		if (labels > 1)
 			violations.Add($"{ProcessDoc} has {labels} Required checks labels, counting any in an HTML comment or a code block; keep one");
 

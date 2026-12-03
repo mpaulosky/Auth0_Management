@@ -18,11 +18,13 @@
 //
 // It reads docs/PROCESS.md and .github/workflows/ci.yml under --root. Each finding is one ::error:: line, with %, CR and LF in the
 // runner's escapes. It reads the list only from the bullet a reader sees, never from an HTML comment or a code block. It fails on
-// more than one Required checks label, hidden ones included, on any non-ASCII letter or mark in the doc, and on a named entity it
-// doesn't decode (#249). It counts a label on the text as a reader sees it, not on its spelling: tags with their attributes,
-// comments, images and link targets dropped, escapes and entities decoded, then only letters, digits and colons kept, so emphasis,
-// code and link punctuation and whitespace go. A label is "requiredchecks" in that text followed by a colon (or, in one reading, any
-// non-ASCII punctuation mark or symbol), or opening a block; each reading (tags dropped or kept) counts, and the highest count wins.
+// any non-ASCII letter or mark in the doc, on a named entity it doesn't decode, and on more than one mention of "required checks"
+// (Q93 1 on #249): every mention is a label, so the doc holds the words once, in the bullet. A mention is counted on the text as a
+// reader sees it, not on its spelling: tags with their attributes, comments, images and link targets dropped, escapes and entities
+// decoded, NFKC, then only letters and digits kept, lower-cased. "requiredchecks" anywhere in that text is a mention: in a table, a
+// heading or a sentence, after any separator or none, and inside a longer word ("requiredchecksum"), which fails closed. The text a
+// reader can't see, in comments and code blocks, is folded the same way and its mentions count too. Each reading (tags dropped or
+// kept) is counted, and the higher count wins.
 //
 // Exit 0 when both agree with the list; 1 on any finding, or when a file can't be read; 2 on a usage error (argparse's: --root is
 // required). The standard library only.

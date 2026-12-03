@@ -215,10 +215,12 @@ in order, the next started from `main` once the one before it merges. Say in eac
 - **Required checks:** Build Solution, Test Suite, Hook tests, Cleanup script tests, PR watcher script tests, Auto-merge tests,
   Branch name, PR title, PR description, PR size, actionlint, zizmor, shellcheck, markdownlint and yamllint. A docs-only PR
   skips the build and tests, and so does a Dependabot GitHub Actions bump; a skipped check counts as passing. Hook tests checks
-  this list against main-rules' on every PR, docs-only included (`.github/scripts/check_required_checks_docs.cs`, #239). It
-  reads only a list a reader sees, and fails on any non-ASCII letter in this file, on an entity it doesn't decode, and on a
-  second label. It finds a label in the text a reader sees, with tags, comments, entities, escapes, emphasis, links and spaces
-  dropped: the two words, then a colon, or the two words opening a block. A sentence's "required checks pass" isn't a label.
+  this list against main-rules' on every PR, docs-only included (its script is in `.github/scripts`, #239). It reads the list
+  only from this bullet as a reader sees it. It fails when this file holds this bullet's two label words more than once: it
+  drops tags, comments, images, link targets and every mark, separator, space and line break, decodes entities and escapes,
+  keeps letters and digits, and counts each place the two words meet, in a table, a heading or a sentence alike, inside a
+  longer word too, and hidden in a comment or a code block. It also fails on any non-ASCII letter or mark in this file and on
+  an entity it doesn't decode.
 - **Copilot's review stands in for Claude's** (#217, decision Q61 a): a PR whose current head Copilot code review has
   reviewed (a review by `copilot-pull-request-reviewer[bot]` of the head commit that carries Copilot's overview) gets no
   Claude review, and Claude Review is the fallback for a head Copilot hasn't reviewed. A Copilot review of an older head
@@ -267,7 +269,7 @@ in order, the next started from `main` once the one before it merges. Say in eac
   row exhaust the loop (a clean round starts the count over). Only that exhausts it.
   Then PR Auto-Merge takes `review:claude` off, posts one
   comment on the PR (once it is ready) saying what ended the loop, whether its head was reviewed, and listing every thread and finding still
-  open, and merges the PR once its required checks pass and it has no conflict, if a review covers its head. The threads Claude Review
+  open, and merges the PR once the checks the branch requires pass and it has no conflict, if a review covers its head. The threads Claude Review
   opened and left unresolved go to one follow-up issue (labelled `squad`, `type:chore` and the PR's `squad:<member>`):
   PR Auto-Merge replies on each "Tracked in #N; resolving here so the PR can merge." and resolves it. Any other thread
   (a person's, or another bot's) is never moved and still holds the merge, and the comment says which: while one is
