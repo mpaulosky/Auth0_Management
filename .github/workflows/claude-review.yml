@@ -607,9 +607,14 @@ jobs:
       # a PR's own script run here first could change the action's source
       # under _actions. The repo's tests run both and hold the build to the
       # heredoc.
+      #
+      # Its own limit (#250): its grep has USERS_TIMEOUT, and its other git
+      # calls, a cat-file of a huge blob among them, have none. Past it the
+      # step fails, and with it "Review with Claude", which holds the PR.
       - name: Write the PR's diff
         id: diff
         if: steps.secret.outputs.enabled == 'true'
+        timeout-minutes: 4
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -1400,9 +1405,9 @@ jobs:
       # It has a minute, and each GraphQL call CALL_TIMEOUT seconds. A job
       # past its 106 minutes fails "Review with Claude", which leaves the PR
       # UNSTABLE, and PR Auto-Merge never merges it. With this step's minute, the notes step's
-      # minute, the four Review steps' 25 each and the diff step's grep (USERS_TIMEOUT), 2
+      # minute, the four Review steps' 25 each and the diff step's 4, 2
       # minutes are left for what has no limit of its own: job setup, the full-history
-      # checkout, the diff step's other git calls and the answer check. That
+      # checkout and the answer check. That
       # they fit is an assumption, which holds for this repo's size; the
       # tests check only that the limits leave that room.
       - name: Read the PR's resolved review threads

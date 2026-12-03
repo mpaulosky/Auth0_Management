@@ -531,17 +531,34 @@ public partial class ResolvedThreadsTests
 		Assert.Equal([.. Enumerable.Range(1, batches).Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture))],
 			ClaudeStepId().Matches(text).Select(match => match.Groups[1].Value));
 		var review = Enumerable.Range(1, batches).Sum(n => TimeoutAfter(text, $"        id: claude_{n}"));
-		// The diff step's grep, in whole minutes.
-		var grep = (Number(text, @"USERS_TIMEOUT = (\d+)") + 59) / 60;
-		// The rest (job setup, the checkout, the diff step's other git calls and the answer check) has no limit of its own; the step's
-		// comment assumes it fits in the 2 minutes it leaves for what has no limit.
-		Assert.True(resolved + notes + review + grep + 2 <= job, $"{resolved} + {notes} + {review} + {grep} + 2 > {job}");
+		// The diff step's own limit, which covers its grep and its other git calls (#250).
+		var diff = TimeoutAfter(text, "        id: diff");
+		// The rest (job setup, the checkout and the answer check) has no limit of its own; the step's comment assumes it fits in the 2
+		// minutes it leaves for what has no limit.
+		Assert.True(resolved + notes + review + diff + 2 <= job, $"{resolved} + {notes} + {review} + {diff} + 2 > {job}");
 		var script = Step.Run;
 		Assert.True(Number(script, @"CALL_TIMEOUT = (\d+)") * Number(script, @"MAX_PAGES = (\d+)") < resolved * 60);
 		// The C#'s limits are the Python's.
 		var resolvedClass = Script[Script.IndexOf("static class Resolved", StringComparison.Ordinal)..];
 		Assert.Equal(Number(script, @"CALL_TIMEOUT = (\d+)"), Number(resolvedClass, @"public const int CallTimeout = (\d+);"));
 		Assert.Equal(Number(script, @"MAX_PAGES = (\d+)"), Number(resolvedClass, @"const int MaxPages = (\d+);"));
+	}
+
+	[Fact]
+	public void DiffStep_HasItsOwnTimeout_ThatOutlastsItsGrepAndFailsTheJob()
+	{
+		var text = Workflow;
+		// The step's own limit (#250): a git call with no limit of its own (a huge blob's cat-file, say) can't take the job's whole time.
+		var diff = TimeoutAfter(text, "        id: diff");
+		// The grep has USERS_TIMEOUT, in whole minutes, and the step's other git calls at least a minute more.
+		var grep = (Number(text, @"USERS_TIMEOUT = (\d+)") + 59) / 60;
+		Assert.True(diff >= grep + 1, $"the diff step's {diff} minutes leave less than a minute past its grep's {grep}");
+		// It fails closed: past its limit the step fails, and with it "Review with Claude", which holds the PR. continue-on-error would
+		// let the job go on to review with no diff.
+		var lines = text.Split('\n');
+		var start = Array.FindIndex(lines, line => line.TrimEnd() == "        id: diff");
+		var end = Array.FindIndex(lines, start + 1, line => StepLine().IsMatch(line) || JobLine().IsMatch(line));
+		Assert.DoesNotContain(lines[start..end], line => line.TrimStart().StartsWith("continue-on-error:", StringComparison.Ordinal));
 	}
 
 	static int Number(string text, string pattern)
