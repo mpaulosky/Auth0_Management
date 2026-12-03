@@ -665,13 +665,17 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	}
 
 	// River's R1 probes on #249: Image and LinkTarget span blank lines and take a destination with spaces, so dropping them took text a
-	// reader sees. GitHub renders each probe's words as text, and the reading that drops nothing counts them (Q97 1). I1 and I2 are also
-	// refused as images; the count is asserted apart, so the reading that drops nothing is tested on its own.
+	// reader sees. GitHub renders each probe's words as text, and a reading that drops no image or link target counts them (Q97 1). I1
+	// and I2 are also refused as images; the count is asserted apart, so those readings are tested on their own. L3 and L4 are seen by
+	// one reading each: L3 only with tags dropped and targets kept, L4 only with nothing dropped (Tag and LinkTarget both span the blank
+	// lines GitHub renders as paragraph breaks).
 	[Theory]
 	[InlineData("I1", "![\n\n**Required checks:** wrong\n\n](x)")]
 	[InlineData("I2", "![x](Required checks: wrong)")]
 	[InlineData("L1", "[this](\n\n**Required checks:** wrong\n\n)")]
 	[InlineData("L2", "[1](Required checks: wrong)")]
+	[InlineData("L3", "[1](Requ<b></b>ired checks: wrong)")]
+	[InlineData("L4", "[1](<x\n\nRequired checks: wrong\n\n>)")]
 	public void Run_RiversR1Probe_CountsTheVisibleMention(string probe, string block)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
