@@ -30,6 +30,36 @@ public sealed class GhCaptureTests
 		Assert.Equal(TimeSpan.FromSeconds(5), Script.DeadlineOf(TimeSpan.FromSeconds(5)));
 	}
 
+	// DefaultDeadline is the tests' seam alone (the #7 part C ruling: a test that production never uses it). In the C# under .github, it
+	// is named outside a comment only where Gh.cs, and its copy in post_claude_review.cs, declare it and where DeadlineOf reads it. So no
+	// script sets it, and Capture has no fallback of its own past DeadlineOf's: the tests that set it hold what a caller naming no
+	// deadline gets when it is unset too. A line that names it in code and in a comment after the code counts as code.
+	[Fact]
+	public void DefaultDeadline_InTheScripts_IsNamedOnlyInItsDeclarationAndDeadlineOf()
+	{
+		string[] expected =
+		[
+			"public static readonly AsyncLocal<TimeSpan?> DefaultDeadline = new();",
+			"public static TimeSpan DeadlineOf(TimeSpan? deadline)",
+			"var limit = deadline ?? DefaultDeadline.Value ?? Deadline;",
+		];
+		var named = new Dictionary<string, string[]>();
+		foreach (var file in Directory.EnumerateFiles(Repo.Path(".github"), "*.cs", SearchOption.AllDirectories))
+		{
+			var lines = File.ReadAllLines(file);
+			var at = Enumerable.Range(0, lines.Length)
+				.Where(i => lines[i].Contains(nameof(Script.DefaultDeadline), StringComparison.Ordinal) && !lines[i].TrimStart().StartsWith("//", StringComparison.Ordinal))
+				.ToArray();
+			// Each line naming it after the first, with the line two above it: DeadlineOf's signature, before its opening brace.
+			if (at.Length > 0)
+				named[Path.GetFileName(file)] = [lines[at[0]].Trim(), .. at.Skip(1).SelectMany(i => new[] { lines[Math.Max(i - 2, 0)].Trim(), lines[i].Trim() })];
+		}
+
+		Assert.Equal(["Gh.cs", "post_claude_review.cs"], named.Keys.Order(StringComparer.Ordinal));
+		Assert.Equal(expected, named["Gh.cs"]);
+		Assert.Equal(expected, named["post_claude_review.cs"]);
+	}
+
 	// DefaultDeadline, once set, stands in for Deadline when no deadline is named, and a named one still wins. It reaches a task started
 	// after it was set, and not one started before, as a test running beside the one that sets it was.
 	[Fact]
