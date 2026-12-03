@@ -30,6 +30,22 @@ public sealed class GhCaptureTests
 		Assert.Equal(TimeSpan.FromSeconds(5), Script.DeadlineOf(TimeSpan.FromSeconds(5)));
 	}
 
+	// DefaultDeadline, once set, stands in for Deadline when no deadline is named, and a named one still wins.
+	[Fact]
+	public void DeadlineOf_DefaultDeadlineSet_StandsInForDeadline()
+	{
+		Script.DefaultDeadline.Value = Short;
+		try
+		{
+			Assert.Equal(Short, Script.DeadlineOf(null));
+			Assert.Equal(TimeSpan.FromSeconds(30), Script.DeadlineOf(TimeSpan.FromSeconds(30)));
+		}
+		finally
+		{
+			Script.DefaultDeadline.Value = null;
+		}
+	}
+
 	// The deadlines Task.Wait takes: from one tick up to int.MaxValue milliseconds.
 	[Theory]
 	[InlineData(1L)]
@@ -87,16 +103,19 @@ public sealed class GhCaptureTests
 		}
 	}
 
-	// A child that exits but leaves a process holding its output open: the deadline covers the reads too, so Capture doesn't wait on that
-	// process. Capture can't reach it (it is no longer under the child), so the test kills it.
-	[Fact]
-	public async Task ScriptCapture_OrphanHoldsTheOutput_TimesOut()
+	// A child that exits but leaves a process holding one of its outputs open (stdout or stderr, the other sent to /dev/null): the deadline
+	// covers each read too, so Capture doesn't wait on that process. Capture can't reach it (it is no longer under the child), so the test
+	// kills it.
+	[Theory]
+	[InlineData("2>/dev/null")]
+	[InlineData(">/dev/null")]
+	public async Task ScriptCapture_OrphanHoldsOneOutput_TimesOut(string other)
 	{
 		if (!OperatingSystem.IsLinux())
 			Assert.Skip("the scripts run on Linux");
 		using var folder = new TempFolder();
 		var pids = folder.File("pids");
-		string[] argv = ["sh", "-c", $"sleep 600 & echo $! > '{pids}'"];
+		string[] argv = ["sh", "-c", $"sleep 600 {other} & echo $! > '{pids}'"];
 
 		var capture = Task.Run(() => Script.Capture(argv, deadline: Short), TestContext.Current.CancellationToken);
 		try
@@ -110,6 +129,44 @@ public sealed class GhCaptureTests
 		finally
 		{
 			KillLeft(pids, Sleeper);
+		}
+	}
+
+	// A caller that names no deadline gets the default: Capture's and CheckOutput's alike, with DefaultDeadline set to Short so the test
+	// doesn't wait the 2 minutes of Deadline (DeadlineOf_NoneNamed_IsTwoMinutes pins those). A Capture or CheckOutput that waited on a
+	// deadline of its own instead would still be running at Hung.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ScriptCapture_NoDeadlineNamed_TimesOutAtTheDefault(bool checkOutput)
+	{
+		if (!OperatingSystem.IsLinux())
+			Assert.Skip("the scripts run on Linux, and KillLeft reads /proc");
+		using var folder = new TempFolder();
+		var pids = folder.File("pids");
+		string[] argv = ["sh", "-c", $"sleep 600 & echo $$ $! > '{pids}'; wait"];
+
+		Script.DefaultDeadline.Value = Short;
+		Task capture;
+		try
+		{
+			capture = Task.Run(() => checkOutput ? Script.CheckOutput(argv) : Script.Capture(argv).Stdout, TestContext.Current.CancellationToken);
+		}
+		finally
+		{
+			Script.DefaultDeadline.Value = null;
+		}
+		try
+		{
+			var finished = await Task.WhenAny(capture, Task.Delay(Hung, TestContext.Current.CancellationToken));
+
+			Assert.True(finished == capture, $"Capture still hadn't returned {Hung.TotalSeconds} seconds on");
+			var error = await Assert.ThrowsAsync<TimeoutExpired>(() => capture);
+			Assert.Equal($"Command '{string.Join(" ", argv)}' timed out after 5 seconds", error.Message);
+		}
+		finally
+		{
+			KillLeft(pids, argv, Sleeper);
 		}
 	}
 

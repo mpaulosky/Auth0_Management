@@ -285,11 +285,16 @@ static class Script
 	// that stalls then fails within minutes with its command named, not at its job's timeout (up to 6 hours where the job sets none).
 	public static readonly TimeSpan Deadline = TimeSpan.FromMinutes(2);
 
-	// The deadline Capture waits on: the caller's, or Deadline when it names none. One of zero or less (Task.Wait would read -1 ms as no
-	// deadline at all), or past int.MaxValue milliseconds (Task.Wait's limit, in whole milliseconds), throws ArgumentOutOfRangeException.
+	// Deadline's stand-in for the code that sets it and the tasks it starts, unset by default. A test sets it so that a call naming no deadline
+	// times out in seconds, not minutes, without changing Deadline for the tests running beside it.
+	public static readonly AsyncLocal<TimeSpan?> DefaultDeadline = new();
+
+	// The deadline Capture waits on: the caller's, or DefaultDeadline's, or Deadline when neither is set. One of zero or less (Task.Wait
+	// would read -1 ms as no deadline at all), or past int.MaxValue milliseconds (Task.Wait's limit, in whole milliseconds), throws
+	// ArgumentOutOfRangeException.
 	public static TimeSpan DeadlineOf(TimeSpan? deadline)
 	{
-		var limit = deadline ?? Deadline;
+		var limit = deadline ?? DefaultDeadline.Value ?? Deadline;
 		if (limit <= TimeSpan.Zero || limit > TimeSpan.FromMilliseconds(int.MaxValue))
 			throw new ArgumentOutOfRangeException(nameof(deadline), limit, "a deadline runs from one tick to int.MaxValue milliseconds");
 		return limit;
