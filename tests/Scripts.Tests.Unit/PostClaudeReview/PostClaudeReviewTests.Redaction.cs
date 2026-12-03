@@ -319,6 +319,18 @@ public sealed partial class PostClaudeReviewTests
 		Assert.Equal(PostClaudeReview.TokenChainPattern, PostClaudeReview.TokenChain.ToString());
 	}
 
+	// Python() writes its list to python3's stdin for every fn, "constants" too (#280). A list past the 64 KB a pipe holds fills it, so a
+	// python3 that printed and exited without reading stdin would fail the write with a broken pipe every time, not just when the test
+	// host is slow.
+	[Fact]
+	public void Python_ConstantsWithMoreStdinThanAPipeHolds_ReadsItAndAnswers()
+	{
+		var constants = Python("constants", [new string('x', 1 << 20)]);
+
+		Assert.Equal(4, constants.GetArrayLength());
+		Assert.Equal(PostClaudeReview.MaxTokenRun, constants[3].GetInt32());
+	}
+
 	public static TheoryData<string> TextCredentials => new(new[] { "sk-ant-" + new string('a', 20) }
 			.Concat("pousr".Select(letter => $"gh{letter}_" + new string('A', 36)))
 			.Concat(["ghs_123_" + AJwt(), "github_pat_" + new string('a', 22) + "_" + new string('b', 59), AJwt()]));
