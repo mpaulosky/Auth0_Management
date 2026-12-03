@@ -29,7 +29,8 @@ fi
 # Re-review |, its delimiter row and a row per review or finding, none yet too. A section with no block, or only the
 # description's footer, is empty, as None yet. is. Prose may follow the block (Fixes #n, a
 # footer), but no table row may. The check is the record's shape: the header, 5 cells a row and each cell's form, never
-# what the prose in it says. Every PR's record is checked, one that gets no post too. A failure names the row and the
+# what the prose in it says, but for a Final row, which must be one PR Auto-Merge reads (#267): a Finding that reads as
+# an approval is one in its form, and a Reviewer that names River starts with River. Every PR's record is checked, one that gets no post too. A failure names the row and the
 # cell, never the text, which is untrusted where the log runs workflow commands. A heading in a fence isn't one, and a
 # fence is CommonMark's: it opens on up to 3 spaces and 3 or more backticks or tildes (a backtick opener's info string
 # holds no backtick), and closes only on up to 3 spaces, the same character at least as many times, then only

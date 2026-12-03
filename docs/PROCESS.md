@@ -88,6 +88,8 @@ nothing:
 | 1 | River (security) | REJECT at eb1de39: the body named the wrong `--setting-sources` | body edit (Simon) | Approved at 57dff49 |
 | 2 | Kaylee | Approved at 57dff49 (decision 565ad29b) | none | n/a |
 | Final | Mal | Approved at 57dff49 (decision 1943d50d) | none | n/a |
+| Final | River (security) | REJECT at 57dff49: the log echoes the token | 9c0ffee (Simon) | Approved at 9c0ffee |
+| Final | Mal | Approved at 9c0ffee | none | n/a |
 | Claude Review | Claude | artifact uploads lack `overwrite: true` | a7bc908 | pending |
 | Claude Review (2) | Claude | an expired artifact fails a later re-run | 3edf7e4 | pending |
 ```
@@ -105,6 +107,13 @@ nothing:
   `Rejected at <SHA>`, where `<SHA>` is the head it judged; a rejection may say why after it. It's `n/a` for a row
   with nothing to re-review. For a declined finding, it says whether the reviewer accepted the decline.
 
+A `Final` row approves in one of the three forms the example shows, the only ones PR Auto-Merge reads (#267): a Finding
+of exactly `Approved at <SHA>` or `Approved at <SHA> (decision <id>)`, with `none` and `n/a` after it, or any Finding
+with `Approved at <SHA>` as its Re-review. Nothing may follow the SHA or the decision in a clean approval's Finding;
+another reviewer's verdict or an advisory goes in a row of its own. Each reviewer gets their own `Final` row, and
+River's Reviewer starts with `River`, as `River (security)` does: in a row whose Reviewer starts with another name,
+River's approval doesn't count.
+
 The author updates the section with every fix push: a row for each new finding or review, and the re-review once the
 fix is re-reviewed. Every row for a completed review shows its result; only the row for the review being done right
 now may read `pending` (decision 57d45311).
@@ -114,7 +123,9 @@ heading, whose first block (up to a blank line) is `None yet.` alone or the tabl
 and 5 cells a row, each in the form above. A heading with nothing under it before the next heading or the end, or with
 only the description's footer (`Generated with [Claude Code](https://claude.com/claude-code)`), is an empty section,
 the same as `None yet.`. It checks the form of the Round, Fix commit and Re-review cells and that the
-Reviewer and Finding aren't empty, never what the free text says. Prose may follow after a blank line, as `Fixes #n`
+Reviewer and Finding aren't empty. The free text is checked only in a `Final` row: a Finding that starts with
+`Approved` (any case) must be an approval in one of the forms above, and a Reviewer that names River must start with
+River, so a row PR Auto-Merge won't read fails here, not as a PR that silently doesn't merge (#267). Prose may follow after a blank line, as `Fixes #n`
 and a footer do, but a table row may not. Its failures name the row and the cell.
 
 The record stays in the merged PR's description, and the release blog post in `docs/blogs/` keeps a copy from when the

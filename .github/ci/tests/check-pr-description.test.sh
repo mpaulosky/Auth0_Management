@@ -32,6 +32,10 @@
 #     with an optional (name), or none; its Re-review is Approved at <SHA>, Rejected at <SHA> with optional text after
 #     it, pending or n/a. A heading in a fence isn't the section; any other heading that reads "review rounds" must be
 #     "## Review rounds". A failure names the row and the cell, never the PR's text.
+#   - Final rows (#267): a Final row PR Auto-Merge won't read fails. One whose Finding starts with approved (any case,
+#     after any * or _) approves in its form: Approved at <SHA> in the Re-review, or a Finding of exactly Approved at
+#     <SHA> with an optional " (decision <id>)", a none Fix commit and an n/a Re-review. One whose Reviewer names River
+#     starts with River. The parser's regexes in pr-automerge.yml are pinned, so a change there fails here.
 #   - Exempt, with a notice: a PR by dependabot[bot] (PR_AUTHOR) or whose title holds [skip-release], matched
 #     case-sensitively, as ReleaseQueue.Owed matches them, since neither gets a post. Every other PR is checked, and the
 #     job has no if:, so the required check reports on every PR.
