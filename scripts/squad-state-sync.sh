@@ -70,8 +70,12 @@ EMAIL_RE="$(pin EMAIL_OUTSIDE_ALLOWLIST)" || exit 1
 HOME_RE="$(pin HOME_PATH_PATTERN)" || exit 1
 TOKEN_RE='(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-ant-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,})'
 SECRET_RE='(?i)(?:client_?secret|api_?key|password)\s*[:=]\s*\S{8,}'
-NAMES=(home email token secret)
-PATTERNS=("$HOME_RE" "$EMAIL_RE" "$TOKEN_RE" "$SECRET_RE")
+# A home directory whose name starts with a byte that isn't valid UTF-8: in the UTF-8 locale no pattern matches such a
+# byte, so \w can't take it. Run in the C locale, where the pattern reads bytes; the exempt names are all ASCII.
+HOME_BYTE_RE='/home/[\x80-\xff]'
+NAMES=(home home email token secret)
+PATTERNS=("$HOME_RE" "$HOME_BYTE_RE" "$EMAIL_RE" "$TOKEN_RE" "$SECRET_RE")
+BYTES=('' 1 '' '' '')
 
 # 1. Sub-branches: Squad's per-agent layout, which this backend doesn't use and the scan doesn't cover.
 locals="$(git for-each-ref --format='%(refname)' 'refs/heads/squad-state/')" || die "for-each-ref failed"
@@ -88,8 +92,10 @@ remote_ref() {
 # 2. One SHA, read once: the push sends this commit whatever the branch does meanwhile.
 SHA="$(git rev-parse --verify -q 'refs/heads/squad-state^{commit}')" || die "no local squad-state branch"
 BASE="$(remote_ref refs/heads/squad-state)" || exit 1
-subs="$(git ls-remote "$REMOTE" 'refs/heads/squad-state/*')" || die "git ls-remote $REMOTE failed"
-[[ -z $subs ]] || die "the remote has a squad-state/* sub-branch: $(cut -f2 <<< "$subs" | tr '\n' ' ')"
+out="$(git ls-remote "$REMOTE" 'refs/heads/squad-state/*')" || die "git ls-remote $REMOTE failed"
+# The same path-tail match: only a ref under refs/heads/squad-state/ itself is a sub-branch.
+subs="$(awk -F'\t' 'index($2, "refs/heads/squad-state/") == 1 { print $2 }' <<< "$out")"
+[[ -z $subs ]] || die "the remote has a squad-state/* sub-branch: $(tr '\n' ' ' <<< "$subs")"
 if [[ -n $BASE ]]; then
   git cat-file -e "$BASE^{commit}" 2> /dev/null || die "the remote's squad-state, $BASE, isn't here: fetch it first"
   git merge-base --is-ancestor "$BASE" "$SHA" || die "squad-state diverged from $REMOTE: merge it by hand"
@@ -144,15 +150,15 @@ for loc in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
 done
 [[ -n $SCAN_LC ]] || die "no UTF-8 locale here in which git grep -P reads \\w as Unicode: install C.UTF-8"
 
-# 5. grep_one <label> <pattern> <rev | dir>: a match, or a grep that couldn't run, refuses. -a, never -I (N2): the
+# 5. grep_one <label> <pattern> <rev | dir> [<locale>]: a match, or a grep that couldn't run, refuses. -a, never -I (N2): the
 # attributes of the clone running this can't make a file binary and skip it. git -C, not cd: a directory git can't
 # enter exits 128, where a failed cd would exit 1 and pass for no match.
 grep_one() {
-  local label="$1" re="$2" where="$3" out rc
+  local label="$1" re="$2" where="$3" lc="${4:-$SCAN_LC}" out rc
   if [[ -d $where ]]; then
-    out="$(LC_ALL=$SCAN_LC git -C "$where" grep --no-index -l -a -P -e "$re" -- .)"
+    out="$(LC_ALL=$lc git -C "$where" grep --no-index -l -a -P -e "$re" -- .)"
   else
-    out="$(LC_ALL=$SCAN_LC git grep -l -a -P -e "$re" "$where" -- .)"
+    out="$(LC_ALL=$lc git grep -l -a -P -e "$re" "$where" -- .)"
   fi
   rc=$?
   case $rc in
@@ -162,9 +168,11 @@ grep_one() {
   esac
 }
 for i in "${!NAMES[@]}"; do
-  grep_one "${NAMES[i]} (tree at $SHA)" "${PATTERNS[i]}" "$SHA"
-  grep_one "${NAMES[i]} (pushed blobs)" "${PATTERNS[i]}" "$work/blobs"
-  grep_one "${NAMES[i]} (messages, names, paths)" "${PATTERNS[i]}" "$work/meta"
+  lc=$SCAN_LC
+  [[ -z ${BYTES[i]} ]] || lc=C
+  grep_one "${NAMES[i]} (tree at $SHA)" "${PATTERNS[i]}" "$SHA" "$lc"
+  grep_one "${NAMES[i]} (pushed blobs)" "${PATTERNS[i]}" "$work/blobs" "$lc"
+  grep_one "${NAMES[i]} (messages, names, paths)" "${PATTERNS[i]}" "$work/meta" "$lc"
 done
 
 # A NUL byte: a real binary, which state never is.

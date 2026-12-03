@@ -53,6 +53,9 @@ const MARK = '# --- squad-' + 'sync-hook ---';
 // The same text as scripts/squad-state-sync.sh's, which scripts/tests/squad-state-cutover.test.sh checks.
 const TOKEN_RE = String.raw`(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-ant-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,})`;
 const SECRET_RE = String.raw`(?i)(?:client_?secret|api_?key|password)\s*[:=]\s*\S{8,}`;
+// A home directory whose name starts with a byte that isn't valid UTF-8, which no pattern matches in the UTF-8 locale.
+// Run in the C locale, where the pattern reads bytes.
+const HOME_BYTE_RE = String.raw`/home/[\x80-\xff]`;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -239,12 +242,12 @@ function preconditions(cwd) {
   } catch (err) {
     if (err instanceof Refusal) throw err;
   }
-  const remote = spawnSync('git', ['ls-remote', '--exit-code', 'origin', 'refs/heads/squad-state'], {
-    cwd: top,
-    encoding: 'utf8',
-  });
-  if (remote.status === 0) refuse('squad-state already exists on origin');
-  if (remote.status !== 2) refuse(`git ls-remote origin failed (${remote.status}): ${remote.stderr.trim()}`);
+  // ls-remote matches its pattern as a path tail, so only a line naming refs/heads/squad-state itself counts.
+  const remote = spawnSync('git', ['ls-remote', 'origin', 'refs/heads/squad-state'], { cwd: top, encoding: 'utf8' });
+  if (remote.status !== 0) refuse(`git ls-remote origin failed (${remote.status}): ${remote.stderr.trim()}`);
+  if (remote.stdout.split('\n').some((l) => l.split('\t')[1] === 'refs/heads/squad-state')) {
+    refuse('squad-state already exists on origin');
+  }
   return { top, files };
 }
 
@@ -292,19 +295,22 @@ function preScan(top, files, work) {
   }
   if (!files.length) return scanned;
   const env = { ...process.env, LC_ALL: scanLocale(work) };
+  const bytes = { ...process.env, LC_ALL: 'C' };
   const patterns = [
-    ['home', pinPattern('HOME_PATH_PATTERN')],
-    ['email', pinPattern('EMAIL_OUTSIDE_ALLOWLIST')],
-    ['token', TOKEN_RE],
-    ['secret', SECRET_RE],
-    ['NUL', String.raw`\x00`],
+    ['home', pinPattern('HOME_PATH_PATTERN'), env],
+    ['home', HOME_BYTE_RE, bytes],
+    ['email', pinPattern('EMAIL_OUTSIDE_ALLOWLIST'), env],
+    ['token', TOKEN_RE, env],
+    ['secret', SECRET_RE, env],
+    ['NUL', String.raw`\x00`, env],
   ];
-  // -a, never -I (N2); exit 1 passes, anything else refuses; names, never the text.
-  for (const [label, re] of patterns) {
+  // -a, never -I, so no attributes file makes git grep skip a file; exit 1 passes, anything else refuses; names,
+  // never the text.
+  for (const [label, re, lc] of patterns) {
     const r = spawnSync('git', ['grep', '--no-index', '-l', '-a', '-P', '-e', re, '--', '.'], {
       cwd: stage,
       encoding: 'utf8',
-      env,
+      env: lc,
     });
     if (r.status === 0) {
       const where = r.stdout.trim().split('\n').map((f) => `.squad/${f}`).join(' ');
@@ -478,13 +484,6 @@ function postChecks(top, files, returned, manifest, before) {
     const sum = r.status === 0 ? crypto.createHash('sha256').update(r.stdout).digest('hex') : null;
     if (sum !== manifest[f]) refuse(`the content of ${f} on squad-state isn't the backup's`);
   }
-  // R13: the lift removed each file it took. One there now was written after it, isn't on squad-state, and the
-  // restore that follows would discard it.
-  for (const f of files) {
-    if (fs.lstatSync(path.join(top, '.squad', f), { throwIfNoEntry: false })) {
-      refuse(`.squad/${f} was written after the lift: it isn't on squad-state. Copy it aside before you undo`);
-    }
-  }
   const after = snapshot(top);
   const changed = [...new Set([...before.keys(), ...after.keys()])].filter((k) => before.get(k) !== after.get(k));
   if (changed.length) refuse(`the lift changed, added or removed ${changed.join(' ')} (.github, .gitignore or config.json)`);
@@ -497,6 +496,13 @@ function postChecks(top, files, returned, manifest, before) {
   const scan = spawnSync('bash', [path.join(HERE, 'squad-state-sync.sh'), '--scan-only'], { cwd: top, encoding: 'utf8' });
   if (scan.status !== 0) {
     refuse(`squad-state-sync.sh --scan-only refused the new branch: ${(scan.stderr || scan.stdout).trim()}`);
+  }
+  // Last, after the slow checks above: the lift removed each file it took. One there now was written after it, isn't
+  // on squad-state, and the restore that follows would discard it.
+  for (const f of files) {
+    if (fs.lstatSync(path.join(top, '.squad', f), { throwIfNoEntry: false })) {
+      refuse(`.squad/${f} was written after the lift: it isn't on squad-state. Copy it aside before you undo`);
+    }
   }
 }
 

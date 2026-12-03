@@ -173,7 +173,8 @@ export function liftInitMutableStateOntoOrphan(dest) {
   const c = git(dest, ['commit-tree', tree, '-p', parent, '-m', 'migrate: import working-tree state'], undefined, env);
   git(dest, ['update-ref', 'refs/heads/squad-state', c, parent]);
   for (const f of files) fs.unlinkSync(path.join(sq, f));
-  // 2.0.0 throws "Source changed after import" after it has moved the ref (R17).
+  // Any throw after the ref has moved. 2.0.0 itself catches its per-file "Source changed after import" and returns a
+  // shorter list (the 'short' knob); a throw here stands for a failure in a later step.
   if (knob === 'throw') throw new Error('Source changed after import: fixture');
   // A tracked state file written again after the lift took it (R13).
   if (knob === 'rewrite') fs.writeFileSync(path.join(sq, 'decisions.md'), 'written after the lift\n');
@@ -183,6 +184,11 @@ export function liftInitMutableStateOntoOrphan(dest) {
   if (knob === 'config') fs.writeFileSync(path.join(sq, 'config.json'), '{ "version": 1, "stateBackend": "orphan" }\n');
   // An inbox entry written while the lift ran (an agent ignoring the freeze): the lift never saw it.
   if (knob === 'straggler') fs.writeFileSync(path.join(sq, 'decisions/inbox/late.md'), 'late\n');
+  // The same, holding a file nobody can read, so copying it to the backup fails.
+  if (knob === 'straggler-locked') {
+    fs.mkdirSync(path.join(sq, 'decisions/inbox/late'));
+    fs.writeFileSync(path.join(sq, 'decisions/inbox/late/entry.md'), 'late\n', { mode: 0o000 });
+  }
   if (knob === 'marker') fs.writeFileSync(path.join(dest, '.git/hooks/post-commit'), `#!/bin/sh\n${'# --- squad-' + 'sync-hook ---'}\n`);
   return files;
 }
@@ -454,6 +460,10 @@ KEEP_BRANCH=1 refused "a local squad-state refuses" "already exists here"
 fresh exists-origin
 git -C "$W" -c core.hooksPath=/dev/null push -q origin main:refs/heads/squad-state
 refused "a squad-state on origin refuses" "already exists on origin"
+# ls-remote matches its pattern as a path tail: refs/heads/a/refs/heads/squad-state isn't origin's squad-state.
+fresh tail-ref
+git -C "$W" -c core.hooksPath=/dev/null push -q origin main:refs/heads/a/refs/heads/squad-state
+done_ok "an origin ref that only ends in refs/heads/squad-state isn't taken for it"
 fresh unreachable
 git -C "$W" remote set-url origin "$D/no-such.git"
 refused "an origin that can't be reached refuses" "ls-remote"
@@ -509,6 +519,25 @@ GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.attributesFile GIT_CONFIG_VALUE_0="$D/a
 fresh scan-non-ascii # R3: the scan's locale is UTF-8, whatever the caller's
 printf 'see %s\n' "/home""/"$'\xc3\x89'"mile/x" >> "$W/.squad/decisions.md"
 LC_ALL=C refused "a non-ASCII home path refuses under LC_ALL=C" "home pattern"
+fresh scan-invalid-line
+printf 'caf\xe9 %s\n' "$HOME_PLANT" >> "$W/.squad/decisions.md"
+refused "a home path on the same line as an invalid UTF-8 byte refuses" "home pattern"
+# In the UTF-8 locale an invalid byte matches nothing; the byte scan, in the C locale, takes it.
+fresh scan-invalid-name
+printf 'see %s\n' "/home""/"$'\xe9'"mile/x" >> "$W/.squad/decisions.md"
+refused "a home directory whose name starts with an invalid UTF-8 byte refuses" "home pattern"
+fresh scan-invalid-exempt
+printf 'see /home/runner/caf\xe9 and /home/u/\xe9x\n' >> "$W/.squad/decisions.md"
+done_ok "/home/runner/ and /home/u/ followed by a non-ASCII byte pass the pre-scan"
+# No UTF-8 locale in which \w is Unicode: a git first on PATH whose grep -q (the probe) finds nothing.
+fresh no-locale
+mkdir -p "$D/probe-miss"
+# shellcheck disable=SC2016 # the stub's script is meant literally
+printf '#!/usr/bin/env bash\n[[ $1 == grep && " $* " == *" -q "* ]] && exit 1\nexec %q "$@"\n' "$(command -v git)" \
+  > "$D/probe-miss/git"
+chmod +x "$D/probe-miss/git"
+RUN_PATH="$D/probe-miss:$RUN_PATH"
+refused "no UTF-8 locale the probe accepts refuses" "no UTF-8 locale"
 fresh empty-state
 git -C "$W" rm -q -r .squad/decisions.md .squad/agents .squad/memory
 git -C "$W" -c core.hooksPath=/dev/null commit -qm "no state"
@@ -568,6 +597,42 @@ if [[ -d $shm && -w $shm && "$(stat -c %d "$shm")" != "$(stat -c %d "$WORK")" ]]
   rm -rf "$xdev"
 else
   echo "skip - no writable /dev/shm on another filesystem than $WORK: the cross-device case needs one (R15)"
+fi
+
+# Copying an inbox entry to the backup fails after the lift: the run stops, says where squad-state is, what moved and
+# what's left to move by hand. Root reads the locked file, so the case runs only where chmod 000 locks it.
+fresh straggler-locked
+mkdir -p "$D/lock-probe"
+printf x > "$D/lock-probe/f"
+chmod 000 "$D/lock-probe/f"
+if [[ -r "$D/lock-probe/f" ]]; then
+  echo "skip - running as root: chmod 000 locks no file, so the failed inbox move can't be made"
+else
+  FAKE_LIFT=straggler-locked cutover
+  problems=()
+  [[ $STATUS -ne 0 ]] || problems+=("exit 0, want a refusal")
+  [[ $OUT == *"squad-state is $(local_branch) and the lift is done"* ]] || problems+=("doesn't name squad-state's commit")
+  [[ $OUT == *"moving the inbox entries the lift didn't take failed"* && $OUT == *"Moved so far"*": none"* ]] \
+    || problems+=("doesn't say what moved")
+  [[ $OUT == *"by hand"* ]] || problems+=("no instruction to move the rest")
+  [[ -e "$W/.squad/decisions/inbox/late/entry.md" ]] || problems+=("the entry left the work tree")
+  [[ -z "$(git -C "$O" rev-parse -q --verify refs/heads/squad-state)" ]] || problems+=("squad-state reached origin")
+  label="an inbox entry that can't be copied to the backup stops the run with what to do by hand"
+  if [[ ${#problems[@]} -eq 0 ]]; then pass "$label"; else fail "$label" "${problems[@]}" "output: $OUT"; fi
+fi
+chmod -R u+rwx "$D/lock-probe" "$W/.squad/decisions/inbox" 2> /dev/null
+
+# A state file written during the post-checks (the --scan-only run is the slow one) is no more on squad-state than one
+# written during the lift, and git restore would discard it just the same: the check comes last.
+fresh rewrite-late
+copy_cutover "$D/copy"
+printf '#!/usr/bin/env bash\nprintf %q > %q\n' 'written during the post-checks\n' "$W/.squad/decisions.md" \
+  > "$D/copy/scripts/squad-state-sync.sh"
+undone "a tracked state file written during the post-checks fails" ".squad/decisions.md was written after the lift"
+if [[ "$(cat "$W/.squad/decisions.md")" == "written during the post-checks" ]]; then
+  pass "... and that write is still in the work tree"
+else
+  fail "... and that write is still in the work tree" "decisions.md: $(cat "$W/.squad/decisions.md" 2>&1)"
 fi
 
 # R13: a tracked state file written after the lift took it isn't on squad-state, and git restore would discard it.
@@ -639,15 +704,15 @@ fi
 
 # The patterns the sync script hard-codes are the cutover's too, character for character.
 same=1
-for name in TOKEN_RE SECRET_RE; do
+for name in TOKEN_RE SECRET_RE HOME_BYTE_RE; do
   sync_re="$(sed -n "s/^$name='\(.*\)'\$/\1/p" "$ROOT/scripts/squad-state-sync.sh")"
   cut_re="$(sed -n "s/^const $name = String.raw\`\(.*\)\`;\$/\1/p" "$SCRIPT")"
   [[ -n $sync_re && $sync_re == "$cut_re" ]] || same=0
 done
 if [[ $same == 1 ]]; then
-  pass "TOKEN_RE and SECRET_RE are the same in the sync script and the cutover"
+  pass "TOKEN_RE, SECRET_RE and HOME_BYTE_RE are the same in the sync script and the cutover"
 else
-  fail "TOKEN_RE and SECRET_RE are the same in the sync script and the cutover"
+  fail "TOKEN_RE, SECRET_RE and HOME_BYTE_RE are the same in the sync script and the cutover"
 fi
 
 if grep -q "^process.env.GIT_NO_REPLACE_OBJECTS = '1';$" "$SCRIPT"; then

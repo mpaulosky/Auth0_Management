@@ -58,6 +58,7 @@ MARK='# --- squad-'"sync-hook ---"
 #   ls-tree-fail  git ls-tree exits 2
 #   lock-for-nul  the LOCK_AFTER-th git grep of the meta directory (the last pattern's) runs, then takes every permission
 #                 off the blobs directory, so only the NUL check that follows finds it locked
+#   probe-miss    git grep -q (the locale probe) exits 1, as in a system with no UTF-8 locale
 STUBS="$WORK/stubs"
 mkdir -p "$STUBS"
 cat > "$STUBS/git" << EOF
@@ -80,6 +81,7 @@ case "\${STUB:-}:\$sub" in
   push-ff:push) "\$real" push -q --no-verify origin "\$RACE_SHA:refs/heads/squad-state" ;;
   lock-blobs:ls-tree) chmod 000 "\$TMPDIR"/*/blobs ;;
   ls-tree-fail:ls-tree) exit 2 ;;
+  probe-miss:grep) [[ \$args != *" -q "* ]] || exit 1 ;;
   lock-for-nul:grep)
     if [[ \$args == *"/meta grep "* ]]; then
       n=\$((\$(cat "\$TMPDIR/meta-greps" 2> /dev/null || echo 0) + 1))
@@ -358,6 +360,12 @@ git -C "$W" push -q --no-verify "$O" "$(git -C "$W" commit-tree "$(git -C "$W" r
   -m unrelated):refs/heads/a/refs/heads/squad-state"
 expect_published "a remote ref that only ends in refs/heads/squad-state isn't taken for it"
 
+# The same for the sub-branch check: refs/heads/a/refs/heads/squad-state/b isn't a squad-state/* sub-branch.
+fresh tail-sub
+state decisions.md "a"
+git -C "$W" push -q --no-verify "$O" "$(local_tip):refs/heads/a/refs/heads/squad-state/b"
+expect_published "a remote ref that only ends in refs/heads/squad-state/<name> isn't taken for a sub-branch"
+
 # ── --scan-only ──────────────────────────────────────────────────────────────
 
 fresh scan-only
@@ -411,21 +419,37 @@ fresh ls-tree
 state decisions.md "clean"
 STUB=ls-tree-fail expect_refused "a git ls-tree that fails refuses" "git ls-tree"
 
-# A scan directory git can't enter must not pass for "no match": git grep's exit 1.
-fresh locked
-state decisions.md "clean"
-mkdir -p "$D/tmp"
-STUB=lock-blobs TMPDIR="$D/tmp" expect_refused "a blobs directory the scan can't enter refuses" "git grep failed"
-chmod -R u+rwx "$D/tmp"
+# A scan directory git can't enter must not pass for "no match": git grep's exit 1. chmod 000 locks nothing for root,
+# so the two cases run only where a lock holds.
+mkdir "$WORK/lock-probe"
+chmod 000 "$WORK/lock-probe"
+can_lock=1
+[[ -r "$WORK/lock-probe" ]] && can_lock=0
+chmod 700 "$WORK/lock-probe"
+if [[ $can_lock == 1 ]]; then
+  fresh locked
+  state decisions.md "clean"
+  mkdir -p "$D/tmp"
+  STUB=lock-blobs TMPDIR="$D/tmp" expect_refused "a blobs directory the scan can't enter refuses" "git grep failed"
+  chmod -R u+rwx "$D/tmp"
 
-# The same for the NUL check alone: the directory is locked only after the last pattern scan. Four patterns, so four meta greps;
-# the text proves the lock fell where it should (one early, and a pattern scan reports it; one late, and the run passes).
-fresh locked-nul
+  # The same for the NUL check alone: the directory is locked only after the last pattern scan. Five pattern scans of
+  # the meta directory (home, home bytes, email, token, secret); the text proves the lock fell where it should (one
+  # early, and a pattern scan reports it; one late, and the run passes).
+  fresh locked-nul
+  state decisions.md "clean"
+  mkdir -p "$D/tmp"
+  STUB=lock-for-nul LOCK_AFTER=5 TMPDIR="$D/tmp" expect_refused \
+    "a blobs directory only the NUL check can't enter refuses" "the NUL check failed"
+  chmod -R u+rwx "$D/tmp"
+else
+  echo "skip - running as root: chmod 000 locks no directory, so the two locked-directory cases can't run"
+fi
+
+# No UTF-8 locale in which \w is Unicode: the home pattern would miss a non-ASCII name, so the run refuses.
+fresh no-locale
 state decisions.md "clean"
-mkdir -p "$D/tmp"
-STUB=lock-for-nul LOCK_AFTER=4 TMPDIR="$D/tmp" expect_refused "a blobs directory only the NUL check can't enter refuses" \
-  "the NUL check failed"
-chmod -R u+rwx "$D/tmp"
+STUB=probe-miss expect_refused "no UTF-8 locale the probe accepts refuses" "no UTF-8 locale" --scan-only
 
 # A script directory that starts with a dash: cd must take it as a directory, not an option.
 fresh dash-dir
@@ -465,6 +489,52 @@ git clone -q --bare "$W" "$D/other.git"
 git -C "$D/other.git" update-ref refs/heads/squad-state "$(git -C "$W" rev-parse main)"
 GIT_DIR="$D/other.git" GIT_INDEX_FILE="$D/index" expect_refused "an inherited GIT_DIR doesn't redirect the scan" \
   "home (tree at"
+
+# The other variables that point git at other objects, refs or a namespace, each set for the script's run alone (the
+# checks after it read the real repositories). sync_with <var=value>...: sync, with those in the script's environment.
+sync_with() {
+  OUT="$(cd "$W" && env "$@" bash "$SCRIPT" 2>&1)"
+  STATUS=$?
+}
+# published_with <label> <var=value>...: the run succeeds and the remote branch is at the local tip.
+published_with() {
+  local label="$1"
+  shift
+  sync_with "$@"
+  if [[ $STATUS -eq 0 && "$(remote_tip)" == "$(local_tip)" ]]; then
+    pass "$label"
+  else
+    fail "$label" "exit $STATUS" "remote $(remote_tip), local $(local_tip)" "output: $OUT"
+  fi
+}
+fresh object-dir
+state decisions.md "clean"
+mkdir -p "$D/empty-objects/info" "$D/empty-objects/pack"
+published_with "an inherited GIT_OBJECT_DIRECTORY doesn't redirect the object reads" GIT_OBJECT_DIRECTORY="$D/empty-objects"
+fresh common-dir
+state decisions.md "clean"
+git init -q --bare "$D/other.git"
+published_with "an inherited GIT_COMMON_DIR doesn't redirect the ref reads" GIT_COMMON_DIR="$D/other.git"
+fresh namespace
+state decisions.md "clean"
+published_with "an inherited GIT_NAMESPACE doesn't push into a namespace" GIT_NAMESPACE=elsewhere
+fresh prefix
+state decisions.md "clean"
+published_with "an inherited GIT_PREFIX changes nothing" GIT_PREFIX=sub/
+# A blob only an alternate object store holds is missing from this clone, and a push can't send it: the scan must not
+# read it from the alternate and pass.
+fresh alternates
+git init -q --bare "$D/alt.git"
+alt_blob="$(printf 'clean\n' | git -C "$D/alt.git" hash-object -w --stdin)"
+alt_tree="$(printf '100644 blob %s\tdecisions.md\n' "$alt_blob" | git -C "$W" mktree --missing)"
+git -C "$W" update-ref refs/heads/squad-state "$(git -C "$W" commit-tree "$alt_tree" -m 'squad-state: initial import')"
+sync_with GIT_ALTERNATE_OBJECT_DIRECTORIES="$D/alt.git/objects"
+if [[ $STATUS -ne 0 && $OUT == *"missing"* && -z "$(remote_tip)" ]]; then
+  pass "an inherited GIT_ALTERNATE_OBJECT_DIRECTORIES doesn't supply an object the clone lacks"
+else
+  fail "an inherited GIT_ALTERNATE_OBJECT_DIRECTORIES doesn't supply an object the clone lacks" "exit $STATUS" \
+    "output: $OUT"
+fi
 
 # ── The patterns, each in the tip; the output names the place, never the text ──
 
@@ -522,7 +592,14 @@ scan_case "sk-ant- with 20 characters" refuse "sk-""ant-$(rep a 20)"
 scan_case "sk-ant- with 19 characters" clean "sk-""ant-$(rep a 19)"
 for p in a b p r s; do scan_case "xox$p- with 10 characters" refuse "xo""x$p-$(rep a 10)"; done
 scan_case "xoxb- with 9 characters" clean "xo""xb-$(rep a 9)"
+# Each member of each token's character class, as the whole fill: a class that loses one lets a real token through.
+for c in A 1; do scan_case "ghp_ filled with $c" refuse "ghp""_$(rep "$c" 36)"; done
+for c in A 1 _; do scan_case "github_pat_ filled with $c" refuse "github""_pat_$(rep "$c" 22)"; done
+scan_case "AKIA filled with 1" refuse "AK""IA$(rep 1 16)"
+for c in A 1 _ -; do scan_case "sk-ant- filled with $c" refuse "sk-""ant-$(rep "$c" 20)"; done
+for c in A 1 -; do scan_case "xoxb- filled with $c" refuse "xo""xb-$(rep "$c" 10)"; done
 scan_case "api_key with 8 characters" refuse "api""_key = $(rep a 8)"
+scan_case "apikey with 8 characters" refuse "api""key = $(rep a 8)"
 scan_case "apikey with 7 characters" clean "api""key = $(rep a 7)"
 scan_case "PASSWORD: with 8 characters" refuse "PASS""WORD: $(rep a 8)"
 scan_case "clientsecret= with 8 characters" refuse "client""secret=$(rep a 8)"
@@ -539,7 +616,30 @@ state decisions.md "clean"
 LC_ALL=C expect_refused "a non-ASCII home path only in history refuses under LC_ALL=C" "home (pushed blobs)" --scan-only
 fresh invalid-utf8
 state decisions.md "caf"$'\xe9'$'\n'"$HOME_PLANT"
-expect_refused "a home path beside an invalid UTF-8 byte refuses on the home pattern" "home (tree at" --scan-only
+expect_refused "a home path on the line after an invalid UTF-8 byte refuses" "home (tree at" --scan-only
+fresh invalid-utf8-line
+state decisions.md "caf"$'\xe9'" $HOME_PLANT"
+expect_refused "a home path on the same line as an invalid UTF-8 byte refuses" "home (tree at" --scan-only
+# In a UTF-8 locale an invalid byte matches nothing, so \w can't take it as the name's first character; the byte scan
+# (a C locale, /home/ then any byte above 0x7f) does, in each of the three places.
+INVALID_HOME="see /home""/"$'\xe9'"mile/x"
+fresh invalid-utf8-name
+state decisions.md "$INVALID_HOME"
+expect_refused "a home directory whose name starts with an invalid UTF-8 byte refuses" "home (tree at" --scan-only
+fresh invalid-utf8-history
+state decisions.md "$INVALID_HOME"
+state decisions.md "clean"
+expect_refused "... and only in history" "home (pushed blobs)" --scan-only
+# commit-tree would re-encode the byte as Latin-1 into valid UTF-8, so the commit object is written whole.
+fresh invalid-utf8-message
+state decisions.md "clean"
+raw="$(printf 'tree %s\nauthor k <%s> 0 +0000\ncommitter k <%s> 0 +0000\n\n%s\n' \
+  "$(git -C "$W" rev-parse 'squad-state^{tree}')" "$NOREPLY" "$NOREPLY" "$INVALID_HOME" \
+  | git -C "$W" hash-object -t commit -w --stdin)"
+git -C "$W" update-ref refs/heads/squad-state "$raw"
+expect_refused "... and only in a commit message" "(messages, names, paths)" --scan-only
+scan_case "/home/runner/ and /home/u/ followed by a non-ASCII byte" clean \
+  "see /home/runner/caf"$'\xe9'" and /home/u/"$'\xe9'"x"
 
 # ── N3: messages, names and paths ────────────────────────────────────────────
 
