@@ -318,7 +318,7 @@ term_pins() {
   result "nothing tracked holds an email address outside GitHub, a bot or a reserved example domain" $?
 }
 
-# Copilot review is never used here (Q29 a, #197), so the tooling that only kept its instructions in step with a review skill
+# Copilot's review needs no instructions file here (Q29 a, #197; #217 lets it stand in for Claude's), so the tooling that only kept its instructions in step with a review skill
 # stays gone: no workflow, pre-push step, script, test or instructions file, and nothing that runs, lists or ignores one. The
 # exempt files are Squad's (it writes them), the release posts and the parity record, and the ADR and plan that record them.
 # This isn't a term pin: the release post for a PR that touches one of these names it. So do the card and release tables the release writes
@@ -529,10 +529,10 @@ shebanged() {
       count=$((count + 1))
     fi
   done
-  [[ $count == 9 ]]
+  [[ $count == 10 ]]
 }
 shebanged
-result "the other 9 entry scripts open with #!/usr/bin/env dotnet" $?
+result "the other 10 entry scripts open with #!/usr/bin/env dotnet" $?
 gone GitVersion.yml
 result "no GitVersion.yml: release.yml computes the version from the semver: labels" $?
 [[ -f "$ROOT/docs/.nojekyll" && -f "$ROOT/docs/blogs/README.md" ]]

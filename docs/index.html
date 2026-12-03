@@ -229,6 +229,18 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.86">v0.0.86</a></td>
+                <td>2026-12-03</td>
+                <td>chore(ci): Port &quot;Write the PR&#x27;s diff&quot; to claude_review_steps.cs (#7 part C2)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-237-chore-ci-port-write-the-pr-s-diff-to-claude-review-steps-cs-7-part-c2.md">Post</a></td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.85">v0.0.85</a></td>
+                <td>2026-12-03</td>
+                <td>chore(ci): Run the Windows path check on every PR, docs-only and .squad/-only included</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-233-chore-ci-run-the-windows-path-check-on-every-pr-docs-only-and-squad-only-included.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.84">v0.0.84</a></td>
                 <td>2026-12-02</td>
                 <td>chore: Keep stray pnpm lockfiles and workspace files out of commits (#214)</td>
@@ -276,18 +288,6 @@
                 <td>fix(ci): Keep other PRs&#x27; summaries when one Claude call ends without one</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-212-fix-ci-keep-other-prs-summaries-when-one-claude-call-ends-without-one.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.76">v0.0.76</a></td>
-                <td>2026-12-02</td>
-                <td>fix(ci): Remove a release post&#x27;s lines that name a forbidden term (#204)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-206-fix-ci-remove-a-release-post-s-lines-that-name-a-forbidden-term-204.md">Post</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.75">v0.0.75</a></td>
-                <td>2026-12-02</td>
-                <td>docs: Keep a Review rounds record in each PR body (#190)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-202-docs-keep-a-review-rounds-record-in-each-pr-body-190.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,22 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.86</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-237-chore-ci-port-write-the-pr-s-diff-to-claude-review-steps-cs-7-part-c2.md">chore(ci): Port &quot;Write the PR&#x27;s diff&quot; to claude_review_steps.cs (#7 part C2)</a></h3>
+              <p class="post-excerpt">The Claude Review workflow&#x27;s &quot;Write the PR&#x27;s diff&quot; step, which cuts a pull request&#x27;s diff into pieces and batches for reviewers, has moved from an inline Python heredoc to C# in…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/237">PR #237</a></p>
+            </article>
+          </li>
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.85</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-233-chore-ci-run-the-windows-path-check-on-every-pr-docs-only-and-squad-only-included.md">chore(ci): Run the Windows path check on every PR, docs-only and .squad/-only included</a></h3>
+              <p class="post-excerpt">Every PR now gets checked for file names that Git for Windows can&#x27;t check out, including PRs that touch only docs or .squad/. Until now that check ran only in the test matrix, which docs-only and…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/233">PR #233</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.84</span></p>
@@ -360,22 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-212-fix-ci-keep-other-prs-summaries-when-one-claude-call-ends-without-one.md">fix(ci): Keep other PRs&#x27; summaries when one Claude call ends without one</a></h3>
               <p class="post-excerpt">The release and backfill workflows now keep every other PR&#x27;s summary when a single Claude call ends without one. Previously, a zero-turn error result for one PR failed the whole summarize job and…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/212">PR #212</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.76</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-206-fix-ci-remove-a-release-post-s-lines-that-name-a-forbidden-term-204.md">fix(ci): Remove a release post&#x27;s lines that name a forbidden term (#204)</a></h3>
-              <p class="post-excerpt">Release posts that list a PR&#x27;s changed files could fail the docs job&#x27;s forbidden-term check when a file&#x27;s path, not the PR&#x27;s own text, named a term the config pins forbid. The check blocked every…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/206">PR #206</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.75</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-202-docs-keep-a-review-rounds-record-in-each-pr-body-190.md">docs: Keep a Review rounds record in each PR body (#190)</a></h3>
-              <p class="post-excerpt">Every pull request description now carries a &quot;Review rounds&quot; section, a table recording what each review found, which commit fixed it, and whether the re-review approved the fix. Until now that…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/202">PR #202</a></p>
             </article>
           </li>
         </ul>

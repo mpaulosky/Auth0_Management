@@ -4,6 +4,8 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-03 | [chore(ci): Port "Write the PR's diff" to claude_review_steps.cs (#7 part C2)](2026-12-03-pr-237-chore-ci-port-write-the-pr-s-diff-to-claude-review-steps-cs-7-part-c2.md) | release,automation |
+| 2026-12-03 | [chore(ci): Run the Windows path check on every PR, docs-only and .squad/-only included](2026-12-03-pr-233-chore-ci-run-the-windows-path-check-on-every-pr-docs-only-and-squad-only-included.md) | release,automation |
 | 2026-12-02 | [chore: Keep stray pnpm lockfiles and workspace files out of commits (#214)](2026-12-02-pr-231-chore-keep-stray-pnpm-lockfiles-and-workspace-files-out-of-commits-214.md) | release,automation |
 | 2026-12-02 | [chore(ci): Skip the build and tests on a PR that changes only docs or .squad/](2026-12-02-pr-228-chore-ci-skip-the-build-and-tests-on-a-pr-that-changes-only-docs-or-squad.md) | release,automation |
 | 2026-12-02 | [fix(ci): Encode Q38 home paths in a release post's code spans](2026-12-02-pr-225-fix-ci-encode-q38-home-paths-in-a-release-post-s-code-spans.md) | release,automation |

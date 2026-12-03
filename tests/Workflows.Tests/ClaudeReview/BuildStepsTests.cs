@@ -209,7 +209,9 @@ public class BuildStepsTests
 			foreach (var key in (string[])["env", "with"])
 				Assert.Equal(ReviewStepsTests.Map(review, key) is { } map ? ReviewStepsTests.AsJson(map)?.ToJsonString() : null,
 					ReviewStepsTests.Map(mine, key) is { } own ? ReviewStepsTests.AsJson(own)?.ToJsonString() : null);
-			Assert.Equal(name == "Setup .NET" ? "steps.sdk.outputs.needed == 'true'" : null, ReviewStepsTests.Get(mine, "if"));
+			// A PR Copilot reviewed builds nothing (#217); Setup .NET runs only when the SDK step, which that skips, asks for it.
+			Assert.Equal(name == "Setup .NET" ? "steps.sdk.outputs.needed == 'true'" : "steps.copilot.outputs.reviewed != 'true'",
+				ReviewStepsTests.Get(mine, "if"));
 			Assert.Equal("true", ReviewStepsTests.Get(mine, "continue-on-error"));
 			Assert.NotNull(ReviewStepsTests.Get(mine, "timeout-minutes"));
 		}
@@ -220,7 +222,8 @@ public class BuildStepsTests
 	{
 		var names = ReviewStepsTests.JobSteps("merge-from-main").Select(step => ReviewStepsTests.Get(step, "id") ?? ReviewStepsTests.Get(step, "name")).ToList();
 
-		Assert.Equal(["Checkout the PR head", "sdk", .. BuildSteps[1..], "check"], names);
+		// #217: the copilot step comes first, so a PR Copilot reviewed skips the check.
+		Assert.Equal(["copilot", "Checkout the PR head", "sdk", .. BuildSteps[1..], "check"], names);
 	}
 
 	[Fact]
@@ -244,6 +247,7 @@ public class BuildStepsTests
 	[InlineData("review", "resolved", "resolved")]
 	[InlineData("review", "notes", "notes")]
 	[InlineData("review", "Warn when Claude didn't review", "warn")]
+	[InlineData("review", "diff", "diff")]
 	public void StepsThatRunIt_RunTheBuildWhenItHasTheStep_AndThePythonOtherwise(string job, string name, string command)
 	{
 		var run = WorkflowFiles.Step("claude-review.yml", job, name).Run;
@@ -264,7 +268,7 @@ public class BuildStepsTests
 	[InlineData("resolved", 0)]
 	[InlineData("notes", 0)]
 	[InlineData("warn", 0)]
-	[InlineData("diff", 1)]
+	[InlineData("diff", 0)]
 	[InlineData("answer", 1)]
 	[InlineData("Notes", 1)]
 	public void Has_SaysWhetherTheBuildHasAStep(string step, int code)
@@ -301,5 +305,38 @@ public class BuildStepsTests
 		Assert.Equal(0, done.ExitCode);
 		Assert.Equal($"{dll} has warn\n", File.ReadAllText(calls));
 		Assert.StartsWith("::warning::Claude Review ended without a review (Review step: failure)", done.Stdout, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void TheDiffStep_WithABuildThatLacksIt_RunsItsPython()
+	{
+		// A base built before diff was ported: its dll is there, and has diff says no. A fake dotnet stands in for it.
+		using var repo = new DiffRepo();
+		var head = repo.Commit(new() { ["src/app.py"] = "a = 1\n" });
+		var bin = repo.Folder("bin");
+		var calls = Path.Combine(repo.Folder("calls"), "calls");
+		File.WriteAllText(Path.Combine(bin, "dotnet"), $"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> '{calls}'\nexit 1\n");
+		File.SetUnixFileMode(Path.Combine(bin, "dotnet"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		var runner = repo.Folder("runner");
+		var dll = Path.Combine(runner, "claude-review-steps", "out", "claude_review_steps.dll");
+		Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
+		File.WriteAllText(dll, "");
+		var output = Path.Combine(runner, "output");
+		File.WriteAllText(output, "");
+
+		// Run as a step with no name, so it isn't one of the step's recorded runs, which RunStep makes in pairs.
+		var done = Steps.RunStep(DiffStep.Step with { Id = null, Name = null }, new Dictionary<string, string>
+		{
+			["PATH"] = $"{bin}:{Environment.GetEnvironmentVariable("PATH")}",
+			["RUNNER_TEMP"] = runner,
+			["GITHUB_OUTPUT"] = output,
+			["BASE_SHA"] = repo.Base,
+			["HEAD_SHA"] = head,
+		}, workingDirectory: repo.Path);
+
+		Assert.Equal(0, done.ExitCode);
+		Assert.Equal($"{dll} has diff\n", File.ReadAllText(calls));
+		Assert.Contains("Wrote 1 context piece(s) of whole files", done.Stdout, StringComparison.Ordinal);
+		Assert.Contains("batches=1\n", File.ReadAllText(output), StringComparison.Ordinal);
 	}
 }

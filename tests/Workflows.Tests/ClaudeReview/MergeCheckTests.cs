@@ -14,7 +14,7 @@ namespace Workflows.Tests.ClaudeReview;
 // with PR Auto-Merge's rule (pr-automerge.yml's reviewCovering), which pr-automerge.test.mjs covers on the same shapes of history.
 //
 // The Python suite wrote reviewed.txt itself and ran the heredoc alone. Here a test gives the reviews, and the step's jq makes
-// that file: a commit "reviewed" carries Claude Review's review. Claude is the only AI reviewer (#175): a Copilot review covers nothing.
+// that file: a commit "reviewed" carries Claude Review's review. A Copilot review covers no commit in the merge check (#175); a PR Copilot reviewed skips it altogether (#217, CopilotSkipTests).
 //
 // Ported from .github/scripts/tests/test_claude_review_merge_check.py (#4); docs/migration/pytest-map-claude-review.tsv maps each case.
 public partial class MergeCheckTests

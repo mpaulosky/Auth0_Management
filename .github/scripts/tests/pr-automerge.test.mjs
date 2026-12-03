@@ -11,7 +11,9 @@ import { mock, test } from "node:test";
 
 const WORKFLOW = new URL("../../workflows/pr-automerge.yml", import.meta.url);
 const OWNER = "octo";
-const HEAD = "abc123";
+const HEAD = "abc1234";
+// graph()'s reviewed commit, which its merges from main sit on: hex, so a Final row can approve it (#217).
+const REV = "4e7ec0d";
 const PR_NODE_ID = "PR_kwDOdemo7";
 
 // Returns the body of the `script: |` block scalar with its indentation removed.
@@ -37,10 +39,33 @@ function inlineScript() {
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 const run = new AsyncFunction("github", "context", "core", "getOctokit", inlineScript());
 
+// A PR description whose Review rounds record ends in the team's final review
+// (Q54 a, #217): a Final row whose Finding, Fix commit and Re-review are
+// finding, fix and reReview: a finding fixed and re-reviewed "Approved at
+// <sha>" unless a test says otherwise.
+// reviewer: the Final row's (River, whose final review a workflow or CI change needs, decision Q80 b).
+function finalApproval(sha, { finding = "F2: a name misleads", fix = "2b3c4d5", reReview = `Approved at ${sha}`, reviewer = "River" } = {}) {
+  return "## Why\n\nA fix.\n\n## Review rounds\n\n" +
+    "| Round | Reviewer | Finding | Fix commit | Re-review |\n" +
+    "| --- | --- | --- | --- | --- |\n" +
+    `| 1 | Simon | F1: a test misses a case | 1a2b3c4 | Approved at ${sha} |\n` +
+    `| Final | ${reviewer} | ${finding} | ${fix} | ${reReview} |\n\n` +
+    "Closes #1\n";
+}
+
+// docs/PROCESS.md's clean final review: the Finding says "Approved at <sha>",
+// with the decision after it, and there's nothing to fix or re-review.
+function cleanFinalApproval(sha, finding = `Approved at ${sha} (decision 1943d50d)`) {
+  return finalApproval(sha, { finding, fix: "none", reReview: "n/a" });
+}
+
 // A same-repo PR into main that is ready to merge unless a test changes it:
-// Claude's review of the head covers it (Claude is the only AI reviewer, #175).
+// Claude's review of the head covers it, and the team's final review approved
+// the head (#217).
 function readyPr(overrides = {}) {
   return {
+    // The head given, or graph()'s REV under a chain of merges from main (merge1, merge2) that a test names.
+    body: finalApproval(/^[0-9a-f]{7,40}$/.test(overrides.headRefOid ?? HEAD) ? overrides.headRefOid ?? HEAD : REV),
     state: "OPEN",
     isDraft: false,
     isCrossRepository: false,
@@ -253,11 +278,11 @@ function graph(overrides = {}) {
     base0: { parents: [], files: { app: "app0", lib: "lib0" } },
     main1: { parents: ["base0"], files: { app: "app0", lib: "lib1" } },
     main2: { parents: ["main1"], files: { app: "app0", lib: "lib2", docs: "docs2" } },
-    rev: { parents: ["base0"], files: { app: "app1", lib: "lib0" } },
-    merge1: { parents: ["rev", "main1"], files: { app: "app1", lib: "lib1" } },
+    [REV]: { parents: ["base0"], files: { app: "app1", lib: "lib0" } },
+    merge1: { parents: [REV, "main1"], files: { app: "app1", lib: "lib1" } },
     merge2: { parents: ["merge1", "main2"], files: { app: "app1", lib: "lib2", docs: "docs2" } },
     // readyPr()'s head: an ordinary commit, never a merge from main.
-    [HEAD]: { parents: ["rev"], files: { app: "app2", lib: "lib0" } },
+    [HEAD]: { parents: [REV], files: { app: "app2", lib: "lib0" } },
     ...overrides
   };
 }
@@ -296,7 +321,8 @@ const PAT_TOKEN = "pat-token";
 // The id of the job that runs the script for an event (#83): judge-pr-event on a PR event, but disarm-auto-merge on
 // auto_merge_enabled and synchronize (#175), and merge-when-ready on any other. "runs each event as the job its if:
 // picks" checks this against the jobs' if: expressions.
-const DISARM_ACTIONS = ["auto_merge_enabled", "synchronize"];
+// Copilot's thread z2X3 on #223: edited withdraws a final approval, so it is disarm-auto-merge's too, as a push is.
+const DISARM_ACTIONS = ["auto_merge_enabled", "synchronize", "edited"];
 function jobFor(prEvent, action) {
   if (!prEvent) {
     return "merge-when-ready";
@@ -308,6 +334,10 @@ async function evaluate(pr, events = [], options = {}) {
     commits = graph(),
     onMain = ON_MAIN,
     prCommits = [],
+    // The PR's changed files as pulls.listFiles lists them (filename, status, patch, changes, previous_filename), and
+    // an error that read throws. Unset: graph()'s HEAD changes app, a text file.
+    prFiles = [{ filename: "app", status: "modified", changes: 2, patch: "@@ -1 +1 @@\n-app1\n+app2" }],
+    prFilesError,
     comments = [],
     updateError,
     pat = true,
@@ -376,7 +406,13 @@ async function evaluate(pr, events = [], options = {}) {
     // What two runs that judge one PR at once share (sharedWorld): the follow-up issues GITHUB_TOKEN opened, each
     // thread's replies (GraphQL reads a thread's comments from here), and a rendezvous that holds each run at an issue
     // create and at each reply until the other gets there too. Unset, the run has a world of its own.
-    world = sharedWorld(1)
+    world = sharedWorld(1),
+    // The head's blob contents by sha, which git.getBlob serves (a blob not named here holds its sha as one line), and
+    // an error that read throws, and the encoding it serves them in ("base64", or another such as "utf-8" that it
+    // serves the text as is in).
+    blobs = {},
+    blobError,
+    blobEncoding = "base64"
   } = options;
   // The follow-up issues and the comments on them GITHUB_TOKEN made, the GraphQL mutations (thread replies and
   // resolves) in order, the review:changes adds and the labels created.
@@ -405,6 +441,8 @@ async function evaluate(pr, events = [], options = {}) {
   // tokens getOctokit was given.
   const calls = [];
   const patTokens = [];
+  // The changed-files reads (pulls.listFiles).
+  const fileRequests = [];
   const clientCall = (client, call) => calls.push({ client, call });
   // A GITHUB_TOKEN method, and the name a paginate call reports it under.
   const methodNames = new Map();
@@ -493,6 +531,9 @@ async function evaluate(pr, events = [], options = {}) {
       }),
       listCommits: viaToken("pulls.listCommits", async () => {
         throw new Error("pulls.listCommits is only called through paginate");
+      }),
+      listFiles: viaToken("pulls.listFiles", async () => {
+        throw new Error("pulls.listFiles is only called through paginate");
       })
     },
     issues: {
@@ -614,13 +655,24 @@ async function evaluate(pr, events = [], options = {}) {
       getTree: viaToken("git.getTree", async ({ tree_sha: treeSha, recursive }) => {
         assert.equal(recursive, "true");
         const commit = commits[treeSha.slice("tree:".length)];
-        // A file is a blob sha, or { sha, mode } for another mode (an executable, a symlink).
+        // A file is a blob sha, or { sha, mode, size } for another mode (an executable, a symlink, a submodule's
+        // 160000) or size (12 unless given).
         const files = Object.entries(commit.files).map(([path, file]) => {
-          const { sha, mode = "100644" } = typeof file === "string" ? { sha: file } : file;
-          return { path, mode, type: "blob", sha };
+          const { sha, mode = "100644", size = 12 } = typeof file === "string" ? { sha: file } : file;
+          return { path, mode, type: mode === "160000" ? "commit" : "blob", sha, ...(mode === "160000" ? {} : { size }) };
         });
         // A directory entry, which the comparison has to leave out.
         return { data: { truncated: commit.truncated ?? false, tree: [{ path: "src", mode: "040000", type: "tree", sha: "t" }, ...files] } };
+      }),
+      getBlob: viaToken("git.getBlob", async ({ owner: ownerName, repo: repoName, file_sha: sha }) => {
+        assert.equal(ownerName, OWNER);
+        assert.equal(repoName, "demo");
+        if (blobError) {
+          throw blobError;
+        }
+        const text = blobs[sha] ?? `${sha}\n`;
+        const content = blobEncoding === "base64" ? Buffer.from(text, "utf8").toString("base64") : text;
+        return { data: { sha, encoding: blobEncoding, content } };
       })
     },
     repos: {
@@ -711,7 +763,12 @@ async function evaluate(pr, events = [], options = {}) {
         }
         return { repository: { pullRequest: withRunsOwnWrites(snapshot) } };
       }
-      return { repository: { pullRequest: withRunsOwnWrites(pullRequests[Math.min(graphqlRequests++, pullRequests.length - 1)]) } };
+      const served = pullRequests[Math.min(graphqlRequests++, pullRequests.length - 1)];
+      // An Error among the snapshots is a failed read of the PR.
+      if (served instanceof Error) {
+        throw served;
+      }
+      return { repository: { pullRequest: withRunsOwnWrites(served) } };
     },
     paginate: async (method, params) => {
       clientCall("token", methodNames.get(method) ?? "unknown paginate method");
@@ -722,6 +779,14 @@ async function evaluate(pr, events = [], options = {}) {
           throw prCommits;
         }
         return prCommits;
+      }
+      if (method === rest.pulls.listFiles) {
+        assert.equal(params.pull_number, 7);
+        fileRequests.push(params);
+        if (prFilesError) {
+          throw prFilesError;
+        }
+        return prFiles;
       }
       if (method === rest.pulls.list) {
         listRequests.push(params);
@@ -917,7 +982,7 @@ async function evaluate(pr, events = [], options = {}) {
     globalThis.setTimeout = realSetTimeout;
   }
   return {
-    merges, updates, posted, logs, eventRequests, queries, patTokens, calls, graphqlRequests, rulesRequests, removedLabels,
+    merges, updates, posted, logs, eventRequests, queries, patTokens, calls, graphqlRequests, rulesRequests, removedLabels, fileRequests,
     addedLabels, listRequests, runRequests, headRunRequests, asked, requests, order, exhaustionPosts, deletedComments,
     permissionRequests, commentRequests, addedLabelAt, holdPosts, context, createdIssues, issueComments, mutations,
     changesLabelAdds, createdLabels, issueListRequests, closedIssues, duplicateComments, threadReads, disarmPosts
@@ -1003,11 +1068,11 @@ test("judges the rest of readiness on the snapshot taken after the label re-chec
 });
 
 test("merges at the head of the snapshot taken after the label re-check", async () => {
-  const latestPr = readyPr({ headRefOid: "def456", claudeReviews: claudeReviewsOf("def456") });
+  const latestPr = readyPr({ headRefOid: "def4567", claudeReviews: claudeReviewsOf("def4567") });
   const { merges } = await evaluate([readyPr(), latestPr]);
 
   assert.equal(merges.length, 1);
-  assert.equal(merges[0].sha, "def456");
+  assert.equal(merges[0].sha, "def4567");
 });
 
 test("waits for a review of the head below the review cap", async () => {
@@ -1642,8 +1707,8 @@ test("doesn't call in Claude for Dependabot's PR, which Claude Review never revi
 });
 
 // ── Calling in Claude ──
-// Claude is the only AI reviewer (#175): PR Auto-Merge adds review:claude itself
-// to a ready PR whose head no Claude review covers, and never asks Copilot.
+// Claude Review is the fallback AI reviewer (#175, #217): PR Auto-Merge adds review:claude itself to a ready PR whose
+// head no Claude review covers and that Copilot hasn't reviewed, and never asks Copilot.
 const LABEL_FOR_CLAUDE = [{ owner: OWNER, repo: "demo", issue_number: 7, labels: ["review:claude"] }];
 
 // A comment as the comments query reports it: posted by login, ageSeconds ago.
@@ -2030,12 +2095,12 @@ test("still waits on off-diff findings while the review loop isn't exhausted", a
 
 test("still waits on off-diff findings of the commit a merge from main covers while the review loop isn't exhausted", async () => {
   const pr = mergedPr("merge1", {
-    claudeReviews: claudeReviewsOf("one", "two", { oid: "rev", offDiff: true }),
+    claudeReviews: claudeReviewsOf("one", "two", { oid: REV, offDiff: true }),
   });
   const { merges, logs } = await evaluate(pr);
 
   assert.deepEqual(merges, []);
-  assert.ok(logs.some((line) => line.includes("Claude's review of rev has findings outside the diff")), logs.join("\n"));
+  assert.ok(logs.some((line) => line.includes(`Claude's review of ${REV} has findings outside the diff`)), logs.join("\n"));
 });
 
 test("ignores off-diff findings on an older head once the loop is exhausted: they are a dirty round, and only the unreviewed head holds the merge", async () => {
@@ -2108,8 +2173,9 @@ test("a reviewed merge of main is no round: the loop ends the same with and with
 });
 
 test("PR Auto-Merge's own update-branch merge, once reviewed, covers the head and counts as no round", async () => {
-  const head = (reviews) => ({ headRefOid: "um", headRef: checksOn("um", requiredCheck("Build Solution")), ...reviews });
-  const update = { oid: "um", merge: true, at: "2026-01-02T00:09:00Z" };
+  // The update's merge commit: hex, so the default Final row approves it (#217).
+  const head = (reviews) => ({ headRefOid: "0bdc0de", headRef: checksOn("0bdc0de", requiredCheck("Build Solution")), ...reviews });
+  const update = { oid: "0bdc0de", merge: true, at: "2026-01-02T00:09:00Z" };
 
   // Two dirty rounds and a clean review of the merge head: not exhausted, so it merges on that review.
   const copilot = await evaluate(readyPr(head({ claudeReviews: claudeReviewsOf(dirty("one"), dirty("two"), update) })));
@@ -2324,7 +2390,7 @@ test("merges an exhausted loop with a Claude finding outside the diff unanswered
 
 test("merges an exhausted loop whose head a clean merge from main covers, with threads still open", async () => {
   const pr = mergedPr("merge1", {
-    claudeReviews: claudeReviewsOf(dirty("one"), dirty("two"), dirty("rev")),
+    claudeReviews: claudeReviewsOf(dirty("one"), dirty("two"), dirty(REV)),
     reviewThreads: threadsBy(claudeThread("claude-3"))
   });
   const { merges, exhaustionPosts } = await evaluate(pr);
@@ -2839,9 +2905,9 @@ function assertWaitsForReview({ merges, logs }, head) {
   assert.ok(!logs.some((line) => line.startsWith("warning: ")), logs.join("\n"));
 }
 
-// A PR whose head is the given commit of graph(), reviewed by Copilot at rev.
+// A PR whose head is the given commit of graph(), reviewed by Claude at rev.
 function mergedPr(head, overrides = {}) {
-  return readyPr({ headRefOid: head, claudeReviews: claudeReviewsOf("rev"), headRef: checksOn(head, requiredCheck("Build Solution")), ...overrides });
+  return readyPr({ headRefOid: head, claudeReviews: claudeReviewsOf(REV), headRef: checksOn(head, requiredCheck("Build Solution")), ...overrides });
 }
 
 test("merges a clean merge of main into a reviewed commit without a new review", async () => {
@@ -2849,7 +2915,7 @@ test("merges a clean merge of main into a reviewed commit without a new review",
 
   assert.equal(merges.length, 1);
   assert.equal(merges[0].sha, "merge1");
-  assert.ok(logs.some((line) => line.includes("merge1 is a clean merge from main onto rev")), logs.join("\n"));
+  assert.ok(logs.some((line) => line.includes(`merge1 is a clean merge from main onto ${REV}`)), logs.join("\n"));
 });
 
 test("follows a chain of clean merges from main down to the reviewed commit", async () => {
@@ -2861,7 +2927,7 @@ test("follows a chain of clean merges from main down to the reviewed commit", as
 test("counts a file main deleted as clean", async () => {
   const commits = graph({
     main1: { parents: ["base0"], files: { app: "app0" } },
-    merge1: { parents: ["rev", "main1"], files: { app: "app1" } }
+    merge1: { parents: [REV, "main1"], files: { app: "app1" } }
   });
   const { merges } = await evaluate(mergedPr("merge1"), [], { commits });
 
@@ -2869,24 +2935,24 @@ test("counts a file main deleted as clean", async () => {
 });
 
 test("waits on a merge from main that also changes a file", async () => {
-  const commits = graph({ merge1: { parents: ["rev", "main1"], files: { app: "app2", lib: "lib1" } } });
+  const commits = graph({ merge1: { parents: [REV, "main1"], files: { app: "app2", lib: "lib1" } } });
   assertWaitsForReview(await evaluate(mergedPr("merge1"), [], { commits }), "merge1");
 });
 
 test("waits on a merge from main that only changes a file's mode", async () => {
-  const commits = graph({ merge1: { parents: ["rev", "main1"], files: { app: { sha: "app1", mode: "100755" }, lib: "lib1" } } });
+  const commits = graph({ merge1: { parents: [REV, "main1"], files: { app: { sha: "app1", mode: "100755" }, lib: "lib1" } } });
   assertWaitsForReview(await evaluate(mergedPr("merge1"), [], { commits }), "merge1");
 });
 
 test("waits on a merge from main that swaps a file for a symlink with the same blob", async () => {
-  const commits = graph({ merge1: { parents: ["rev", "main1"], files: { app: "app1", lib: { sha: "lib1", mode: "120000" } } } });
+  const commits = graph({ merge1: { parents: [REV, "main1"], files: { app: "app1", lib: { sha: "lib1", mode: "120000" } } } });
   assertWaitsForReview(await evaluate(mergedPr("merge1"), [], { commits }), "merge1");
 });
 
 test("counts a mode change main made as clean", async () => {
   const commits = graph({
     main1: { parents: ["base0"], files: { app: "app0", lib: { sha: "lib1", mode: "100755" } } },
-    merge1: { parents: ["rev", "main1"], files: { app: "app1", lib: { sha: "lib1", mode: "100755" } } }
+    merge1: { parents: [REV, "main1"], files: { app: "app1", lib: { sha: "lib1", mode: "100755" } } }
   });
   const { merges } = await evaluate(mergedPr("merge1"), [], { commits });
 
@@ -2894,14 +2960,14 @@ test("counts a mode change main made as clean", async () => {
 });
 
 test("waits on a merge from main that adds a file neither side has", async () => {
-  const commits = graph({ merge1: { parents: ["rev", "main1"], files: { app: "app1", lib: "lib1", extra: "x" } } });
+  const commits = graph({ merge1: { parents: [REV, "main1"], files: { app: "app1", lib: "lib1", extra: "x" } } });
   assertWaitsForReview(await evaluate(mergedPr("merge1"), [], { commits }), "merge1");
 });
 
 test("waits on a merge from main where both sides changed the same file", async () => {
   const commits = graph({
     main1: { parents: ["base0"], files: { app: "app3", lib: "lib0" } },
-    merge1: { parents: ["rev", "main1"], files: { app: "app4", lib: "lib0" } }
+    merge1: { parents: [REV, "main1"], files: { app: "app4", lib: "lib0" } }
   });
   assertWaitsForReview(await evaluate(mergedPr("merge1"), [], { commits }), "merge1");
 });
@@ -2916,18 +2982,18 @@ test("waits on a merge from main into a commit nobody reviewed", async () => {
 
 test("waits on a merge of the reviewed commit into main's side", async () => {
   // First parent main, second the reviewed commit: the PR's side isn't the reviewed one.
-  const commits = graph({ merge1: { parents: ["main1", "rev"], files: { app: "app1", lib: "lib1" } } });
+  const commits = graph({ merge1: { parents: ["main1", REV], files: { app: "app1", lib: "lib1" } } });
   assertWaitsForReview(await evaluate(mergedPr("merge1"), [], { commits }), "merge1");
 });
 
 test("waits on a merge from main when a tree listing is truncated", async () => {
-  const commits = graph({ merge1: { parents: ["rev", "main1"], files: { app: "app1", lib: "lib1" }, truncated: true } });
+  const commits = graph({ merge1: { parents: [REV, "main1"], files: { app: "app1", lib: "lib1" }, truncated: true } });
   assertWaitsForReview(await evaluate(mergedPr("merge1"), [], { commits }), "merge1");
 });
 
 test("stops following merges from main past the chain limit", async () => {
   const commits = graph();
-  let previous = "rev";
+  let previous = REV;
   for (let n = 1; n <= 6; n++) {
     commits[`m${n}`] = { parents: [previous, "main1"], files: { app: "app1", lib: "lib1" } };
     previous = `m${n}`;
@@ -2944,37 +3010,38 @@ test("waits, with a warning, when the merge check can't read a commit", async ()
 });
 
 test("keeps Claude's off-diff hold on the commit a merge from main covers", async () => {
-  const pr = mergedPr("merge1", { claudeReviews: claudeReviewsOf({ oid: "rev", offDiff: true }) });
+  const pr = mergedPr("merge1", { claudeReviews: claudeReviewsOf({ oid: REV, offDiff: true }) });
   const { merges, logs } = await evaluate(pr);
 
   assert.deepEqual(merges, []);
-  assert.ok(logs.some((line) => line.includes("Claude's review of rev has findings outside the diff")), logs.join("\n"));
+  assert.ok(logs.some((line) => line.includes(`Claude's review of ${REV} has findings outside the diff`)), logs.join("\n"));
 });
 
 test("keeps Claude's off-diff hold down a chain of merges from main", async () => {
-  const pr = mergedPr("merge2", { claudeReviews: claudeReviewsOf({ oid: "rev", offDiff: true }) });
+  const pr = mergedPr("merge2", { claudeReviews: claudeReviewsOf({ oid: REV, offDiff: true }) });
   const { merges, updates, logs } = await evaluate(pr);
   const behind = await evaluate({ ...pr, mergeStateStatus: "BEHIND" });
 
   assert.deepEqual(merges, []);
-  assert.ok(logs.some((line) => line.includes("Claude's review of rev has findings outside the diff")), logs.join("\n"));
+  assert.ok(logs.some((line) => line.includes(`Claude's review of ${REV} has findings outside the diff`)), logs.join("\n"));
   assert.deepEqual(behind.updates, []);
   assert.deepEqual(updates, []);
 });
 
 test("merges a merge from main onto a commit Claude cleared", async () => {
-  const pr = mergedPr("merge1", { claudeReviews: claudeReviewsOf({ oid: "rev", offDiff: true }, "rev") });
+  const pr = mergedPr("merge1", { claudeReviews: claudeReviewsOf({ oid: REV, offDiff: true }, REV) });
 
   assert.equal((await evaluate(pr)).merges.length, 1);
 });
 
 test("lets a fix pushed after Claude's off-diff review clear the hold, even under a merge from main", async () => {
-  // fix sits on rev; merge1 merges main into fix. Claude reviewed fix.
+  // FIX sits on REV; merge1 merges main into FIX. Claude reviewed FIX, and the team approved it.
+  const FIX = "f1c0de0";
   const commits = graph({
-    fix: { parents: ["rev"], files: { app: "app3", lib: "lib0" } },
-    merge1: { parents: ["fix", "main1"], files: { app: "app3", lib: "lib1" } }
+    [FIX]: { parents: [REV], files: { app: "app3", lib: "lib0" } },
+    merge1: { parents: [FIX, "main1"], files: { app: "app3", lib: "lib1" } }
   });
-  const pr = mergedPr("merge1", { claudeReviews: claudeReviewsOf({ oid: "rev", offDiff: true }, "fix") });
+  const pr = mergedPr("merge1", { claudeReviews: claudeReviewsOf({ oid: REV, offDiff: true }, FIX), body: finalApproval(FIX) });
 
   assert.equal((await evaluate(pr, [], { commits })).merges.length, 1);
 });
@@ -3335,7 +3402,7 @@ test("#175: leaves auto-merge on when a Claude review covers the head: of the he
   assert.ok(ofHead.logs.includes("Skipping PR #7: auto-merge is already enabled."), ofHead.logs.join("\n"));
 
   // graph()'s merge1: a clean merge of main1 onto rev, which Claude reviewed.
-  const underMerge = await evaluate(personArmed({ headRefOid: "merge1", headRef: checksOn("merge1", requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf("rev") }));
+  const underMerge = await evaluate(personArmed({ headRefOid: "merge1", headRef: checksOn("merge1", requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf(REV) }));
   assert.deepEqual(disarms(underMerge), [], underMerge.logs.join("\n"));
 });
 
@@ -3490,14 +3557,14 @@ test("#175: on auto_merge_enabled and synchronize, turns a person's auto-merge o
 // A push that is a clean merge from main onto a head Claude reviewed (graph()'s merge1 onto rev) leaves the head
 // covered (claude-review.yml), so its synchronize leaves the PR armed.
 test("#175: on synchronize, leaves auto-merge on after a clean merge from main onto a reviewed head, but not after another push", async () => {
-  const merged = await onDisarmEvent("synchronize", personArmed({ headRefOid: "merge1", headRef: checksOn("merge1", requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf("rev") }));
+  const merged = await onDisarmEvent("synchronize", personArmed({ headRefOid: "merge1", headRef: checksOn("merge1", requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf(REV) }));
   assert.deepEqual(disarms(merged), [], merged.logs.join("\n"));
   assert.deepEqual(merged.disarmPosts, [], merged.logs.join("\n"));
   assert.ok(merged.logs.includes("Leaving PR #7's auto-merge on: a Claude review covers merge1, or it's a bot docs PR."), merged.logs.join("\n"));
   onlyDisarmed(merged);
 
   // A commit of the PR's own on top of the reviewed rev (graph()'s HEAD) isn't covered.
-  const pushed = await onDisarmEvent("synchronize", personArmed({ claudeReviews: claudeReviewsOf("rev") }));
+  const pushed = await onDisarmEvent("synchronize", personArmed({ claudeReviews: claudeReviewsOf(REV) }));
   assert.deepEqual(disarms(pushed), [DISABLE_AUTO_MERGE], pushed.logs.join("\n"));
   onlyDisarmed(pushed);
 });
@@ -3506,7 +3573,7 @@ test("#175: on auto_merge_enabled and synchronize, leaves auto-merge alone on a 
   const cases = {
     "a covered head": [personArmed({ claudeReviews: claudeReviewsOf(HEAD) }), {}],
     // graph()'s merge1: a clean merge from main onto rev, which Claude reviewed; no fresh review is needed.
-    "a clean merge from main onto a reviewed head": [personArmed({ headRefOid: "merge1", headRef: checksOn("merge1", requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf("rev") }), {}],
+    "a clean merge from main onto a reviewed head": [personArmed({ headRefOid: "merge1", headRef: checksOn("merge1", requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf(REV) }), {}],
     "a bot docs PR": [botDocsArmed(), { prCommits: BOT_DOCS_COMMITS }],
     "Dependabot's": [personArmed({ author: { login: "dependabot" } }), { prCommits: DEPENDABOT_COMMITS }],
     "a fork's": [personArmed({ isCrossRepository: true }), {}],
@@ -3555,7 +3622,7 @@ const coveredBut = {
   "more threads than were read": { claudeReviews: claudeReviewsOf(HEAD), reviewThreads: { ...threadsBy({ login: OWNER, resolved: true }), totalCount: 101 } },
   "findings outside the diff": { claudeReviews: claudeReviewsOf({ oid: HEAD, offDiff: true }) },
   "findings outside the diff, under a clean merge from main": {
-    headRefOid: "merge1", headRef: checksOn("merge1", requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf({ oid: "rev", offDiff: true })
+    headRefOid: "merge1", headRef: checksOn("merge1", requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf({ oid: REV, offDiff: true })
   },
   "a later off-diff review of the head than a clean one": { claudeReviews: claudeReviewsOf({ oid: HEAD, clean: true }, { oid: HEAD, offDiff: true }) }
 };
@@ -3844,7 +3911,7 @@ test("posts no hold comment when auto-merge is armed while the hold is decided",
 });
 
 test("posts no hold comment when the PR's head moved while the hold is decided", async () => {
-  const moved = unarmedDependabotPr("dependabot", { headRefOid: "def456" });
+  const moved = unarmedDependabotPr("dependabot", { headRefOid: "def4567" });
   const result = await evaluate([unarmedDependabotPr("dependabot"), unarmedDependabotPr("dependabot"), moved], [], { prCommits: DEPENDABOT_COMMITS });
   assertWaited(result, "moved head");
 });
@@ -3910,7 +3977,8 @@ test("asks again while GitHub still computes the merge state", async () => {
   const { merges, graphqlRequests } = await evaluate([readyPr(), unknown, unknown, readyPr()]);
 
   assert.equal(merges.length, 1);
-  assert.equal(graphqlRequests, 4);
+  // The fifth is the read of the final approval just before the merge (#217).
+  assert.equal(graphqlRequests, 5);
 });
 
 test("gives up on an UNKNOWN merge state after a few tries", async () => {
@@ -4086,7 +4154,7 @@ test("a PR event still brings its own PR up to date", async () => {
 
 test("evaluates a PR on a Claude Review run of an older commit", async () => {
   // Claude Review reviewed rev, which merge1, the PR's head now, covers.
-  const workflowRun = { name: "Claude Review", head_sha: "rev" };
+  const workflowRun = { name: "Claude Review", head_sha: REV };
   const associated = [{ number: 7, state: "open", head: { sha: "merge1" } }, { number: 8, state: "closed", head: { sha: "x" } }];
   const { merges } = await evaluate(mergedPr("merge1"), [], { workflowRun, associated });
 
@@ -4094,7 +4162,7 @@ test("evaluates a PR on a Claude Review run of an older commit", async () => {
 });
 
 test("ignores another workflow's run of a commit that is no longer the head", async () => {
-  const workflowRun = { name: "Build and Test Suite", head_sha: "rev" };
+  const workflowRun = { name: "Build and Test Suite", head_sha: REV };
   const associated = [{ number: 7, state: "open", head: { sha: "merge1" } }];
   const { merges, logs } = await evaluate(mergedPr("merge1"), [], { workflowRun, associated });
 
@@ -4156,11 +4224,13 @@ const TOKEN_CALLS = [
   "issues.listForRepo",
   "pulls.list",
   "pulls.listCommits",
+  "pulls.listFiles",
   "repos.getBranchRules",
   "repos.listPullRequestsAssociatedWithCommit",
   "repos.compareCommitsWithBasehead",
   "git.getCommit",
   "git.getTree",
+  "git.getBlob",
   "issues.listEvents",
   "issues.listComments",
   "issues.removeLabel",
@@ -4233,7 +4303,7 @@ test("makes every read with GITHUB_TOKEN and only the PAT's five calls with the 
     reviewThreads: threadsBy({ login: ACTIONS, review: "claude-3", reviewBody: CLAUDE_MARKER }),
     labels: labelled("enhancement", CLAUDE_LABEL)
   });
-  const workflowRun = { name: "Claude Review", head_sha: "rev" };
+  const workflowRun = { name: "Claude Review", head_sha: REV };
   const associated = [{ number: 7, state: "open", head: { sha: "merge1" } }];
   const scenarios = {
     "a ready merge": { run: await evaluate(readyPr()), pat: ["pulls.merge"], token: ["graphql"] },
@@ -4381,10 +4451,12 @@ test("grants the workflow nothing, and each job the permissions GITHUB_TOKEN's r
 
 test("#175: disarm-auto-merge holds exactly the turn-off's scopes and its PR read's, no environment and no PAT", () => {
   // disablePullRequestAutoMerge takes contents: write and pull-requests: write; the PR query reads the head's checks
-  // and statuses. No issues: or actions: scope, which only judging uses.
+  // and statuses; issues: read reads the review loop's label events, since an exhausted loop holds a PR only Copilot
+  // reviewed (#223). No actions: scope, which only judging uses.
   assert.deepEqual(jobPermissions("disarm-auto-merge"), {
     contents: "write",
     "pull-requests": "write",
+    issues: "read",
     checks: "read",
     statuses: "read"
   });
@@ -4866,11 +4938,11 @@ test("the exhaustion comment says the head was reviewed when a review covers it,
 });
 
 test("the exhaustion comment names the commit a clean merge of main sits on, and says the head itself wasn't reviewed", async () => {
-  const pr = mergedPr("merge1", { claudeReviews: claudeReviewsOf(dirty("one"), dirty("two"), dirty("rev")) });
+  const pr = mergedPr("merge1", { claudeReviews: claudeReviewsOf(dirty("one"), dirty("two"), dirty(REV)) });
   const body = exhaustionBody(await evaluate(pr));
 
   assert.match(body, /The head `merge1` was not itself reviewed/);
-  assert.ok(body.includes("`rev`"), body);
+  assert.ok(body.includes(`\`${REV}\``), body);
   assert.ok(!body.includes("The head `merge1` was not reviewed."), body);
 });
 
@@ -5879,11 +5951,12 @@ test("a PR event leaves a stalled armed PR's merge to the PAT's job (#163)", asy
   assert.ok(leftForPat(onPr.logs, "the merge"), onPr.logs.join("\n"));
 });
 
-// ── #175: Claude is the only AI reviewer ────────────────────────────────────
-// The owner's rule (decision 9533ce7c): this repository uses Claude's reviews only. The review the merge needs is Claude
-// Review's (CLAUDE_MARKER, from github-actions) of the head, or of the commit a chain of clean merges from main sits on.
-// PR Auto-Merge never asks Copilot, never counts a Copilot review or round, never takes review:claude off because Copilot
-// could review, and adds review:claude itself to a ready PR whose head no Claude review covers.
+// ── #175: Claude's review, which #217 made the fallback ─────────────────────
+// The owner's rule (decision 9533ce7c), as #217 (decision Q50 a) changed it: for a PR Copilot hasn't reviewed, the review
+// the merge needs is Claude Review's (CLAUDE_MARKER, from github-actions) of the head, or of the commit a chain of clean
+// merges from main sits on. PR Auto-Merge never asks Copilot, never counts a Copilot round in Claude's review loop, never
+// takes review:claude off because Copilot could review, and adds review:claude itself to a ready PR whose head no Claude
+// review covers and that Copilot hasn't reviewed (the #217 tests below).
 
 // What the old flow read and wrote for Copilot (#175 removed it): a pending Copilot request and the ask's record comment.
 const COPILOT_REQUESTED = { totalCount: 1, nodes: [{ requestedReviewer: { __typename: "Bot", login: "copilot-pull-request-reviewer" } }] };
@@ -5892,7 +5965,8 @@ const OLD_ASK_RECORD = "PR Auto-Merge asked Copilot to review this PR.\n\n<!-- p
 // A ready PR whose only review is Claude's of the head, and none of Copilot's.
 const claudeReviewed = (overrides = {}) =>
   readyPr({ claudeReviews: claudeReviewsOf(HEAD), ...overrides });
-// Copilot's review of a commit, as the GraphQL alias the script no longer asks for would have reported it.
+// A review of a commit with Copilot's kind of body but neither Copilot's bot as its author nor its overview marker, so
+// the script doesn't take it for Copilot's (copilotReview below is one it does).
 const copilotReviewOf = (oid, extra = {}) => ({ body: "Copilot reviewed 3 files.", commit: { oid, parents: { totalCount: 1 } }, ...extra });
 // Nothing asked Copilot: no record comment, no request, no mutation through either client.
 function askedNoCopilot(result) {
@@ -5910,7 +5984,7 @@ test("#175: merges on Claude's review of the head with no Copilot review, ask, r
   assert.deepEqual(result.merges, [{ owner: OWNER, repo: "demo", pull_number: 7, sha: HEAD, merge_method: "squash" }], result.logs.join("\n"));
 });
 
-test("#175: a Copilot review of the head alone doesn't merge: the run adds review:claude instead, and asks Copilot nothing", async () => {
+test("#175: a review of the head the script doesn't take for Copilot's doesn't merge: the run adds review:claude instead, and asks Copilot nothing", async () => {
   const result = await evaluate(claudeReviewed({ claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReviewOf(HEAD)] } }));
   const why = result.logs.join("\n");
 
@@ -5946,10 +6020,10 @@ test("#175: waits on the head's checks before adding review:claude, as before, a
   assert.deepEqual(draft.addedLabels, [], draft.logs.join("\n"));
 });
 
-test("#175: never takes review:claude off because Copilot can review: reviewed, requested, never asked or asked", async () => {
+test("#175: never takes review:claude off for a review it doesn't take for Copilot's, or a request, or none, or an old ask", async () => {
   const labelled175 = labelled(CLAUDE_LABEL);
   const cases = {
-    "Copilot reviewed the head": claudeReviewed({ claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReviewOf(HEAD)] }, labels: labelled175 }),
+    "a review of the head with no bot author or overview marker": claudeReviewed({ claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReviewOf(HEAD)] }, labels: labelled175 }),
     "Copilot's request is pending": claudeReviewed({ claudeReviews: { nodes: [] }, reviewRequests: COPILOT_REQUESTED, labels: labelled175 }),
     "Copilot was never asked": claudeReviewed({ claudeReviews: { nodes: [] }, labels: labelled175 }),
     "Copilot was asked a second ago": claudeReviewed({ claudeReviews: { nodes: [] }, comments: commentsOf(commentBy(ACTIONS, 1, OLD_ASK_RECORD)), labels: labelled175 })
@@ -6022,21 +6096,22 @@ test("#175: an owner's add after an exhausted loop restarts it even when PR Auto
   assert.deepEqual(result.addedLabels.map((params) => params.labels), [[CLAUDE_LABEL]], why);
 });
 
-test("#175: asks GraphQL for no Copilot review and no review request, and the script names no Copilot reviewer", async () => {
+test("#175: asks GraphQL for no review request and never asks Copilot for a review; #217 reads Copilot's reviews only", async () => {
   const { queries } = await evaluate(claudeReviewed());
   const query = queries.join("\n");
 
-  assert.ok(!/copilotReviews|reviewRequests|copilot-pull-request-reviewer/.test(query), query);
+  assert.ok(!/reviewRequests/.test(query), query);
   const code = scriptCode();
-  for (const gone of ["requestReviewsByLogin", "copilot-pull-request-reviewer", "COPILOT_", "copilotReviews", "reviewRequests", "askCopilotOnce"]) {
+  for (const gone of ["requestReviewsByLogin", "reviewRequests", "askCopilotOnce", "requestReviews"]) {
     assert.ok(!code.includes(gone), `the script still has ${gone}`);
   }
 });
 
-test("#175: the header says Claude is the only reviewer, that the run adds review:claude itself, and never that Copilot reviews", () => {
+test("#175, #217: the header says Copilot's review stands in for Claude's, that the run adds review:claude itself, and that it never asks Copilot", () => {
   const header = readFileSync(WORKFLOW, "utf8").split("\n\"on\":")[0];
 
-  assert.match(header, /Claude is the only AI reviewer/);
+  assert.match(header, /Copilot's review stands in for\s+(#\s+)?Claude's/);
+  assert.match(header, /final approval/);
   assert.match(header, /never asks Copilot/);
   assert.match(header, /adds review:claude itself/);
   assert.doesNotMatch(header, /ignored while Copilot|Copilot's review is requested|asks for\s+(#\s+)?Copilot's review/);
@@ -6588,12 +6663,13 @@ test("#176: a fork, draft, closed, other-base or conflicting PR gets no follow-u
 // The comment text of a block of workflow lines, its `#` prefixes taken off and its lines joined by spaces.
 const commentText = (lines) => lines.filter((line) => /^\s*#/.test(line)).map((line) => line.replace(/^\s*#\s?/, "")).join(" ").replace(/\s+/g, " ");
 
-test("#182: PR Review Submitted's header names a person's review as the last blocker, never Copilot's", () => {
+// #217 (Q62 a, superseding #182's Claude-only premise): Copilot's review of the head stands in for Claude Review's, so
+// it can be the last thing a PR waits on too.
+test("#182, #217: PR Review Submitted's header names a person's review and Copilot's as the last blocker", () => {
   const lines = readFileSync(new URL("../../workflows/pr-review-submitted.yml", import.meta.url), "utf8").split("\n");
   const header = commentText(lines.slice(0, lines.findIndex((line) => line.startsWith('"on":'))));
 
-  assert.ok(!/copilot/i.test(header), header);
-  assert.match(header, /A person's review can be the last thing a PR waits on/);
+  assert.match(header, /A person's review, or Copilot code review's \(which stands in for Claude Review's on the head it reviewed, #217\), can be the last thing a PR waits on/);
 });
 
 test("#182: on auto_merge_enabled, a PR read as unarmed is read once more after a delay, and its auto-merge turned off", async () => {
@@ -6709,4 +6785,1159 @@ test("#182: judge-pr-event's comment says it holds issues: write on pull_request
   assert.match(comment, /a fork's PR[^.]*returns? (early|before)/i, comment);
   assert.ok(comment.includes(pin), comment);
   assert.ok(readFileSync(new URL(import.meta.url), "utf8").includes(`test("${pin}"`), "the pinning test exists");
+});
+
+// ── #217: Copilot's review stands in for Claude's, and the team's final approval gates the merge ──
+// Decision Q61 a: a PR whose current head Copilot reviewed gets no Claude review. Decision Q62 a: its Copilot threads are
+// handled as Claude's findings (fixed, replied to and resolved, or left for the owner), and an unresolved one holds the
+// merge. A review counts when Copilot's bot submitted it (GraphQL type Bot, login COPILOT) of the head, and its body
+// starts with Copilot's overview marker, so a quota or failure note, which has no marker, leaves Claude as the fallback. Decision Q54 a: the PR merges only once every Final row of its
+// Review rounds record approves, the last one a commit that covers the head.
+
+const CCR_MARKER = "<!-- ccr-overview-v2 -->";
+const COPILOT_BOT = { __typename: "Bot", login: COPILOT };
+const COPILOT_QUOTA_NOTE = "Copilot was unable to review this pull request because the user who requested the review has reached their quota limit.";
+// Copilot's review of a commit, as the query's copilotReviews alias reads it.
+const copilotReview = (oid, extra = {}) => ({
+  author: COPILOT_BOT,
+  body: `${CCR_MARKER}\n\n## Pull request overview\n\nCopilot reviewed 3 out of 3 changed files.`,
+  commit: { oid },
+  ...extra
+});
+// A ready, approved PR that only Copilot reviewed, at the head unless a test says otherwise.
+const copilotOnly = (overrides = {}) =>
+  readyPr({ claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] }, ...overrides });
+const NO_APPROVAL = `Waiting on PR #7: the team's final approval of ${HEAD} isn't recorded`;
+
+test("#217: the query reads Copilot's reviews by its bot login, with author, body and commit, and the PR's body", async () => {
+  const { queries } = await evaluate(readyPr());
+  const query = queries.join("\n");
+
+  assert.match(query, /copilotReviews:\s*reviews\(last:\s*100,\s*author:\s*"copilot-pull-request-reviewer\[bot\]"\)\s*\{\s*nodes\s*\{\s*author\s*\{\s*__typename\s+login\s*\}\s*body\s+commit\s*\{\s*oid\s*\}/, query);
+  assert.match(query, /\n\s*body\n\s*state\n/, query);
+});
+
+test("#217: merges a PR only Copilot reviewed, once it's approved and no thread is open, and adds no review:claude", async () => {
+  const result = await evaluate(copilotOnly());
+  const why = result.logs.join("\n");
+
+  assert.deepEqual(result.merges, [{ owner: OWNER, repo: "demo", pull_number: 7, sha: HEAD, merge_method: "squash" }], why);
+  assert.deepEqual(result.addedLabels, [], why);
+});
+
+test("#217: waits on an unresolved Copilot thread, resolved Copilot threads merge, and review:changes goes on for an open one", async () => {
+  const open = await evaluate(copilotOnly({ reviewThreads: threadsBy(COPILOT) }));
+  const why = open.logs.join("\n");
+
+  assert.deepEqual(open.merges, [], why);
+  assert.deepEqual(open.addedLabels, [], why);
+  assert.ok(open.changesLabelAdds.length > 0, why);
+  assert.ok(open.logs.some((line) => line.includes("1 unresolved review thread(s)")), why);
+
+  const resolved = await evaluate(copilotOnly({ reviewThreads: threadsBy({ login: COPILOT, resolved: true, replies: ["octo"] }) }));
+  assert.equal(resolved.merges.length, 1, resolved.logs.join("\n"));
+});
+
+test("#217: Claude is still called in when Copilot's review is a quota note, a user's lookalike, of an older head, or missing", async () => {
+  const cases = {
+    "no Copilot review": copilotOnly({ copilotReviews: { nodes: [] } }),
+    "Copilot's quota note": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { body: COPILOT_QUOTA_NOTE })] } }),
+    "a body with the marker later on": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { body: `Note.\n${CCR_MARKER}` })] } }),
+    "a user named like Copilot": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { author: { __typename: "User", login: COPILOT } })] } }),
+    "another bot": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { author: { __typename: "Bot", login: "other-reviewer" } })] } }),
+    "no author": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { author: null })] } }),
+    // Decision Q61 a: only a review of the current head skips Claude, as claude-review.yml's copilot step reads it.
+    "a review of an older head": copilotOnly({ copilotReviews: { nodes: [copilotReview("one")] } }),
+    "a review with no commit (one force-pushed away)": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { commit: null })] } }),
+    "a review with no commit field": copilotOnly({ copilotReviews: { nodes: [copilotReview(HEAD, { commit: undefined })] } })
+  };
+  for (const [name, pr] of Object.entries(cases)) {
+    const result = await evaluate(pr);
+    const why = `${name}\n${result.logs.join("\n")}`;
+
+    assert.deepEqual(result.merges, [], why);
+    assert.deepEqual(result.addedLabels, LABEL_FOR_CLAUDE, why);
+  }
+});
+
+test("#217: the re-read before the add skips it once Copilot's review is in", async () => {
+  const stale = readyPr({ claudeReviews: claudeRounds("d") });
+  const fresh = readyPr({ claudeReviews: claudeRounds("d"), copilotReviews: { nodes: [copilotReview(HEAD)] } });
+  const result = await evaluate([stale, stale, fresh]);
+  const why = result.logs.join("\n");
+
+  assert.deepEqual(result.addedLabels, [], why);
+  assert.ok(result.logs.includes("Not adding review:claude to PR #7: a fresh read shows Copilot's review."), why);
+});
+
+test("#217: Q54 a: doesn't merge an AI-reviewed ready PR whose final approval is missing, and merges once it's present", async () => {
+  const missing = {
+    "no description": { body: null },
+    "an empty description": { body: "" },
+    "no Review rounds section": { body: "## Why\n\nA fix.\n\nCloses #1\n" },
+    "None yet.": { body: "## Review rounds\n\nNone yet.\n" },
+    "no Final row": { body: finalApproval(HEAD).replace(/\| Final \|.*\n/, "") },
+    "a pending Final row": { body: finalApproval(HEAD, { reReview: "pending" }) },
+    "a rejected Final row": { body: finalApproval(HEAD, { reReview: `Rejected at ${HEAD}: F2 is open` }) },
+    "a Final row of n/a": { body: finalApproval(HEAD, { reReview: "n/a" }) },
+    "a Final row approving a commit that isn't the head": { body: finalApproval("1234567") },
+    "an approval too short to be a SHA": { body: finalApproval(HEAD.slice(0, 6)) },
+    "an uppercase SHA": { body: finalApproval(HEAD.toUpperCase()) },
+    "an approval with text after the SHA": { body: finalApproval(HEAD, { reReview: `Approved at ${HEAD} by me` }) },
+    "a later Final row that rejects": { body: finalApproval(HEAD).replace("Closes #1", "").replace(/(\| Final \|.*\n)/, `$1| Final | River | F3 | none | Rejected at ${HEAD} |\n`) },
+    "a clean Final row whose Re-review is pending": { body: finalApproval(HEAD, { finding: `Approved at ${HEAD}`, fix: "none", reReview: "pending" }) },
+    "a clean Final row with a fix commit": { body: finalApproval(HEAD, { finding: `Approved at ${HEAD}`, fix: "1a2b3c4", reReview: "n/a" }) },
+    "a clean Final row with other text after the SHA": { body: cleanFinalApproval(HEAD, `Approved at ${HEAD} but F4 is open`) },
+    "a clean Final row approving a commit that isn't the head": { body: cleanFinalApproval("1234567") },
+    "a REJECT Finding with nothing re-reviewed": { body: finalApproval(HEAD, { finding: `REJECT at ${HEAD}: F2`, fix: "none", reReview: "n/a" }) },
+    "an earlier Final row still pending": { body: finalApproval(HEAD).replace(/(\| 1 \| Simon .*\n)/, `$1| Final | Mal | F3: a gap | 3c4d5e6 | pending |\n`) },
+    "a Final row in a code fence": { body: "## Review rounds\n\n```\n| Round | Reviewer | Finding | Fix commit | Re-review |\n| --- | --- | --- | --- | --- |\n" + `| Final | River | none | none | Approved at ${HEAD} |\n` + "```\n" },
+    "a Final row under another heading": { body: "## Notes\n\n| Round | Reviewer | Finding | Fix commit | Re-review |\n| --- | --- | --- | --- | --- |\n" + `| Final | River | none | none | Approved at ${HEAD} |\n` }
+  };
+  for (const reviewed of [{}, { claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } }]) {
+    for (const [name, overrides] of Object.entries(missing)) {
+      const result = await evaluate(readyPr({ ...reviewed, ...overrides }));
+      const why = `${name}\n${result.logs.join("\n")}`;
+
+      assert.deepEqual(result.merges, [], why);
+      assert.deepEqual(result.addedLabels, [], why);
+      assert.ok(result.logs.some((line) => line.startsWith(NO_APPROVAL)), why);
+    }
+    const approved = await evaluate(readyPr({ ...reviewed }));
+    assert.equal(approved.merges.length, 1, approved.logs.join("\n"));
+  }
+});
+
+test("#217: an approval in backticks, a CRLF description, a short SHA of a full head, and a full SHA all count", async () => {
+  const full = HEAD + "0".repeat(33);
+  const cases = {
+    "in backticks": readyPr({ body: finalApproval(HEAD, { reReview: `Approved at \`${HEAD}\`` }) }),
+    "CRLF": readyPr({ body: finalApproval(HEAD).replaceAll("\n", "\r\n") }),
+    "a clean final review, as docs/PROCESS.md writes it": readyPr({ body: cleanFinalApproval(HEAD) }),
+    "a clean final review with no decision": readyPr({ body: cleanFinalApproval(HEAD, `Approved at ${HEAD}`) }),
+    "a clean final review in backticks": readyPr({ body: cleanFinalApproval(HEAD, `Approved at \`${HEAD}\` (decision 1943d50d)`) }),
+    "an earlier Final round re-reviewed, then a clean one": readyPr({ body: cleanFinalApproval(HEAD).replace(/(\| 1 \| Simon .*\n)/, `$1| Final | Mal | F3: a gap | 3c4d5e6 | Approved at 3c4d5e6 |\n`) }),
+    "a short SHA of a full head": readyPr({ headRefOid: full, headRef: checksOn(full, requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf(full), body: finalApproval(HEAD) }),
+    "a full SHA": readyPr({ headRefOid: full, headRef: checksOn(full, requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf(full), body: finalApproval(full) })
+  };
+  for (const [name, pr] of Object.entries(cases)) {
+    const result = await evaluate(pr, [], { commits: graph({ [full]: { parents: [REV], files: { app: "app2", lib: "lib0" } } }) });
+    assert.equal(result.merges.length, 1, `${name}\n${result.logs.join("\n")}`);
+  }
+});
+
+test("#217: an approval of a commit a chain of clean merges from main sits on covers the head; a dirty merge doesn't", async () => {
+  const approved = "fedcba9";
+  const commits = graph({
+    [approved]: { parents: ["base0"], files: { app: "app1", lib: "lib0" } },
+    "0123abc": { parents: [approved, "main1"], files: { app: "app1", lib: "lib1" } },
+    "0123abd": { parents: [approved, "main1"], files: { app: "app9", lib: "lib1" } }
+  });
+  const at = (head) => readyPr({ headRefOid: head, headRef: checksOn(head, requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf(approved), body: finalApproval(approved) });
+
+  const clean = await evaluate(at("0123abc"), [], { commits });
+  assert.equal(clean.merges.length, 1, clean.logs.join("\n"));
+
+  // A merge that changed the reviewed side isn't covered by the review either, so Claude is called in instead.
+  const dirty = await evaluate(at("0123abd"), [], { commits });
+  assert.deepEqual(dirty.merges, [], dirty.logs.join("\n"));
+});
+
+test("#217: an unapproved PR isn't brought up to date: the update waits for the team's final approval", async () => {
+  const behind = await evaluate(readyPr({ mergeStateStatus: "BEHIND", body: finalApproval(HEAD, { reReview: "pending" }) }));
+  assert.deepEqual(behind.updates, [], behind.logs.join("\n"));
+  assert.ok(behind.logs.some((line) => line.startsWith(NO_APPROVAL)), behind.logs.join("\n"));
+
+  const approved = await evaluate(readyPr({ mergeStateStatus: "BEHIND" }));
+  assert.equal(approved.updates.length, 1, approved.logs.join("\n"));
+});
+
+test("#217: a bot docs PR needs no final approval", async () => {
+  const pr = readyPr({ headRefName: "docs/release-notes", body: "Release notes.", claudeReviews: claudeReviewsOf(HEAD) });
+  const result = await evaluate(pr, [], { prCommits: BOT_DOCS_COMMITS });
+
+  assert.equal(result.merges.length, 1, result.logs.join("\n"));
+});
+
+test("#217: a person's auto-merge stays on for an approved PR Copilot reviewed, and goes off while the final approval is missing", async () => {
+  const copilot = await evaluate(personArmed({ copilotReviews: { nodes: [copilotReview(HEAD)] } }), [], { prEvent: true, action: "synchronize" });
+  assert.deepEqual(disarms(copilot), [], copilot.logs.join("\n"));
+
+  for (const pr of [
+    personArmed({ claudeReviews: claudeReviewsOf(HEAD), body: finalApproval(HEAD, { reReview: "pending" }) }),
+    personArmed({ copilotReviews: { nodes: [copilotReview(HEAD)] }, body: null })
+  ]) {
+    const result = await evaluate(pr, [], { prEvent: true, action: "synchronize" });
+    const why = result.logs.join("\n");
+
+    assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE], why);
+    assert.ok(result.logs.some((line) => line.startsWith("notice: PR #7: turned auto-merge off") && line.includes(`the team's final approval of ${HEAD} isn't recorded`)), why);
+  }
+});
+
+// ── #217, pre-push review round 1 ──
+
+test("#217 (Q61 a): Copilot's review of the head counts, with older reviews beside it", async () => {
+  const result = await evaluate(copilotOnly({ copilotReviews: { nodes: [copilotReview("one"), copilotReview(HEAD), copilotReview(HEAD, { commit: null })] } }));
+
+  assert.equal(result.merges.length, 1, result.logs.join("\n"));
+  assert.deepEqual(result.addedLabels, [], result.logs.join("\n"));
+});
+
+test("#217: the final approval is read again just before the merge, so an approval withdrawn meanwhile holds it", async () => {
+  for (const reviewed of [{}, { claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } }]) {
+    // The run reads the PR twice before the gate, so the third read is the one just before the merge.
+    const withdrawn = await evaluate([readyPr(reviewed), readyPr(reviewed), readyPr({ ...reviewed, body: finalApproval(HEAD, { reReview: `Rejected at ${HEAD}: F9` }) })]);
+    const why = withdrawn.logs.join("\n");
+
+    assert.deepEqual(withdrawn.merges, [], why);
+    assert.ok(withdrawn.logs.some((line) => line.startsWith(NO_APPROVAL)), why);
+
+    const kept = await evaluate([readyPr(reviewed), readyPr(reviewed), readyPr(reviewed)]);
+    assert.equal(kept.merges.length, 1, kept.logs.join("\n"));
+  }
+});
+
+// Copilot's thread z2X3 on #223: a body edit that withdraws the final approval of an armed PR turns its auto-merge off at
+// once, on edited, in disarm-auto-merge (the one PR-event job that can), before GitHub's native merge can fire.
+test("#217: a body edit that withdraws the final approval turns a person's auto-merge off on edited", async () => {
+  for (const reviewed of [{ claudeReviews: claudeReviewsOf(HEAD) }, { claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } }]) {
+    const withdrawn = personArmed({ ...reviewed, body: finalApproval(HEAD, { reReview: `Rejected at ${HEAD}: F9` }) });
+    const result = await evaluate(withdrawn, [], { prEvent: true, action: "edited" });
+    const why = result.logs.join("\n");
+
+    assert.equal(result.context.job, "disarm-auto-merge", why);
+    assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE], why);
+    assert.deepEqual(result.merges, [], why);
+
+    // An edit that leaves the approval standing leaves auto-merge on.
+    const kept = await evaluate(personArmed(reviewed), [], { prEvent: true, action: "edited" });
+    assert.deepEqual(disarms(kept), [], kept.logs.join("\n"));
+  }
+});
+
+// Copilot's thread z2Yz on #223: once Copilot has reviewed the head, review:claude comes off, as after a clean review of
+// Claude's, so no later push starts a paid Claude run before Copilot can review it (a head Copilot doesn't review gets the
+// label back from the #175 fallback). Copilot's review of an older head, a quota note or a lookalike takes nothing off.
+test("#217: takes review:claude off once Copilot has reviewed the head, and only then", async () => {
+  const labels = labelled(CLAUDE_LABEL);
+  for (const prEvent of [false, true]) {
+    const reviewed = await evaluate(copilotOnly({ labels }), [], { prEvent });
+    const why = `${prEvent ? "PR event" : "PAT's job"}\n${reviewed.logs.join("\n")}`;
+    assert.deepEqual(reviewed.removedLabels.map(({ name }) => name), [CLAUDE_LABEL], why);
+    assert.ok(reviewed.logs.some((line) => line.startsWith(`Copilot reviewed ${HEAD} on PR #7: removed ${CLAUDE_LABEL}`)), why);
+
+    for (const [name, review] of [
+      ["an older head", copilotReview("one")],
+      ["a quota note", copilotReview(HEAD, { body: COPILOT_QUOTA_NOTE })],
+      ["a user's lookalike", copilotReview(HEAD, { author: { __typename: "User", login: COPILOT } })]
+    ]) {
+      const kept = await evaluate(copilotOnly({ labels, copilotReviews: { nodes: [review] } }), [], { prEvent });
+      assert.deepEqual(kept.removedLabels, [], `${name}, ${prEvent ? "PR event" : "PAT's job"}\n${kept.logs.join("\n")}`);
+    }
+  }
+});
+
+// Copilot's thread z2YR on #223 (decision Q61 a): Copilot's review counts for the exact head only, so a clean merge from
+// main onto the commit Copilot reviewed (graph()'s merge1 onto rev) isn't covered by it, unlike by Claude's: Claude is
+// called in, and the PR doesn't merge. docs/PROCESS.md says so.
+test("#217 (Q61 a): Copilot's review of the commit under a clean merge from main doesn't cover the merge, so Claude is called in", async () => {
+  const merged = copilotOnly({
+    headRefOid: "merge1",
+    headRef: checksOn("merge1", requiredCheck("Build Solution")),
+    copilotReviews: { nodes: [copilotReview(REV)] },
+    body: finalApproval(REV)
+  });
+  const result = await evaluate(merged);
+  const why = result.logs.join("\n");
+
+  assert.deepEqual(result.merges, [], why);
+  assert.deepEqual(result.addedLabels.map(({ labels }) => labels), [[CLAUDE_LABEL]], why);
+  assert.ok(!result.logs.some((line) => line.includes("Copilot reviewed it")), why);
+
+  // Claude's review of that commit covers the merge, and the PR merges.
+  const claude = await evaluate(readyPr({ headRefOid: "merge1", headRef: checksOn("merge1", requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf(REV), body: finalApproval(REV) }));
+  assert.equal(claude.merges.length, 1, claude.logs.join("\n"));
+});
+
+test("#217: a failed read of the description just before the merge holds it", async () => {
+  for (const reviewed of [{}, { claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } }]) {
+    const failed = await evaluate([readyPr(reviewed), readyPr(reviewed), new Error("Server error")]);
+    const why = failed.logs.join("\n");
+
+    assert.deepEqual(failed.merges, [], why);
+    assert.ok(failed.logs.some((line) => line.startsWith("warning: Couldn't read PR #7's description again before the merge: Server error")), why);
+  }
+});
+
+test("#217: a sweep stops when the read of the description just before the merge hits a rate limit", async () => {
+  const limited = Object.assign(new Error("Too many requests"), { status: 429 });
+  const reads = [readyPr(), readyPr(), limited];
+  const thrown = await evaluate(reads, [], { push: true, openPrs: [7] }).then((result) => result, (e) => e);
+
+  assert.equal(thrown, limited, thrown?.logs?.join("\n"));
+});
+
+test("#217: with Copilot's review alone, an approval under a clean merge chain covers the head and one under a dirty merge doesn't", async () => {
+  // Copilot reviewed each head, so the approval gate is all that can hold either.
+  const approved = "fedcba9";
+  const commits = graph({
+    [approved]: { parents: ["base0"], files: { app: "app1", lib: "lib0" } },
+    "0123abc": { parents: [approved, "main1"], files: { app: "app1", lib: "lib1" } },
+    "0123abd": { parents: [approved, "main1"], files: { app: "app9", lib: "lib1" } }
+  });
+  const at = (head, extra = {}) => readyPr({
+    headRefOid: head, headRef: checksOn(head, requiredCheck("Build Solution")), claudeReviews: { nodes: [] },
+    copilotReviews: { nodes: [copilotReview(head)] }, body: finalApproval(approved), ...extra
+  });
+
+  const clean = await evaluate(at("0123abc"), [], { commits });
+  assert.equal(clean.merges.length, 1, clean.logs.join("\n"));
+
+  const dirty = await evaluate(at("0123abd"), [], { commits });
+  const why = dirty.logs.join("\n");
+  assert.deepEqual(dirty.merges, [], why);
+  assert.deepEqual(dirty.addedLabels, [], why);
+  assert.ok(dirty.logs.some((line) => line.startsWith("Waiting on PR #7: the team's final approval of 0123abd isn't recorded")), why);
+
+  const armed = await evaluate(at("0123abd", { autoMergeRequest: { enabledBy: { login: "octo" } } }), [], { commits, prEvent: true, action: "synchronize" });
+  assert.deepEqual(disarms(armed), [DISABLE_AUTO_MERGE], armed.logs.join("\n"));
+});
+
+test("#217: a malformed or spoofed Review rounds record never approves", async () => {
+  const table = (rows, header = "| Round | Reviewer | Finding | Fix commit | Re-review |", delimiter = "| --- | --- | --- | --- | --- |") =>
+    `${header}\n${delimiter}\n${rows.join("\n")}\n`;
+  const approving = `| Final | River | none | none | Approved at ${HEAD} |`;
+  const missing = {
+    "two Review rounds sections, one approving": `## Review rounds\n\nNone yet.\n\n## Review rounds\n\n${table([approving])}`,
+    "### Review rounds": `### Review rounds\n\n${table([approving])}`,
+    "a second table after a blank line": `## Review rounds\n\n${table(["| 1 | Simon | none | none | n/a |"])}\n${table([approving])}`,
+    "a swapped header": `## Review rounds\n\n${table([approving], "| Round | Finding | Reviewer | Fix commit | Re-review |")}`,
+    "a delimiter that isn't one": `## Review rounds\n\n${table([approving], undefined, "| --- | --- | x | --- | --- |")}`,
+    "a Final row of 4 cells": `## Review rounds\n\n${table([`| Final | River | none | Approved at ${HEAD} |`])}`,
+    "a Final row of 6 cells": `## Review rounds\n\n${table([`| Final | River | none | none | x | Approved at ${HEAD} |`])}`,
+    "a ~~~ fence": `## Review rounds\n\n~~~\n${table([approving])}~~~\n`,
+    "a fence never closed": `## Review rounds\n\n\`\`\`\n${table([approving])}`,
+    "final in lowercase": `## Review rounds\n\n${table([`| final | River | none | none | Approved at ${HEAD} |`])}`,
+    "FINAL in capitals": `## Review rounds\n\n${table([`| FINAL | River | none | none | Approved at ${HEAD} |`])}`,
+    "an escaped pipe that makes the Re-review prose": `## Review rounds\n\n${table([`| Final | River | none | none \\| Approved at ${HEAD} | n/a |`])}`,
+    // Copilot's thread z2WP on #223: a table row after the record's block is no part of it, and check-pr-description.sh
+    // fails it, so it holds here too, whatever it says.
+    "a pending Final row in a second block": `## Review rounds\n\n${table([approving])}\n| Final | Mal | F3: a gap | 3c4d5e6 | pending |\n`,
+    "a rejected Final row after prose": `## Review rounds\n\n${table([approving])}\nMal's review:\n| Final | Mal | F3 | none | Rejected at ${HEAD} |\n`,
+    "an indented row after the block": `## Review rounds\n\n${table([approving])}\n   | 2 | Simon | F4 | none | pending |\n`,
+    // Thread z2W4: every row's cells have the forms check-pr-description.sh checks, not just the Final rows' count.
+    "an empty Reviewer": `## Review rounds\n\n${table([`| Final |  | none | none | Approved at ${HEAD} |`])}`,
+    "an empty Finding": `## Review rounds\n\n${table([`| Final | River |  | none | Approved at ${HEAD} |`])}`,
+    "an earlier row's Fix commit that isn't one": `## Review rounds\n\n${table([`| 1 | Simon | F1 | the fix | Approved at ${HEAD} |`, approving])}`,
+    "an earlier row's Re-review that isn't one": `## Review rounds\n\n${table(["| 1 | Simon | F1 | 1a2b3c4 | soon |", approving])}`,
+    "an earlier row's Round that isn't one": `## Review rounds\n\n${table([`| R1 | Simon | F1 | 1a2b3c4 | Approved at ${HEAD} |`, approving])}`,
+    "a later FINAL row marked pending": `## Review rounds\n\n${table([approving, "| FINAL | Mal | F3 | 3c4d5e6 | pending |"])}`,
+    "a later row of 4 cells": `## Review rounds\n\n${table([approving, "| 2 | Simon | F4 | pending |"])}`,
+    // Thread 1Tjt: a record in an HTML comment isn't shown, so it's withdrawn.
+    "a record in an HTML comment": `## Review rounds\n\n<!--\n${table([approving])}-->\n`,
+    "a record in an HTML comment that opens on its own text": `## Review rounds\n\n<!-- withdrawn\n${table([approving])}-->\n`,
+    "a record in an HTML comment never closed": `## Review rounds\n\n<!--\n${table([approving])}`,
+    // The comment runs on past its first lines: a record on its third line or later, then a blank line, is still hidden.
+    "a record deep in a long HTML comment": `## Review rounds\n\n<!--\nwithdrawn\n\n${table([approving])}\n-->\n`,
+    "a heading and record in an HTML comment": `<!--\n## Review rounds\n\n${table([approving])}-->\n`,
+    "a comment that opens inside the record": `## Review rounds\n\n${table([approving]).replace("| --- | --- | --- | --- | --- |\n", "| --- | --- | --- | --- | --- |\n<!--\n")}-->\n`
+  };
+  for (const reviewed of [{}, { claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } }]) {
+    for (const [name, body] of Object.entries(missing)) {
+      const result = await evaluate(readyPr({ ...reviewed, body }));
+      const why = `${name}\n${result.logs.join("\n")}`;
+
+      assert.deepEqual(result.merges, [], why);
+      assert.ok(result.logs.some((line) => line.startsWith(NO_APPROVAL)), why);
+    }
+    const aligned = await evaluate(readyPr({ ...reviewed, body: `## Review rounds\n\n${table([approving], undefined, "| :--- | :---: | ---: | --- | --- |")}` }));
+    assert.equal(aligned.merges.length, 1, aligned.logs.join("\n"));
+    // Every form docs/PROCESS.md's record takes still approves, and so do a comment outside the record and prose after it.
+    const approvingRecords = {
+      "every Round, Fix commit and Re-review form": `## Review rounds\n\n${table([
+        `| 1 | Mal | REJECT at ${HEAD}: W6 untested | 57dff49 (Simon) | Approved at \`${HEAD}\` |`,
+        "| 2 | River (security) | the body named the wrong flag | body edit (Simon) | Rejected at 57dff49: still wrong |",
+        "| 12 | Kaylee | Approved at 57dff49 (decision 565ad29b) | none | n/a |",
+        "| Claude Review | Claude | artifact uploads lack overwrite | a7bc908 | pending |",
+        "| Claude Review (2) | Claude | a race | body edit | Approved at a7bc908 |",
+        approving
+      ])}\nCloses #1\n`,
+      "a comment before the section and one after the record": `<!-- a note -->\n\n## Review rounds\n\n${table([approving])}\n<!-- claude-session -->\n`,
+      "a one-line comment between sections": `## Why\n\n<!--\nhidden\n-->\n\n## Review rounds\n\n${table([approving])}`
+    };
+    for (const [name, body] of Object.entries(approvingRecords)) {
+      const result = await evaluate(readyPr({ ...reviewed, body }));
+      assert.equal(result.merges.length, 1, `${name}\n${result.logs.join("\n")}`);
+    }
+  }
+});
+
+test("#217: an exhausted Claude loop still waits for a person when Copilot reviewed the PR after it (the owner's call)", async () => {
+  // The exhausted-loop hold comes before Copilot's review: what ended the loop is left for a person. Pinned until the
+  // owner decides otherwise.
+  const result = await evaluate(readyPr({ claudeReviews: exhaustedRounds(), copilotReviews: { nodes: [copilotReview(HEAD)] } }));
+  const why = result.logs.join("\n");
+
+  assert.deepEqual(result.merges, [], why);
+  assert.deepEqual(result.addedLabels, [], why);
+  assert.ok(result.logs.some((line) => line.startsWith(EXHAUSTED_NOTICE)), why);
+});
+
+// Copilot's thread 0WoK on #223: native auto-merge merges on the required checks alone, so the exhausted-loop hold (Q65 a)
+// must turn a person's auto-merge off too, or GitHub merges a PR that waits for a person. So must a loop that can't be read,
+// which mergeIfReady waits on. Both disarming runs: arming, and a push to a PR already armed.
+test("#217: an exhausted or unreadable Claude loop turns a person's auto-merge off when only Copilot reviewed the head", async () => {
+  const copilotOnly = { claudeReviews: exhaustedRounds(), copilotReviews: { nodes: [copilotReview(HEAD)] } };
+  for (const action of ["synchronize", "auto_merge_enabled"]) {
+    const exhausted = await evaluate(personArmed(copilotOnly), [], { prEvent: true, action });
+    assert.deepEqual(disarms(exhausted), [DISABLE_AUTO_MERGE], `${action}\n${exhausted.logs.join("\n")}`);
+    assert.ok((exhausted.disarmPosts[0]?.body ?? "").includes("review loop is exhausted"), exhausted.logs.join("\n"));
+
+    const unreadable = await evaluate(personArmed(copilotOnly), [], { prEvent: true, action, eventsError: new Error("HTTP 502") });
+    assert.deepEqual(disarms(unreadable), [DISABLE_AUTO_MERGE], `${action}\n${unreadable.logs.join("\n")}`);
+
+    // A loop that isn't exhausted leaves Copilot's review standing in, so auto-merge stays on.
+    const fresh = await evaluate(personArmed({ claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } }), [], { prEvent: true, action });
+    assert.deepEqual(disarms(fresh), [], `${action}\n${fresh.logs.join("\n")}`);
+  }
+  // merge-when-ready's own turn-off (a sweep) holds it the same way.
+  const swept = await evaluate(personArmed(copilotOnly));
+  assert.deepEqual(disarms(swept), [DISABLE_AUTO_MERGE], swept.logs.join("\n"));
+  assert.deepEqual(swept.merges, [], swept.logs.join("\n"));
+});
+
+test("#217: the auto-merge notice names Copilot's review and the final approval, and a Copilot quota note disarms", async () => {
+  const unapproved = await evaluate(personArmed({ claudeReviews: claudeReviewsOf(HEAD), body: finalApproval(HEAD, { reReview: "pending" }) }), [], { prEvent: true, action: "synchronize" });
+  const body = unapproved.disarmPosts[0]?.body ?? "";
+  assert.ok(body.includes(`The team's final approval of the head \`${HEAD}\` isn't recorded`), body);
+  assert.ok(body.includes("Claude's review covers its head or Copilot has reviewed it, the team's final approval is recorded"), body);
+
+  const quota = await evaluate(personArmed({ copilotReviews: { nodes: [copilotReview(HEAD, { body: COPILOT_QUOTA_NOTE })] } }), [], { prEvent: true, action: "synchronize" });
+  assert.deepEqual(disarms(quota), [DISABLE_AUTO_MERGE], quota.logs.join("\n"));
+  assert.ok((quota.disarmPosts[0]?.body ?? "").includes("Copilot hasn't reviewed it"), quota.logs.join("\n"));
+});
+
+// ── #223 (decision Q79 a): a Copilot-only PR with a file Claude's review would hold never auto-merges ──
+// Claude Review holds a PR for a person when it changes a file nobody's review reads: one Copilot code review
+// excludes, a binary, a submodule, a symlink or an LFS pointer (claude-review.yml, "Write the PR's diff"). Copilot's
+// review stands in for Claude's, so pr-automerge classifies the changed files itself, with the same classes, and a
+// PR only Copilot reviewed that has one waits for a person.
+
+const CLAUDE_REVIEW = new URL("../../workflows/claude-review.yml", import.meta.url);
+const LFS_POINTER = `version https://git-lfs.github.com/spec/v1\noid sha256:${"a".repeat(64)}\nsize 12`;
+// A patch that adds the given lines as a new file.
+const added = (...lines) => `@@ -0,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}`).join("\n")}`;
+// HEAD's tree with these files beside graph()'s app and lib; a file is a blob sha or { sha, mode, size }.
+const headWith = (files) => graph({ [HEAD]: { parents: [REV], files: { app: "app2", lib: "lib0", ...files } } });
+const HELD_WAIT = "so a person merges it";
+
+test("#223 (Q79 a): the held-file lists match Claude Review's, entry for entry", () => {
+  const python = readFileSync(CLAUDE_REVIEW, "utf8");
+  const script = inlineScript();
+  const pyList = (name) => {
+    const match = new RegExp(`^\\s*${name} = (?:frozenset\\()?\\(([^)]*)\\)`, "m").exec(python);
+    assert.ok(match, `${name} in claude-review.yml`);
+    return [...match[1].matchAll(/"([^"]*)"/g)].map((found) => found[1]);
+  };
+  const jsList = (name) => {
+    const match = new RegExp(`const ${name} = (?:new Set\\()?\\[([^\\]]*)\\]`).exec(script);
+    assert.ok(match, `${name} in pr-automerge.yml`);
+    return [...match[1].matchAll(/"([^"]*)"/g)].map((found) => found[1]);
+  };
+  for (const name of ["COPILOT_EXCLUDED_NAMES", "COPILOT_EXCLUDED_GLOBS", "COPILOT_INCLUDED_GLOBS", "DATA_GLOBS", "MEDIA"]) {
+    const expected = pyList(name);
+    assert.ok(expected.length > 0, name);
+    assert.deepEqual(jsList(name), expected, name);
+  }
+  // The pointer patterns: Python's raw strings (joined, without the closing \Z) as the script's String.raw sources.
+  for (const name of ["LFS_OID", "LFS_LINE", "LFS_VERSION"]) {
+    const match = new RegExp(`^\\s*${name} = re\\.compile\\(((?:\\s*r"[^"]*")+)`, "m").exec(python);
+    assert.ok(match, `${name} in claude-review.yml`);
+    const source = [...match[1].matchAll(/r"([^"]*)"/g)].map((found) => found[1]).join("").replace(/\\Z$/, "");
+    const js = new RegExp(`const ${name}_SOURCE = String\\.raw\`([^\`]*)\``).exec(script);
+    assert.ok(js, `${name}_SOURCE in pr-automerge.yml`);
+    assert.equal(js[1], source, name);
+  }
+});
+
+test("#223 (Q79 a): a Copilot-only PR waits for a person on each class Claude's review holds", async () => {
+  const lfs = "@@ -0,0 +1,3 @@\n" + LFS_POINTER.split("\n").map((line) => `+${line}`).join("\n");
+  const cases = {
+    "an excluded lockfile": { files: [{ filename: "package-lock.json", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }], tree: { "package-lock.json": "pl" }, reason: "excluded" },
+    "an excluded glob under dist": { files: [{ filename: "web/dist/app.js", status: "added", patch: added("x") }], tree: { "web/dist/app.js": "d" }, reason: "excluded" },
+    "a binary": { files: [{ filename: "tools/x.dll", status: "added" }], tree: { "tools/x.dll": { sha: "b", size: 4096 } }, reason: "binary" },
+    "a submodule": { files: [{ filename: "deps/lib", status: "added", patch: added("Subproject commit abc") }], tree: { "deps/lib": { sha: "s", mode: "160000" } }, reason: "submodule" },
+    "a symlink": { files: [{ filename: "run.sh", status: "added", patch: added("app") }], tree: { "run.sh": { sha: "l", mode: "120000" } }, reason: "symlink" },
+    "a symlink at an excluded path": { files: [{ filename: "deps/x.map", status: "added", patch: added("app") }], tree: { "deps/x.map": { sha: "l", mode: "120000" } }, reason: "symlink" },
+    "an LFS pointer": { files: [{ filename: "assets/big.zip", status: "added", patch: lfs }], tree: { "assets/big.zip": "p" }, reason: "lfs" },
+    "a deleted lockfile": { files: [{ filename: "yarn.lock", status: "removed", patch: "@@ -1 +0,0 @@\n-a" }], tree: {}, reason: "excluded" },
+    "a deleted log under .github": { files: [{ filename: ".github/run.log", status: "removed", patch: "@@ -1 +0,0 @@\n-a" }], tree: {}, reason: "excluded" },
+    "a lockfile renamed away": { files: [{ filename: "notes.txt", previous_filename: "Cargo.lock", status: "renamed", patch: "@@ -1 +1 @@\n-a\n+b" }], tree: { "notes.txt": "n" }, reason: "excluded" },
+    "a file renamed to a lockfile": { files: [{ filename: "go.sum", previous_filename: "notes.txt", status: "renamed", patch: "@@ -1 +1 @@\n-a\n+b" }], tree: { "go.sum": "g" }, reason: "excluded" },
+    "a file under bin": { files: [{ filename: "src/bin/tool", status: "added", patch: added("x") }], tree: { "src/bin/tool": "t" }, reason: "excluded" },
+    "a minified file at the root": { files: [{ filename: "app.min.js", status: "added", patch: added("x") }], tree: { "app.min.js": "m" }, reason: "excluded" }
+  };
+  for (const [name, { files, tree, reason }] of Object.entries(cases)) {
+    const result = await evaluate(copilotOnly(), [], { prFiles: [...files], commits: headWith(tree) });
+    const why = `${name}\n${result.logs.join("\n")}`;
+    assert.deepEqual(result.merges, [], why);
+    assert.ok(result.logs.some((line) => line.includes(HELD_WAIT) && line.includes(`${reason}: 1`)), why);
+    assert.deepEqual(result.addedLabels, [], why);
+  }
+});
+
+test("#223 (Q79 a): a Copilot-only PR merges with files Claude's review doesn't hold", async () => {
+  const cases = {
+    "a text change": { files: [{ filename: "src/a.cs", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }], tree: { "src/a.cs": "a" } },
+    "media": { files: [{ filename: "docs/logo.PNG", status: "added" }], tree: { "docs/logo.PNG": { sha: "m", size: 900 } } },
+    "an LFS-tracked image": { files: [{ filename: "docs/big.png", status: "added", patch: added(...LFS_POINTER.split("\n")) }], tree: { "docs/big.png": "m" } },
+    "an empty new file": { files: [{ filename: "src/.keep", status: "added" }], tree: { "src/.keep": { sha: "e", size: 0 } } },
+    "a deleted log": { files: [{ filename: "logs/run.log", status: "removed", patch: "@@ -1 +0,0 @@\n-a" }], tree: {} },
+    "a deleted coverage report": { files: [{ filename: "coverage/lcov.info", status: "removed" }], tree: {} },
+    "a deleted binary": { files: [{ filename: "tools/x.dll", status: "removed" }], tree: {} },
+    "a Rust file under bin": { files: [{ filename: "src/bin/main.rs", status: "added", patch: added("fn main() {}") }], tree: { "src/bin/main.rs": "r" } },
+    "a doc quoting a pointer": { files: [{ filename: "docs/lfs.md", status: "added", patch: added("A pointer:", ...LFS_POINTER.split("\n")) }], tree: { "docs/lfs.md": "d" } },
+    "a pointer's version after a line": { files: [{ filename: "notes", status: "modified", patch: `@@ -2,0 +3,1 @@\n+version https://git-lfs.github.com/spec/v1` }], tree: { notes: "n" } },
+    "a log renamed to text": { files: [{ filename: "notes.txt", previous_filename: "old.log", status: "renamed", patch: "@@ -1 +1 @@\n-a\n+b" }], tree: { "notes.txt": "n" } }
+  };
+  for (const [name, { files, tree }] of Object.entries(cases)) {
+    const result = await evaluate(copilotOnly(), [], { prFiles: files, commits: headWith(tree) });
+    assert.equal(result.merges.length, 1, `${name}\n${result.logs.join("\n")}`);
+  }
+});
+
+test("#223 (Q79 a): a Copilot-only PR waits when its files can't all be classified", async () => {
+  const cases = {
+    "the file list fails": { prFilesError: new Error("HTTP 502") },
+    // Every file is in the head's tree, so only the cap holds it.
+    "the list hits GitHub's 3000-file cap": {
+      prFiles: Array.from({ length: 3000 }, (_, index) => ({ filename: `f${index}`, status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" })),
+      commits: headWith(Object.fromEntries(Array.from({ length: 3000 }, (_, index) => [`f${index}`, "f"])))
+    },
+    "the tree is truncated": { commits: graph({ [HEAD]: { parents: [REV], files: { app: "app2", lib: "lib0" }, truncated: true } }) },
+    "a changed file isn't in the head's tree": { prFiles: [{ filename: "gone", status: "added", patch: added("x") }] }
+  };
+  for (const [name, options] of Object.entries(cases)) {
+    const result = await evaluate(copilotOnly(), [], options);
+    const why = `${name}\n${result.logs.join("\n")}`;
+    assert.deepEqual(result.merges, [], why);
+    assert.ok(result.logs.some((line) => line.includes("Couldn't classify")), why);
+  }
+});
+
+// A changed file as pulls.listFiles and the head's tree show a new file of this content: a string is text, which GitHub
+// patches line by line (a last newline ends a line, not one of its own); { binary } is a binary of that size, which it
+// doesn't patch.
+function newFile(filename, content) {
+  if (typeof content !== "string") {
+    return { file: { filename, status: "added" }, entry: { sha: `blob-${filename}`, size: content.binary } };
+  }
+  const lines = content.split("\n");
+  if (content.endsWith("\n")) {
+    lines.pop();
+  }
+  const patch = content === "" ? undefined : added(...lines);
+  return { file: { filename, status: "added", ...(patch === undefined ? {} : { patch }) }, entry: { sha: `blob-${filename}`, size: Buffer.byteLength(content) } };
+}
+
+// What a Copilot-only PR adding just this file does: the reason it waits for a person, or null when it merges.
+async function heldAs(filename, content) {
+  const { file, entry } = newFile(filename, content);
+  const result = await evaluate(copilotOnly(), [], { prFiles: [file], commits: headWith({ [filename]: entry }) });
+  const held = result.logs.find((line) => line.includes(HELD_WAIT));
+  if (result.merges.length === 1 && !held) {
+    return null;
+  }
+  const reason = /\b(excluded|binary|submodule|symlink|lfs): 1\b/.exec(held ?? "");
+  assert.ok(reason, `${filename}: neither merged nor held for a person\n${result.logs.join("\n")}`);
+  return reason[1];
+}
+
+// Python's str.strip() (and re's \s) whitespace: str.isspace() over every code point, 29 of them. git-lfs trims
+// Unicode whitespace and claude-review.yml's classifier strips with Python, so pr-automerge must strip exactly these.
+const PYTHON_SPACES = [
+  0x9, 0xa, 0xb, 0xc, 0xd, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004,
+  0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000
+];
+
+test("#223 (Copilot's 4i8A): PYTHON_SPACES is what Python's str.isspace() holds", (t) => {
+  const python = spawnSync("python3", ["-I", "-c", "import sys; print(','.join(str(c) for c in range(sys.maxunicode + 1) if chr(c).isspace()))"], { encoding: "utf8" });
+  if (python.error || python.status !== 0) {
+    t.skip("no python3 to ask");
+    return;
+  }
+  assert.deepEqual(python.stdout.trim().split(",").map(Number), PYTHON_SPACES);
+});
+
+test("#223 (Copilot's 4i8A): a Copilot-only PR holds each pointer Claude's classifier holds, DiffParityTests' fixtures", async () => {
+  // DiffParityTests.Parity_BinariesMediaAndLfsPointers, file for file: what claude-review.yml's Python held each as.
+  const oid = "d".repeat(64);
+  const pointer = (char) => `version https://git-lfs.github.com/spec/v1\noid sha256:${char.repeat(64)}\nsize 42\n`;
+  const files = {
+    "a.png": [{ binary: 5 }, null],
+    "c.PNG": [{ binary: 5 }, null],
+    "b.dat": [{ binary: 5 }, "binary"],
+    "noext": [{ binary: 2 }, "binary"],
+    "d.png.bin": [{ binary: 5 }, "binary"],
+    "e.bin": [pointer("a"), "lfs"],
+    "f.txt": ["version https://hawser.github.com/spec/v1\nsize 3\n", "lfs"],
+    "g": ["version http://git-media.io/v/2\nsize 3\n", "lfs"],
+    "i.dat": ["\n\n" + pointer("c"), "lfs"],
+    "l": [pointer("e").replaceAll("\n", "\r\n"), "lfs"],
+    "m": [`\u00a0oid sha256:${oid}\n size 3\n`, "lfs"],
+    "o": [`version https://git-lfs.github.com/spec/v1\next-0-foo sha256:${oid}\noid sha256:${"f".repeat(64)}\nsize 1\n`, "lfs"],
+    "q": [`version https://example.com/spec/v1\noid sha256:${oid}\nsize 1\n`, "lfs"],
+    "s": ["version https://git-lfs.github.com/spec/v1.extra\nsize 1\n", "lfs"],
+    "sb": ["version https://git-lfs.github.com/spec/v2\nsize 1\n", "lfs"],
+    "u": [`\u001coid sha256:${oid}\n\u2003size 4\u3000\n`, "lfs"],
+    "w": [`oid sha256:${oid}xyz\n`, "lfs"],
+    "aA9": [`oid sha256:${"aA9".repeat(22).slice(0, 64)}\n`, "lfs"],
+    "oe": [`version https://git-lfs.github.com/spec/v1\next-0-caf\u00e9 sha256:${oid}\noid sha256:${oid}\nsize 1\n`, "lfs"],
+    "h.md": ["A pointer looks like this:\n" + pointer("b"), null],
+    "j": ["size 1\nversion https://git-lfs.github.com/spec/v1\n", null],
+    "k": [`version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize x\n`, null],
+    "n.png": [pointer("g"), null],
+    "p": [`oid sha256:${oid.slice(0, 63)}\nsize 1\n`, null],
+    "r": ["version https://example.com/spec/v1\nsize 1\n", null],
+    "pa": [`version https://git-lfs.github.com/spec/v1 extra\noid sha256:${oid}\nsize 1\n`, null],
+    "t": ["", null],
+    "v": ["\n\n", null],
+    "x": [`oid sha256:${oid.slice(0, 30)}-${oid.slice(0, 33)}\n`, null],
+    // A byte that isn't UTF-8, which Python decodes, and GitHub shows, as U+FFFD.
+    "y": [`\ufffdoid sha256:${oid}\n`, null],
+    "z": [`OID sha256:${oid}\n`, null],
+    // U+001F, which \S doesn't match in Python, and a combining accent, which \w doesn't.
+    "ua": [`version https://git-lfs.github.com/spec/v1\u001fx\noid sha256:${oid}\nsize 1\n`, null],
+    "oc": [`version https://git-lfs.github.com/spec/v1\next-0-cafe\u0301 sha256:${oid}\noid sha256:${oid}\nsize 1\n`, null]
+  };
+  for (const [filename, [content, reason]] of Object.entries(files)) {
+    assert.equal(await heldAs(filename, content), reason, filename);
+  }
+});
+
+test("#223 (Copilot's 4i8A): pr-automerge strips, and matches \\S, \\w and \\d, as Python's re and str.strip() do", async () => {
+  const oid = "d".repeat(64);
+  const hex = (code) => `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
+  // Python's whitespace around a pointer's lines is stripped; inside a version it isn't \S, so the line isn't a pointer's.
+  for (const code of PYTHON_SPACES.filter((space) => space !== 0xa)) {
+    const space = String.fromCodePoint(code);
+    assert.equal(await heldAs("around", `${space}oid sha256:${oid}${space}\n${space}size 1\n`), "lfs", `${hex(code)} around`);
+    assert.equal(await heldAs("inside", `version https://git-lfs.github.com/spec/v1${space}x\noid sha256:${oid}\n`), null, `${hex(code)} inside`);
+  }
+  // JavaScript's whitespace that Python's isn't, and format characters neither strips: kept, so not around a pointer's
+  // line, and \S inside one.
+  for (const code of [0xfeff, 0x200b, 0x180e]) {
+    const other = String.fromCodePoint(code);
+    assert.equal(await heldAs("around", `${other}oid sha256:${oid}\nsize 1\n`), null, `${hex(code)} around`);
+    assert.equal(await heldAs("inside", `version https://git-lfs.github.com/spec/v1${other}x\noid sha256:${oid}\n`), "lfs", `${hex(code)} inside`);
+  }
+  // \w is Python's: letters and numbers of any script (Nd, Nl, No) and _, not a combining mark; \d is any decimal digit.
+  const ext = (name) => `version https://git-lfs.github.com/spec/v1\next-0-${name} sha256:${oid}\noid sha256:${oid}\nsize 1\n`;
+  for (const name of ["caf\u00e9", "\u0436\u0443\u043a", "\u6f22\u5b57", "x\u00b2", "\u216b", "a_b", "\u0661\u0662"]) {
+    assert.equal(await heldAs("ext", ext(name)), "lfs", name);
+  }
+  for (const name of ["e\u0301", "a-b", "a.b"]) {
+    assert.equal(await heldAs("ext", ext(name)), null, name);
+  }
+  assert.equal(await heldAs("ext", `ext-\u0663-foo sha256:${oid}\noid sha256:${oid}\n`), "lfs", "an Arabic-Indic digit in ext-");
+  assert.equal(await heldAs("size", `oid sha256:${oid}\nsize \u0664\u0662\n`), "lfs", "Arabic-Indic digits in size");
+  assert.equal(await heldAs("size", `oid sha256:${oid}\nsize \u00b2\n`), null, "a superscript isn't a decimal digit");
+});
+
+test("#223 (Copilot's 4i82): a renamed or copied pointer is classified from its whole content at the head", async () => {
+  // GitHub's patch for the rename shows only the changed size line, which alone isn't a pointer.
+  for (const status of ["renamed", "copied"]) {
+    const file = { filename: "assets/b.bin", previous_filename: "assets/a.bin", status, patch: "@@ -3 +3 @@\n-size 11\n+size 12" };
+    const options = { prFiles: [file], commits: headWith({ "assets/b.bin": { sha: "pb", size: 129 } }), blobs: { pb: `${LFS_POINTER}\n` } };
+    const result = await evaluate(copilotOnly(), [], options);
+    const why = `${status}\n${result.logs.join("\n")}`;
+    assert.deepEqual(result.merges, [], why);
+    assert.ok(result.logs.some((line) => line.includes(HELD_WAIT) && line.includes("lfs: 1")), why);
+  }
+  // A renamed text file's whole content isn't a pointer, though the patch's one line looks like a pointer's.
+  const text = {
+    prFiles: [{ filename: "notes/b.txt", previous_filename: "notes/a.txt", status: "renamed", patch: `@@ -3 +3 @@\n-oid sha256:${"b".repeat(64)}\n+oid sha256:${"a".repeat(64)}` }],
+    commits: headWith({ "notes/b.txt": { sha: "nb", size: 200 } }),
+    blobs: { nb: `A pointer looks like this:\n\n${LFS_POINTER}\n` }
+  };
+  const merged = await evaluate(copilotOnly(), [], text);
+  assert.equal(merged.merges.length, 1, merged.logs.join("\n"));
+});
+
+test("#223 (Copilot's 4i82): a renamed file whose content can't be read waits for a person", async () => {
+  const file = { filename: "assets/b.bin", previous_filename: "assets/a.bin", status: "renamed", patch: "@@ -3 +3 @@\n-size 11\n+size 12" };
+  const result = await evaluate(copilotOnly(), [], { prFiles: [file], commits: headWith({ "assets/b.bin": "pb" }), blobError: new Error("HTTP 502") });
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes("Couldn't classify")), result.logs.join("\n"));
+});
+
+test("#223 (Q79 a): a PR Claude's review covers isn't classified here, since Claude's review holds its own files", async () => {
+  const result = await evaluate(readyPr(), [], { prFiles: [{ filename: "package-lock.json", status: "modified" }] });
+  assert.equal(result.merges.length, 1, result.logs.join("\n"));
+  assert.deepEqual(result.fileRequests, [], result.logs.join("\n"));
+});
+
+test("#223 (Q79 a): a held file turns a person's auto-merge off when only Copilot reviewed the head", async () => {
+  const options = { prFiles: [{ filename: "yarn.lock", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }], commits: headWith({ "yarn.lock": "y" }) };
+  const pr = personArmed({ claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } });
+  for (const action of DISARM_ACTIONS) {
+    const result = await evaluate(pr, [], { ...options, prEvent: true, action });
+    assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE], `${action}\n${result.logs.join("\n")}`);
+    assert.ok((result.disarmPosts[0]?.body ?? "").includes("Claude's review would hold for a person (excluded: 1)"), result.logs.join("\n"));
+  }
+  const unreadable = await evaluate(pr, [], { prFilesError: new Error("HTTP 502"), prEvent: true, action: "synchronize" });
+  assert.deepEqual(disarms(unreadable), [DISABLE_AUTO_MERGE], unreadable.logs.join("\n"));
+  const plain = await evaluate(pr, [], { prEvent: true, action: "synchronize" });
+  assert.deepEqual(disarms(plain), [], plain.logs.join("\n"));
+});
+
+// ── #223 (decision Q80 b): a change to .github/workflows/ or .github/ci/ needs River's approved final review ──
+
+// A record whose Final rows are the given [reviewer, re-review] pairs, after a first round.
+const finalRows = (...rows) => "## Review rounds\n\n" +
+  "| Round | Reviewer | Finding | Fix commit | Re-review |\n" +
+  "| --- | --- | --- | --- | --- |\n" +
+  `| 1 | Simon | F1: a test misses a case | 1a2b3c4 | Approved at ${HEAD} |\n` +
+  rows.map(([reviewer, reReview]) => `| Final | ${reviewer} | F2: a name misleads | 2b3c4d5 | ${reReview} |\n`).join("") +
+  "\nCloses #1\n";
+const NO_RIVER = "River's final review";
+
+test("#223 (Q80 b): a workflow or CI change waits without an approved Final row by River", async () => {
+  const workflow = [{ filename: ".github/workflows/ci.yml", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }];
+  const cases = {
+    "a workflow, Simon's final review": { body: finalApproval(HEAD, { reviewer: "Simon" }), prFiles: workflow },
+    "a CI script, no River row": { body: finalApproval(HEAD, { reviewer: "Mal (lead)" }), prFiles: [{ filename: ".github/ci/check.sh", status: "added", patch: added("x") }] },
+    "a CI script renamed away": { body: finalApproval(HEAD, { reviewer: "Simon" }), prFiles: [{ filename: "scripts/check.sh", previous_filename: ".github/ci/check.sh", status: "renamed" }] },
+    "a reviewer named like River": { body: finalApproval(HEAD, { reviewer: "Riverside" }), prFiles: workflow },
+    "River named second": { body: finalApproval(HEAD, { reviewer: "Simon, River" }), prFiles: workflow },
+    "River's first round only": { body: finalApproval(HEAD, { reviewer: "Simon" }).replace("| 1 | Simon |", "| 1 | River |"), prFiles: workflow }
+  };
+  for (const [name, { body, prFiles }] of Object.entries(cases)) {
+    for (const pr of [readyPr({ body }), copilotOnly({ body })]) {
+      const result = await evaluate(pr, [], { prFiles });
+      const why = `${name}\n${result.logs.join("\n")}`;
+      assert.deepEqual(result.merges, [], why);
+      assert.ok(result.logs.some((line) => line.includes(NO_RIVER)), why);
+    }
+  }
+});
+
+test("#223 (Q80 b): River's pending Final row holds even when a later Final row approves", async () => {
+  const body = finalRows(["River", "pending"], ["Simon", `Approved at ${HEAD}`]);
+  const result = await evaluate(readyPr({ body }), [], { prFiles: [{ filename: ".github/workflows/ci.yml", status: "modified" }] });
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes(NO_RIVER_OR_APPROVAL)), result.logs.join("\n"));
+});
+const NO_RIVER_OR_APPROVAL = "isn't recorded";
+
+test("#223 (Q80 b): River's approved Final row lets a workflow change merge, however the cell spells River", async () => {
+  const workflow = [{ filename: ".github/workflows/ci.yml", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }];
+  for (const reviewer of ["River", "River (security)", "**River**", "river", "River, Simon"]) {
+    const result = await evaluate(readyPr({ body: finalApproval(HEAD, { reviewer }) }), [], { prFiles: workflow });
+    assert.equal(result.merges.length, 1, `${reviewer}\n${result.logs.join("\n")}`);
+  }
+  // River's row before another approving one.
+  const both = await evaluate(readyPr({ body: finalRows(["River", `Approved at ${HEAD}`], ["Simon", `Approved at ${HEAD}`]) }), [], { prFiles: workflow });
+  assert.equal(both.merges.length, 1, both.logs.join("\n"));
+});
+
+test("#223 (Q80 b): River's approval of another commit doesn't count once a later Final row approves the head", async () => {
+  // River's repro (decision cb7c6694): River approved 1234567, Mal the head; the workflow change River never saw merged.
+  const workflow = [{ filename: ".github/workflows/ci.yml", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }];
+  const cases = {
+    "River's stale row first": finalRows(["River", "Approved at 1234567"], ["Mal", `Approved at ${HEAD}`]),
+    "River's stale row in backticks": finalRows(["River (security)", "Approved at `1234567`"], ["Mal", `Approved at ${HEAD}`]),
+    "River's stale clean final review": finalRows(["Mal", `Approved at ${HEAD}`]).replace(/(\| Final \| Mal .*\n)/, "| Final | River | Approved at 1234567 | none | n/a |\n$1"),
+    "a commit under the head that isn't the head": finalRows(["River", `Approved at ${REV}`], ["Mal", `Approved at ${HEAD}`])
+  };
+  for (const [name, body] of Object.entries(cases)) {
+    for (const pr of [readyPr({ body }), copilotOnly({ body })]) {
+      const result = await evaluate(pr, [], { prFiles: workflow });
+      const why = `${name}\n${result.logs.join("\n")}`;
+      assert.deepEqual(result.merges, [], why);
+      assert.ok(result.logs.some((line) => line.includes(NO_RIVER)), why);
+    }
+  }
+});
+
+test("#223 (Q80 b): River's row that covers the head lets a workflow change merge from anywhere in the record", async () => {
+  const workflow = [{ filename: ".github/workflows/ci.yml", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }];
+  // River's row first at the head's short SHA, Mal's last at the head's full SHA.
+  const full = HEAD + "0".repeat(33);
+  const at = (head, body) => readyPr({ headRefOid: head, headRef: checksOn(head, requiredCheck("Build Solution")), claudeReviews: claudeReviewsOf(head), body });
+  const first = await evaluate(at(full, finalRows(["River (security)", `Approved at ${HEAD}`], ["Mal", `Approved at ${full}`])), [], {
+    prFiles: workflow, commits: graph({ [full]: { parents: [REV], files: { app: "app2", lib: "lib0" } } })
+  });
+  assert.equal(first.merges.length, 1, first.logs.join("\n"));
+  // River's two rows, one of another commit: the one at the head counts, first or second.
+  for (const rows of [
+    [["River", "Approved at 1234567"], ["River", `Approved at ${HEAD}`], ["Mal", `Approved at ${HEAD}`]],
+    [["River", `Approved at ${HEAD}`], ["River", "Approved at 1234567"], ["Mal", `Approved at ${HEAD}`]]
+  ]) {
+    const twice = await evaluate(readyPr({ body: finalRows(...rows) }), [], { prFiles: workflow });
+    assert.equal(twice.merges.length, 1, `${rows.map(([, at]) => at).join(", ")}\n${twice.logs.join("\n")}`);
+  }
+  // River approved a commit that only a clean merge from main follows, and Mal the merge itself.
+  const approved = "fedcba9";
+  const commits = graph({
+    [approved]: { parents: ["base0"], files: { app: "app1", lib: "lib0" } },
+    "0123abc": { parents: [approved, "main1"], files: { app: "app1", lib: "lib1" } }
+  });
+  const pr = { ...at("0123abc", finalRows(["River", `Approved at ${approved}`], ["Mal", "Approved at 0123abc"])), claudeReviews: claudeReviewsOf(approved) };
+  const merged = await evaluate(pr, [], { prFiles: workflow, commits });
+  assert.equal(merged.merges.length, 1, merged.logs.join("\n"));
+});
+
+test("#223 (Q80 b): a change outside .github/workflows/ and .github/ci/ needs no River row", async () => {
+  for (const filename of ["src/a.cs", ".github/scripts/x.mjs", "docs/.github/workflows/x.yml", ".github/workflowsx/a.yml"]) {
+    const result = await evaluate(readyPr({ body: finalApproval(HEAD, { reviewer: "Simon" }) }), [], { prFiles: [{ filename, status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }] });
+    assert.equal(result.merges.length, 1, `${filename}\n${result.logs.join("\n")}`);
+  }
+});
+
+test("#223 (Q80 b): a file list that can't be read holds a PR with no River row", async () => {
+  const result = await evaluate(readyPr({ body: finalApproval(HEAD, { reviewer: "Simon" }) }), [], { prFilesError: new Error("HTTP 502") });
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
+});
+
+test("#223 (Q80 b): a workflow change without River's row turns a person's auto-merge off", async () => {
+  const pr = personArmed({ claudeReviews: claudeReviewsOf(HEAD), body: finalApproval(HEAD, { reviewer: "Simon" }) });
+  const result = await evaluate(pr, [], { prFiles: [{ filename: ".github/ci/a.sh", status: "modified" }], prEvent: true, action: "edited" });
+  assert.deepEqual(disarms(result), [DISABLE_AUTO_MERGE], result.logs.join("\n"));
+  assert.ok((result.disarmPosts[0]?.body ?? "").includes(NO_RIVER), result.logs.join("\n"));
+  const unreadable = await evaluate(pr, [], { prFilesError: new Error("HTTP 502"), prEvent: true, action: "edited" });
+  assert.deepEqual(disarms(unreadable), [DISABLE_AUTO_MERGE], unreadable.logs.join("\n"));
+  const river = await evaluate({ ...pr, body: finalApproval(HEAD) }, [], { prFiles: [{ filename: ".github/ci/a.sh", status: "modified" }], prEvent: true, action: "edited" });
+  assert.deepEqual(disarms(river), [], river.logs.join("\n"));
+});
+
+// ── #223 (thread 4DR2, decision Q65 a): a documented exhaustion holds a Copilot-only head after a late clean round ──
+test("#223: Copilot's review doesn't merge a PR whose exhaustion comment is still the newest word, after a late clean Claude round", async () => {
+  // Three dirty rounds, the exhaustion comment, then a clean round of an earlier commit: the loop no longer counts as
+  // exhausted, but its comment is the newest word until someone adds review:claude again.
+  const pr = copilotOnly({ claudeReviews: claudeRounds("d d d c"), comments: commentsOf(exhaustionComment("2026-01-02T00:03:30Z")) });
+  const result = await evaluate(pr);
+  const why = result.logs.join("\n");
+  assert.deepEqual(result.merges, [], why);
+  assert.deepEqual(result.addedLabels, [], why);
+  assert.ok(result.logs.some((line) => line.includes("waits for a person")), why);
+});
+
+// ── #223 (threads 4DQ7, 4DRa): only a record outside code and raw HTML counts ──
+// One pre-pass blanks what GitHub doesn't render as Markdown: fenced code, indented code, a raw <pre> (and <script>,
+// <style>, <textarea>) block and an HTML comment. A record inside one is no record; one quoted beside the real record
+// doesn't count as a second.
+const RECORD = finalApproval(HEAD).replace("## Why\n\nA fix.\n\n", "");
+const hidden = {
+  "a fence": (text) => `\`\`\`markdown\n${text}\`\`\`\n`,
+  "a tilde fence": (text) => `~~~\n${text}~~~\n`,
+  "an HTML comment": (text) => `<!--\n${text}-->\n`,
+  "a <pre> block": (text) => `<pre>\n${text}</pre>\n`,
+  "a <pre> block with a line before the record": (text) => `<pre>\nAn example:\n${text}</pre>\n`,
+  "a <PRE> block with attributes": (text) => `<PRE class="x">\n${text}</PRE>\n`,
+  "a <script> block": (text) => `<script type="text/plain">\n${text}</script>\n`,
+  "a <textarea> block": (text) => `<textarea>\n${text}</textarea>\n`,
+  "code indented 4 spaces": (text) => text.replace(/^(?=.)/gm, "    "),
+  "code indented by a tab": (text) => text.replace(/^(?=.)/gm, "\t")
+};
+
+test("#223: a record inside code or raw HTML isn't the record, so the PR waits", async () => {
+  for (const [name, wrap] of Object.entries(hidden)) {
+    const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${wrap(RECORD)}` }));
+    assert.deepEqual(result.merges, [], `${name}\n${result.logs.join("\n")}`);
+  }
+});
+
+test("#223: a record quoted in code or raw HTML before the real one doesn't count as a second, so the PR merges", async () => {
+  for (const [name, wrap] of Object.entries(hidden)) {
+    const quoted = wrap(finalApproval("1111111").replace("## Why\n\nA fix.\n\n", ""));
+    const result = await evaluate(readyPr({ body: `## Why\n\nAn example:\n\n${quoted}\n${RECORD}` }));
+    assert.equal(result.merges.length, 1, `${name}\n${result.logs.join("\n")}`);
+  }
+});
+
+test("#223: under the heading, a table indented as code, or a row indented 4 or more, isn't the record", async () => {
+  const [heading, ...rest] = RECORD.split("\n\n");
+  const table = rest[0];
+  const cases = {
+    "the table indented 4 spaces": `${heading}\n\n${table.replace(/^/gm, "    ")}\n`,
+    "the table indented by a tab": `${heading}\n\n${table.replace(/^/gm, "\t")}\n`,
+    "the Final row indented 4 spaces": `${heading}\n\n${table.replace(/\n\| Final/, "\n    | Final")}\n`,
+    "the Final row indented by a tab": `${heading}\n\n${table.replace(/\n\| Final/, "\n\t| Final")}\n`
+  };
+  for (const [name, body] of Object.entries(cases)) {
+    const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${body}` }));
+    assert.deepEqual(result.merges, [], `${name}\n${result.logs.join("\n")}`);
+  }
+  // Up to 3 spaces is still the table.
+  const shallow = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${heading}\n\n${table.replace(/^/gm, "   ")}\n` }));
+  assert.equal(shallow.merges.length, 1, shallow.logs.join("\n"));
+});
+
+test("#223: a one-line <pre> or comment hides only itself, and the record after it counts", async () => {
+  for (const line of ["<pre>an example</pre>", "<!-- a note -->"]) {
+    const result = await evaluate(readyPr({ body: `## Why\n\n${line}\n\n${RECORD}` }));
+    assert.equal(result.merges.length, 1, `${line}\n${result.logs.join("\n")}`);
+  }
+});
+
+// ── #223 (thread 32gR): a long Fix commit cell can't stall the run ──
+test("#223: a 65,000-character Fix commit cell with an open parenthesis is rejected at once", async () => {
+  const cell = `1a2b3c4 (${"x".repeat(65000)}`;
+  const body = finalApproval(HEAD).replace("| 2b3c4d5 |", `| ${cell} |`);
+  const started = performance.now();
+  const result = await evaluate(readyPr({ body }));
+  const elapsed = performance.now() - started;
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
+  assert.ok(elapsed < 250, `took ${Math.round(elapsed)} ms`);
+  // A note in parentheses is still read off the SHA; a blank one, or one with a parenthesis in it, isn't a note.
+  for (const [fix, merges] of [["2b3c4d5 (Zoe)", 1], ["2b3c4d5 (a) (Zoe)", 0], ["2b3c4d5 ( )", 0], ["2b3c4d5 (a(b)", 0], ["2b3c4d5 (a)b)", 0]]) {
+    const result = await evaluate(readyPr({ body: finalApproval(HEAD).replace("| 2b3c4d5 |", `| ${fix} |`) }));
+    assert.equal(result.merges.length, merges, `${fix}\n${result.logs.join("\n")}`);
+  }
+});
+
+test("#223: indented code after the record isn't a stray row, but an indented line continuing a paragraph is", async () => {
+  const example = "| 1 | Simon | F9 | none | n/a |";
+  const cases = {
+    "code after a paragraph and a blank line": [`An example:\n\n    ${example}\n`, 1],
+    "code after a heading": [`## Notes\n    ${example}\n`, 1],
+    "a paragraph's continuation": [`An example:\n    ${example}\n`, 0]
+  };
+  for (const [name, [after, merges]] of Object.entries(cases)) {
+    const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${RECORD}\n${after}` }));
+    assert.equal(result.merges.length, merges, `${name}\n${result.logs.join("\n")}`);
+  }
+});
+
+// ── #223 round 4 (Copilot's 48XC, decision Q79 a): only a new empty file clears without a patch ──
+test("#223 (48XC): a zero-size head blob with no patch clears only for a new file; a modification, rename, copy or mode change waits", async () => {
+  const empty = { sha: "e", size: 0 };
+  const cases = {
+    "a binary emptied": [{ filename: "tools/x.dll", status: "modified" }, "binary"],
+    "a binary renamed and emptied": [{ filename: "tools/y.dll", previous_filename: "tools/x.dll", status: "renamed" }, "binary"],
+    "an empty file renamed": [{ filename: "src/.keep2", previous_filename: "src/.keep", status: "renamed" }, "binary"],
+    "an empty file copied": [{ filename: "src/.keep2", previous_filename: "src/.keep", status: "copied" }, "binary"],
+    "an empty file's mode changed": [{ filename: "run.sh", status: "changed" }, "binary"],
+    "a new empty file": [{ filename: "src/.keep", status: "added" }, null]
+  };
+  for (const [name, [file, reason]] of Object.entries(cases)) {
+    const result = await evaluate(copilotOnly(), [], { prFiles: [file], commits: headWith({ [file.filename]: empty }) });
+    const why = `${name}\n${result.logs.join("\n")}`;
+    if (reason === null) {
+      assert.equal(result.merges.length, 1, why);
+    } else {
+      assert.deepEqual(result.merges, [], why);
+      assert.ok(result.logs.some((line) => line.includes(HELD_WAIT) && line.includes(`${reason}: 1`)), why);
+    }
+  }
+});
+
+// ── #223 round 4 (Copilot's 48Y1): a pointer's version line far down a file costs nothing ──
+test("#223 (48Y1): a version line near line 1,000,000, or past 2^32, is classified at once, without an array of its line number", async () => {
+  const version = "version https://git-lfs.github.com/spec/v1";
+  for (const at of [1_000_000, 2 ** 32 + 1]) {
+    const patch = `@@ -${at - 1},0 +${at},1 @@\n+${version}`;
+    const started = performance.now();
+    const result = await evaluate(copilotOnly(), [], { prFiles: [{ filename: "notes", status: "modified", patch }], commits: headWith({ notes: "n" }) });
+    const elapsed = performance.now() - started;
+    assert.equal(result.merges.length, 1, `${at}\n${result.logs.join("\n")}`);
+    assert.ok(elapsed < 250, `${at}: took ${Math.round(elapsed)} ms`);
+  }
+  // The rule itself stands: a version line after only blank lines is a pointer's; after a line of text, or a line
+  // the patch doesn't show, it isn't.
+  const cases = [
+    ["@@ -0,0 +1,3 @@\n+\n+ \n+" + version, "lfs"],
+    ["@@ -0,0 +1,1 @@\n+" + version, "lfs"],
+    ["@@ -0,0 +1,3 @@\n+\n+x\n+" + version, null],
+    ["@@ -1,0 +2,2 @@\n+\n+" + version, null],
+    ["@@ -0,0 +1,1 @@\n+\n@@ -2,0 +3,1 @@\n+" + version, null]
+  ];
+  for (const [patch, reason] of cases) {
+    const result = await evaluate(copilotOnly(), [], { prFiles: [{ filename: "notes", status: "modified", patch }], commits: headWith({ notes: "n" }) });
+    const held = result.logs.some((line) => line.includes(HELD_WAIT) && line.includes("lfs: 1"));
+    assert.equal(held ? "lfs" : null, reason, `${JSON.stringify(patch)}\n${result.logs.join("\n")}`);
+    assert.equal(result.merges.length, reason === null ? 1 : 0, `${JSON.stringify(patch)}\n${result.logs.join("\n")}`);
+  }
+});
+
+// ── #223 round 4 (Copilot's 48YK, decision Q65 a): an exhaustion record that can't be read holds a Copilot-only head ──
+// Three dirty rounds, a late clean round of an earlier commit, and an exhaustion comment scrolled off the last 100
+// comments that a failed read can't find: whether the loop's exhaustion is still the newest word is unknown.
+test("#223 (48YK): a capped loop whose comments can't be read in full holds a Copilot-only head on both paths", async () => {
+  const scrolled = { claudeReviews: claudeRounds("d d d c"), comments: { totalCount: 150, nodes: [] } };
+  const failed = { allCommentsError: Object.assign(new Error("Server Error"), { status: 500 }) };
+
+  const merged = await evaluate(copilotOnly(scrolled), [], failed);
+  assert.deepEqual(merged.merges, [], merged.logs.join("\n"));
+  assert.ok(merged.logs.some((line) => line.includes("waits for a person")), merged.logs.join("\n"));
+
+  for (const action of ["synchronize", "auto_merge_enabled"]) {
+    const armed = await evaluate(personArmed({ ...scrolled, copilotReviews: { nodes: [copilotReview(HEAD)] } }), [], { ...failed, prEvent: true, action });
+    assert.deepEqual(disarms(armed), [DISABLE_AUTO_MERGE], `${action}\n${armed.logs.join("\n")}`);
+  }
+
+  // Below the cap there's no exhaustion to document, so comments that can't be read hold nothing.
+  const uncapped = await evaluate(copilotOnly({ ...scrolled, claudeReviews: claudeRounds("d c") }), [], failed);
+  assert.equal(uncapped.merges.length, 1, uncapped.logs.join("\n"));
+
+  // Read in full and holding no exhaustion comment, the capped loop leaves Copilot's review standing in.
+  const filler = Array.from({ length: 150 }, (_, i) => ({ user: { login: "stranger" }, body: `comment ${i}` }));
+  const read = await evaluate(copilotOnly(scrolled), [], { comments: filler });
+  assert.equal(read.merges.length, 1, read.logs.join("\n"));
+  const readArmed = await evaluate(personArmed({ ...scrolled, copilotReviews: { nodes: [copilotReview(HEAD)] } }), [], { comments: filler, prEvent: true, action: "synchronize" });
+  assert.deepEqual(disarms(readArmed), [], readArmed.logs.join("\n"));
+});
+
+// ── #223 round 4 (Copilot's 48Xj, owner decision Q84 c): an HTML block the pre-pass doesn't handle holds the record ──
+// A <div>, <table> or <details> line (CommonMark's HTML block 6) right before the heading, or inside the record, makes
+// what follows raw HTML up to the next blank line. The pre-pass handles only blocks 1 and 2, so the PR waits.
+for (const tag of ["div", "table", "details"]) {
+  test(`#223 (48Xj): a <${tag}> line against the heading or inside the record holds the PR; after a blank line it doesn't`, async () => {
+    const [heading, rest] = [RECORD.slice(0, RECORD.indexOf("\n")), RECORD.slice(RECORD.indexOf("\n"))];
+    const held = {
+      "right before the heading": `<${tag}>\n${RECORD}`,
+      "a closing tag right before the heading": `</${tag}>\n${RECORD}`,
+      "inside the record": RECORD.replace("\n| Final", `\n<${tag}>\n| Final`),
+      "right after the record's last row": RECORD.replace("|\n\nCloses", `|\n<${tag}>\n\nCloses`)
+    };
+    for (const [name, record] of Object.entries(held)) {
+      const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${record}` }));
+      assert.deepEqual(result.merges, [], `${name}\n${result.logs.join("\n")}`);
+    }
+    const apart = {
+      "a blank line between it and the heading": `<${tag}>\n\n${heading}${rest}`,
+      "a blank line between the record and it": `${RECORD}\n<${tag}>\n`
+    };
+    for (const [name, record] of Object.entries(apart)) {
+      const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${record}` }));
+      assert.equal(result.merges.length, 1, `${name}\n${result.logs.join("\n")}`);
+    }
+  });
+}
+
+// ── #223 round 5 (River's REJECT at 1614ae8, must-fix 1): the classifier's cost is the patch's size ──
+// A text line, half a megabyte of blank lines, then half a megabyte of version lines: every version line asks whether
+// every line above it is blank, and none is a pointer's. Walking the blank lines for each answer took seconds; counting
+// the blank lines that lead from line 1 once makes each answer O(1).
+test("#223 r5: a 1 MB patch of blank lines, then version lines, after a text line classifies in under a second", async () => {
+  const version = "version https://git-lfs.github.com/spec/v1";
+  const lines = ["+size 1"];
+  for (let i = 0; i < 250_000; i++) {
+    lines.push("+");
+  }
+  for (let i = 0; i < Math.ceil(500_000 / (version.length + 2)); i++) {
+    lines.push(`+${version}`);
+  }
+  const patch = `@@ -0,0 +1,${lines.length} @@\n${lines.join("\n")}`;
+  assert.ok(patch.length >= 1_000_000, `${patch.length} bytes`);
+  const started = performance.now();
+  const result = await evaluate(copilotOnly(), [], { prFiles: [{ filename: "notes", status: "modified", patch }], commits: headWith({ notes: "n" }) });
+  const elapsed = performance.now() - started;
+  assert.equal(result.merges.length, 1, result.logs.join("\n"));
+  assert.ok(elapsed < 1000, `took ${Math.round(elapsed)} ms`);
+});
+
+// A renamed file's whole blob is read only up to a cap: past it, the run holds the PR before it calls git.getBlob,
+// which would serve up to 100 MB to decode in memory.
+test("#223 r5: a renamed or copied file whose head blob is over the cap holds the PR without reading the blob", async () => {
+  for (const status of ["renamed", "copied"]) {
+    const file = { filename: "notes/b.txt", previous_filename: "notes/a.txt", status, patch: "@@ -1 +1 @@\n-a\n+b" };
+    const options = { prFiles: [file], commits: headWith({ "notes/b.txt": { sha: "nb", size: 100 * 1024 * 1024 } }), blobs: { nb: "b\n" } };
+    const result = await evaluate(copilotOnly(), [], options);
+    const why = `${status}\n${result.logs.join("\n")}`;
+    assert.deepEqual(result.merges, [], why);
+    assert.ok(result.logs.some((line) => line.includes("Couldn't classify")), why);
+    assert.ok(!result.calls.some(({ call }) => call === "git.getBlob"), `${status}: ${JSON.stringify(result.calls)}`);
+  }
+});
+
+// River's advisory at 1614ae8: getBlob's content is base64; any other encoding isn't decoded as UTF-8 but holds, as
+// an unreadable blob does.
+test("#223 r5: a renamed file's blob in an encoding other than base64 holds the PR", async () => {
+  const file = { filename: "notes/b.txt", previous_filename: "notes/a.txt", status: "renamed", patch: "@@ -1 +1 @@\n-a\n+b" };
+  const options = { prFiles: [file], commits: headWith({ "notes/b.txt": "nb" }), blobs: { nb: "b\n" } };
+  const result = await evaluate(copilotOnly(), [], { ...options, blobEncoding: "utf-8" });
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
+  assert.ok(result.logs.some((line) => line.includes("Couldn't classify")), result.logs.join("\n"));
+  const control = await evaluate(copilotOnly(), [], options);
+  assert.equal(control.merges.length, 1, control.logs.join("\n"));
+});
+
+// ── #223 round 5 (River's must-fix 2): each part of HTML_OPEN is pinned ──
+test("#223 r5 (R6): a declaration (<!DOCTYPE) running into the heading holds the PR", async () => {
+  const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n<!DOCTYPE html\n${RECORD}` }));
+  assert.deepEqual(result.merges, [], result.logs.join("\n"));
+  // CommonMark's kind 4 opens with "<!" and any ASCII letter, so a lowercase one holds across a blank line too.
+  const lower = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n<!doctype html\n\n${RECORD}` }));
+  assert.deepEqual(lower.merges, [], lower.logs.join("\n"));
+  const apart = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n<!DOCTYPE html>\n\n${RECORD}` }));
+  assert.equal(apart.merges.length, 1, apart.logs.join("\n"));
+});
+
+test("#223 r5 (R7): a tag indented one to three spaces against the heading holds the PR", async () => {
+  for (const indent of [" ", "  ", "   "]) {
+    const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${indent}<div>\n${RECORD}` }));
+    assert.deepEqual(result.merges, [], `${JSON.stringify(indent)}\n${result.logs.join("\n")}`);
+  }
+});
+
+// ── #223 round 5 (team-lead's call under Q84 c): HTML blocks 3, 4 and 5 run past blank lines to their closers ──
+// A record inside one renders as nothing on GitHub, so from the opener to its closer (or the body's end) every line
+// is HTML and a heading there holds the PR. A block that closes before the record leaves it standing. Kind 4 is a
+// declaration, "<!" and a letter, to the first line holding ">".
+for (const [kind, open, close] of [[3, "<?php", "?>"], [4, "<!DOCTYPE html", ">"], [5, "<![CDATA[", "]]>"]]) {
+  test(`#223 r5: an HTML block of kind ${kind} (${open} to ${close}) holds a record inside it, and one closed before it doesn't`, async () => {
+    const held = {
+      "never closed": `${open}\n\n${RECORD}`,
+      "indented 3 spaces, never closed": `   ${open}\n\n${RECORD}`,
+      "closed after the record": `${open}\n\n${RECORD}\n${close}\n`,
+      "opened in a paragraph": `Some text\n${open}\n\n${RECORD}\n${close}\n`,
+      // Its lines are HTML, not blanked: against the record's last row it ends the record as no row can.
+      "opened against the record's last row": RECORD.replace("|\n\nCloses", `|\n${open}\n\nCloses`),
+      // A heading inside is HTML, not blanked away: it holds the PR though the block closes before the record.
+      "a heading inside, closed before the record": `${open}\n\n## Review rounds\n\n${close}\n\n${RECORD}`
+    };
+    for (const [name, record] of Object.entries(held)) {
+      const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${record}` }));
+      assert.deepEqual(result.merges, [], `${name}\n${result.logs.join("\n")}`);
+    }
+    const apart = {
+      "closed on its opening line": `${open} x ${close}\n\n${RECORD}`,
+      "closed before a blank line": `${open}\nx\n${close}\n\n${RECORD}`,
+      "closed on the line before the heading": `${open}\nx\n${close}\n${RECORD}`,
+      // Once it closes, a fence after it is blanked as code, its quoted heading no second section.
+      "closed before a fence quoting the heading": `${open}\nx\n${close}\n\n\u0060\u0060\u0060\n## Review rounds\n\u0060\u0060\u0060\n\n${RECORD}`
+    };
+    for (const [name, record] of Object.entries(apart)) {
+      const result = await evaluate(readyPr({ body: `## Why\n\nA fix.\n\n${record}` }));
+      assert.equal(result.merges.length, 1, `${name}\n${result.logs.join("\n")}`);
+    }
+  });
+}
+
+// ── #223 round 5 (Copilot's thread at f7956f6): a moved file its path or mode classifies reads no blob ──
+// An excluded path, a symlink or submodule mode, or a media name settles the class before any patch is read, so a bulk
+// move makes no git.getBlob call for them, and one over the whole-blob cap still classifies as its path or mode says.
+test("#223 r5: a moved file whose path or mode classifies it is classified without reading its blob, at any size", async () => {
+  const big = 2 * 1024 * 1024;
+  const cases = {
+    "an excluded lockfile": ["package-lock.json", { sha: "x", size: big }, "excluded"],
+    "a small excluded file": ["dist/app.js", { sha: "x", size: 40 }, "excluded"],
+    "a symlink": ["link", { sha: "x", mode: "120000", size: 6 }, "symlink"],
+    "a media file": ["doc.pdf", { sha: "x", size: big }, null]
+  };
+  for (const [name, [path, entry, reason]] of Object.entries(cases)) {
+    const file = { filename: path, previous_filename: "notes.txt", status: "renamed", patch: "@@ -1 +1 @@\n-a\n+b" };
+    const result = await evaluate(copilotOnly(), [], { prFiles: [file], commits: headWith({ [path]: entry }) });
+    const why = `${name}\n${result.logs.join("\n")}`;
+    assert.ok(!result.calls.some(({ call }) => call === "git.getBlob"), `${name}: ${JSON.stringify(result.calls)}`);
+    if (reason === null) {
+      assert.equal(result.merges.length, 1, why);
+    } else {
+      assert.deepEqual(result.merges, [], why);
+      assert.ok(result.logs.some((line) => line.includes(HELD_WAIT) && line.includes(`${reason}: 1`)), why);
+    }
+  }
 });

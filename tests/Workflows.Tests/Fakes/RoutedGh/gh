@@ -43,6 +43,15 @@ path=${path#/}
 prefix="repos/$REPOSITORY/"
 [[ $path == "$prefix"* ]] && path=${path#"$prefix"}
 route=$(jq -c --arg path "$path" '.[$path]' "$FAKE_GH_ROUTES")
+# {"__sequence__": [route, ...]} answers the path's first call with the first route, its second with the second, and
+# any later one with the last. The calls served so far are kept beside the routes file.
+if [[ $route != null ]] && jq -e 'type == "object" and has("__sequence__")' <<< "$route" > /dev/null; then
+  served="$FAKE_GH_ROUTES.served"
+  touch "$served"
+  calls=$(grep -cxF -- "$path" "$served")
+  printf '%s\n' "$path" >> "$served"
+  route=$(jq -c --argjson n "$calls" '.__sequence__ | .[[$n, length - 1] | min]' <<< "$route")
+fi
 if [[ $route == null ]] || jq -e 'has("__error__")' <<< "$route" > /dev/null; then
   jq -r '(.__error__? // "HTTP 404: Not Found")' <<< "$route" >&2
   exit 1

@@ -55,6 +55,12 @@ How to decide who handles what.
 4. **Sampled evidence.** Reviewers re-run two or three of the author's mutants or tests, not the whole table.
 5. **Short reports.** About 150 words, with the detail in a file under `/tmp`.
 6. **At most 3 open PRs.** No new issue starts while 3 or more PRs are open. Keep PRs small.
+7. **AI review (Q61 a, Q62 a, Q64 c, Q65 a).** Copilot's review of a PR's current head replaces Claude Review's. Claude
+   Review covers any head Copilot hasn't reviewed (Q64 c, revisited in #224). Copilot threads are handled like Claude's
+   findings. For one the author agrees with, fix it, reply "Fixed in <sha>: <what changed>." and resolve it. For one the
+   author declines, reply "Left for the owner." and leave it unresolved. When the Claude Review loop is exhausted, a head
+   no Claude review covers waits for a person, even after Copilot reviews it (Q65 a). Auto-merge waits for the team's
+   final approval in the PR's `## Review rounds` record (Q54 a).
 
 ## Work Type → Agent
 
