@@ -69,7 +69,9 @@ pr-automerge.yml runs main's copy of itself on every trigger and checks out no P
   main's tip, never a PR's. It runs `git show` on a sparse, `persist-credentials: false` checkout of that commit, builds in its own folder
   under `RUNNER_TEMP`, and has no secret in its environment.
 - **The PR's commits are fetched, never checked out.** For each PR it classifies, the script fetches the PR's base and `refs/pull/N/head`
-  into one bare repository under `RUNNER_TEMP`, reused across a sweep. The repository is public, so the fetch needs no token. git runs with
+  into one bare repository under `RUNNER_TEMP`, reused across a sweep. The fetch has no depth limit, so `BASE...HEAD` finds its
+  merge base; a merge base that can't be found is a failed step, and the PR waits. The repository is public, so the fetch needs no
+  token. git runs with
   `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null` and hooks off, as the test isolation in #2 does.
 - **The script runs the dll with an allowlisted environment.** github-script's process holds `INPUT_GITHUB-TOKEN` and, in
   merge-when-ready, `PAT_TOKEN`. The child gets an explicit environment (`PATH`, `HOME` set to a temp folder, the `DOTNET_*` opt-outs and
@@ -133,7 +135,8 @@ review-coverage code uses. In `pr-automerge.test.mjs`:
   JavaScript's lists and patterns equal to claude-review.yml's. Their cases move to the C# as recordings (step 3) where they aren't already
   there.
 - **Kept, with the step stubbed:** every test of what a held result does (a Copilot-only PR with a held file waits, an exhausted loop
-  waits, the notice text) and every fail-closed path. Stubs return held lines, none, a non-zero exit, a timeout and malformed output.
+  waits, the notice text) and every fail-closed path. Stubs return held lines, none, a non-zero exit, a timeout and malformed output, and one has no dll at all, which
+  must wait, never read as "none held".
 - **Added:** the step gets `BASE` and the pinned head SHA. Its environment holds neither token and nothing outside the allowlist.
   Each job that classifies has the build steps, and none of those steps has a secret. `PrAutomergeJobsTests` pins the steps and
   permissions.
