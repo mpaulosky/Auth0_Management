@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.98">v0.0.98</a></td>
+                <td>2026-12-03</td>
+                <td>fix(ci): Run the required-checks docs guard on every PR, docs-only included</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-249-fix-ci-run-the-required-checks-docs-guard-on-every-pr-docs-only-included.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.97">v0.0.97</a></td>
                 <td>2026-12-03</td>
                 <td>fix(tests): Stop two Scripts.Tests.Unit tests failing now and then (#280)</td>
@@ -282,12 +288,6 @@
                 <td>docs(adr): Record ADR 0018, one held-file classifier in C# for both workflows (Q86 a)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-253-docs-adr-record-adr-0018-one-held-file-classifier-in-c-for-both-workflows-q86-a.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.88">v0.0.88</a></td>
-                <td>2026-12-03</td>
-                <td>test(ci): Pin every Script.Start caller so none can run the PR&#x27;s git or gh</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-254-test-ci-pin-every-script-start-caller-so-none-can-run-the-pr-s-git-or-gh.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.98</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-249-fix-ci-run-the-required-checks-docs-guard-on-every-pr-docs-only-included.md">fix(ci): Run the required-checks docs guard on every PR, docs-only included</a></h3>
+              <p class="post-excerpt">Docs-only pull requests used to skip the test matrix, which meant an edit to the Required checks list in docs/PROCESS.md could merge without ever being compared against the checks the main-rules…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/249">PR #249</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.97</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-253-docs-adr-record-adr-0018-one-held-file-classifier-in-c-for-both-workflows-q86-a.md">docs(adr): Record ADR 0018, one held-file classifier in C# for both workflows (Q86 a)</a></h3>
               <p class="post-excerpt">This release records ADR 0018, which decides that the held-file classifier (the rule that makes a PR wait for a person when it touches things like binaries, submodule bumps, symlinks, or Git LFS…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/253">PR #253</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.88</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-254-test-ci-pin-every-script-start-caller-so-none-can-run-the-pr-s-git-or-gh.md">test(ci): Pin every Script.Start caller so none can run the PR&#x27;s git or gh</a></h3>
-              <p class="post-excerpt">This release hardens the Claude review workflow&#x27;s CI against a pull request running its own git or gh with the job&#x27;s token. The previous PR moved every program the review steps start onto…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/254">PR #254</a></p>
             </article>
           </li>
         </ul>
