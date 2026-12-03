@@ -266,4 +266,18 @@ public sealed partial class PostClaudeReviewTests
 
 		Assert.Equal((count == 0 ? path : "tests/" + PostClaudeReview.Redacted, count), PostClaudeReview.RedactPath(path));
 	}
+
+	// The same name RedactPath keeps up to MaxPath, RedactCredentials replaces at any length: its eyJ run is past MaxTokenRun, so the
+	// test above holds RedactPath to a rule of its own, not to a name neither rule would touch.
+	[Theory]
+	[InlineData(1023)]
+	[InlineData(1024)]
+	[InlineData(1025)]
+	public void RedactCredentials_TheLongRunRedactPathKeeps_IsReplacedAtAnyLength(int length)
+	{
+		var name = "tests/test_eyJ" + new string('a', 130) + ".py";
+		var path = name + new string('b', length - name.Length);
+
+		Assert.Equal(("tests/" + PostClaudeReview.Redacted, 1), PostClaudeReview.RedactCredentials(path));
+	}
 }
