@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/lint-edited-file.sh, the Claude Code PostToolUse hook that lints the Markdown, YAML or shell file a tool just wrote.
+# Tests for .claude/hooks/lint-edited-file.sh, the Claude Code PostToolUse hook that lints the Markdown, YAML or shell file a tool just wrote.
 # Wiring it in (.claude/settings.json) is each repo's own.
 #
 # The linters are stubs on PATH, so the suite needs none of them: each stub fails when the file it is given holds the word BAD
@@ -17,7 +17,7 @@ set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR CDPATH
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SCRIPT="$ROOT/scripts/lint-edited-file.sh"
+SCRIPT="$ROOT/.claude/hooks/lint-edited-file.sh"
 BASH_BIN="$(command -v bash)"
 
 # node is what the hook itself needs, so the suite's JSON and fixtures use it too.
@@ -2579,9 +2579,9 @@ done
 check "the hook reads no data through a here-string or heredoc" ${p[@]+"${p[@]}"}
 
 if [[ -x "$SCRIPT" ]]; then
-  pass "scripts/lint-edited-file.sh is executable"
+  pass ".claude/hooks/lint-edited-file.sh is executable"
 else
-  fail "scripts/lint-edited-file.sh is executable"
+  fail ".claude/hooks/lint-edited-file.sh is executable"
 fi
 
 echo
