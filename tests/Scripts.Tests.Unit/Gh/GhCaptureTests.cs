@@ -33,7 +33,7 @@ public sealed class GhCaptureTests
 
 	// DefaultDeadline is the tests' seam alone (the #7 part C ruling: a test that production never uses it). In the C# under .github, it
 	// is named outside a comment only where Gh.cs, and its copy in post_claude_review.cs, declare it and where DeadlineOf reads it, so no
-	// script sets it. With ScriptCapture_InTheScripts_WaitsOnDeadlineOfsDeadlineAlone and ScriptCapture_TheScriptsCalls_NameNoDeadline,
+	// script sets it. With ScriptCapture_InTheScripts_WaitsOnDeadlineOfsDeadlineAlone and ScriptCapture_InTheScripts_IsNamedOnTheseLinesAlone,
 	// the tests that set it hold what a caller naming no deadline gets when it is unset too. A line that names it in code and in a comment
 	// after the code counts as code.
 	[Fact]
@@ -62,53 +62,112 @@ public sealed class GhCaptureTests
 		Assert.Equal(expected, named["post_claude_review.cs"]);
 	}
 
-	// Capture waits on DeadlineOf's deadline, unchanged, and nothing else. In Gh.cs and its copy, the code lines in Capture's body that
-	// name deadline, limit or Deadline are these three, and CheckOutput calls Capture with no deadline; no other line in either file calls
-	// Capture unqualified. So no fallback, one that reads the stand-in without naming it included, and no stretched or shortened wait can
-	// come between the caller and DeadlineOf. The wait isn't held by the clock: a tighter bound than Hung would break the ×10 margin.
+	// Capture waits on DeadlineOf's deadline, unchanged, and on nothing else, and CheckOutput calls it with no deadline. In Gh.cs and its
+	// copy, each body's code lines are these, line for line, so no fallback (one that reads the stand-in without naming it included), no
+	// other wait, and no stretched or shortened wait or kill grace can come between the caller and DeadlineOf. The wait isn't held by the
+	// clock: a tighter bound than Hung would break the ×10 margin.
 	[Fact]
 	public void ScriptCapture_InTheScripts_WaitsOnDeadlineOfsDeadlineAlone()
 	{
+		string[] capture =
+		[
+			"var limit = DeadlineOf(deadline);",
+			"var start = new ProcessStartInfo(Which(argv[0], Environment.GetEnvironmentVariable(\"PATH\")))",
+			"{",
+			"RedirectStandardInput = true,",
+			"RedirectStandardOutput = true,",
+			"RedirectStandardError = true,",
+			"UseShellExecute = false,",
+			"WorkingDirectory = cwd ?? \"\",",
+			"};",
+			"foreach (var arg in argv.Skip(1))",
+			"start.ArgumentList.Add(arg);",
+			"using var run = Process.Start(start)!;",
+			"run.StandardInput.Close();",
+			"MemoryStream output = new(), err = new();",
+			"var done = Task.WhenAll(run.WaitForExitAsync(), run.StandardOutput.BaseStream.CopyToAsync(output), run.StandardError.BaseStream.CopyToAsync(err));",
+			"if (!done.Wait(limit))",
+			"{",
+			"if (!run.HasExited)",
+			"{",
+			"run.Kill(entireProcessTree: true);",
+			"run.WaitForExit(TimeSpan.FromSeconds(5));",
+			"}",
+			"throw new TimeoutExpired(argv, limit);",
+			"}",
+			"return new Ran(run.ExitCode, output.ToArray(), err.ToArray());",
+		];
+		string[] checkOutput =
+		[
+			"var ran = Capture(argv, cwd);",
+			"if (ran.Code != 0)",
+			"throw new CalledProcessError(argv, ran.Code, SurrogateEscape.Decode(ran.Stderr));",
+			"return ran.Stdout;",
+		];
 		foreach (var name in new[] { "Gh.cs", "post_claude_review.cs" })
 		{
 			var lines = File.ReadAllLines(Repo.Path(".github", "scripts", name));
 
-			Assert.Equal(["var limit = DeadlineOf(deadline);", "if (!done.Wait(limit))", "throw new TimeoutExpired(argv, limit);"],
-				Body(lines, "public static Ran Capture(IReadOnlyList<string> argv, string? cwd = null, TimeSpan? deadline = null)")
-					.Where(line => Regex.IsMatch(line, @"\b(deadline|limit|Deadline)\b")));
-			var checkOutput = Body(lines, "public static byte[] CheckOutput(IReadOnlyList<string> argv, string? cwd = null)");
-			Assert.Equal(["var ran = Capture(argv, cwd);"], checkOutput.Where(line => line.Contains("Capture", StringComparison.Ordinal)));
-			Assert.DoesNotMatch(@"\b(deadline|limit|Deadline)\b", string.Join("\n", checkOutput));
-			Assert.Equal(
-				["public static Ran Capture(IReadOnlyList<string> argv, string? cwd = null, TimeSpan? deadline = null)", "var ran = Capture(argv, cwd);"],
-				Code(lines).Where(line => Regex.IsMatch(line, @"(?<![\w.])Capture\(")));
+			Assert.Equal(capture, Body(lines, "public static Ran Capture(IReadOnlyList<string> argv, string? cwd = null, TimeSpan? deadline = null)"));
+			Assert.Equal(checkOutput, Body(lines, "public static byte[] CheckOutput(IReadOnlyList<string> argv, string? cwd = null)"));
 		}
 	}
 
-	// No script names a deadline: each call to Script.Capture or Script.CheckOutput in the C# under .github passes the command and, at
-	// most, a folder (Capture's second parameter, a string), never deadline:, and neither is taken as a method group a script could call
-	// with one. Every caller in production gets DeadlineOf's default, so the tests' default holds for them all.
+	// No script names a deadline. In the C# under .github, the code lines that name Capture or CheckOutput, as a word, are these, per file:
+	// the scripts' calls pass the command and at most a folder, and Gh.cs's and its copy's are the methods and CheckOutput's call. The
+	// lines are pinned, not parsed, so a call however it's written (split over lines, behind a comment, through using static or an alias,
+	// as a method group) names Capture or CheckOutput on a line not here. Every caller in production gets DeadlineOf's default, so the
+	// tests' default holds for them all. A new call goes here once it is checked to name no deadline. claude_review_steps.cs's are its own
+	// Git.Capture, which runs no Script code.
 	[Fact]
-	public void ScriptCapture_TheScriptsCalls_NameNoDeadline()
+	public void ScriptCapture_InTheScripts_IsNamedOnTheseLinesAlone()
 	{
-		var calls = 0;
+		string[] script =
+		[
+			"public static Ran Capture(IReadOnlyList<string> argv, string? cwd = null, TimeSpan? deadline = null)",
+			"public static byte[] CheckOutput(IReadOnlyList<string> argv, string? cwd = null)",
+			"var ran = Capture(argv, cwd);",
+		];
+		var expected = new Dictionary<string, string[]>
+		{
+			["CheckWindowsPaths.cs"] = ["var output = SurrogateEscape.Decode(Script.CheckOutput([\"git\", \"-C\", root, \"ls-files\", \"-z\"]));"],
+			["claude_review_steps.cs"] =
+			[
+				"var (shown, baseWorkflow) = Git.Capture([\"show\", main + \":.github/workflows/pr-automerge.yml\"]);",
+				"public static (int Code, string Stdout) Capture(IReadOnlyList<string> args)",
+				"var (code, stdout) = Capture(args);",
+			],
+			["DetectChanges.cs"] = ["var output = SurrogateEscape.Decode(Script.CheckOutput([\"git\", \"diff\", \"--name-only\", \"--no-renames\", \"-z\", @base, head], cwd));"],
+			["Gh.cs"] = script,
+			["post_claude_review.cs"] = script,
+			["ReleasePost.cs"] =
+			[
+				"return ReleasePost.Universal(ReleasePost.Utf8.GetString(Script.CheckOutput(command)));",
+				"if (Script.Capture([\"git\", \"init\", \"-q\"], scratch).Code != 0 || Script.Capture([\"git\", \"add\", \"-A\", \"--\", \"docs/blogs\"], scratch).Code != 0)",
+				"var ran = Script.Capture([\"bash\", pins, \"--terms-only\", scratch]);",
+				"passes = Script.Capture([\"bash\", check, scratch]).Code == 0;",
+			],
+			["ReleaseQueue.cs"] =
+			[
+				"[.. JsonNode.Parse(ReleasePost.Universal(ReleasePost.Utf8.GetString(Script.CheckOutput([\"gh\", \"api\", $\"repos/{Repository}/commits/{sha}/pulls?per_page=100\"]))))!.AsArray()];",
+				"var output = ReleasePost.Universal(ReleasePost.Utf8.GetString(Script.CheckOutput([\"gh\", \"api\", path])));",
+				"Script.CheckOutput([\"git\", \"fetch\", \"--quiet\", \"origin\", \"main\"]);",
+				"var output = ReleasePost.Utf8.GetString(Script.CheckOutput([\"git\", \"rev-list\", \"--first-parent\", \"--reverse\", \"FETCH_HEAD\"]));",
+				"public static bool TagContains(string tag, string sha) => Script.Capture([\"git\", \"merge-base\", \"--is-ancestor\", sha, tag]).Code == 0;",
+			],
+			["SecurityAudit.cs"] = ["var ran = Script.Capture(command);"],
+		};
+		var named = new Dictionary<string, string[]>();
 		foreach (var file in Directory.EnumerateFiles(Repo.Path(".github"), "*.cs", SearchOption.AllDirectories))
 		{
-			var text = string.Join("\n", Code(File.ReadAllLines(file)));
-			foreach (Match use in Regex.Matches(text, @"\bScript\.(Capture|CheckOutput)\b"))
-			{
-				var at = use.Index + use.Length;
-				Assert.True(at < text.Length && text[at] == '(', $"{Path.GetFileName(file)} takes Script.{use.Groups[1].Value} as a method group");
-				var args = Arguments(text, at + 1);
-				Assert.True(args.Count is 1 or 2, $"{Path.GetFileName(file)} passes Script.{use.Groups[1].Value} {args.Count} arguments: {string.Join(", ", args)}");
-				Assert.DoesNotContain(args, arg => arg.StartsWith("deadline", StringComparison.Ordinal));
-				calls++;
-			}
+			string[] lines = [.. Code(File.ReadAllLines(file)).Where(line => Regex.IsMatch(line, @"\b(Capture|CheckOutput)\b"))];
+			if (lines.Length > 0)
+				named[Path.GetRelativePath(Repo.Path(".github", "scripts"), file)] = lines;
 		}
 
-		// The scan reached the calls the scripts make today: 1 each in CheckWindowsPaths, DetectChanges and SecurityAudit, and 5 each in
-		// ReleasePost and ReleaseQueue.
-		Assert.True(calls >= 13, $"found {calls} calls, fewer than the 13 the scripts make");
+		Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), named.Keys.Order(StringComparer.Ordinal));
+		foreach (var (file, lines) in expected)
+			Assert.True(lines.SequenceEqual(named[file]), $"{file} names Capture or CheckOutput on:\n{string.Join("\n", named[file])}");
 	}
 
 	// The program's outputs past a pipe's buffer (64 KiB on Linux), the first one written before the second: Capture reads both at once, as
@@ -134,43 +193,17 @@ public sealed class GhCaptureTests
 	static IEnumerable<string> Code(IEnumerable<string> lines) =>
 		lines.Select(line => line.Trim()).Where(line => !line.StartsWith("//", StringComparison.Ordinal));
 
-	// The code lines of the method whose signature is that line, between its braces (the closing one at the signature's indent).
+	// The code lines of the method whose signature is that line, between its braces: the opening one on the next line, the closing one alone
+	// on a line at the signature's indent.
 	static string[] Body(string[] lines, string signature)
 	{
 		var start = Array.FindIndex(lines, line => line.Trim() == signature);
 		Assert.True(start >= 0, $"no line is {signature}");
 		var indent = lines[start][..^lines[start].TrimStart().Length];
-		var end = Array.FindIndex(lines, start + 1, line => line == indent + "}");
+		Assert.True(start + 1 < lines.Length && lines[start + 1] == indent + "{", $"the line after {signature} isn't its opening brace");
+		var end = Array.FindIndex(lines, start + 2, line => line == indent + "}");
+		Assert.True(end > start + 1, $"no closing brace at the indent of {signature}");
 		return [.. Code(lines[(start + 2)..end])];
-	}
-
-	// The arguments of a call, from just past its opening parenthesis: split at the commas outside brackets and strings, each trimmed.
-	static List<string> Arguments(string text, int at)
-	{
-		List<string> args = [];
-		var depth = 0;
-		var from = at;
-		for (var i = at; ; i++)
-		{
-			var c = text[i];
-			if (c == '"')
-			{
-				i++;
-				while (text[i] != '"')
-					i += text[i] == '\\' ? 2 : 1;
-			}
-			else if (c is '(' or '[' or '{')
-				depth++;
-			else if (c is ')' or ']' or '}' && depth > 0)
-				depth--;
-			else if ((c == ',' && depth == 0) || c == ')')
-			{
-				args.Add(text[from..i].Trim());
-				from = i + 1;
-				if (c == ')')
-					return args;
-			}
-		}
 	}
 
 	// DefaultDeadline, once set, stands in for Deadline when no deadline is named, and a named one still wins. It reaches a task started
