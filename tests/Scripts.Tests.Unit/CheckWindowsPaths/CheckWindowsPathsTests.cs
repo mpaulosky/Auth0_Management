@@ -217,6 +217,9 @@ public sealed class CheckWindowsPathsTests : IDisposable
 			var marker = Path.Combine(hostile, "fsmonitor-ran");
 			var monitor = Path.Combine(hostile, "fsmonitor.sh");
 			Executables.Write(monitor, $"#!/bin/sh\ntouch '{marker}'\nexit 1\n");
+			// A monitor git can't run proves nothing about whether git would run it.
+			if (!OperatingSystem.IsWindows())
+				Assert.True(File.GetUnixFileMode(monitor).HasFlag(UnixFileMode.UserExecute), $"{monitor} has no execute bit");
 			File.WriteAllText(Path.Combine(hostile, "ignore-all"), "*\n");
 			var config = $"[core]\n\texcludesFile = {hostile}/ignore-all\n\tfsmonitor = {monitor}\n";
 			File.WriteAllText(Path.Combine(hostile, ".gitconfig"), config);

@@ -18,7 +18,11 @@ internal static class Executables
 	public const UnixFileMode Rwx = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
 	/// <summary>Makes path a file holding text (UTF-8, no BOM, as File.WriteAllText writes it) with mode, replacing any file there.</summary>
-	public static string Write(string path, string text, UnixFileMode mode = Rwx) => Write(path, new UTF8Encoding(false).GetBytes(text), mode);
+	public static string Write(string path, string text, UnixFileMode mode = Rwx)
+	{
+		ArgumentNullException.ThrowIfNull(text);
+		return Write(path, new UTF8Encoding(false).GetBytes(text), mode);
+	}
 
 	/// <summary>
 	/// Makes path a file holding bytes with mode, replacing any file there (or a link: install replaces it rather than writing through
@@ -29,6 +33,7 @@ internal static class Executables
 	{
 		ArgumentNullException.ThrowIfNull(path);
 		ArgumentNullException.ThrowIfNull(bytes);
+		// No test runs this branch: CI runs the tests on Linux only.
 		if (OperatingSystem.IsWindows())
 		{
 			File.WriteAllBytes(path, bytes);
