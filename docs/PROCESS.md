@@ -241,8 +241,10 @@ in order, the next started from `main` once the one before it merges. Say in eac
   fence anywhere on a line, with any whitespace before the word; on a fence or comment opener after an indent, a quote or a
   list marker, or after a shown line that starts, after any indent, quote or list marker, with a left angle bracket and a
   letter, a slash, a question mark or an exclamation mark (an HTML block's start, an autolink too); on a control character other than a tab or a line break, or
-  an entity for any control character; on a comment end written with an exclamation mark before the closing bracket; and
-  on a first line that starts with three hyphens (front matter). It also fails on TeX math (any dollar sign), a footnote (a
+  an entity for any control character; on a comment end written with an exclamation mark before the closing bracket; on
+  an empty comment GitHub closes at once (a comment opener followed straight by the right angle bracket, or by one hyphen
+  and it), raw or as entities, since the guard would read it as hiding the text up to the next comment end; and on a
+  first line that starts with three hyphens (front matter). It also fails on TeX math (any dollar sign), a footnote (a
   bracket and caret), an image (an exclamation mark and bracket, or an `img` or `image` tag), a `pre` tag with an
   attribute, a tag that isn't a plain HTML tag or autolink (or that follows a backslash, or holds a backtick or a second
   left angle bracket), and a link target with a space or a bracket in it. Only a comment or a fenced code

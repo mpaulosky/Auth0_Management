@@ -676,7 +676,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 
 	// The features refused only in shown text (TeX math, a footnote, an image), where a reader can't see them, in a comment or a code
 	// block at a line's start, render as nothing or as written, so the guard passes them. A math, Mermaid, map or model fence, a control
-	// character and "--!>" are refused anywhere, comments and code included, so line-start hiding covers only these. A fence line with text after it closes nothing, nor does a
+	// character, "--!>" and an empty comment ("<!-->", "<!--->") are refused anywhere, comments and code included, so line-start hiding covers only these. A fence line with text after it closes nothing, nor does a
 	// shorter one or one of the other character: GitHub reads each as code. A plain <pre>, and <imagex> and <prex>, are no refused tag.
 	[Theory]
 	[InlineData("<!-- $x$ ![a](b.png) [^c] <img src=d> -->")]
@@ -1082,6 +1082,57 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 		Assert.Contains(Refused($"a comment end HTML5 reads (--!>) on line {line}"), stdout, StringComparison.Ordinal);
 	}
 
+	// GitHub reads "<!-->" and "<!--->" as whole empty comments and shows what follows, but Hidden read each as opening a comment that
+	// runs to the next "-->", so the list reading skipped shown text: River's R2 on #249 at c9a3ef9 (gh api markdown renders
+	// "markdownlint and yamllint and Extra check."). Both are refused anywhere, raw or as entities (Q111 1).
+	const string EmptyComment = "an empty comment GitHub closes at once (<!--> or <!--->)";
+
+	[Theory]
+	[InlineData("<!-->")]
+	[InlineData("<!--->")]
+	public void Run_RiversR2Probe_AnExtraCheckAfterAnEmptyComment_Fails(string empty)
+	{
+		var last = RequiredChecksRule.RequiredChecks[^1];
+		Write(Process(RequiredChecksRule.RequiredChecks).Replace($"and {last}.", $"and {last}{empty} and Extra check<!-- -->.", StringComparison.Ordinal));
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Refused($"{EmptyComment} on line 5"), stdout, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("a <!--> b", 7)]
+	[InlineData("a <!---> b", 7)]
+	[InlineData("<!-->", 7)]
+	[InlineData("<!--->\nb", 7)]
+	[InlineData("<!-- a\n<!-->\n-->", 8)]
+	[InlineData("```\n<!--->\n```", 8)]
+	[InlineData("a &lt;!--&gt; b", 7)]
+	[InlineData("a &lt;!---&gt; b", 7)]
+	[InlineData("a &#60;!&#45;-> b", 7)]
+	[InlineData("a <!-&#45;-&gt; b", 7)]
+	public void Run_AnEmptyComment_IsRefused(string block, int line)
+	{
+		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Refused($"{EmptyComment} on line {line}"), stdout, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Run_AnEmptyCommentOnTheFirstLine_IsRefused()
+	{
+		Write($"<!---> a\n{Process(RequiredChecksRule.RequiredChecks)}");
+
+		var (code, stdout, _) = Run();
+
+		Assert.Equal(1, code);
+		Assert.Contains(Refused($"{EmptyComment} on line 1"), stdout, StringComparison.Ordinal);
+	}
+
 	// A geojson, topojson or stl fence is refused anywhere on a line, raw or decoded, as a Mermaid one is (J4 on #249's round 7
 	// re-review, Q112 1): GitHub draws a map or a model, and a feature's property may show as text. Another info word passes.
 	const string MapOrModel = "a map or a model (```geojson, ```topojson or ```stl) on line 7";
@@ -1148,7 +1199,9 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	}
 
 	// A shape one character short of a refused one passes: a first line of two hyphens is no front matter, and a comment end
-	// missing its "-", "!" or ">" is text, raw or decoded (K3, K4 on #249's last pre-push review).
+	// missing its "-", "!" or ">" is text, raw or decoded (K3, K4 on #249's last pre-push review). A comment with a space or a fourth
+	// hyphen before its end is a whole comment both GitHub and Hidden read, "<!- ->" is text, and an empty comment missing its "<" is
+	// text, raw or decoded (R2 on #249 at c9a3ef9).
 	[Theory]
 	[InlineData("-- a\n", "")]
 	[InlineData("", "a --! b")]
@@ -1156,6 +1209,13 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("", "a -!> b")]
 	[InlineData("", "a -&#45;! b")]
 	[InlineData("", "a &#33;&gt; b")]
+	[InlineData("", "a <!-- --> b")]
+	[InlineData("", "a <!----> b")]
+	[InlineData("", "a <!- -> b")]
+	[InlineData("", "a !--> b")]
+	[InlineData("", "a !---> b")]
+	[InlineData("", "a &lt;!-- --&gt; b")]
+	[InlineData("", "a &lt;!----&gt; b")]
 	public void Run_ANearMissOfARefusedShape_Passes(string front, string tail)
 	{
 		Write($"{front}{Process(RequiredChecksRule.RequiredChecks)}\n{tail}\n");

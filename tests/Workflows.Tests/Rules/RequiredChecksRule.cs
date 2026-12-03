@@ -465,7 +465,9 @@ internal static partial class RequiredChecksRule
 	// the whole doc, comments and code included, since a mask takes it for a code block; line-start hiding covers only the other
 	// refusals. So are a fence or comment opener after an indent, a quote or a list marker, and one after a shown line that may start
 	// an HTML block (H1, H2 on #249's round 6 re-review), each on the raw line only; a control character, or an entity for one; a
-	// "--!>"; and a first line starting "---" (J1, J2, J4 and J5 on #249's round 7 re-review, Q111 1 and Q112 1). A Tag match that
+	// "--!>"; a first line starting "---" (J1, J2, J4 and J5 on #249's round 7 re-review, Q111 1 and Q112 1); and "<!-->" or "<!--->",
+	// which GitHub closes at once though Hidden reads each as opening a comment to the next "-->" (River's R2 on #249 at c9a3ef9),
+	// raw or decoded. A Tag match that
 	// isn't StrictTag, or that follows an odd run of backslashes (GitHub shows "\<" as "<"), or holds a "<" or a backtick past its first character (a code span or a second tag may cut it), and a link target holding
 	// whitespace or "[", are refused too (G3 on #249's round 6, H3): a reading that drops either could drop text a reader sees.
 	static List<string> RefusedMarkup(string shown, string text)
@@ -501,6 +503,9 @@ internal static partial class RequiredChecksRule
 		var bang = Array.FindIndex(lines, row => row.Contains("--!>", StringComparison.Ordinal) || Decode(row).Contains("--!>", StringComparison.Ordinal));
 		if (bang >= 0)
 			found.Add($"a comment end HTML5 reads (--!>) on line {bang + 1}");
+		var empty = Array.FindIndex(lines, row => EmptyComment(row) || EmptyComment(Decode(row)));
+		if (empty >= 0)
+			found.Add($"an empty comment GitHub closes at once (<!--> or <!--->) on line {empty + 1}");
 		if (lines[0].StartsWith("---", StringComparison.Ordinal))
 			found.Add("front matter (---) on line 1");
 		var indented = Array.FindIndex(lines, row => IndentedOpener().IsMatch(row));
@@ -546,6 +551,9 @@ internal static partial class RequiredChecksRule
 	}
 
 	static bool IsControl(int value) => value is < 0x20 or (>= 0x7F and <= 0x9F);
+
+	// Whether row holds "<!-->" or "<!--->", an empty comment GitHub closes at once (River's R2 on #249 at c9a3ef9).
+	static bool EmptyComment(string row) => row.Contains("<!-->", StringComparison.Ordinal) || row.Contains("<!--->", StringComparison.Ordinal);
 
 	// Whether text's character at index follows an odd run of backslashes, so GitHub shows it as written.
 	static bool Escaped(string text, int index)

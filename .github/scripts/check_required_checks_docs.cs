@@ -32,7 +32,9 @@
 // the word (J1); a fence or comment opener after an indent, a quote or a list marker (H1); one after a shown line starting, after
 // any indent, quote or list marker, with "<" and a letter, "/", "?" or "!", an HTML block's start or an autolink (H2, K5); a
 // control character other than a tab or a line feed, or an entity for any (J1, Q111 1); "--!>", which HTML5 reads as a comment's
-// end (J2); and a first line starting "---", front matter (J5). A fence and "--!>" are looked for raw and decoded, an opener raw only. In the text SurelyHidden shows (G2), where only a
+// end (J2); a first line starting "---", front matter (J5); and "<!-->" or "<!--->", which GitHub reads as a whole empty comment
+// though the guard's Hidden mask read it as opening one to the next "-->" (River's R2). A fence, "--!>" and an empty comment are
+// looked for raw and decoded, an opener raw only. In the text SurelyHidden shows (G2), where only a
 // comment or a fence that opens at a line's start and closes hides anything: TeX math (any "$"), a footnote ("[^"), an image ("![",
 // <img> or <image>, H11), a <pre> with an attribute (H10: GitHub draws <pre lang="mermaid">), a Tag match that isn't a CommonMark tag
 // or autolink, follows an odd run of backslashes, or holds "<" or a backtick past its first character (G3, H3), and a link target
