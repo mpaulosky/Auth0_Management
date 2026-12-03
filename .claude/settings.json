@@ -3,6 +3,16 @@
   "disabledMcpjsonServers": [
     "squad_state"
   ],
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/lint-edited-file.sh" }
+        ]
+      }
+    ]
+  },
   "permissions": {
     "allow": [
       "mcp__plugin_squad_squad_state__squad_decide",
@@ -22,6 +32,29 @@
       "Bash(node .squad/squad.mjs client sync:*)",
       "Bash(node .squad/squad.mjs lockout reject:*)",
       "Bash(node .squad/squad.mjs lockout status:*)"
+    ],
+    "deny": [
+      "Read(//**/.env)",
+      "Read(//**/.env.local)",
+      "Read(//**/.env.*.local)",
+      "Read(//**/.env.production)",
+      "Read(//**/.env.development)",
+      "Read(//**/.env.test)",
+      "Read(//**/secrets.json)",
+      "Read(//**/secrets/**)",
+      "Read(//**/*.pem)",
+      "Read(//**/*.key)",
+      "Read(//**/*.pfx)",
+      "Read(//**/*.p12)",
+      "Read(//**/.git/config)",
+      "Read(~/.ssh/**)",
+      "Read(~/.config/gh/**)",
+      "Read(~/.git-credentials)",
+      "Read(~/.netrc)",
+      "Read(~/.aws/**)",
+      "Read(~/.azure/**)",
+      "Read(~/.microsoft/usersecrets/**)",
+      "Read(~/.claude/.credentials.json)"
     ]
   }
 }
