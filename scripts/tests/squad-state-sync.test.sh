@@ -48,24 +48,36 @@ MARK='# --- squad-'"sync-hook ---"
 
 # The git wrapper. STUB picks what it does; anything else runs the real git.
 #   grep-tree     git grep on a revision (no --no-index) exits 2
-#   grep-noindex  git grep --no-index with -P, but not the NUL pattern, exits 2
+#   grep-noindex  git grep --no-index with -P, but not the NUL pattern nor the -q locale probe, exits 2
 #   grep-nul      git grep for the NUL byte exits 2
 #   batch-dup     cat-file --batch-check prints every line twice
 #   push-race     before the push, another clone moves the remote branch
 #   push-write    before the push, the local squad-state branch moves to a commit holding a home path
+#   push-ff       before the push, the remote moves to RACE_SHA, an ancestor of the local tip: only the lease refuses
+#   lock-blobs    git ls-tree first takes every permission off the run's blobs directory under TMPDIR
+#   ls-tree-fail  git ls-tree exits 2
 STUBS="$WORK/stubs"
 mkdir -p "$STUBS"
 cat > "$STUBS/git" << EOF
 #!/usr/bin/env bash
 real="$REAL_GIT"
 args=" \$* "
-case "\${STUB:-}:\$1" in
+sub=\$1
+i=1 # the subcommand comes after any -C <dir> and -c <setting>
+while [[ \$sub == -C || \$sub == -c ]]; do
+  i=\$((i + 2))
+  sub=\${!i:-}
+done
+case "\${STUB:-}:\$sub" in
   grep-tree:grep) [[ \$args == *" --no-index "* ]] || { echo "git grep: stub" >&2; exit 2; } ;;
-  grep-noindex:grep) [[ \$args != *" --no-index "* || \$args == *'\\x00'* ]] || { echo "git grep: stub" >&2; exit 2; } ;;
+  grep-noindex:grep) [[ \$args != *" --no-index "* || \$args == *'\\x00'* || \$args == *" -q "* ]] || { echo "git grep: stub" >&2; exit 2; } ;;
   grep-nul:grep) [[ \$args != *'\\x00'* ]] || { echo "git grep: stub" >&2; exit 2; } ;;
   batch-dup:cat-file) [[ \$args != *" --batch-check"* ]] || { "\$real" "\$@" | sed p; exit "\${PIPESTATUS[0]}"; } ;;
   push-race:push) "\$real" -C "\$RACE_CLONE" push -q --no-verify origin HEAD:refs/heads/squad-state ;;
   push-write:push) "\$real" update-ref refs/heads/squad-state "\$WRITE_COMMIT" ;;
+  push-ff:push) "\$real" push -q --no-verify origin "\$RACE_SHA:refs/heads/squad-state" ;;
+  lock-blobs:ls-tree) chmod 000 "\$TMPDIR"/*/blobs ;;
+  ls-tree-fail:ls-tree) exit 2 ;;
 esac
 exec "\$real" "\$@"
 EOF
@@ -151,7 +163,8 @@ expect_published() {
   local problems=()
   [[ $STATUS -eq 0 ]] || problems+=("exit $STATUS")
   [[ "$(remote_tip)" == "$sha" ]] || problems+=("the remote branch isn't at $sha")
-  [[ $tags == *"$sha refs/tags/squad-state-reviewed/$(date -u +%Y-%m-%d)-${sha:0:12}"* ]] || problems+=("no reviewed tag at $sha: $tags")
+  [[ $tags == *"$sha refs/tags/squad-state-reviewed/"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]"-${sha:0:12}"* ]] \
+    || problems+=("no reviewed tag at $sha: $tags")
   if [[ ${#problems[@]} -eq 0 ]]; then pass "$label"; else fail "$label" "${problems[@]}" "output: $OUT"; fi
 }
 
@@ -202,18 +215,30 @@ git -C "$D/other" push -q --no-verify origin HEAD:refs/heads/squad-state
 state decisions.md "b"
 expect_refused "a remote tip that isn't here refuses until it's fetched" "fetch it first"
 
+# tag_dates: today's UTC date and tomorrow's, so a case that names the script's tag still does if midnight passes.
+tag_dates() {
+  local now
+  now="$(date -u +%s)"
+  date -u +%Y-%m-%d
+  date -u -d "@$((now + 86400))" +%Y-%m-%d 2> /dev/null || date -u -r "$((now + 86400))" +%Y-%m-%d
+}
+
 fresh tag-elsewhere # R1-atomic
 state decisions.md "a"
 sha="$(local_tip)"
 other="$(git -C "$W" commit-tree "$(git -C "$W" rev-parse 'squad-state^{tree}')" -m other)"
-git -C "$W" push -q --no-verify "$O" "$other:refs/tags/squad-state-reviewed/$(date -u +%Y-%m-%d)-${sha:0:12}"
+for day in $(tag_dates); do
+  git -C "$W" push -q --no-verify "$O" "$other:refs/tags/squad-state-reviewed/$day-${sha:0:12}"
+done
 expect_refused "a reviewed tag of the same name at another commit refuses, and the branch doesn't move (R1-atomic)" \
   "push refused"
 
 fresh tag-same
 state decisions.md "a"
 sha="$(local_tip)"
-git -C "$W" push -q --no-verify "$O" "$sha:refs/tags/squad-state-reviewed/$(date -u +%Y-%m-%d)-${sha:0:12}"
+for day in $(tag_dates); do
+  git -C "$W" push -q --no-verify "$O" "$sha:refs/tags/squad-state-reviewed/$day-${sha:0:12}"
+done
 expect_published "a reviewed tag already at the same commit is no collision"
 
 fresh no-branch
@@ -278,6 +303,47 @@ else
   fail "a remote that rewrites the branch after the push fails the run (M-verify)" "exit $STATUS" "output: $OUT"
 fi
 
+fresh verify-tag # M-verify, the tag half
+state decisions.md "a"
+moved="$(git -C "$W" commit-tree "$(git -C "$W" rev-parse 'squad-state^{tree}')" -m "tag moved by the remote")"
+git -C "$W" push -q --no-verify "$O" "$moved:refs/heads/elsewhere"
+cat > "$O/hooks/post-receive" << EOF
+#!/bin/sh
+while read -r old new ref; do
+  case \$ref in refs/tags/squad-state-reviewed/*) git update-ref "\$ref" $moved ;; esac
+done
+EOF
+chmod +x "$O/hooks/post-receive"
+sync
+if [[ $STATUS -ne 0 && $OUT == *"tag squad-state-reviewed/"*"isn't at"* ]]; then
+  pass "a remote that moves the reviewed tag after the push fails the run (M-verify)"
+else
+  fail "a remote that moves the reviewed tag after the push fails the run (M-verify)" "exit $STATUS" "output: $OUT"
+fi
+
+# The race above is a non-fast-forward, which git refuses with or without the lease. Here the remote moves to an
+# ancestor of the local tip, so the push would be a fast-forward: only the lease on BASE refuses it.
+fresh lease
+state decisions.md "a"
+sync
+state decisions.md "b"
+mid="$(local_tip)"
+state decisions.md "c"
+STUB=push-ff RACE_SHA="$mid" sync
+if [[ $STATUS -ne 0 && $OUT == *"push refused"* && "$(remote_tip)" == "$mid" ]]; then
+  pass "a remote that fast-forwards between the check and the push refuses: only the lease stops it"
+else
+  fail "a remote that fast-forwards between the check and the push refuses: only the lease stops it" "exit $STATUS" \
+    "remote $(remote_tip), mid $mid" "output: $OUT"
+fi
+
+# ls-remote matches its pattern as a path tail: refs/heads/a/refs/heads/squad-state isn't the remote's squad-state.
+fresh tail-ref
+state decisions.md "a"
+git -C "$W" push -q --no-verify "$O" "$(git -C "$W" commit-tree "$(git -C "$W" rev-parse 'squad-state^{tree}')" \
+  -m unrelated):refs/heads/a/refs/heads/squad-state"
+expect_published "a remote ref that only ends in refs/heads/squad-state isn't taken for it"
+
 # ── --scan-only ──────────────────────────────────────────────────────────────
 
 fresh scan-only
@@ -291,6 +357,73 @@ fi
 state decisions.md "$HOME_PLANT"
 expect_refused "--scan-only on a plant refuses" "home" --scan-only
 expect_refused "an unknown option refuses" "usage" --push-anyway
+
+fresh args
+state decisions.md "clean"
+expect_refused "<remote> --scan-only refuses: the option comes first, and nothing is pushed" "usage" origin --scan-only
+expect_refused "a second remote refuses" "usage" origin extra
+expect_refused "--scan-only twice refuses" "usage" --scan-only --scan-only
+expect_refused "three arguments refuse" "usage" --scan-only origin extra
+expect_refused "an empty remote refuses" "usage" ""
+
+fresh named-remote
+state decisions.md "clean"
+git init -q --bare "$D/mirror.git"
+git -C "$W" remote add mirror "$D/mirror.git"
+sync --scan-only mirror
+if [[ $STATUS -eq 0 && $OUT == *"scan clean"* && -z "$(git -C "$D/mirror.git" rev-parse -q --verify refs/heads/squad-state)" ]]; then
+  pass "--scan-only <remote> scans against that remote and pushes nothing"
+else
+  fail "--scan-only <remote> scans against that remote and pushes nothing" "exit $STATUS" "output: $OUT"
+fi
+sync mirror
+mirror_tip="$(git -C "$D/mirror.git" rev-parse -q --verify refs/heads/squad-state)"
+if [[ $STATUS -eq 0 && $mirror_tip == "$(local_tip)" && -z "$(remote_tip)" ]]; then
+  pass "<remote> publishes to that remote, not origin"
+else
+  fail "<remote> publishes to that remote, not origin" "exit $STATUS" "output: $OUT"
+fi
+
+fresh no-library
+state decisions.md "clean"
+mkdir -p "$D/bare-copy"
+cp "$SCRIPT" "$D/bare-copy/"
+SYNC_SCRIPT="$D/bare-copy/squad-state-sync.sh" expect_refused "a guard library that can't be loaded refuses" "can't load"
+
+fresh ls-tree
+state decisions.md "clean"
+STUB=ls-tree-fail expect_refused "a git ls-tree that fails refuses" "git ls-tree"
+
+# A scan directory git can't enter must not pass for "no match": git grep's exit 1.
+fresh locked
+state decisions.md "clean"
+mkdir -p "$D/tmp"
+STUB=lock-blobs TMPDIR="$D/tmp" expect_refused "a blobs directory the scan can't enter refuses" "git grep failed"
+chmod -R u+rwx "$D/tmp"
+
+# CDPATH: run by a relative path, cd must not find the script's directory through it, nor print it.
+fresh cdpath
+state decisions.md "clean"
+mkdir -p "$W/scripts/lib" "$W/.github/ci/tests" "$D/decoy/scripts/lib"
+cp "$SCRIPT" "$W/scripts/"
+cp "$ROOT/scripts/lib/squad-hooks-guard.sh" "$W/scripts/lib/"
+cp "$ROOT/.github/ci/tests/config-pins.test.sh" "$W/.github/ci/tests/"
+printf 'hooks_problem() { echo decoy library; return 1; }\n' > "$D/decoy/scripts/lib/squad-hooks-guard.sh"
+OUT="$(cd "$W" && CDPATH="$D/decoy" bash scripts/squad-state-sync.sh --scan-only 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 0 && $OUT == *"scan clean"* ]]; then
+  pass "a CDPATH holding another scripts/ doesn't change which library is loaded"
+else
+  fail "a CDPATH holding another scripts/ doesn't change which library is loaded" "exit $STATUS" "output: $OUT"
+fi
+
+# An inherited GIT_DIR (a hook, an alias) must not point the scans at another repository.
+fresh git-dir
+state decisions.md "$HOME_PLANT"
+git clone -q --bare "$W" "$D/other.git"
+git -C "$D/other.git" update-ref refs/heads/squad-state "$(git -C "$W" rev-parse main)"
+GIT_DIR="$D/other.git" GIT_INDEX_FILE="$D/index" expect_refused "an inherited GIT_DIR doesn't redirect the scan" \
+  "home (tree at"
 
 # ── The patterns, each in the tip; the output names the place, never the text ──
 
@@ -317,6 +450,51 @@ never_says "the refusal doesn't print the secret" "s3cr3tvalue99"
 fresh allowed
 state decisions.md "mail 1+k@users.noreply.github.com, see ~/notes and /home/runner/work, a@example.com"
 expect_published "noreply and example addresses, ~/ and /home/runner paths are allowed"
+
+# Every alternative of the token and secret patterns, and each quantifier at n-1 and n, from parts. scan_case <label>
+# <refuse | clean> <content>: --scan-only on one commit holding <content>.
+rep() {
+  local s='' i
+  for ((i = 0; i < $2; i++)); do s+=$1; done
+  printf '%s' "$s"
+}
+scan_case() {
+  fresh "scan-$((N + 1))"
+  state decisions.md "$3"
+  if [[ $2 == refuse ]]; then
+    expect_refused "$1 refuses" "(tree at" --scan-only
+  else
+    sync --scan-only
+    if [[ $STATUS -eq 0 ]]; then pass "$1 passes"; else fail "$1 passes" "exit $STATUS" "output: $OUT"; fi
+  fi
+}
+for p in p o u s r; do scan_case "gh${p}_ with 36 characters" refuse "gh${p}""_$(rep a 36)"; done
+scan_case "ghp_ with 35 characters" clean "ghp""_$(rep a 35)"
+scan_case "github_pat_ with 22 characters" refuse "github""_pat_$(rep a 22)"
+scan_case "github_pat_ with 21 characters" clean "github""_pat_$(rep a 21)"
+scan_case "AKIA with 16 characters" refuse "AK""IA$(rep A 16)"
+scan_case "AKIA with 15 characters" clean "AK""IA$(rep A 15)"
+scan_case "a private key header" refuse "-----BEGIN RSA PRIV""ATE KEY-----"
+scan_case "a bare private key header" refuse "-----BEGIN PRIV""ATE KEY-----"
+scan_case "a public key header" clean "-----BEGIN PUBLIC KEY-----"
+scan_case "sk-ant- with 20 characters" refuse "sk-""ant-$(rep a 20)"
+scan_case "sk-ant- with 19 characters" clean "sk-""ant-$(rep a 19)"
+for p in a b p r s; do scan_case "xox$p- with 10 characters" refuse "xo""x$p-$(rep a 10)"; done
+scan_case "xoxb- with 9 characters" clean "xo""xb-$(rep a 9)"
+scan_case "api_key with 8 characters" refuse "api""_key = $(rep a 8)"
+scan_case "apikey with 7 characters" clean "api""key = $(rep a 7)"
+scan_case "PASSWORD: with 8 characters" refuse "PASS""WORD: $(rep a 8)"
+scan_case "clientsecret= with 8 characters" refuse "client""secret=$(rep a 8)"
+scan_case "/home/user/ and /home/u/" clean "see /home/user/x and /home/u/y"
+scan_case "/home/users/" refuse "see /home""/users/x"
+
+# R3: \w in HOME_PATH_PATTERN is Unicode only in a UTF-8 locale; the script picks one whatever the caller's is.
+fresh locale-c
+state decisions.md "see /home""/"$'\xc3\x89'"mile/x"
+LC_ALL=C expect_refused "a non-ASCII home path refuses under LC_ALL=C" "home (tree at" --scan-only
+fresh invalid-utf8
+state decisions.md "caf"$'\xe9'$'\n'"$HOME_PLANT"
+expect_refused "a home path beside an invalid UTF-8 byte refuses on the home pattern" "home (tree at" --scan-only
 
 # ── N3: messages, names and paths ────────────────────────────────────────────
 
@@ -353,24 +531,63 @@ tree="$(printf '040000 tree %s\tbob@''corp.io\n' "$inner" | git -C "$W" mktree)"
 git -C "$W" update-ref refs/heads/squad-state "$(git -C "$W" commit-tree "$tree" -m init)"
 expect_refused "an address in a directory name refuses" "(messages, names, paths)"
 
+# Every commit in the range, not the tip: each plant sits in an earlier commit, under a clean tip.
+fresh path-history # S1-paths
+state "bob@""corp.io.md" "x"
+clean="$(printf 'clean' | git -C "$W" hash-object -w --stdin)"
+tree="$(printf '100644 blob %s\tdecisions.md\n' "$clean" | git -C "$W" mktree)"
+git -C "$W" update-ref refs/heads/squad-state "$(git -C "$W" commit-tree "$tree" -p "$(local_tip)" -m "drop it")"
+state decisions.md "clean 2"
+expect_refused "an address in a path name only an earlier commit has refuses (S1)" "(messages, names, paths)"
+
+fresh message-history
+state decisions.md "a" "merged by hand on $HOME_PLANT"
+state decisions.md "b"
+expect_refused "a home path in an earlier commit's message refuses" "(messages, names, paths)"
+
+fresh name-history
+GIT_COMMITTER_NAME="$TOKEN_PLANT" state decisions.md "a"
+state decisions.md "b"
+expect_refused "a token in an earlier commit's committer name refuses" "(messages, names, paths)"
+
+fresh author-history
+GIT_AUTHOR_EMAIL="k@""example.com" state decisions.md "a"
+state decisions.md "b"
+expect_refused "an earlier commit authored without a noreply address refuses" "noreply"
+
+# R8: what the push sends is the raw commit object, not git log's rendering of it.
+fresh raw-header
+state decisions.md "clean"
+raw="$(git -C "$W" cat-file commit "$(local_tip)")"
+extra="${raw%%$'\n\n'*}"$'\n'"x-note $HOME_PLANT"$'\n\n'"${raw#*$'\n\n'}"
+git -C "$W" update-ref refs/heads/squad-state "$(printf '%s\n' "$extra" | git -C "$W" hash-object --literally -t commit -w --stdin)"
+expect_refused "a home path in an extra commit header refuses" "(messages, names, paths)"
+
+fresh log-encoding
+state decisions.md "clean" "merged by hand on $HOME_PLANT"
+git -C "$W" config i18n.logOutputEncoding UTF-16
+expect_refused "i18n.logOutputEncoding can't re-encode a message past the scan" "(messages, names, paths)"
+
 # ── Identities ───────────────────────────────────────────────────────────────
 
+# The raw commits are scanned for addresses too (R8), so these use ones the allowlist passes: only the noreply check,
+# and its anchors, can refuse them.
 fresh author
 state decisions.md "a"
-GIT_AUTHOR_EMAIL="k@""corp.io" state decisions.md "b"
+GIT_AUTHOR_EMAIL="k@""example.com" state decisions.md "b"
 expect_refused "a commit authored without a noreply address refuses" "noreply"
 
 fresh committer
 state decisions.md "a"
-GIT_COMMITTER_EMAIL="k@""corp.io" state decisions.md "b"
+GIT_COMMITTER_EMAIL="k@""example.com" state decisions.md "b"
 expect_refused "a commit committed without a noreply address refuses" "noreply"
 
 fresh anchor # M-id-anchor
-GIT_AUTHOR_EMAIL="1+k@users.noreply.github.com"".corp.io" state decisions.md "a"
+GIT_AUTHOR_EMAIL="1+k@users.noreply.github.com"".example.com" state decisions.md "a"
 expect_refused "an address that only starts like a noreply one refuses (M-id-anchor)" "noreply"
 
 fresh anchor-start # M-id-anchor
-GIT_COMMITTER_EMAIL="k@""corp.io.1+k@users.noreply.github.com" state decisions.md "a"
+GIT_COMMITTER_EMAIL="x!""1+k@users.noreply.github.com" state decisions.md "a"
 expect_refused "an address that only ends like a noreply one refuses (M-id-anchor)" "noreply"
 
 # ── N2: attributes can't hide a plant; binaries and missing objects refuse ──

@@ -95,9 +95,9 @@ fi
 export HOME="$WORK" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CEILING_DIRECTORIES="$WORK"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 
-# scratch <name> [no-lib]: a repository with one commit, core.hooksPath .github/hooks, the six hooks copied in, each
-# with the installer's block appended (it prints SQUAD-RAN and exits 3), and the guard library beside them unless
-# no-lib is given.
+# scratch <name> <hook | all> [no-lib]: a repository with one commit, core.hooksPath .github/hooks, the six hooks
+# copied in, the installer's block (it prints SQUAD-RAN and exits 3) appended to <hook> only, or to each with all, and
+# the guard library beside them unless no-lib is given.
 scratch() {
   local dir="$WORK/$1" h
   git init --quiet -b main "$dir"
@@ -106,9 +106,9 @@ scratch() {
   mkdir -p "$dir/.github/hooks" "$dir/scripts/lib"
   for h in "${HOOKS[@]}"; do
     cp "$ROOT/.github/hooks/$h" "$dir/.github/hooks/$h"
-    printf '\n%s\necho SQUAD-RAN\nexit 3\n' "$MARK" >> "$dir/.github/hooks/$h"
+    [[ $2 != all && $2 != "$h" ]] || printf '\n%s\necho SQUAD-RAN\nexit 3\n' "$MARK" >> "$dir/.github/hooks/$h"
   done
-  [[ ${2:-} == no-lib ]] || cp "$ROOT/scripts/lib/squad-hooks-guard.sh" "$dir/scripts/lib/"
+  [[ ${3:-} == no-lib ]] || cp "$ROOT/scripts/lib/squad-hooks-guard.sh" "$dir/scripts/lib/"
   echo "$dir"
 }
 
@@ -118,10 +118,11 @@ run() {
   STATUS=$?
 }
 
-appended="$(scratch appended)"
+# Each hook in a repository where only it has the block (R31): the refusal names that hook and no other, so a guard
+# that named every hook, or none, fails here.
 for h in "${PRE_HOOKS[@]}"; do
-  run "$appended" "$h"
-  if [[ $STATUS -eq 1 && $OUTPUT == *"Squad sync hook found"*"$h"* && $OUTPUT != *SQUAD-RAN* ]]; then
+  run "$(scratch "appended-$h" "$h")" "$h"
+  if [[ $STATUS -eq 1 && $OUTPUT == *"Squad sync hook found in "*": $h (remove it"* && $OUTPUT != *SQUAD-RAN* ]]; then
     pass "$h with the installer's block appended refuses, naming itself, and never runs the block"
   else
     fail "$h with the installer's block appended refuses, naming itself, and never runs the block" \
@@ -129,15 +130,15 @@ for h in "${PRE_HOOKS[@]}"; do
   fi
 done
 for h in "${POST_HOOKS[@]}"; do
-  run "$appended" "$h"
-  if [[ $STATUS -eq 0 && $OUTPUT == *"Squad sync hook found"* && $OUTPUT != *SQUAD-RAN* ]]; then
+  run "$(scratch "appended-$h" "$h")" "$h"
+  if [[ $STATUS -eq 0 && $OUTPUT == *"Squad sync hook found in "*": $h (remove it"* && $OUTPUT != *SQUAD-RAN* ]]; then
     pass "$h with the installer's block appended warns, exits 0, and never runs the block"
   else
     fail "$h with the installer's block appended warns, exits 0, and never runs the block" "exit $STATUS" "output: $OUTPUT"
   fi
 done
 
-no_lib="$(scratch no-lib no-lib)"
+no_lib="$(scratch no-lib all no-lib)"
 for h in "${POST_HOOKS[@]}"; do
   run "$no_lib" "$h"
   if [[ $STATUS -eq 0 && $OUTPUT == *"can't check for a Squad sync hook"* && $OUTPUT != *SQUAD-RAN* ]]; then
@@ -163,6 +164,16 @@ for h in "${POST_HOOKS[@]}"; do
     fail "$h in a clean clone exits 0 and says nothing about Squad" "exit $STATUS" "output: $OUTPUT"
   fi
 done
+
+# post-rewrite reads all of what git pipes to it (R29): a hook that exits without reading leaves git writing to a closed
+# pipe. Five megabytes, far past a pipe's buffer, and the writer must finish without SIGPIPE.
+# shellcheck disable=SC2016 # the inner shell expands it
+OUTPUT="$(cd "$clean" && bash -c 'head -c 5000000 /dev/zero | bash .github/hooks/post-rewrite; echo "codes ${PIPESTATUS[*]}"' 2>&1)"
+if [[ $OUTPUT == "codes 0 0" ]]; then
+  pass "post-rewrite reads a 5 MB payload to the end: the writer never sees a closed pipe"
+else
+  fail "post-rewrite reads a 5 MB payload to the end: the writer never sees a closed pipe" "output: $OUTPUT"
+fi
 
 # post-checkout keeps all six executable, as it does core.hooksPath.
 chmod -x "$clean"/.github/hooks/*

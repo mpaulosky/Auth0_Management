@@ -36,7 +36,8 @@ trap 'rm -rf "$WORK"' EXIT
 
 export HOME="$WORK" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$WORK/gitconfig" GIT_CEILING_DIRECTORIES="$WORK"
 printf '[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n' > "$GIT_CONFIG_GLOBAL"
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR SQUAD_CLI FAKE_LIFT FAKE_VERSION
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR SQUAD_CLI FAKE_LIFT FAKE_VERSION FAKE_TOUCH \
+  NODE_OPTIONS NODE_PATH
 NOREPLY='1+k@users.noreply.github.com'
 export GIT_AUTHOR_NAME=k GIT_COMMITTER_NAME=k GIT_AUTHOR_EMAIL="$NOREPLY" GIT_COMMITTER_EMAIL="$NOREPLY"
 mkdir -p "$WORK/tmp"
@@ -90,6 +91,9 @@ make_cli() {
   printf 'export function installGitHooks() {}\n' > "$PKG/dist/cli/commands/install-hooks.js"
   cat > "$PKG/dist/cli-entry.js" << 'EOF'
 #!/usr/bin/env node
+import fs from 'node:fs';
+// FAKE_TOUCH: a state file that changes while the cutover runs the entry's --version, after the pre-scan (R14).
+if (process.env.FAKE_TOUCH) fs.appendFileSync(process.env.FAKE_TOUCH, 'changed after the pre-scan\n');
 if (process.argv.includes('--version')) console.log(process.env.FAKE_VERSION || '2.0.0');
 EOF
   cp "$WORK/fake-migrate-backend.js" "$PKG/dist/cli/commands/migrate-backend.js"
@@ -169,6 +173,10 @@ export function liftInitMutableStateOntoOrphan(dest) {
   const c = git(dest, ['commit-tree', tree, '-p', parent, '-m', 'migrate: import working-tree state'], undefined, env);
   git(dest, ['update-ref', 'refs/heads/squad-state', c, parent]);
   for (const f of files) fs.unlinkSync(path.join(sq, f));
+  // 2.0.0 throws "Source changed after import" after it has moved the ref (R17).
+  if (knob === 'throw') throw new Error('Source changed after import: fixture');
+  // A tracked state file written again after the lift took it (R13).
+  if (knob === 'rewrite') fs.writeFileSync(path.join(sq, 'decisions.md'), 'written after the lift\n');
   if (knob === 'short') files.pop();
   if (knob === 'hook') fs.writeFileSync(path.join(dest, '.github/hooks/extra'), '#!/bin/sh\n');
   if (knob === 'gitignore') fs.appendFileSync(path.join(dest, '.gitignore'), '.squad/\n');
@@ -358,6 +366,47 @@ printf '#!/usr/bin/env node\n' > "$D/loose/squad"
 chmod +x "$D/loose/squad"
 RUN_PATH="$D/loose:$RUN_PATH"
 refused "an entry with no squad-cli package above it refuses" "no @bradygaster/squad-cli package"
+# shellcheck disable=SC2016 # sed programs, meant literally
+{
+  fresh shim-exec-second # A7: each exec line, not only the first
+  sed -i '/exec node /s|/store/node_modules/@bradygaster/squad-cli/dist/cli-entry.js"|/elsewhere/cli-entry.js"|' \
+    "$D/cli/bin/squad"
+  refused "a shim whose second exec line alone runs another file refuses (A7)" "exec line runs"
+  fresh shim-no-exec # A7
+  sed -i '/^ *exec /d' "$D/cli/bin/squad"
+  refused "a shim with a cmd-shim-target and no exec line refuses (A7)" "no exec line"
+  fresh shim-two-scripts # A7
+  sed -i '/exec "\$basedir\/node"/s|"\$@"|"$basedir/other.js" "$@"|' "$D/cli/bin/squad"
+  refused "a shim exec line naming two scripts refuses (A7)" "exec line runs"
+}
+
+# A6: no fallthrough. The first squad on PATH is the one pinned, and it refuses; a pinned one later on PATH doesn't
+# rescue it, and ~/.squad/cli.json is never read.
+fresh two-squads
+make_cli "$D/other" pnpm
+sed -i 's/"2.0.0"/"2.0.1"/' "$D/other/store/node_modules/@bradygaster/squad-cli/package.json"
+RUN_PATH="$D/other/bin:$RUN_PATH"
+refused "a first squad on PATH that isn't the pinned one refuses, though a pinned one follows (A6)" "version 2.0.1"
+fresh cli-json # A6
+mkdir -p "$D/home/.squad"
+printf '{ "cliPath": "%s" }\n' "$PKG/dist/cli-entry.js" > "$D/home/.squad/cli.json"
+RUN_PATH="$BASE_PATH"
+HOME="$D/home" refused "a .squad/cli.json in HOME isn't a way to name the CLI: with no squad on PATH it refuses (A6)" \
+  "no squad"
+
+# R11: Node's own environment can preload code into the cutover and into the --version child.
+fresh node-options
+NODE_OPTIONS="--no-warnings" refused "NODE_OPTIONS set refuses" "NODE_OPTIONS"
+fresh node-path
+NODE_PATH="$D" refused "NODE_PATH set refuses" "NODE_PATH"
+
+# R12: the SDK resolves as Node resolves it from migrate-backend.js, whose directory comes before the package's.
+fresh sdk-nearer
+sdk="$D/cli/store/node_modules/@bradygaster/squad-sdk"
+mkdir -p "$PKG/dist/cli/node_modules/@bradygaster"
+cp -r "$sdk" "$PKG/dist/cli/node_modules/@bradygaster/"
+echo '// a nearer copy' >> "$PKG/dist/cli/node_modules/@bradygaster/squad-sdk/dist/state-backend.js"
+refused "an SDK nearer to migrate-backend.js than the package's is the one checked" "state-backend.js in"
 
 # ── N5: version and hashes ───────────────────────────────────────────────────
 
@@ -381,6 +430,9 @@ rm -rf "$D/cli/store/node_modules/@bradygaster/squad-sdk"
 refused "an SDK that doesn't resolve from the package refuses" "squad-sdk"
 fresh rehash
 FAKE_LIFT=rehash refused "a pinned file that changes while the module loads refuses before the lift" "after the import"
+fresh changed-after-scan # R14: the backup, and so the lift, must hold what the pre-scan read.
+FAKE_TOUCH="$W/.squad/agents/zoe/history.md" refused "a state file that changes after the pre-scan refuses" \
+  "agents/zoe/history.md changed after the pre-scan"
 
 # ── Preconditions ────────────────────────────────────────────────────────────
 
@@ -443,21 +495,45 @@ refused "a HOME_PATH_PATTERN that can't be read refuses" "HOME_PATH_PATTERN"
 fresh bad-pattern
 copy_cutover "$D/copy" "s/^HOME_PATH_PATTERN='.*'\$/HOME_PATH_PATTERN='(unclosed'/"
 refused "a pattern git grep can't run refuses in the pre-scan" "pre-scan: git grep failed"
+fresh scan-email
+printf 'ask %s\n' "k@""corp.io" >> "$W/.squad/decisions.md"
+refused "an address outside the allowlist refuses" "email pattern"
+fresh scan-secret
+printf '%s\n' "client_""secret = s3cr3tvalue99" >> "$W/.squad/memory/a.md"
+refused "a secret refuses" "secret pattern"
+fresh scan-binary-attr # N2: -a, so no attribute makes git grep skip a file
+printf '* binary\n' > "$D/attributes"
+printf 'token %s\n' "$TOKEN_PLANT" >> "$W/.squad/decisions.md"
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.attributesFile GIT_CONFIG_VALUE_0="$D/attributes" \
+  refused "a token in a file an attributes file calls binary refuses (N2)" "token pattern"
+fresh scan-non-ascii # R3: the scan's locale is UTF-8, whatever the caller's
+printf 'see %s\n' "/home""/"$'\xc3\x89'"mile/x" >> "$W/.squad/decisions.md"
+LC_ALL=C refused "a non-ASCII home path refuses under LC_ALL=C" "home pattern"
+fresh empty-state
+git -C "$W" rm -q -r .squad/decisions.md .squad/agents .squad/memory
+git -C "$W" -c core.hooksPath=/dev/null commit -qm "no state"
+rm -rf "$W/.squad/decisions"
+cutover
+if [[ $STATUS -eq 0 && $OUT == *"pre-scan clean: 0 state files"* && -n "$(local_branch)" ]]; then
+  pass "with no state files the pre-scan passes and the lift makes an empty squad-state"
+else
+  fail "with no state files the pre-scan passes and the lift makes an empty squad-state" "exit $STATUS" "output: $OUT"
+fi
 
 # ── The lift and the post-checks ────────────────────────────────────────────
 
 fresh no-branch
 FAKE_LIFT=nobranch refused "ensureOrphanBranch failing refuses" "ensureOrphanBranch"
 fresh lift-short
-FAKE_LIFT=short undone "a lift that returns fewer files than it was given fails" "returned"
+FAKE_LIFT=short undone "a lift that returns fewer files than it was given fails" "returned 3 files"
 fresh lift-content
-FAKE_LIFT=content undone "a file whose squad-state content isn't the backup's fails" "content"
+FAKE_LIFT=content undone "a file whose squad-state content isn't the backup's fails" "the content of decisions.md"
 fresh lift-hook
-FAKE_LIFT=hook undone "a lift that adds a file under .github fails" ".github"
+FAKE_LIFT=hook undone "a lift that adds a file under .github fails" "removed .github/hooks/extra ("
 fresh lift-gitignore
-FAKE_LIFT=gitignore undone "a lift that edits .gitignore fails" ".gitignore"
+FAKE_LIFT=gitignore undone "a lift that edits .gitignore fails" "removed .gitignore ("
 fresh lift-config
-FAKE_LIFT=config undone "a lift that edits .squad/config.json fails" "config.json"
+FAKE_LIFT=config undone "a lift that edits .squad/config.json fails" "removed .squad/config.json ("
 fresh lift-marker # N1: the cutover's own check, not the sync script's, which would refuse the same marker later.
 FAKE_LIFT=marker undone "a lift that leaves a Squad hook fails (N1, again after the lift)" "hooks, after the lift"
 fresh lift-identity
@@ -470,6 +546,66 @@ if [[ $STATUS -eq 0 && ! -e "$W/.squad/decisions/inbox/late.md" && -f "$backup/i
 else
   fail "an inbox entry the lift left behind moves to the backup's inbox-left (A4)" "exit $STATUS" \
     "work tree: $(ls "$W/.squad/decisions/inbox" 2>&1)" "backup: $backup" "output: $OUT"
+fi
+if [[ $OUT == *"late.md"*"inbox-left"* ]]; then
+  pass "... and the run names the entry the lift didn't take (R13)"
+else
+  fail "... and the run names the entry the lift didn't take (R13)" "output: $OUT"
+fi
+
+# R15: the backup can be on another filesystem than the checkout; a rename can't cross one.
+shm=/dev/shm
+if [[ -d $shm && -w $shm && "$(stat -c %d "$shm")" != "$(stat -c %d "$WORK")" ]]; then
+  fresh straggler-xdev
+  xdev="$(mktemp -d "$shm/cutover-test.XXXXXX")"
+  FAKE_LIFT=straggler TMPDIR="$xdev" cutover
+  backup="$(find "$xdev" -maxdepth 1 -name 'squad-state-backup-*' | head -1)"
+  if [[ $STATUS -eq 0 && ! -e "$W/.squad/decisions/inbox/late.md" && -f "$backup/inbox-left/late.md" ]]; then
+    pass "an inbox entry moves to a backup on another filesystem (R15)"
+  else
+    fail "an inbox entry moves to a backup on another filesystem (R15)" "exit $STATUS" "output: $OUT"
+  fi
+  rm -rf "$xdev"
+else
+  echo "skip - no writable /dev/shm on another filesystem than $WORK: the cross-device case needs one (R15)"
+fi
+
+# R13: a tracked state file written after the lift took it isn't on squad-state, and git restore would discard it.
+fresh rewrite
+FAKE_LIFT=rewrite undone "a tracked state file written again after the lift fails" ".squad/decisions.md was written after the lift"
+if [[ "$(cat "$W/.squad/decisions.md")" == "written after the lift" ]]; then
+  pass "... and the late write is still in the work tree"
+else
+  fail "... and the late write is still in the work tree" "decisions.md: $(cat "$W/.squad/decisions.md" 2>&1)"
+fi
+
+# R16: the post-check reads each blob back whole, past spawnSync's default 1 MiB maxBuffer too. Node enforces that cap
+# only at its 64 KiB reads, so 1 MiB + 1 still fits under it and 2 MiB + 1 is what overflows it.
+for size in 1048576 1048577 2097153; do
+  fresh "big-$size"
+  head -c "$size" /dev/zero | tr '\0' 'a' > "$W/.squad/memory/big.md"
+  cutover
+  if [[ $STATUS -eq 0 && "$(git -C "$W" cat-file -s squad-state:memory/big.md 2> /dev/null)" == "$size" ]]; then
+    pass "a $size-byte state file lifts and checks (R16)"
+  else
+    fail "a $size-byte state file lifts and checks (R16)" "exit $STATUS" "output: ${OUT:0:400}"
+  fi
+done
+
+# R17: the lift throws after it has moved the ref. The undo the run prints must work as printed.
+fresh throw
+FAKE_LIFT=throw undone "a lift that throws after moving squad-state fails" "Source changed after import"
+mapfile -t undo < <(sed -n 's/^  \(git .*\)$/\1/p' <<< "$OUT")
+ran=0
+for cmd in "${undo[@]}"; do
+  read -r -a argv <<< "$cmd"
+  (cd "$W" && "${argv[@]}") && ran=$((ran + 1))
+done
+if [[ ${#undo[@]} -eq 2 && $ran -eq 2 && -z "$(local_branch)" && -f "$W/.squad/decisions.md" ]]; then
+  pass "... and the printed undo commands remove squad-state and bring the state back (R17)"
+else
+  fail "... and the printed undo commands remove squad-state and bring the state back (R17)" \
+    "commands: ${undo[*]}" "ran: $ran" "branch: $(local_branch)"
 fi
 
 # ── The script itself ───────────────────────────────────────────────────────

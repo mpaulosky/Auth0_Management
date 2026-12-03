@@ -6,15 +6,19 @@
 //
 //   1. Preconditions: the main worktree, on main; no uncommitted change but to the state files; no squad-state here or
 //      on origin; and hooksProblem (N1), the Node port of scripts/lib/squad-hooks-guard.sh's hooks_problem.
-//   2. Pre-scan: the sync script's patterns, over the exact files the lift takes, plus a NUL check.
-//   3. Pins (N5): which squad, which file, which package, its version, and the sha256 of the three files the lift runs.
-//   4. Snapshot: every file under .github, .gitignore and .squad/config.json, and a mode-700 backup of the state files.
+//   2. Pre-scan: the sync script's patterns, in a UTF-8 locale, over the exact files the lift takes, plus a NUL check.
+//   3. Pins (N5): which squad (refusing SQUAD_CLI, NODE_OPTIONS and NODE_PATH), which file, which package, its version,
+//      and the sha256 of the three files the lift runs.
+//   4. Snapshot: every file under .github, .gitignore and .squad/config.json, and a mode-700 backup of the state files,
+//      each of which must still be the content the pre-scan read.
 //   5. Lift: import the pinned migrate-backend.js, hash the three files again, then ensureOrphanBranch and
 //      liftInitMutableStateOntoOrphan. The list returned must be the pre-scanned one, and each file on squad-state must
 //      be the backup's.
-//   6. Post-checks (A3, mandatory): the snapshot is unchanged, git diff is clean there, hooksProblem passes again, and
-//      squad-state-sync.sh --scan-only passes. On a failure it prints how to undo the lift.
-//   7. Restore: git restore .squad, and move what's left of the gitignored inbox into the backup (A4).
+//   6. Post-checks (A3, mandatory): the snapshot is unchanged, git diff is clean there, no lifted file is back in the
+//      working tree, hooksProblem passes again, and squad-state-sync.sh --scan-only passes. On a failure it prints how to
+//      undo the lift, with squad-state's current commit.
+//   7. Restore: git restore .squad, then copy what's left of the gitignored inbox into the backup's inbox-left and
+//      remove it, naming each entry (A4).
 //
 // Usage: node scripts/squad-state-cutover.mjs
 // Importing this file runs nothing: scripts/tests/squad-hooks-guard.test.sh imports hooksProblem from it.
@@ -260,13 +264,34 @@ function pinPattern(name) {
   return lines[0].slice(name.length + 2, -1);
 }
 
+// scanLocale(work): the first UTF-8 locale in which git grep -P itself reads a non-ASCII letter as \w, as the sync
+// script picks it (R3): in the caller's C locale, \w in the home pattern is ASCII only.
+function scanLocale(work) {
+  const probe = path.join(work, 'probe');
+  fs.mkdirSync(probe);
+  fs.writeFileSync(path.join(probe, 'probe'), Buffer.from([0xc3, 0x89, 0x0a]));
+  for (const loc of ['C.UTF-8', 'C.utf8', 'en_US.UTF-8', 'en_US.utf8']) {
+    const r = spawnSync('git', ['grep', '--no-index', '-q', '-P', '-e', String.raw`^\w$`, '--', 'probe'], {
+      cwd: probe,
+      env: { ...process.env, LC_ALL: loc },
+    });
+    if (r.status === 0) return loc;
+  }
+  refuse('no UTF-8 locale here in which git grep -P reads \\w as Unicode: install C.UTF-8');
+}
+
+// preScan(top, files, work): scans a copy of each file the lift takes, and returns each copy's sha256: what the backup
+// and the lift must hold (R14).
 function preScan(top, files, work) {
   const stage = path.join(work, 'stage');
+  const scanned = {};
   for (const f of files) {
     fs.mkdirSync(path.dirname(path.join(stage, f)), { recursive: true });
     fs.copyFileSync(path.join(top, '.squad', f), path.join(stage, f));
+    scanned[f] = sha256(path.join(stage, f));
   }
-  if (!files.length) return;
+  if (!files.length) return scanned;
+  const env = { ...process.env, LC_ALL: scanLocale(work) };
   const patterns = [
     ['home', pinPattern('HOME_PATH_PATTERN')],
     ['email', pinPattern('EMAIL_OUTSIDE_ALLOWLIST')],
@@ -279,6 +304,7 @@ function preScan(top, files, work) {
     const r = spawnSync('git', ['grep', '--no-index', '-l', '-a', '-P', '-e', re, '--', '.'], {
       cwd: stage,
       encoding: 'utf8',
+      env,
     });
     if (r.status === 0) {
       const where = r.stdout.trim().split('\n').map((f) => `.squad/${f}`).join(' ');
@@ -286,6 +312,7 @@ function preScan(top, files, work) {
     }
     if (r.status !== 1) refuse(`pre-scan: git grep failed (${r.status}) scanning for ${label}`);
   }
+  return scanned;
 }
 
 // ── 3. Pins (N5) ─────────────────────────────────────────────────────────────
@@ -299,6 +326,10 @@ function preScan(top, files, work) {
 // another.
 export function resolveCli(top, env) {
   if (env.SQUAD_CLI) refuse('SQUAD_CLI is set: the plugin would run that CLI, not the pinned one');
+  // R11: Node's own variables can load code no pin covers, into this process and into the --version child.
+  for (const v of ['NODE_OPTIONS', 'NODE_PATH']) {
+    if (env[v]) refuse(`${v} is set: Node would load code no pin covers. Unset it and run again`);
+  }
   if (fs.existsSync(path.join(top, 'node_modules', CLI_PKG))) {
     refuse(`the project's own node_modules holds ${CLI_PKG}: the plugin would run that copy`);
   }
@@ -370,15 +401,17 @@ export function verifyPins({ entry, pkgDir }, pins) {
     if (!fs.existsSync(f) || sha256(f) !== want) refuse(`${rel} in ${pkgDir} isn't the reviewed one (sha256 differs)`);
     files[f] = want;
   }
-  // Node's bare-specifier lookup, from the CLI package upward.
+  // Node's bare-specifier lookup, from the directory of the file that imports the SDK upward (R12): a node_modules
+  // under dist/ comes before the package's own.
+  const from = path.dirname(path.join(pkgDir, 'dist/cli/commands/migrate-backend.js'));
   let sdkDir = null;
-  for (let d = pkgDir; ; d = path.dirname(d)) {
+  for (let d = from; ; d = path.dirname(d)) {
     const c = path.join(d, 'node_modules', SDK_PKG);
     if (fs.existsSync(path.join(c, 'package.json'))) {
       sdkDir = fs.realpathSync(c);
       break;
     }
-    if (path.dirname(d) === d) refuse(`${SDK_PKG} doesn't resolve from ${pkgDir}`);
+    if (path.dirname(d) === d) refuse(`${SDK_PKG} doesn't resolve from ${from}`);
   }
   for (const [rel, want] of Object.entries(pins.sdk)) {
     const f = path.join(sdkDir, rel);
@@ -414,7 +447,7 @@ function snapshot(top) {
   return out;
 }
 
-function backup(top, files, before) {
+function backup(top, files, scanned, before) {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, 'Z');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `squad-state-backup-${stamp}-`));
   fs.chmodSync(dir, 0o700);
@@ -424,6 +457,7 @@ function backup(top, files, before) {
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.copyFileSync(path.join(top, '.squad', f), to);
     manifest[f] = sha256(to);
+    if (manifest[f] !== scanned[f]) refuse(`.squad/${f} changed after the pre-scan: run the cutover again`);
   }
   fs.writeFileSync(
     path.join(dir, 'manifest.json'),
@@ -440,9 +474,16 @@ function postChecks(top, files, returned, manifest, before) {
     refuse(`the lift returned ${got.length} files (${got.join(' ')}), not the ${files.length} pre-scanned`);
   }
   for (const f of files) {
-    const r = spawnSync('git', ['cat-file', 'blob', `refs/heads/squad-state:${f}`], { cwd: top });
+    const r = spawnSync('git', ['cat-file', 'blob', `refs/heads/squad-state:${f}`], { cwd: top, maxBuffer: Infinity });
     const sum = r.status === 0 ? crypto.createHash('sha256').update(r.stdout).digest('hex') : null;
     if (sum !== manifest[f]) refuse(`the content of ${f} on squad-state isn't the backup's`);
+  }
+  // R13: the lift removed each file it took. One there now was written after it, isn't on squad-state, and the
+  // restore that follows would discard it.
+  for (const f of files) {
+    if (fs.lstatSync(path.join(top, '.squad', f), { throwIfNoEntry: false })) {
+      refuse(`.squad/${f} was written after the lift: it isn't on squad-state. Copy it aside before you undo`);
+    }
   }
   const after = snapshot(top);
   const changed = [...new Set([...before.keys(), ...after.keys()])].filter((k) => before.get(k) !== after.get(k));
@@ -463,8 +504,9 @@ export async function main(cwd = process.cwd(), env = process.env) {
   const say = (s) => console.log(`squad-state-cutover: ${s}`);
   const { top, files } = preconditions(cwd);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'squad-state-cutover-'));
+  let scanned;
   try {
-    preScan(top, files, work);
+    scanned = preScan(top, files, work);
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
@@ -473,7 +515,7 @@ export async function main(cwd = process.cwd(), env = process.env) {
   const { files: pinned } = verifyPins(cli, PINS);
   say(`pinned ${cli.pkgDir} (entry ${cli.entry}, from ${cli.bin})`);
   const before = snapshot(top);
-  const { dir, manifest } = backup(top, files, before);
+  const { dir, manifest } = backup(top, files, scanned, before);
   say(`backup in ${dir}`);
 
   const migrate = path.join(cli.pkgDir, 'dist/cli/commands/migrate-backend.js');
@@ -491,6 +533,12 @@ export async function main(cwd = process.cwd(), env = process.env) {
     postChecks(top, files, returned, manifest, before);
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err);
+    // R17: the lift may have moved the ref before it threw; the undo must name where it is now.
+    try {
+      sha = gitLine(top, ['rev-parse', '--verify', 'refs/heads/squad-state']);
+    } catch {
+      // Gone: the update-ref below then fails harmlessly.
+    }
     refuse(
       `${why}\nNothing was pushed. To undo the lift:\n` +
         `  git update-ref -d refs/heads/squad-state ${sha}\n  git restore .squad\n` +
@@ -501,13 +549,26 @@ export async function main(cwd = process.cwd(), env = process.env) {
   git(top, ['restore', '.squad']);
   // A4: the gitignored inbox entries are on squad-state and in the backup; none may stay to trip the tripwire.
   const inbox = path.join(top, '.squad', 'decisions', 'inbox');
+  // Copy, then remove: the backup can be on another filesystem, where a rename fails (R15).
+  const moved = [];
   if (fs.existsSync(inbox)) {
     const left = path.join(dir, 'inbox-left');
-    for (const e of fs.readdirSync(inbox)) {
-      fs.mkdirSync(left, { recursive: true });
-      fs.renameSync(path.join(inbox, e), path.join(left, e));
+    try {
+      for (const e of fs.readdirSync(inbox)) {
+        fs.mkdirSync(left, { recursive: true });
+        fs.cpSync(path.join(inbox, e), path.join(left, e), { recursive: true, errorOnExist: true, force: false });
+        fs.rmSync(path.join(inbox, e), { recursive: true });
+        moved.push(e);
+      }
+    } catch (err) {
+      refuse(
+        `squad-state is ${sha} and the lift is done, but moving the inbox entries the lift didn't take failed: ` +
+          `${err instanceof Error ? err.message : String(err)}\nMoved so far, to ${left}: ${moved.join(' ') || 'none'}. ` +
+          'Move the rest of .squad/decisions/inbox there by hand before anything else.',
+      );
     }
   }
+  if (moved.length) say(`inbox entries the lift didn't take: ${moved.join(' ')}, moved to ${path.join(dir, 'inbox-left')}`);
   say(`squad-state is ${sha}, local only. Next: merge the flip PR, then publish with scripts/squad-state-sync.sh.`);
 }
 

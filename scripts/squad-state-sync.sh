@@ -7,9 +7,10 @@
 #   2. Resolve the local tip once (SHA), and the remote's (BASE, empty on a first push). The remote tip must be here
 #      and an ancestor of SHA, so the push is a fast-forward the lease then holds.
 #   3. List every object in SHA ^BASE. A missing one refuses. Every blob is written out, and their count is checked.
-#   4. Write what a push publishes besides content: author and committer names, messages, and every path name in every
-#      commit in the range (git ls-tree -r per commit, S1; rev-list --objects names a blob once, and not at all when
-#      the remote already has it).
+#   4. Write what a push publishes besides content: every commit object in the range as git stores it (its headers,
+#      names and message, which git log would re-encode or leave out, R8), and every path name in every commit in the
+#      range (git ls-tree -r per commit, S1; rev-list --objects names a blob once, and not at all when the remote
+#      already has it).
 #   5. Scan the tree at SHA, the blobs and the names with git grep -a -P for each pattern: a home path, an address
 #      outside the allowlist, a token, a secret. Exit 1 passes; a match or a grep that couldn't run refuses. Then any
 #      blob holding a NUL byte refuses, and so does any author or committer address that isn't a GitHub noreply one.
@@ -17,35 +18,38 @@
 #      and check that the remote has both at SHA.
 #
 # Every git read runs with GIT_NO_REPLACE_OBJECTS=1 (S2): a replace ref would show the scans an object pack-objects
-# doesn't send. The home and email patterns are the ones .github/ci/tests/config-pins.test.sh pins the repository with:
-# each is read from its one assignment line there, and the script refuses if it can't read exactly one. Output names a
-# pattern and a place, never the text that matched.
+# doesn't send. The variables that would point git at another repository are unset, and so is CDPATH. The scans run in
+# a UTF-8 locale, whatever the caller's (R3): \w in the home pattern is Unicode only there, as in CI's pin. The home and
+# email patterns are the ones .github/ci/tests/config-pins.test.sh pins the repository with: each is read from its one
+# assignment line there, and the script refuses if it can't read exactly one. Output names a pattern and a place, never
+# the text that matched.
+#
+# The push skips the pre-push gate (--no-verify), which ADR 0009 otherwise forbids: the gate refuses the squad-state
+# branch name and builds and tests the code, which a state-only push doesn't touch. ADR 0019 records the exception and
+# what stands in for the gate: this script's scans, hooks_problem and the leased, atomic push.
 #
 # Usage: scripts/squad-state-sync.sh [--scan-only] [<remote>]   (remote defaults to origin)
 set -uo pipefail
 export GIT_NO_REPLACE_OBJECTS=1
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY \
+  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE CDPATH
 
 die() {
   echo "squad-state-sync: $*" >&2
   exit 1
 }
 
+usage() { die "usage: squad-state-sync.sh [--scan-only] [<remote>]"; }
 SCAN_ONLY=
-REMOTE=origin
-case $# in
-  0) ;;
-  1 | 2)
-    if [[ $1 == --scan-only ]]; then
-      SCAN_ONLY=1
-      shift
-    fi
-    [[ $# -eq 0 ]] || REMOTE="$1"
-    ;;
-  *) REMOTE=--too-many ;;
-esac
-[[ $REMOTE != -* ]] || die "usage: squad-state-sync.sh [--scan-only] [<remote>]"
+if [[ ${1-} == --scan-only ]]; then
+  SCAN_ONLY=1
+  shift
+fi
+(($# <= 1)) || usage
+REMOTE="${1-origin}"
+[[ -n $REMOTE && $REMOTE != -* ]] || usage
 
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || die "can't find the script's own directory"
+here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || die "can't find the script's own directory"
 # shellcheck source=/dev/null
 . "$here/lib/squad-hooks-guard.sh" || die "can't load $here/lib/squad-hooks-guard.sh"
 
@@ -73,15 +77,17 @@ PATTERNS=("$HOME_RE" "$EMAIL_RE" "$TOKEN_RE" "$SECRET_RE")
 locals="$(git for-each-ref --format='%(refname)' 'refs/heads/squad-state/')" || die "for-each-ref failed"
 [[ -z $locals ]] || die "a local squad-state/* sub-branch exists: $(tr '\n' ' ' <<< "$locals")"
 
+# remote_ref <ref>: the remote's id for exactly <ref>, or nothing. ls-remote matches its pattern as a path tail, so
+# refs/heads/a/refs/heads/squad-state matches it too (R18): only the line naming <ref> itself counts.
+remote_ref() {
+  local out
+  out="$(git ls-remote "$REMOTE" "$1")" || die "git ls-remote $REMOTE failed"
+  awk -F'\t' -v r="$1" '$2 == r { print $1 }' <<< "$out"
+}
+
 # 2. One SHA, read once: the push sends this commit whatever the branch does meanwhile.
 SHA="$(git rev-parse --verify -q 'refs/heads/squad-state^{commit}')" || die "no local squad-state branch"
-line="$(git ls-remote --exit-code "$REMOTE" refs/heads/squad-state)"
-rc=$?
-case $rc in
-  0) BASE="${line%%$'\t'*}" ;;
-  2) BASE= ;;
-  *) die "git ls-remote $REMOTE failed ($rc)" ;;
-esac
+BASE="$(remote_ref refs/heads/squad-state)" || exit 1
 subs="$(git ls-remote "$REMOTE" 'refs/heads/squad-state/*')" || die "git ls-remote $REMOTE failed"
 [[ -z $subs ]] || die "the remote has a squad-state/* sub-branch: $(cut -f2 <<< "$subs" | tr '\n' ' ')"
 if [[ -n $BASE ]]; then
@@ -116,23 +122,37 @@ done < "$work/types"
 written="$(find "$work/blobs" -type f | wc -l)"
 [[ $written -eq $nblobs ]] || die "the extracted blob count ($written) doesn't match the object list ($nblobs)"
 
-# 4. Names, messages, and every path name in every commit in the range (S1).
-git log --format='%an%n%cn%n%B' "${RANGE[@]}" > "$work/meta/messages" || die "git log failed"
+# 4. Every commit object as stored, and every path name in every commit in the range (S1). cat-file prints the raw
+# object: no encoding setting re-encodes it, and no header is left out (R8).
 commits="$(git rev-list "${RANGE[@]}")" || die "git rev-list failed"
+: > "$work/meta/commits"
 : > "$work/meta/paths"
 while read -r c; do
+  git cat-file commit "$c" >> "$work/meta/commits" || die "git cat-file commit $c failed"
   git ls-tree -r -t -z --full-tree --name-only "$c" | tr '\0' '\n' >> "$work/meta/paths"
   [[ ${PIPESTATUS[0]} -eq 0 ]] || die "git ls-tree $c failed"
 done <<< "$commits"
 
+# The scans' locale (R3): the first UTF-8 one in which git grep -P itself reads a non-ASCII letter as \w.
+printf '\303\211\n' > "$work/probe"
+SCAN_LC=
+for loc in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+  if LC_ALL=$loc git -C "$work" grep --no-index -q -P -e '^\w$' -- probe 2> /dev/null; then
+    SCAN_LC=$loc
+    break
+  fi
+done
+[[ -n $SCAN_LC ]] || die "no UTF-8 locale here in which git grep -P reads \\w as Unicode: install C.UTF-8"
+
 # 5. grep_one <label> <pattern> <rev | dir>: a match, or a grep that couldn't run, refuses. -a, never -I (N2): the
-# attributes of the clone running this can't make a file binary and skip it.
+# attributes of the clone running this can't make a file binary and skip it. git -C, not cd: a directory git can't
+# enter exits 128, where a failed cd would exit 1 and pass for no match.
 grep_one() {
   local label="$1" re="$2" where="$3" out rc
   if [[ -d $where ]]; then
-    out="$(cd "$where" && git grep --no-index -l -a -P -e "$re" -- .)"
+    out="$(LC_ALL=$SCAN_LC git -C "$where" grep --no-index -l -a -P -e "$re" -- .)"
   else
-    out="$(git grep -l -a -P -e "$re" "$where" -- .)"
+    out="$(LC_ALL=$SCAN_LC git grep -l -a -P -e "$re" "$where" -- .)"
   fi
   rc=$?
   case $rc in
@@ -148,7 +168,7 @@ for i in "${!NAMES[@]}"; do
 done
 
 # A NUL byte: a real binary, which state never is.
-out="$(cd "$work/blobs" && git grep --no-index -l -a -P -e '\x00' -- .)"
+out="$(LC_ALL=$SCAN_LC git -C "$work/blobs" grep --no-index -l -a -P -e '\x00' -- .)"
 rc=$?
 case $rc in
   0) die "binary blob(s), with a NUL byte: $(tr '\n' ' ' <<< "$out")" ;;
@@ -156,7 +176,9 @@ case $rc in
   *) die "the NUL check failed: git grep exited $rc" ;;
 esac
 
-ids="$(git log --format='%ae%n%ce' "${RANGE[@]}")" || die "git log failed reading identities"
+# The addresses as stored: no re-encoding, no signature output, no mailmap.
+ids="$(git -c i18n.logOutputEncoding=UTF-8 -c log.showSignature=false log --no-mailmap --format='%ae%n%ce' \
+  "${RANGE[@]}")" || die "git log failed reading identities"
 while IFS= read -r id; do
   [[ $id =~ ^[A-Za-z0-9._+-]+@users\.noreply\.github\.com$ ]] \
     || die "a commit's author or committer address isn't a GitHub noreply address"
@@ -169,8 +191,8 @@ echo "scan clean: $SHA (base ${BASE:-none}, $nblobs blobs)"
 TAG="squad-state-reviewed/$(date -u +%Y-%m-%d)-${SHA:0:12}"
 git push -q --no-verify --atomic --force-with-lease="refs/heads/squad-state:$BASE" \
   "$REMOTE" "$SHA:refs/heads/squad-state" "$SHA:refs/tags/$TAG" || die "push refused"
-got="$(git ls-remote "$REMOTE" refs/heads/squad-state)" || die "git ls-remote $REMOTE failed after the push"
-[[ ${got%%$'\t'*} == "$SHA" ]] || die "$REMOTE's squad-state isn't at $SHA after the push"
-got="$(git ls-remote "$REMOTE" "refs/tags/$TAG")" || die "git ls-remote $REMOTE failed after the push"
-[[ ${got%%$'\t'*} == "$SHA" ]] || die "$REMOTE's tag $TAG isn't at $SHA after the push"
+got="$(remote_ref refs/heads/squad-state)" || exit 1
+[[ $got == "$SHA" ]] || die "$REMOTE's squad-state isn't at $SHA after the push"
+got="$(remote_ref "refs/tags/$TAG")" || exit 1
+[[ $got == "$SHA" ]] || die "$REMOTE's tag $TAG isn't at $SHA after the push"
 echo "published $SHA to $REMOTE as $TAG (base ${BASE:-none})"
