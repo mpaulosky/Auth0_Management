@@ -2,7 +2,7 @@
 # A Claude Code PostToolUse hook for Edit, Write and MultiEdit: lints the Markdown, YAML or shell file the tool just wrote, so a
 # violation is fixed in the same turn and not found by the commit hook, CI or a reviewer.
 #
-#   scripts/lint-edited-file.sh            (Claude Code passes the tool call as JSON on stdin)
+#   .claude/hooks/lint-edited-file.sh      (Claude Code passes the tool call as JSON on stdin)
 #
 # The repo ships this script, not the settings file that runs it: wire it in .claude/settings.json with this entry under
 # "hooks":
@@ -10,7 +10,7 @@
 #   "PostToolUse": [
 #     {
 #       "matcher": "Edit|Write|MultiEdit",
-#       "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/lint-edited-file.sh" }]
+#       "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lint-edited-file.sh" }]
 #     }
 #   ]
 #

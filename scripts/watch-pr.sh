@@ -7,7 +7,7 @@
 #   merged, closed    the PR is done (printed alone)
 #   conflict          the PR conflicts with its base
 #   behind            the base branch moved and the repo requires an up-to-date branch
-#   check-failed      a check run failed, timed out, needs action or didn't start, or a status context failed
+#   check-failed      a check run failed, timed out, needs action or didn't start, or a status context failed, in its newest run
 #   changes-requested a person's review requested changes (reported once)
 #   review            a person's review with a body (reported once)
 #   comment           a person's PR comment (reported once)
@@ -168,7 +168,7 @@ common_dir="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
 seen_file="$common_dir/watch-pr-$pr.seen"
 
 # shellcheck disable=SC2016 # GraphQL's $variables are not the shell's
-QUERY='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state merged mergeable mergeStateStatus headRefOid statusCheckRollup{commit{oid} contexts(first:100){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}} reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){nodes{author{__typename login} authorAssociation body}}}} reviews(last:100){pageInfo{hasPreviousPage startCursor} nodes{id state author{__typename login} authorAssociation body}} comments(last:100){pageInfo{hasPreviousPage startCursor} nodes{id author{__typename login} authorAssociation body}}}}}'
+QUERY='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state merged mergeable mergeStateStatus headRefOid statusCheckRollup{commit{oid} contexts(first:100){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{name status conclusion startedAt completedAt checkSuite{app{slug} workflowRun{event workflow{databaseId}}}} ... on StatusContext{context state createdAt}}}} reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){nodes{author{__typename login} authorAssociation body}}}} reviews(last:100){pageInfo{hasPreviousPage startCursor} nodes{id state author{__typename login} authorAssociation body}} comments(last:100){pageInfo{hasPreviousPage startCursor} nodes{id author{__typename login} authorAssociation body}}}}}'
 
 # A list with more than the first query's 100 is read on, a page of 100 at a time, from its cursor: threads and checks forward from their end cursor,
 # reviews and comments back from their start cursor (the first query took the newest 100). Each page query reads that one list.
@@ -181,7 +181,7 @@ PAGE_QUERY_reviews="${PAGE_PR}"'reviews(last:100,before:$cursor){pageInfo{hasPre
 # shellcheck disable=SC2016
 PAGE_QUERY_comments="${PAGE_PR}"'comments(last:100,before:$cursor){pageInfo{hasPreviousPage startCursor} nodes{id author{__typename login} authorAssociation body}}}}}'
 # shellcheck disable=SC2016
-PAGE_QUERY_checks="${PAGE_PR}"'headRefOid statusCheckRollup{commit{oid} contexts(first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}'
+PAGE_QUERY_checks="${PAGE_PR}"'headRefOid statusCheckRollup{commit{oid} contexts(first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{name status conclusion startedAt completedAt checkSuite{app{slug} workflowRun{event workflow{databaseId}}}} ... on StatusContext{context state createdAt}}}}}}}'
 
 # The answer must be GitHub's pull request, with its lists present, or it is no answer at all.
 BASE_JQ='
@@ -233,9 +233,22 @@ REASONS_JQ="$OURS_JQ"'
       (if $pr.mergeable == "CONFLICTING" then line("conflict"; "the PR conflicts with its base branch"; "")
        elif $pr.mergeStateStatus == "BEHIND" then line("behind"; "the base branch has moved on; merge it into the PR"; "")
        else empty end),
-      ([($pr.statusCheckRollup.contexts.nodes // [])[]
-        | select((.conclusion as $c | ["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"] | index($c))
-                 or (.state as $s | ["FAILURE", "ERROR"] | index($s)))
+      # Only the newest run of each check counts, as when GitHub decides whether the PR can merge: a failure a later run of the same
+      # check replaced is not reported (#281). A cancelled or stale run passed nothing, so it is left out first and never replaces a
+      # failure. A check is its kind, app, workflow (by its id: two workflow files can share a name), event and name (a status context:
+      # its context), so a passing run of a same-named check from another workflow does not hide a failure. Limit: two jobs of the same
+      # name in one workflow are one check here, as GitHub gives no field that tells such siblings from a re-run of one job (a re-run
+      # keeps its workflow run, and runAttempt is of the run, not of a job), so the newer of the two decides. Newest is the run that
+      # started last (the owner, Q104): by startedAt, else completedAt, else createdAt (a status context). So a run that started first
+      # but ends last never hides the result of a run started after it. A failed run with no time is not known to be replaced, so it
+      # ranks above every timed run; a run with no time that did not fail sorts oldest. On a tie the failed run wins.
+      ([($pr.statusCheckRollup.contexts.nodes // [])
+        | map(select(.conclusion as $c | ["CANCELLED", "STALE"] | index($c) | not))
+        | map(. + {failed: ((.conclusion as $c | ["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"] | index($c))
+                             or (.state as $s | ["FAILURE", "ERROR"] | index($s)))})
+        | group_by([.__typename, .checkSuite.app.slug, .checkSuite.workflowRun.workflow.databaseId, .checkSuite.workflowRun.event, (.name // .context)])
+        | map(max_by((.startedAt // .completedAt // .createdAt // "") as $t | [($t == "" and .failed), $t, .failed]))[]
+        | select(.failed)
         | (.name // .context)]
        | if length > 0 then line("check-failed"; join(", "); "") else empty end),
       ($pr.reviews.nodes[]

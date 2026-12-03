@@ -3,6 +3,16 @@
   "disabledMcpjsonServers": [
     "squad_state"
   ],
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lint-edited-file.sh" }
+        ]
+      }
+    ]
+  },
   "permissions": {
     "allow": [
       "mcp__plugin_squad_squad_state__squad_decide",
@@ -22,6 +32,39 @@
       "Bash(node .squad/squad.mjs client sync:*)",
       "Bash(node .squad/squad.mjs lockout reject:*)",
       "Bash(node .squad/squad.mjs lockout status:*)"
+    ],
+    "deny": [
+      "Read(//**/.env)",
+      "Read(//**/.env.*)",
+      "Read(//**/secrets.json)",
+      "Read(//**/secrets/**)",
+      "Read(//**/*.pem)",
+      "Read(//**/*.key)",
+      "Read(//**/*.pfx)",
+      "Read(//**/*.p12)",
+      "Read(//**/.git/config)",
+      "Read(//**/id_rsa*)",
+      "Read(//**/appsettings.*.local.json)",
+      "Read(//**/*.publishsettings)",
+      "Read(~/.ssh/**)",
+      "Read(~/.config/gh/**)",
+      "Read(~/.config/github-copilot/**)",
+      "Read(~/.git-credentials)",
+      "Read(~/.netrc)",
+      "Read(~/.npmrc)",
+      "Read(~/.nuget/NuGet/NuGet.Config)",
+      "Read(~/.docker/config.json)",
+      "Read(~/.kube/**)",
+      "Read(~/.gnupg/**)",
+      "Read(~/.config/auth0/**)",
+      "Read(~/.pgpass)",
+      "Read(~/.aws/**)",
+      "Read(~/.azure/**)",
+      "Read(~/.microsoft/usersecrets/**)",
+      "Read(~/.claude/.credentials.json)"
+    ],
+    "ask": [
+      "Edit(/.claude/hooks/**)"
     ]
   }
 }
