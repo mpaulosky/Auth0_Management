@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-03 | [chore(claude): Lint edited files and deny reads of credential files](2026-12-03-pr-277-chore-claude-lint-edited-files-and-deny-reads-of-credential-files.md) | release,automation |
 | 2026-12-03 | [fix(ci): Report only the newest run of each check in watch-pr.sh (#281)](2026-12-03-pr-284-fix-ci-report-only-the-newest-run-of-each-check-in-watch-pr-sh-281.md) | release,automation |
 | 2026-12-03 | [fix(ci): Make the description check refuse a Final row PR Auto-Merge won't read](2026-12-03-pr-272-fix-ci-make-the-description-check-refuse-a-final-row-pr-auto-merge-won-t-read.md) | release,automation |
 | 2026-12-03 | [chore(skills): Add the pre-push-review skill adapted to this repo](2026-12-03-pr-276-chore-skills-add-the-pre-push-review-skill-adapted-to-this-repo.md) | release,automation |
