@@ -26,3 +26,4 @@ made for this app take 0003, 0004 and 0008 onward. `AdrLinkTests` fails if a cit
 | [0015](0015-aspire-17-moves-before-the-net-11-retarget.md) | Aspire 17 moves before the .NET 11 retarget | Accepted |
 | [0016](0016-fixes-to-template-owned-files-are-tracked-for-the-port.md) | Fixes to Template-owned files are made here and tracked for the port | Superseded by 0017 |
 | [0017](0017-fixes-made-here-are-not-ported-to-the-template.md) | Fixes made here are not ported to the Template | Accepted |
+| [0018](0018-the-held-file-classifier-exists-once-in-csharp.md) | The held-file classifier exists once, in C#, and both workflows call it | Accepted |
