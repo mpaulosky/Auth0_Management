@@ -56,6 +56,8 @@ MARK='# --- squad-'"sync-hook ---"
 #   push-ff       before the push, the remote moves to RACE_SHA, an ancestor of the local tip: only the lease refuses
 #   lock-blobs    git ls-tree first takes every permission off the run's blobs directory under TMPDIR
 #   ls-tree-fail  git ls-tree exits 2
+#   lock-for-nul  the LOCK_AFTER-th git grep of the meta directory (the last pattern's) runs, then takes every permission
+#                 off the blobs directory, so only the NUL check that follows finds it locked
 STUBS="$WORK/stubs"
 mkdir -p "$STUBS"
 cat > "$STUBS/git" << EOF
@@ -78,6 +80,18 @@ case "\${STUB:-}:\$sub" in
   push-ff:push) "\$real" push -q --no-verify origin "\$RACE_SHA:refs/heads/squad-state" ;;
   lock-blobs:ls-tree) chmod 000 "\$TMPDIR"/*/blobs ;;
   ls-tree-fail:ls-tree) exit 2 ;;
+  lock-for-nul:grep)
+    if [[ \$args == *"/meta grep "* ]]; then
+      n=\$((\$(cat "\$TMPDIR/meta-greps" 2> /dev/null || echo 0) + 1))
+      echo "\$n" > "\$TMPDIR/meta-greps"
+      if ((n == LOCK_AFTER)); then
+        "\$real" "\$@"
+        rc=\$?
+        chmod 000 "\$TMPDIR"/*/blobs
+        exit "\$rc"
+      fi
+    fi
+    ;;
 esac
 exec "\$real" "\$@"
 EOF
@@ -365,6 +379,9 @@ expect_refused "a second remote refuses" "usage" origin extra
 expect_refused "--scan-only twice refuses" "usage" --scan-only --scan-only
 expect_refused "three arguments refuse" "usage" --scan-only origin extra
 expect_refused "an empty remote refuses" "usage" ""
+# git ls-remote would read a dash-led remote as its own option, and prints a usage of its own: the script's must refuse first.
+expect_refused "a remote that starts with a dash refuses before git reads it" "usage: squad-state-sync.sh" "--upload-pack=touch $D/ran"
+if [[ -e "$D/ran" ]]; then fail "a dash-led remote runs nothing" "$D/ran exists"; else pass "a dash-led remote runs nothing"; fi
 
 fresh named-remote
 state decisions.md "clean"
@@ -400,6 +417,30 @@ state decisions.md "clean"
 mkdir -p "$D/tmp"
 STUB=lock-blobs TMPDIR="$D/tmp" expect_refused "a blobs directory the scan can't enter refuses" "git grep failed"
 chmod -R u+rwx "$D/tmp"
+
+# The same for the NUL check alone: the directory is locked only after the last pattern scan. Four patterns, so four meta greps;
+# the text proves the lock fell where it should (one early, and a pattern scan reports it; one late, and the run passes).
+fresh locked-nul
+state decisions.md "clean"
+mkdir -p "$D/tmp"
+STUB=lock-for-nul LOCK_AFTER=4 TMPDIR="$D/tmp" expect_refused "a blobs directory only the NUL check can't enter refuses" \
+  "the NUL check failed"
+chmod -R u+rwx "$D/tmp"
+
+# A script directory that starts with a dash: cd must take it as a directory, not an option.
+fresh dash-dir
+state decisions.md "clean"
+mkdir -p "$W/-d/scripts/lib" "$W/-d/.github/ci/tests"
+cp "$SCRIPT" "$W/-d/scripts/"
+cp "$ROOT/scripts/lib/squad-hooks-guard.sh" "$W/-d/scripts/lib/"
+cp "$ROOT/.github/ci/tests/config-pins.test.sh" "$W/-d/.github/ci/tests/"
+OUT="$(cd "$W" && bash -- -d/scripts/squad-state-sync.sh --scan-only 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 0 && $OUT == *"scan clean"* ]]; then
+  pass "a script directory that starts with a dash still finds its library"
+else
+  fail "a script directory that starts with a dash still finds its library" "exit $STATUS" "output: $OUT"
+fi
 
 # CDPATH: run by a relative path, cd must not find the script's directory through it, nor print it.
 fresh cdpath
@@ -486,12 +527,16 @@ scan_case "apikey with 7 characters" clean "api""key = $(rep a 7)"
 scan_case "PASSWORD: with 8 characters" refuse "PASS""WORD: $(rep a 8)"
 scan_case "clientsecret= with 8 characters" refuse "client""secret=$(rep a 8)"
 scan_case "/home/user/ and /home/u/" clean "see /home/user/x and /home/u/y"
-scan_case "/home/users/" refuse "see /home""/users/x"
+scan_case "a home directory named users" refuse "see /home""/users/x"
 
 # R3: \w in HOME_PATH_PATTERN is Unicode only in a UTF-8 locale; the script picks one whatever the caller's is.
 fresh locale-c
 state decisions.md "see /home""/"$'\xc3\x89'"mile/x"
 LC_ALL=C expect_refused "a non-ASCII home path refuses under LC_ALL=C" "home (tree at" --scan-only
+fresh locale-c-history
+state decisions.md "see /home""/"$'\xc3\x89'"mile/x"
+state decisions.md "clean"
+LC_ALL=C expect_refused "a non-ASCII home path only in history refuses under LC_ALL=C" "home (pushed blobs)" --scan-only
 fresh invalid-utf8
 state decisions.md "caf"$'\xe9'$'\n'"$HOME_PLANT"
 expect_refused "a home path beside an invalid UTF-8 byte refuses on the home pattern" "home (tree at" --scan-only

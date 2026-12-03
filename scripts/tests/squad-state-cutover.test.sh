@@ -388,10 +388,10 @@ sed -i 's/"2.0.0"/"2.0.1"/' "$D/other/store/node_modules/@bradygaster/squad-cli/
 RUN_PATH="$D/other/bin:$RUN_PATH"
 refused "a first squad on PATH that isn't the pinned one refuses, though a pinned one follows (A6)" "version 2.0.1"
 fresh cli-json # A6
-mkdir -p "$D/home/.squad"
-printf '{ "cliPath": "%s" }\n' "$PKG/dist/cli-entry.js" > "$D/home/.squad/cli.json"
+mkdir -p "$D/fake-home/.squad"
+printf '{ "cliPath": "%s" }\n' "$PKG/dist/cli-entry.js" > "$D/fake-home/.squad/cli.json"
 RUN_PATH="$BASE_PATH"
-HOME="$D/home" refused "a .squad/cli.json in HOME isn't a way to name the CLI: with no squad on PATH it refuses (A6)" \
+HOME="$D/fake-home" refused "a .squad/cli.json in HOME isn't a way to name the CLI: with no squad on PATH it refuses (A6)" \
   "no squad"
 
 # R11: Node's own environment can preload code into the cutover and into the --version child.
