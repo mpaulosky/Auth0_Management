@@ -1,0 +1,1 @@
+Not a program: no #! line and not ELF, so execve refuses it with ENOEXEC.

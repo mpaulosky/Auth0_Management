@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.97">v0.0.97</a></td>
+                <td>2026-12-03</td>
+                <td>fix(tests): Stop two Scripts.Tests.Unit tests failing now and then (#280)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-290-fix-tests-stop-two-scripts-tests-unit-tests-failing-now-and-then-280.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.96">v0.0.96</a></td>
                 <td>2026-12-03</td>
                 <td>chore(claude): Lint edited files and deny reads of credential files</td>
@@ -282,12 +288,6 @@
                 <td>test(ci): Pin every Script.Start caller so none can run the PR&#x27;s git or gh</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-254-test-ci-pin-every-script-start-caller-so-none-can-run-the-pr-s-git-or-gh.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.87">v0.0.87</a></td>
-                <td>2026-12-03</td>
-                <td>fix(ci): Skip the Claude Code review on a PR whose head Copilot has reviewed</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-223-fix-ci-skip-the-claude-code-review-on-a-pr-whose-head-copilot-has-reviewed.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.97</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-290-fix-tests-stop-two-scripts-tests-unit-tests-failing-now-and-then-280.md">fix(tests): Stop two Scripts.Tests.Unit tests failing now and then (#280)</a></h3>
+              <p class="post-excerpt">Two unit tests in the Scripts suite were failing intermittently on unchanged code, and this release fixes both at the root rather than adding retries or waits. ScriptStartTests used to write a tool…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/290">PR #290</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.96</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-254-test-ci-pin-every-script-start-caller-so-none-can-run-the-pr-s-git-or-gh.md">test(ci): Pin every Script.Start caller so none can run the PR&#x27;s git or gh</a></h3>
               <p class="post-excerpt">This release hardens the Claude review workflow&#x27;s CI against a pull request running its own git or gh with the job&#x27;s token. The previous PR moved every program the review steps start onto…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/254">PR #254</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.87</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-223-fix-ci-skip-the-claude-code-review-on-a-pr-whose-head-copilot-has-reviewed.md">fix(ci): Skip the Claude Code review on a PR whose head Copilot has reviewed</a></h3>
-              <p class="post-excerpt">The project&#x27;s CI no longer spends a paid Claude review on a pull request whose current head Copilot has already reviewed. Claude Review now checks for Copilot&#x27;s review first and skips itself if it…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/223">PR #223</a></p>
             </article>
           </li>
         </ul>
