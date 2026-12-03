@@ -4,7 +4,7 @@ namespace Baseline.Tests;
 
 // ReleasePost's tests that the scanning stays linear: by nesting depth and length, in the code finding, and in RepoLinks.
 // They run alone, after the parallel tests, so the suite's other tests don't share the machine with them. The collection is the suite's
-// one for timing tests: CheckCentralPinsTimingTests and PostClaudeReviewTimingTests join it too.
+// one for timing tests, and other classes join it.
 [CollectionDefinition(nameof(ReleasePostTimingTests), DisableParallelization = true)]
 public sealed class ReleasePostTimingCollection;
 
@@ -23,17 +23,21 @@ public sealed class ReleasePostTimingTests
 	const int N = 2_000, Rounds = 7;
 	const double Bound = 3;
 
-	static void AssertLinear(Func<int, string> shape, Action<string> scan)
+	static void AssertLinear(Func<int, string> shape, Action<string> scan) => AssertLinear(shape, scan, ThreadCpuTime);
+
+	// One scan at each size warms up first, before the pin, so no thread the first runs start inherits the one-CPU mask. The clock is a
+	// seam so a test can see the order of the runs and their pin without the ratio depending on the machine.
+	static void AssertLinear(Func<int, string> shape, Action<string> scan, Func<double> clock)
 	{
-		using var pin = CpuPin.ToThisCpu();
 		string small = shape(N), large = shape(2 * N);
 		scan(small);
 		scan(large);
+		using var pin = CpuPin.ToThisCpu();
 		List<(double Small, double Large)> rounds = [];
 		for (var round = 0; round < Rounds; round++)
 		{
-			var smallCost = Cost(() => scan(small));
-			rounds.Add((smallCost, Cost(() => scan(large))));
+			var smallCost = Cost(() => scan(small), clock);
+			rounds.Add((smallCost, Cost(() => scan(large), clock)));
 		}
 
 		var median = MedianRatio(rounds);
@@ -255,9 +259,66 @@ public sealed class ReleasePostTimingTests
 	[InlineData(3.01, false)]
 	public void IsLinear_IsUnderTheBound(double median, bool linear) => Assert.Equal(linear, IsLinear(median));
 
+	// Ratios 2.5, 9, 2, 3 and 1, and the same reversed: the middle of each list as given is 2, so only a sorted pick gives 2.5.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void MedianRatio_TakesTheMiddleRatioOfLargeOverSmall(bool reversed)
+	{
+		List<(double, double)> rounds = [(2, 5), (1, 9), (1, 2), (4, 12), (1, 1)];
+		if (reversed)
+			rounds.Reverse();
+		Assert.Equal(2.5, MedianRatio(rounds));
+	}
+
+	// The two warm-up scans, then Rounds = 7 rounds, each timing n and then 2n back to back: every Cost reads the clock just before its
+	// one scan and just after it.
 	[Fact]
-	public void MedianRatio_TakesTheMiddleRatioOfLargeOverSmall() =>
-		Assert.Equal(2.5, MedianRatio([(1, 9), (1, 2), (2, 5), (4, 12), (1, 1)]));
+	public void AssertLinear_WarmsUpThenTimesSevenBackToBackRounds()
+	{
+		List<string> events = [];
+		var now = 0.0;
+		AssertLinear(Letters, text => events.Add(text.Length == N ? "n" : "2n"), () =>
+		{
+			events.Add("clock");
+			return now++;
+		});
+		string[] round = ["clock", "n", "clock", "clock", "2n", "clock"];
+		Assert.Equal(["n", "2n", .. Enumerable.Repeat(round, 7).SelectMany(r => r)], events);
+	}
+
+	// Another thread's CPU time isn't this thread's: a process clock would count the other thread's spin while this one waits for it.
+	[Fact]
+	public void ThreadCpuTime_AnotherThreadsCpu_IsNotCounted()
+	{
+		Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows counts cycles, not nanoseconds");
+		var start = ThreadCpuTime();
+		var other = new Thread(() =>
+		{
+			var spun = System.Diagnostics.Stopwatch.StartNew();
+			while (spun.ElapsedMilliseconds < 200)
+				Interlocked.Increment(ref sink);
+		});
+		other.Start();
+		other.Join();
+		var cost = ThreadCpuTime() - start;
+		Assert.True(cost < 10e6, $"waiting for a thread that spun 200 ms cost this thread {cost / 1e6:F1} ms of CPU");
+	}
+
+	// This thread's CPU time, in nanoseconds: a thread can't spend more CPU time than wall-clock time, so 20 ms of it takes 20 ms or more.
+	[Fact]
+	public void ThreadCpuTime_ThisThreadsCpu_IsCountedInNanoseconds()
+	{
+		Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows counts cycles, not nanoseconds");
+		var wall = System.Diagnostics.Stopwatch.StartNew();
+		var start = ThreadCpuTime();
+		double cost;
+		while ((cost = ThreadCpuTime() - start) < 20e6 && wall.ElapsedMilliseconds < 5_000)
+			sink++;
+		var elapsed = wall.Elapsed.TotalMilliseconds;
+		Assert.True(cost >= 20e6, $"5 s of spinning counted {cost / 1e6:F3} ms of CPU");
+		Assert.True(elapsed >= 20, $"20 ms of CPU counted in {elapsed:F3} ms of wall-clock time");
+	}
 
 	[Fact]
 	public void MedianRatio_EvenRounds_Throws() => Assert.Throws<ArgumentException>(() => MedianRatio([(1, 2), (1, 3)]));
@@ -354,35 +415,54 @@ public sealed class ReleasePostTimingTests
 		Assert.Equal([0, -1], kernel.Results);
 	}
 
-	// The real calls. Off CI a test skips where the kernel refuses them as a sandbox does (EPERM, ENOSYS), which ToThisCpu tolerates;
-	// on CI, where pinning works, and for any other error it fails, so a wrong argument can't pass as a refusal. Then PinCheck decides
-	// from the masks.
+	// The real-kernel tests check what they can before they pin. Off CI a test skips where the kernel refuses a call as a sandbox does
+	// (EPERM, ENOSYS), which ToThisCpu tolerates; on CI, where pinning works, and for any other error it fails, so a wrong argument can't
+	// pass as a refusal. Then PinCheck decides from the masks. CI is set when the variable isn't empty, as the repo's other tests read it.
 	const int EPERM = 1, ENOSYS = 38;
 
-	static bool OnCi => Environment.GetEnvironmentVariable("CI") is not null;
+	static bool IsCi(string? value) => !string.IsNullOrEmpty(value);
+
+	static bool OnCi => IsCi(Environment.GetEnvironmentVariable("CI"));
 
 	static ulong[] RealMaskOfTwoCpusOrMore()
 	{
 		Assert.SkipUnless(OperatingSystem.IsLinux(), "pinning is Linux only");
-		var mask = new ulong[CpuPin.MaskWords];
-		AssertKernelAllows(CpuPin.Kernel.GetAffinity(mask), "sched_getaffinity");
-		AssertKernelAllows(CpuPin.Kernel.SetAffinity((ulong[])mask.Clone()), "sched_setaffinity");
-		var process = new ulong[CpuPin.MaskWords];
-		AssertKernelAllows(CpuPin.GetProcessAffinity(process), "sched_getaffinity on the process");
-		var (processCpus, threadCpus) = (Cpus(process).Count, Cpus(mask).Count);
-		switch (PinCheck(processCpus, threadCpus, OnCi))
-		{
-			case Outcome.Skip:
-				Assert.Skip("this process may run on one CPU only");
-				break;
-			case Outcome.Fail:
-				Assert.Fail(processCpus > 1
-					? "this thread is held to one CPU: an earlier pin wasn't let go"
-					: "this process may run on one CPU only, so on CI the pin would check nothing");
-				break;
-		}
+		var (outcome, reason, mask) = RealCheck(OnCi);
+		if (outcome == Outcome.Skip)
+			Assert.Skip(reason);
+		if (outcome == Outcome.Fail)
+			Assert.Fail(reason);
 		return mask;
 	}
+
+	static (Outcome Outcome, string Reason, ulong[] Mask) RealCheck(bool onCi) =>
+		CheckPinning(CpuPin.Kernel, CpuPin.GetProcessAffinity, Marshal.GetLastPInvokeError, onCi);
+
+	// This thread's mask, set back unchanged to show the kernel lets it be set, then the process's; errno is read after each call.
+	static (Outcome Outcome, string Reason, ulong[] Mask) CheckPinning(CpuPin.Calls thread, Func<ulong[], int> process, Func<int> errno, bool onCi)
+	{
+		var mask = new ulong[CpuPin.MaskWords];
+		var processMask = new ulong[CpuPin.MaskWords];
+		var (outcome, reason) = KernelAllows(thread.GetAffinity(mask), errno(), "sched_getaffinity", onCi);
+		if (outcome == Outcome.Run)
+			(outcome, reason) = KernelAllows(thread.SetAffinity((ulong[])mask.Clone()), errno(), "sched_setaffinity", onCi);
+		if (outcome == Outcome.Run)
+			(outcome, reason) = KernelAllows(process(processMask), errno(), "sched_getaffinity on the process", onCi);
+		if (outcome != Outcome.Run)
+			return (outcome, reason, mask);
+		var processCpus = Cpus(processMask).Count;
+		return PinCheck(processCpus, Cpus(mask).Count, onCi) switch
+		{
+			Outcome.Run => (Outcome.Run, "", mask),
+			var check when processCpus > 1 => (check, "this thread is held to one CPU: an earlier pin wasn't let go", mask),
+			var check => (check, "this process may run on one CPU only" + (onCi ? ", so on CI the pin would check nothing" : ""), mask),
+		};
+	}
+
+	static (Outcome Outcome, string Reason) KernelAllows(int result, int errno, string call, bool onCi) =>
+		result == 0 ? (Outcome.Run, "")
+		: !onCi && errno is EPERM or ENOSYS ? (Outcome.Skip, $"the kernel refuses {call} here (errno {errno})")
+		: (Outcome.Fail, $"{call} failed: errno {errno}");
 
 	// What a real-kernel test makes of the CPUs the masks allow: the process's (its main thread's, which no test pins) and this thread's.
 	// Environment.ProcessorCount can't tell: it follows the cgroup quota and DOTNET_PROCESSOR_COUNT, not the masks. A thread allowed two
@@ -405,13 +485,87 @@ public sealed class ReleasePostTimingTests
 	public void PinCheck_FromTheMasksCpus_RunsSkipsOrFails(int processCpus, int threadCpus, bool onCi, Outcome outcome) =>
 		Assert.Equal(outcome, PinCheck(processCpus, threadCpus, onCi));
 
-	static void AssertKernelAllows(int result, string call)
+	[Theory]
+	[InlineData(null, false)]
+	[InlineData("", false)]
+	[InlineData("true", true)]
+	[InlineData("1", true)]
+	public void IsCi_SetAndNotEmpty(string? value, bool ci) => Assert.Equal(ci, IsCi(value));
+
+	// The first count of CPUs is this thread's mask, the second the process's. refused names the call that returns -1 with errno.
+	const int EACCES = 13;
+
+	static ulong[] FirstCpus(int count)
 	{
-		if (result == 0)
-			return;
-		var errno = Marshal.GetLastPInvokeError();
-		Assert.SkipWhen(!OnCi && errno is EPERM or ENOSYS, $"the kernel refuses {call} here (errno {errno})");
-		Assert.Fail($"{call} failed: errno {errno}");
+		var mask = new ulong[CpuPin.MaskWords];
+		foreach (var cpu in Enumerable.Range(0, count))
+			mask[cpu / 64] |= 1UL << (cpu % 64);
+		return mask;
+	}
+
+	[Theory]
+	[InlineData(4, 4, "", 0, false, Outcome.Run)]
+	[InlineData(4, 4, "", 0, true, Outcome.Run)]
+	[InlineData(1, 4, "", 0, false, Outcome.Fail)]
+	[InlineData(1, 4, "", 0, true, Outcome.Fail)]
+	[InlineData(4, 1, "", 0, true, Outcome.Run)]
+	[InlineData(1, 1, "", 0, false, Outcome.Skip)]
+	[InlineData(1, 1, "", 0, true, Outcome.Fail)]
+	[InlineData(4, 4, "get", EPERM, false, Outcome.Skip)]
+	[InlineData(4, 4, "get", ENOSYS, false, Outcome.Skip)]
+	[InlineData(4, 4, "get", EPERM, true, Outcome.Fail)]
+	[InlineData(4, 4, "get", EACCES, false, Outcome.Fail)]
+	[InlineData(4, 4, "set", EPERM, false, Outcome.Skip)]
+	[InlineData(4, 4, "set", EPERM, true, Outcome.Fail)]
+	[InlineData(4, 4, "set", EACCES, false, Outcome.Fail)]
+	[InlineData(4, 4, "process", EPERM, false, Outcome.Skip)]
+	[InlineData(4, 4, "process", EPERM, true, Outcome.Fail)]
+	[InlineData(4, 4, "process", EACCES, false, Outcome.Fail)]
+	public void CheckPinning_OnAFakeKernel_RunsSkipsOrFails(int threadCpus, int processCpus, string refused, int errno, bool onCi, Outcome outcome)
+	{
+		List<ulong[]> sets = [];
+		var last = 0;
+		int Call(string name, Action act)
+		{
+			if (refused == name)
+			{
+				last = errno;
+				return -1;
+			}
+			act();
+			last = 0;
+			return 0;
+		}
+		var thread = new CpuPin.Calls(
+			mask => Call("get", () => FirstCpus(threadCpus).CopyTo(mask, 0)),
+			() => 0,
+			mask => Call("set", () => sets.Add((ulong[])mask.Clone())));
+		var check = CheckPinning(thread, mask => Call("process", () => FirstCpus(processCpus).CopyTo(mask, 0)), () => last, onCi);
+		Assert.Equal(outcome, check.Outcome);
+		if (outcome == Outcome.Run)
+		{
+			Assert.Equal(FirstCpus(threadCpus), check.Mask);
+			Assert.Equal([FirstCpus(threadCpus)], sets);
+		}
+	}
+
+	// On the real kernel: a thread held to one CPU in a process allowed more is a pin that leaked, off CI too.
+	[Fact]
+	public void RealCheck_ThisThreadHeldToOneCpu_FailsAsALeakedPin()
+	{
+		var before = RealMaskOfTwoCpusOrMore();
+		(Outcome Outcome, string Reason, ulong[] Mask) check;
+		try
+		{
+			Assert.Equal(0, CpuPin.Kernel.SetAffinity(Mask(Cpus(before)[^1])));
+			check = RealCheck(onCi: false);
+		}
+		finally
+		{
+			_ = CpuPin.Kernel.SetAffinity(before);
+		}
+		Assert.Equal(Outcome.Fail, check.Outcome);
+		Assert.Contains("an earlier pin wasn't let go", check.Reason);
 	}
 
 	static ulong[] RealMask()
@@ -421,7 +575,8 @@ public sealed class ReleasePostTimingTests
 		return mask;
 	}
 
-	// The thread starts on one CPU other than 0, so a pin to any CPU but the one it's on is refused rather than right by chance.
+	// The test first moves the thread to the highest CPU its mask allows, which isn't CPU 0 as the mask holds two or more, so a pin to
+	// CPU 0, or to any CPU but the one the thread is on, fails the mask check rather than being right by chance.
 	[Fact]
 	public void CpuPin_OnLinux_PinsThisThreadToTheCpuItIsOn()
 	{
@@ -443,26 +598,25 @@ public sealed class ReleasePostTimingTests
 		}
 	}
 
+	// The warm-ups run on the thread's own mask and every timed run on one CPU; then the thread is let go. The clock is a counter, so the
+	// ratio is 1 and only the pin is checked.
 	[Fact]
 	public void AssertLinear_PinsTheThreadWhileItMeasures_AndLetsItGo()
 	{
 		var before = RealMaskOfTwoCpusOrMore();
-		ulong[]? during = null;
+		List<int> cpus = [];
 		ulong[] after;
+		var now = 0.0;
 		try
 		{
-			AssertLinear(Letters, text =>
-			{
-				during ??= RealMask();
-				LinearScan(text);
-			});
+			AssertLinear(Letters, _ => cpus.Add(Cpus(RealMask()).Count), () => now++);
 		}
 		finally
 		{
 			after = RealMask();
 			_ = CpuPin.Kernel.SetAffinity(before);
 		}
-		Assert.Single(Cpus(during!));
+		Assert.Equal([.. Enumerable.Repeat(Cpus(before).Count, 2), .. Enumerable.Repeat(1, 14)], cpus);
 		Assert.Equal(before, after);
 	}
 
