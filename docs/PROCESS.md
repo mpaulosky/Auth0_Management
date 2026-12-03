@@ -121,6 +121,63 @@ The record stays in the merged PR's description, and the release blog post in `d
 PR merged. The squash commit doesn't hold it (its message is the commit messages, as above). `.squad/decisions.md`
 keeps one line per merged PR that points to its Review rounds.
 
+## Reviewing a PR
+
+These rules bind every squad reviewer: Mal (code), River (security), Simon (tests), Zoe (CI) and Rai when the
+coordinator makes Rai a gate. They come from the owner's decisions Q90 1 and Q91 1 (2026-12-02), in
+`.squad/decisions.md`. A verdict is APPROVE or REJECT; any required change makes it a REJECT.
+
+### Claims need tests
+
+- **Every behaviour claim needs a test that fails without it (Q90 1).** Check each behaviour claim in the PR description
+  ("X and Y start the same way", "a record inside a block holds", "the step fails closed") against a test that fails
+  when the claim is false. Name the mutant that shows it, run by you or cited from the author's mutant table and
+  spot-checked. A claim with no such test is a REJECT, never an advisory, unless you show it's untestable and the
+  description says so. This applies to every code or test PR, and to security claims above all.
+- **Run your own mutants (S2).** Design at least one mutant per behaviour claim in the description, and one per caller of a
+  changed helper: mutate the caller to bypass the helper. For a port, list every caller and the config behind its
+  inputs. The verdict lists the mutants and what each did.
+- **Label every finding fail-open or fail-closed (S3).** Bot findings too. A fail-open finding is a REJECT. Each gate
+  needs a test that malformed input holds, and a test that the gate failing to run holds.
+- **Bound timing tests by cost, not time (S7).** A performance test prefers an operation count through a seam, then a
+  scaling check (2n over n under about 3, best of k), and a wall-clock bound only with a recorded ×10 margin.
+
+### Evidence
+
+- **Counts name their command and SHA (S5).** Each count in a description or a verdict names the command that made it
+  and the SHA it ran at. Recording files and runs are counted separately. Re-run at least one count yourself.
+- **Record the PR's state and head at the start and the end (G5).** The verdict gives both, as
+  `start OPEN <sha>; end OPEN <sha>`, so a push during the review shows.
+- **Re-review what a merge of `main` changed (S4 d).** After `main` is merged into the PR, re-review every file `main`
+  changed that the PR touches or calls.
+- **A pre-existing gap needs an issue or an escape entry (G4).** A gap the verdict finds that the PR didn't make carries an
+  issue number, or becomes an entry in the escape log.
+
+### Briefs
+
+- **The brief names the branch prefix (S8).** A brief names `feature/`, `fix/`, `hotfix/` or `chore/`. Fix commits from a
+  brief the lead wrote get a reviewer row in Review rounds.
+
+### The escape log
+
+An escape is a flaw found after a reviewer approved the head that holds it: by Claude Review, a later round, a
+post-merge review or production. The coordinator appends an entry to `.squad/log/escapes.md` (the `squad_state` key
+`log/escapes.md`; the file is local state, not committed) with the date, the PR, the approvals it got past, the flaw,
+who found it and how, and the follow-up (Q90 1). The entry lists every approval it got past, earliest first, and says
+what would have caught it (S6). Each retro reviews the log, to see whether the rules are working.
+
+### Final rows
+
+PR Auto-Merge merges only when every `Final` row in Review rounds approves, and the last one approves the head, or a
+commit the head only adds clean merges of `main` to. It reads a `Final` row as an approval in one of two forms. Either its Re-review cell is exactly
+`Approved at <sha>`. Or the review was clean: its Finding cell is exactly `Approved at <sha>`, optionally followed by a
+space and `(decision <id>)`, its Fix commit is `none` and its Re-review is `n/a`. Any other wording, such as
+`APPROVE at <sha>` or a note after the SHA, isn't read as an approval, so the PR waits. A PR that changes
+`.github/workflows/` or `.github/ci/` also needs River's approval in a `Final` row of her own, whose Reviewer cell starts
+with `River` (Q80 b); an approval of River's in another reviewer's row doesn't count. This was learned on #262. Until
+issue #267 makes the PR description check refuse a `Final` row PR Auto-Merge won't read, the check passes such a row,
+so write each `Final` row in one of these forms.
+
 ## PR size
 
 Claude Review cuts a PR's diff into pieces, and one review reads at most 8 of them, in at most 4 reviews: a piece past the 32nd
