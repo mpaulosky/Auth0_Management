@@ -209,7 +209,9 @@ public class BuildStepsTests
 			foreach (var key in (string[])["env", "with"])
 				Assert.Equal(ReviewStepsTests.Map(review, key) is { } map ? ReviewStepsTests.AsJson(map)?.ToJsonString() : null,
 					ReviewStepsTests.Map(mine, key) is { } own ? ReviewStepsTests.AsJson(own)?.ToJsonString() : null);
-			Assert.Equal(name == "Setup .NET" ? "steps.sdk.outputs.needed == 'true'" : null, ReviewStepsTests.Get(mine, "if"));
+			// A PR Copilot reviewed builds nothing (#217); Setup .NET runs only when the SDK step, which that skips, asks for it.
+			Assert.Equal(name == "Setup .NET" ? "steps.sdk.outputs.needed == 'true'" : "steps.copilot.outputs.reviewed != 'true'",
+				ReviewStepsTests.Get(mine, "if"));
 			Assert.Equal("true", ReviewStepsTests.Get(mine, "continue-on-error"));
 			Assert.NotNull(ReviewStepsTests.Get(mine, "timeout-minutes"));
 		}
@@ -220,7 +222,8 @@ public class BuildStepsTests
 	{
 		var names = ReviewStepsTests.JobSteps("merge-from-main").Select(step => ReviewStepsTests.Get(step, "id") ?? ReviewStepsTests.Get(step, "name")).ToList();
 
-		Assert.Equal(["Checkout the PR head", "sdk", .. BuildSteps[1..], "check"], names);
+		// #217: the copilot step comes first, so a PR Copilot reviewed skips the check.
+		Assert.Equal(["copilot", "Checkout the PR head", "sdk", .. BuildSteps[1..], "check"], names);
 	}
 
 	[Fact]
