@@ -229,6 +229,18 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.89">v0.0.89</a></td>
+                <td>2026-12-03</td>
+                <td>docs(adr): Record ADR 0018, one held-file classifier in C# for both workflows (Q86 a)</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-253-docs-adr-record-adr-0018-one-held-file-classifier-in-c-for-both-workflows-q86-a.md">Post</a></td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.88">v0.0.88</a></td>
+                <td>2026-12-03</td>
+                <td>test(ci): Pin every Script.Start caller so none can run the PR&#x27;s git or gh</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-254-test-ci-pin-every-script-start-caller-so-none-can-run-the-pr-s-git-or-gh.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.87">v0.0.87</a></td>
                 <td>2026-12-03</td>
                 <td>fix(ci): Skip the Claude Code review on a PR whose head Copilot has reviewed</td>
@@ -276,18 +288,6 @@
                 <td>fix(ci): Keep a release post&#x27;s card and tables from failing a pin that exempts docs/blogs</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-215-fix-ci-keep-a-release-post-s-card-and-tables-from-failing-a-pin-that-exempts-docs-blogs.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.79">v0.0.79</a></td>
-                <td>2026-12-02</td>
-                <td>chore(squad): Commit the decisions archive that squad nap wrote</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-216-chore-squad-commit-the-decisions-archive-that-squad-nap-wrote.md">Post</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.78">v0.0.78</a></td>
-                <td>2026-12-02</td>
-                <td>chore(squad): Commit the team&#x27;s local state and ignore .squad/backend/</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-208-chore-squad-commit-the-team-s-local-state-and-ignore-squad-backend.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,22 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.89</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-253-docs-adr-record-adr-0018-one-held-file-classifier-in-c-for-both-workflows-q86-a.md">docs(adr): Record ADR 0018, one held-file classifier in C# for both workflows (Q86 a)</a></h3>
+              <p class="post-excerpt">This release records ADR 0018, which decides that the held-file classifier (the rule that makes a PR wait for a person when it touches things like binaries, submodule bumps, symlinks, or Git LFS…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/253">PR #253</a></p>
+            </article>
+          </li>
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.88</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-254-test-ci-pin-every-script-start-caller-so-none-can-run-the-pr-s-git-or-gh.md">test(ci): Pin every Script.Start caller so none can run the PR&#x27;s git or gh</a></h3>
+              <p class="post-excerpt">This release hardens the Claude review workflow&#x27;s CI against a pull request running its own git or gh with the job&#x27;s token. The previous PR moved every program the review steps start onto…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/254">PR #254</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.87</span></p>
@@ -360,22 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-215-fix-ci-keep-a-release-post-s-card-and-tables-from-failing-a-pin-that-exempts-docs-blogs.md">fix(ci): Keep a release post&#x27;s card and tables from failing a pin that exempts docs/blogs</a></h3>
               <p class="post-excerpt">A CI pin that bans the removed Copilot review-sync tooling exempted docs/blogs, since a release post for a PR that touched that tooling has to name it. But the release also copies that post&#x27;s title…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/215">PR #215</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.79</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-216-chore-squad-commit-the-decisions-archive-that-squad-nap-wrote.md">chore(squad): Commit the decisions archive that squad nap wrote</a></h3>
-              <p class="post-excerpt">This release completes the team-state snapshot begun in #208 by committing .squad/decisions-archive.md, the decisions archive that squad nap produced. The new file holds 274 archived decision…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/216">PR #216</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-02">2 Dec 2026</time><span class="post-tag">v0.0.78</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-02-pr-208-chore-squad-commit-the-team-s-local-state-and-ignore-squad-backend.md">chore(squad): Commit the team&#x27;s local state and ignore .squad/backend/</a></h3>
-              <p class="post-excerpt">This release commits the team&#x27;s local Squad state to the repository, so the AI team&#x27;s roster, routing, casting files and per-member histories are now shared instead of living only on one machine. It…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/208">PR #208</a></p>
             </article>
           </li>
         </ul>
