@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-03 | [chore(squad): Commit the team's local state](2026-12-03-pr-299-chore-squad-commit-the-team-s-local-state.md) | release,automation |
 | 2026-12-03 | [docs(claude): Say the repo now wires the lint hook](2026-12-03-pr-295-docs-claude-say-the-repo-now-wires-the-lint-hook.md) | release,automation |
 | 2026-12-03 | [fix(ci): Run the required-checks docs guard on every PR, docs-only included](2026-12-03-pr-249-fix-ci-run-the-required-checks-docs-guard-on-every-pr-docs-only-included.md) | release,automation |
 | 2026-12-03 | [fix(tests): Stop two Scripts.Tests.Unit tests failing now and then (#280)](2026-12-03-pr-290-fix-tests-stop-two-scripts-tests-unit-tests-failing-now-and-then-280.md) | release,automation |

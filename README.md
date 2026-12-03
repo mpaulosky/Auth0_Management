@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.100](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.100) | 2026-12-03 | chore(squad): Commit the team's local state | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-299-chore-squad-commit-the-team-s-local-state.md) |
 | [v0.0.99](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.99) | 2026-12-03 | docs(claude): Say the repo now wires the lint hook | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-295-docs-claude-say-the-repo-now-wires-the-lint-hook.md) |
 | [v0.0.98](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.98) | 2026-12-03 | fix(ci): Run the required-checks docs guard on every PR, docs-only included | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-249-fix-ci-run-the-required-checks-docs-guard-on-every-pr-docs-only-included.md) |
 | [v0.0.97](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.97) | 2026-12-03 | fix(tests): Stop two Scripts.Tests.Unit tests failing now and then (#280) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-290-fix-tests-stop-two-scripts-tests-unit-tests-failing-now-and-then-280.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.93](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.93) | 2026-12-03 | chore(skills): Add the pre-push-review skill adapted to this repo | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-276-chore-skills-add-the-pre-push-review-skill-adapted-to-this-repo.md) |
 | [v0.0.92](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.92) | 2026-12-03 | docs: Write the owner's reviewer rules into PROCESS.md and the reviewer charters | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-270-docs-write-the-owner-s-reviewer-rules-into-process-md-and-the-reviewer-charters.md) |
 | [v0.0.91](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.91) | 2026-12-03 | chore(ci): Port claude-review.yml's answer check to post_claude_review.cs (#7 part D) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-262-chore-ci-port-claude-review-yml-s-answer-check-to-post-claude-review-cs-7-part-d.md) |
-| [v0.0.90](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.90) | 2026-12-03 | fix(ci): Cut PR Auto-Merge's script under Linux's 128 KiB env string limit | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-261-fix-ci-cut-pr-auto-merge-s-script-under-linux-s-128-kib-env-string-limit.md) |
 
 <!-- RELEASES_END -->
 
