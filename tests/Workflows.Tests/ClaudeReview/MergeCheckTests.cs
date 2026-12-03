@@ -166,11 +166,13 @@ public partial class MergeCheckTests
 		/// <summary>
 		/// Runs the step for a pull_request synchronize event at head. reviewed: commits Claude Review reviewed; reviews: any other reviews; current: the PR's head by now (head when not given);
 		/// runs: how the check job went in each Claude Review run for current; action: the event's action. traceback: the run fails
-		/// with a Python traceback, so the C#'s stderr isn't held to the recording (Q31 a, Steps.RunStepWithATraceback).
+		/// with a Python traceback, so the C#'s stderr isn't held to the recording (Q31 a, Steps.RunStepWithATraceback). path: the step's
+		/// PATH, the fake gh's by default. each: hands each run, the Python's and then the C#'s, to a check instead of the recording
+		/// (Steps.RunEach); the result is the C#'s.
 		/// </summary>
 		public Checked Check(string head, IEnumerable<string>? reviewed = null, string? current = null, IEnumerable<string>? runs = null,
 			IEnumerable<JsonObject>? reviews = null, string action = "synchronize",
-			IEnumerable<string>? failing = null, bool traceback = false)
+			IEnumerable<string>? failing = null, bool traceback = false, string? path = null, Action<string, ProcessResult>? each = null)
 		{
 			Git("update-ref", "refs/remotes/origin/main", "main");
 			var all = new JsonArray([
@@ -217,7 +219,7 @@ public partial class MergeCheckTests
 			File.WriteAllText(output, "");
 			var stepEnv = new Dictionary<string, string>
 			{
-				["PATH"] = Fakes.OnPath("RoutedGh"),
+				["PATH"] = path ?? Fakes.OnPath("RoutedGh"),
 				["GH_TOKEN"] = "token",
 				["REPOSITORY"] = Repository,
 				["PR_NUMBER"] = Pr.ToString(CultureInfo.InvariantCulture),
@@ -232,7 +234,17 @@ public partial class MergeCheckTests
 
 			var step = WorkflowFiles.Step("claude-review.yml", "check");
 			ProcessResult result;
-			if (traceback)
+			if (each is not null)
+			{
+				ProcessResult? last = null;
+				Steps.RunEach(step, stepEnv, (which, run) =>
+				{
+					each(which, run);
+					last = run;
+				}, workingDirectory: Path);
+				result = last!;
+			}
+			else if (traceback)
 			{
 				result = Steps.RunStepWithATraceback(step, stepEnv, workingDirectory: Path);
 			}

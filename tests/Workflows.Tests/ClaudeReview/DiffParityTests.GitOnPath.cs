@@ -211,4 +211,29 @@ public partial class DiffParityTests
 			}, workingDirectory: repo.Path);
 		}
 	}
+
+	[Fact]
+	public void DiffStep_NoAbsoluteGitStarts_TheCSharpRunsNoGitByItsBareName()
+	{
+		using var repo = new DiffRepo();
+		var head = HelperAndItsUser(repo);
+		var marker = Path.Combine(repo.Folder("marker"), "ran");
+		PrPrograms.Plant(repo.Path, "git", RequiredTools.Require("git"), marker);
+		var output = Path.Combine(repo.Folder("output"), "output");
+		File.WriteAllText(output, "");
+		// Every absolute folder fails once git diff --name-only has run: the tools, which have no git, and the one whose git goes away.
+		// No relative folder, so neither run looks in the checkout unless it falls back to the bare name (River's M6 on #237).
+		var env = GitsOnPath(repo, [PathGit.NoInterpreter], firstGoesAway: true);
+		env["GITHUB_OUTPUT"] = output;
+		env["BASE_SHA"] = repo.Base;
+		env["HEAD_SHA"] = head;
+
+		Steps.RunEach(WithLimits(Step), env, (which, result) =>
+		{
+			Assert.False(File.Exists(marker), $"{which} ran the PR's git: {(File.Exists(marker) ? File.ReadAllText(marker) : "")}");
+			Assert.True(result.ExitCode == 0, which + ": " + result.Stdout + result.Stderr);
+			Assert.Contains("::warning::Couldn't find the files around the change (FileNotFoundError), so the review reads the changed files only.",
+				result.Stdout, StringComparison.Ordinal);
+		}, workingDirectory: repo.Path);
+	}
 }
