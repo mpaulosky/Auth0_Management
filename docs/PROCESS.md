@@ -168,15 +168,12 @@ what would have caught it (S6). Each retro reviews the log, to see whether the r
 
 ### Final rows
 
-PR Auto-Merge merges only when every `Final` row in Review rounds approves, and the last one approves the head, or a
-commit the head only adds clean merges of `main` to. It reads a `Final` row as an approval in one of two forms. Either its Re-review cell is exactly
-`Approved at <sha>`. Or the review was clean: its Finding cell is exactly `Approved at <sha>`, optionally followed by a
-space and `(decision <id>)`, its Fix commit is `none` and its Re-review is `n/a`. Any other wording, such as
-`APPROVE at <sha>` or a note after the SHA, isn't read as an approval, so the PR waits. A PR that changes
-`.github/workflows/` or `.github/ci/` also needs River's approval in a `Final` row of her own, whose Reviewer cell starts
-with `River` (Q80 b); an approval of River's in another reviewer's row doesn't count. This was learned on #262. Until
-issue #267 makes the PR description check refuse a `Final` row PR Auto-Merge won't read, the check passes such a row,
-so write each `Final` row in one of these forms.
+Record your approval in a `Final` row in one of the two forms PR Auto-Merge reads, which **The team's final approval
+gates the merge** under [Checks, review and merging](#checks-review-and-merging) sets out. Any other wording, such as
+`APPROVE at <sha>` or a note after the SHA, isn't read as an approval, so the PR waits. River's approval goes in a
+`Final` row of her own, whose Reviewer cell starts with `River`; an approval of hers written into another reviewer's
+row doesn't count. This was learned on #262. Until issue #267 makes the PR description check refuse a `Final` row PR
+Auto-Merge won't read, the check passes such a row, so the reviewer checks the form.
 
 ## PR size
 
