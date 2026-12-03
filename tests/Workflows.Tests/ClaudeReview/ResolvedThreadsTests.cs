@@ -533,9 +533,11 @@ public partial class ResolvedThreadsTests
 		var review = Enumerable.Range(1, batches).Sum(n => TimeoutAfter(text, $"        id: claude_{n}"));
 		// The diff step's own limit, which covers its grep and its other git calls (#250).
 		var diff = TimeoutAfter(text, "        id: diff");
+		// The base's two builds' own limits (#268), read from the review job, not merge-from-main's steps of the same names.
+		var builds = BuildSteps.Sum(name => TimeoutAfter(ReviewJob(text), name));
 		// The rest (job setup, the checkout and the answer check) has no limit of its own; the step's comment assumes it fits in the 2
 		// minutes it leaves for what has no limit.
-		Assert.True(resolved + notes + review + diff + 2 <= job, $"{resolved} + {notes} + {review} + {diff} + 2 > {job}");
+		Assert.True(resolved + notes + review + diff + builds + 2 <= job, $"{resolved} + {notes} + {review} + {diff} + {builds} + 2 > {job}");
 		var script = Step.Run;
 		Assert.True(Number(script, @"CALL_TIMEOUT = (\d+)") * Number(script, @"MAX_PAGES = (\d+)") < resolved * 60);
 		// The C#'s limits are the Python's.
@@ -559,6 +561,42 @@ public partial class ResolvedThreadsTests
 		var start = Array.FindIndex(lines, line => line.TrimEnd() == "        id: diff");
 		var end = Array.FindIndex(lines, start + 1, line => StepLine().IsMatch(line) || JobLine().IsMatch(line));
 		Assert.DoesNotContain(lines[start..end], line => line.TrimStart().StartsWith("continue-on-error:", StringComparison.Ordinal));
+	}
+
+	/// <summary>The review job's build steps, by their name lines; merge-from-main has steps of the same names.</summary>
+	static readonly string[] BuildSteps = ["      - name: Build the base's review steps", "      - name: Build the base's post script"];
+
+	/// <summary>The workflow from the review job's line on, so a step anchor finds the review job's step, not merge-from-main's.</summary>
+	static string ReviewJob(string text) => text[text.IndexOf("\n  review:\n", StringComparison.Ordinal)..];
+
+	[Fact]
+	public void ReviewJob_StartsAfterMergeFromMainsBuild_AndHoldsBothBuildSteps()
+	{
+		var text = Workflow;
+		var review = ReviewJob(text);
+		var before = text[..^review.Length];
+
+		// merge-from-main builds the review steps too, with a limit of its own, so a scan of the whole file would read that one.
+		Assert.Contains("\n  merge-from-main:\n", before, StringComparison.Ordinal);
+		Assert.Contains("\n" + BuildSteps[0] + "\n", before, StringComparison.Ordinal);
+		Assert.All(BuildSteps, name => Assert.Contains("\n" + name + "\n", review, StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void BuildSteps_HaveTheirOwnTimeout_AndFailTheJob()
+	{
+		var review = ReviewJob(Workflow);
+		var lines = review.Split('\n');
+		foreach (var name in BuildSteps)
+		{
+			// Its own limit (#268): a hung build fails the step, and with it "Review with Claude", which holds the PR, long before the
+			// job's limit.
+			Assert.InRange(TimeoutAfter(review, name), 1, 10);
+			// It fails closed: continue-on-error would let the job go on past a build that failed.
+			var start = Array.FindIndex(lines, line => line.TrimEnd() == name);
+			var end = Array.FindIndex(lines, start + 1, line => StepLine().IsMatch(line) || JobLine().IsMatch(line));
+			Assert.DoesNotContain(lines[start..end], line => line.TrimStart().StartsWith("continue-on-error:", StringComparison.Ordinal));
+		}
 	}
 
 	static int Number(string text, string pattern)
