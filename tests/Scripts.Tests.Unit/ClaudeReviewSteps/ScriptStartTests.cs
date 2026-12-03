@@ -12,7 +12,14 @@ namespace Scripts.Tests.Unit.ClaudeReviewSteps;
 [SupportedOSPlatform("linux")]
 public sealed class ScriptStartTests : IDisposable
 {
-	static readonly string[] Tools = ["runs", "no-interpreter", "not-executable", "not-a-program"];
+	/// <summary>Each checked-in tool, by kind, and whether its file is executable.</summary>
+	static readonly Dictionary<string, bool> Tools = new(StringComparer.Ordinal)
+	{
+		["runs"] = true,
+		["no-interpreter"] = true,
+		["not-executable"] = false,
+		["not-a-program"] = true,
+	};
 
 	readonly DirectoryInfo scratch = Directory.CreateTempSubdirectory("script-start-");
 	int folders;
@@ -23,7 +30,9 @@ public sealed class ScriptStartTests : IDisposable
 	/// <remarks>
 	/// The tool is a link to the checked-in ScriptStart/{kind} (#280). Writing an executable and running it would race: a process forked for
 	/// a parallel test, in the window before its exec, holds the write handle the File call had open, and starting the file then fails with
-	/// ETXTBSY ("Text file busy", errno 26) instead of the error the test expects. The test host never opens a file it runs for writing.
+	/// ETXTBSY ("Text file busy", errno 26) instead of the error the test expects. These tests never open a file they run for writing;
+	/// other tests in this assembly still do (#283). The target is checked before linking: a link to a missing file fails with ENOENT,
+	/// the no-interpreter case's own errno, so a lost fixture would pass unnoticed, and a lost execute bit would change the errno.
 	/// </remarks>
 	string Folder(string kind)
 	{
@@ -36,10 +45,13 @@ public sealed class ScriptStartTests : IDisposable
 			File.WriteAllText(folder, "a file\n");
 			return folder;
 		}
-		if (!Tools.Contains(kind))
+		if (!Tools.TryGetValue(kind, out var executable))
 			throw new ArgumentException(kind, nameof(kind));
-		File.CreateSymbolicLink(Path.Combine(Directory.CreateDirectory(folder).FullName, "tool"),
-				Repo.Path("tests", "Scripts.Tests.Unit", "ClaudeReviewSteps", "ScriptStart", kind));
+		var target = Repo.Path("tests", "Scripts.Tests.Unit", "ClaudeReviewSteps", "ScriptStart", kind);
+		Assert.True(File.Exists(target), $"{target} is missing");
+		Assert.True(executable == File.GetUnixFileMode(target).HasFlag(UnixFileMode.UserExecute),
+				$"{target} should {(executable ? "" : "not ")}be executable");
+		File.CreateSymbolicLink(Path.Combine(Directory.CreateDirectory(folder).FullName, "tool"), target);
 		return folder;
 	}
 
