@@ -69,7 +69,10 @@ internal static partial class DiffStep
 	public static WorkflowStep WithLimits(WorkflowStep step)
 	{
 		ArgumentNullException.ThrowIfNull(step);
-		var changed = Limits.Select(name => (Name: name, Value: Constant(name, step.Run))).Where(limit => limit.Value != Constant(limit.Name)).ToList();
+		// The workflow's step, read once: each Step reads and parses the workflow again.
+		var workflow = Step.Run;
+		var changed = Limits.Select(name => (Name: name, Value: Constant(name, step.Run)))
+			.Where(limit => limit.Value != Constant(limit.Name, workflow)).ToList();
 		if (changed.Count == 0)
 			return step;
 		Assert.Single(RunsTheCSharp().Matches(step.Run));
