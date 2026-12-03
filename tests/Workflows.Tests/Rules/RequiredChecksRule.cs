@@ -159,12 +159,12 @@ internal static partial class RequiredChecksRule
 		["commat"] = "@", ["lsqb"] = "[", ["lbrack"] = "[", ["bsol"] = "\\", ["rsqb"] = "]", ["rbrack"] = "]", ["Hat"] = "^",
 		["lowbar"] = "_", ["UnderBar"] = "_", ["grave"] = "`", ["DiacriticalGrave"] = "`", ["lcub"] = "{", ["lbrace"] = "{",
 		["verbar"] = "|", ["vert"] = "|", ["VerticalLine"] = "|", ["rcub"] = "}", ["rbrace"] = "}", ["fjlig"] = "fj",
-		["NonBreakingSpace"] = " ", ["ZeroWidthSpace"] = "​", ["NegativeVeryThinSpace"] = "​",
-		["NegativeThinSpace"] = "​", ["NegativeMediumSpace"] = "​", ["NegativeThickSpace"] = "​", ["NoBreak"] = "⁠",
-		["ThinSpace"] = " ", ["hairsp"] = " ", ["VeryThinSpace"] = " ", ["MediumSpace"] = " ", ["emsp13"] = " ",
-		["emsp14"] = " ", ["numsp"] = " ", ["puncsp"] = " ", ["ApplyFunction"] = "⁡", ["af"] = "⁡",
-		["InvisibleTimes"] = "⁢", ["it"] = "⁢", ["InvisibleComma"] = "⁣", ["ic"] = "⁣", ["Colon"] = "∷",
-		["ratio"] = "∶",
+		["NonBreakingSpace"] = "\u00A0", ["ZeroWidthSpace"] = "\u200B", ["NegativeVeryThinSpace"] = "\u200B",
+		["NegativeThinSpace"] = "\u200B", ["NegativeMediumSpace"] = "\u200B", ["NegativeThickSpace"] = "\u200B", ["NoBreak"] = "\u2060",
+		["ThinSpace"] = "\u2009", ["hairsp"] = "\u200A", ["VeryThinSpace"] = "\u200A", ["MediumSpace"] = "\u205F", ["emsp13"] = "\u2004",
+		["emsp14"] = "\u2005", ["numsp"] = "\u2007", ["puncsp"] = "\u2008", ["ApplyFunction"] = "\u2061", ["af"] = "\u2061",
+		["InvisibleTimes"] = "\u2062", ["it"] = "\u2062", ["InvisibleComma"] = "\u2063", ["ic"] = "\u2063", ["Colon"] = "\u2237",
+		["ratio"] = "\u2236",
 	};
 
 	// text with each backslash escape and entity as GitHub shows it, in one pass. A named entity neither WebUtility.HtmlDecode nor
@@ -188,7 +188,7 @@ internal static partial class RequiredChecksRule
 		});
 
 	// A numeric entity's character; U+FFFD for 0, a surrogate or one past U+10FFFF, as CommonMark has it.
-	static string CodePoint(int value) => Rune.IsValid(value) && value != 0 ? char.ConvertFromUtf32(value) : "�";
+	static string CodePoint(int value) => Rune.IsValid(value) && value != 0 ? char.ConvertFromUtf32(value) : "\uFFFD";
 
 	// The visible text the list is read from: tags dropped, escapes and entities decoded, then Normalize.
 	static string Read(string shown) => Normalize(Decode(Tag().Replace(shown, Lines)));
