@@ -184,9 +184,33 @@ public class ExecutablesTests
 		var sleep = Sleep();
 		try
 		{
-			var thrown = Assert.Throws<InvalidOperationException>(() => Ended(sleep.Id, RequiredTools.Require(ps), TimeSpan.FromSeconds(1)));
+			var path = RequiredTools.Require(ps);
 
-			Assert.Contains("ps", thrown.Message, StringComparison.Ordinal);
+			var thrown = Assert.Throws<InvalidOperationException>(() => Ended(sleep.Id, path, TimeSpan.FromSeconds(1)));
+
+			Assert.StartsWith(path + " ", thrown.Message, StringComparison.Ordinal);
+		}
+		finally
+		{
+			Stop(sleep);
+		}
+	}
+
+	// A ps that answers about this process but gives the sleep anything but a line or procps's "gone" (exit 1, no output) throws too.
+	[Theory]
+	[InlineData(0)]
+	[InlineData(2)]
+	public void Ended_WhenPsAnswersForThisProcessButNotTheSleep_Throws(int exit)
+	{
+		using var folder = new TempFolder();
+		var self = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+		var ps = Executables.Write(folder.File("ps"), $"#!/bin/sh\nif [ \"$4\" = {self} ]; then echo 'S dotnet'; exit 0; fi\nexit {exit}\n");
+		var sleep = Sleep();
+		try
+		{
+			var thrown = Assert.Throws<InvalidOperationException>(() => Ended(sleep.Id, ps, TimeSpan.FromSeconds(1)));
+
+			Assert.StartsWith($"{ps} exited {exit} ", thrown.Message, StringComparison.Ordinal);
 		}
 		finally
 		{
@@ -230,22 +254,45 @@ public class ExecutablesTests
 
 	// Whether the sleep with pid has ended within wait of a kill that was sent but not waited for. ps reads its state and name
 	// in one go; a zombie (state Z) has ended and waits only to be reaped, and a pid that has gone, or is now another program's, has too.
+	// ps -p for a pid that has gone exits 1 and prints nothing, as a ps that can't run at all may, so that answer counts only once ps
+	// has shown it can answer, about this process. Any other answer that isn't a line is an error, never "ended" (R38).
 	static bool Ended(int pid, string ps, TimeSpan wait)
 	{
 		var clock = Stopwatch.StartNew();
 		while (clock.Elapsed < wait)
 		{
-			var start = new ProcessStartInfo(ps) { RedirectStandardOutput = true, UseShellExecute = false };
-			foreach (var arg in (string[])["-o", "stat=,comm=", "-p", pid.ToString(System.Globalization.CultureInfo.InvariantCulture)])
-				start.ArgumentList.Add(arg);
-			using var child = Process.Start(start)!;
-			var line = child.StandardOutput.ReadToEnd().Trim();
-			child.WaitForExit();
-			if (line.Length == 0 || line[0] == 'Z' || !line.EndsWith("sleep", StringComparison.Ordinal))
+			var (exit, line) = Ps(ps, pid);
+			if (exit == 0 && line.Length > 0)
+			{
+				if (line[0] == 'Z' || !line.EndsWith("sleep", StringComparison.Ordinal))
+					return true;
+			}
+			else if (exit == 1 && line.Length == 0)
+			{
+				var (selfExit, self) = Ps(ps, Environment.ProcessId);
+				if (selfExit != 0 || self.Length == 0)
+					throw new InvalidOperationException($"{ps} can't answer: it exited {selfExit} with \"{self}\" for this process");
 				return true;
+			}
+			else
+			{
+				throw new InvalidOperationException($"{ps} exited {exit} with \"{line}\" for pid {pid}");
+			}
 			Thread.Sleep(50);
 		}
 		return false;
+	}
+
+	// ps's exit code, and its output trimmed, for pid's state and name.
+	static (int Exit, string Line) Ps(string ps, int pid)
+	{
+		var start = new ProcessStartInfo(ps) { RedirectStandardOutput = true, UseShellExecute = false };
+		foreach (var arg in (string[])["-o", "stat=,comm=", "-p", pid.ToString(System.Globalization.CultureInfo.InvariantCulture)])
+			start.ArgumentList.Add(arg);
+		using var child = Process.Start(start)!;
+		var line = child.StandardOutput.ReadToEnd().Trim();
+		child.WaitForExit();
+		return (child.ExitCode, line);
 	}
 
 	// The #280 reproduction, a stress test: a thread forks as a parallel test does while the test makes an executable and starts it
