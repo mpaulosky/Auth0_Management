@@ -30,15 +30,45 @@ public sealed class GhCaptureTests
 		Assert.Equal(TimeSpan.FromSeconds(5), Script.DeadlineOf(TimeSpan.FromSeconds(5)));
 	}
 
-	// DefaultDeadline, once set, stands in for Deadline when no deadline is named, and a named one still wins.
+	// DefaultDeadline, once set, stands in for Deadline when no deadline is named, and a named one still wins. It reaches a task started
+	// after it was set, and not one started before, as a test running beside the one that sets it was.
 	[Fact]
-	public void DeadlineOf_DefaultDeadlineSet_StandsInForDeadline()
+	public async Task DeadlineOf_DefaultDeadlineSet_StandsInForDeadlineHereOnly()
 	{
+		var gate = new TaskCompletionSource();
+		var before = Task.Run(async () =>
+		{
+			await gate.Task;
+			return Script.DeadlineOf(null);
+		}, TestContext.Current.CancellationToken);
 		Script.DefaultDeadline.Value = Short;
 		try
 		{
+			var after = Task.Run(() => Script.DeadlineOf(null), TestContext.Current.CancellationToken);
+			gate.SetResult();
+
 			Assert.Equal(Short, Script.DeadlineOf(null));
 			Assert.Equal(TimeSpan.FromSeconds(30), Script.DeadlineOf(TimeSpan.FromSeconds(30)));
+			Assert.Equal(Short, await after);
+			Assert.Equal(Script.Deadline, await before);
+		}
+		finally
+		{
+			Script.DefaultDeadline.Value = null;
+		}
+	}
+
+	// A DefaultDeadline out of range is refused as a named one is: zero or less, or past int.MaxValue milliseconds.
+	[Theory]
+	[InlineData(0L)]
+	[InlineData(-1L)]
+	[InlineData(int.MaxValue * TimeSpan.TicksPerMillisecond + 1)]
+	public void DeadlineOf_DefaultDeadlineOutOfRange_Throws(long ticks)
+	{
+		Script.DefaultDeadline.Value = TimeSpan.FromTicks(ticks);
+		try
+		{
+			Assert.Throws<ArgumentOutOfRangeException>(() => Script.DeadlineOf(null));
 		}
 		finally
 		{
@@ -54,7 +84,8 @@ public sealed class GhCaptureTests
 			Assert.Equal(TimeSpan.FromTicks(ticks), Script.DeadlineOf(TimeSpan.FromTicks(ticks)));
 
 	// A deadline of zero or less (Timeout.InfiniteTimeSpan among them, which Task.Wait reads as no deadline), or past int.MaxValue
-	// milliseconds (which Task.Wait refuses once the program runs), is refused before the program starts.
+	// milliseconds by as little as a tick, is refused before the program starts. Task.Wait refuses one a whole millisecond past, once the
+	// program runs; DeadlineOf draws its line a tick sooner.
 	[Theory]
 	[InlineData(0L)]
 	[InlineData(-1L)]
@@ -84,6 +115,35 @@ public sealed class GhCaptureTests
 		using var folder = new TempFolder();
 		var pids = folder.File("pids");
 		string[] argv = ["sh", "-c", $"sleep 600 & echo $$ $! > '{pids}'; wait"];
+
+		var capture = Task.Run(() => Script.Capture(argv, deadline: Short), TestContext.Current.CancellationToken);
+		try
+		{
+			var finished = await Task.WhenAny(capture, Task.Delay(Hung, TestContext.Current.CancellationToken));
+
+			Assert.True(finished == capture, $"Capture still hadn't returned {Hung.TotalSeconds} seconds on");
+			var error = await Assert.ThrowsAsync<TimeoutExpired>(() => capture);
+			Assert.Equal($"Command '{string.Join(" ", argv)}' timed out after 5 seconds", error.Message);
+			var left = Pids(pids);
+			Assert.Equal(2, left.Length);
+			Assert.All(left, pid => Assert.False(Alive(pid), $"process {pid} was left running"));
+		}
+		finally
+		{
+			KillLeft(pids, argv, Sleeper);
+		}
+	}
+
+	// A child that closes both its outputs, then never exits, with a child of its own: the reads end at once, and the deadline still covers
+	// the exit, so Capture gives up at it and kills both.
+	[Fact]
+	public async Task ScriptCapture_ChildClosesItsOutputsAndNeverExits_TimesOutAndKillsTheTree()
+	{
+		if (!OperatingSystem.IsLinux())
+			Assert.Skip("the scripts run on Linux, and Alive reads /proc");
+		using var folder = new TempFolder();
+		var pids = folder.File("pids");
+		string[] argv = ["sh", "-c", $"exec >&- 2>&-; sleep 600 & echo $$ $! > '{pids}'; wait"];
 
 		var capture = Task.Run(() => Script.Capture(argv, deadline: Short), TestContext.Current.CancellationToken);
 		try

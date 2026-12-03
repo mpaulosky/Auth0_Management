@@ -290,8 +290,8 @@ static class Script
 	public static readonly AsyncLocal<TimeSpan?> DefaultDeadline = new();
 
 	// The deadline Capture waits on: the caller's, or DefaultDeadline's, or Deadline when neither is set. One of zero or less (Task.Wait
-	// would read -1 ms as no deadline at all), or past int.MaxValue milliseconds (Task.Wait's limit, in whole milliseconds), throws
-	// ArgumentOutOfRangeException.
+	// would read -1 ms as no deadline at all), or past int.MaxValue milliseconds by even a tick (Task.Wait's limit is int.MaxValue whole
+	// milliseconds, so this is a tick stricter), throws ArgumentOutOfRangeException, whichever of the three it came from.
 	public static TimeSpan DeadlineOf(TimeSpan? deadline)
 	{
 		var limit = deadline ?? DefaultDeadline.Value ?? Deadline;
