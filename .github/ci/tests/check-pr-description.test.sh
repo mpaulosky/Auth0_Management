@@ -479,7 +479,7 @@ declare -A WS=([CR]=$'\r' [NBSP]=$'\xc2\xa0' [EN_QUAD]=$'\xe2\x80\x80' [U2001]=$
   [EM_SPACE]=$'\xe2\x80\x83' [U2004]=$'\xe2\x80\x84' [U2005]=$'\xe2\x80\x85' [U2006]=$'\xe2\x80\x86' [U2007]=$'\xe2\x80\x87'
   [U2008]=$'\xe2\x80\x88' [U2009]=$'\xe2\x80\x89' [HAIR]=$'\xe2\x80\x8a' [IDEO]=$'\xe3\x80\x80' [LSEP]=$'\xe2\x80\xa8'
   [PSEP]=$'\xe2\x80\xa9' [BOM]=$'\xef\xbb\xbf' [OGHAM]=$'\xe1\x9a\x80' [NNBSP]=$'\xe2\x80\xaf' [MMSP]=$'\xe2\x81\x9f'
-  [VT]=$'\v' [FF]=$'\f')
+  [VT]=$'\v' [FF]=$'\f' [TAB]=$'\t')
 WS_MODES=(default)
 if command -v gawk > /dev/null; then
   mkdir -p "$TMP/ws-gawk" "$TMP/ws-posix"
@@ -515,13 +515,13 @@ ws_expect() {
   done
   if [[ -z "$bad" ]]; then pass "$name"; else fail "$name" "want exit $want, wrong under:$bad"; fi
 }
-for ws in CR NBSP EN_QUAD HAIR EM_SPACE IDEO LSEP BOM VT FF; do
+for ws in CR NBSP EN_QUAD HAIR EM_SPACE IDEO LSEP BOM VT FF TAB; do
   ws_expect 1 "#262's Final row with $ws before its Finding fails, as the parser trims it off" \
     "$(table "| Final | Mal (code), River (security), Rai (🟡 Yellow, advisory) | ${WS[$ws]}Approved at 35f7e6d (Mal decision 4a2e1f8e; ...) | none | n/a |")" \
     "$SHAPE" "row 1" "Finding" "$FINAL_FORMS"
 done
 for ws in CR NBSP EN_QUAD U2001 U2002 EM_SPACE U2004 U2005 U2006 U2007 U2008 U2009 HAIR IDEO LSEP PSEP BOM OGHAM \
-  NNBSP MMSP VT FF; do
+  NNBSP MMSP VT FF TAB; do
   ws_expect 0 "a Final row with $ws before River and after each other cell passes, as the parser trims it" \
     "$(table "| Final${WS[$ws]} | ${WS[$ws]}River | Approved at 1a2b3c4${WS[$ws]} | none${WS[$ws]} | n/a${WS[$ws]} |")"
   ws_expect 0 "a Final row with $ws inside **River** passes, as RIVER_REVIEWER's \\s reads it" \
