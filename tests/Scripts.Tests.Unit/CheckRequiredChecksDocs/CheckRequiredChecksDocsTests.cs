@@ -743,7 +743,7 @@ public sealed class CheckRequiredChecksDocsTests : IDisposable
 	[InlineData("- ```\n  $x$ [^a] ![b](c)", 8)]
 	[InlineData("```\n$x$ [^a] ![b](c)", 8)]
 	[InlineData("    <!--\n$x$ [^a] ![b](c)\n-->", 8)]
-	[InlineData(" ```\n$x$ [^a] ![b](c)\n ```", 8)]
+	[InlineData(" ~~~\n$x$ [^a] ![b](c)\n~~~", 8)]
 	public void Run_AShapeAReaderMaySee_HasItsMarkupRefused(string block, int line)
 	{
 		Write($"{Process(RequiredChecksRule.RequiredChecks)}\n{block}\n");
