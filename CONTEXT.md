@@ -177,3 +177,9 @@ _Avoid_: Coverage target, coverage goal
 The team of AI agents that works on this repo alongside the Baseline. Its shared state lives in `.squad/` in the Primary checkout.
 See [ADR 0012](docs/adr/0012-squad-is-kept-alongside-the-baseline.md).
 _Avoid_: Bots, the agents (when the team is meant)
+
+**Squad sync hook**:
+A block that Squad's own installer writes into a git hook, after a marker line, to run `squad sync`, which pushes Squad's state with
+nothing scanning it. This repo never installs one: the Pre-push hook and the pre-commit hook refuse while one could run in the clone.
+See [ADR 0019](docs/adr/0019-squad-state-moves-to-the-orphan-backend.md).
+_Avoid_: Sync hook (alone), Squad hook (when the tracked hooks in `.github/hooks` are meant)

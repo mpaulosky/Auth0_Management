@@ -2,6 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-03
+- **Amends:** [ADR 0009](0009-the-local-gate-mirrors-ci-on-every-push.md) (one exception to "never `--no-verify`": the reviewed
+  sync's push of `squad-state`)
 
 ## Context
 
@@ -34,7 +36,9 @@ the one branch pushed without a PR (Q-E).
 
 ### Two PRs: the guards first, then the flip
 
-- **The guards PR (#316)** holds only pieces that are quiet under `local`, so it can merge long before the cutover:
+- **The guards PR (#316)** holds only pieces that leave state as it is under `local`, so it can merge long before the cutover. Two
+  of them do act under `local`: the SessionStart check warns when a clone's hooks are off, and `pre-commit` and `pre-push` refuse
+  while a Squad sync hook could run, whatever the backend. The pieces:
   - the six tracked hooks in `.github/hooks`, each ending in a top-level `exit`, so a block Squad's installer appends never runs, and
     `scripts/lib/squad-hooks-guard.sh`, the shared check;
   - `scripts/squad-state-sync.sh`, the only way `squad-state` reaches a remote, and `HOME_PATH_PATTERN`, hoisted in
@@ -59,13 +63,16 @@ refuse on a finding, and `post-checkout`, `post-commit`, `post-merge` and `post-
 `hooks_problem` first. The cutover calls its Node port, `hooksProblem`, before and after the lift, and
 `scripts/tests/squad-hooks-guard.test.sh` holds both ports to the same cases.
 
-The scan follows symlinks, as git does when it runs a hook (S3). The marker is built from two parts in every file of ours, so Squad's
-force strip never matches our own code.
+The scan follows symlinks, as git does when it runs a hook (S3). No tracked file holds the marker at the start of a line, where
+Squad's force strip matches it, so the strip never cuts our own code, and no tracked file under `.github/hooks` holds it at all
+(`.github/ci/tests/squad-hooks.test.sh` pins both). The code that checks for it builds it from two parts; prose and a test's own
+pattern may hold it whole, inside a line, as this record does.
 
 ### The reviewed sync (`scripts/squad-state-sync.sh`)
 
 It reads the local tip once and pushes only that commit, as a fast-forward with a lease, together with its tag, atomically, then checks
-that the remote has both at that commit. Before the push it scans, with `git grep -a -P` (never `-I`, N2):
+that the remote has the tag at that commit, and the branch at it or at a commit in this clone that holds it (another clone pushed on
+top since). Before the push it scans, with `git grep -a -P` (never `-I`, N2):
 
 - the tree at the tip;
 - every blob in the pushed range, written out from `git rev-list --objects --missing=print` (a missing object refuses);
@@ -91,17 +98,22 @@ It runs once, by hand, from the main checkout on `main`, after River approves bo
 
 - refuses unless `hooksProblem` is clean, the tree is clean outside the state files, and no `squad-state` exists here or on origin;
 - pre-scans the state files with the sync script's patterns, in a UTF-8 locale, and its byte home scan, in the C locale;
-- resolves the CLI, then pins its package directory: the version from `package.json` and from `node <entry> --version`, the hashes
-  of `migrate-backend.js`, `install-hooks.js` and the SDK's `state-backend.js`, and that the SDK resolves from `migrate-backend.js`'s
-  own directory, as Node resolves it;
+- resolves the CLI, then checks its package directory: the version from `package.json` and from `node <entry> --version`, the hashes
+  of three files (`migrate-backend.js`, `install-hooks.js` and the SDK's `state-backend.js`), and that the SDK resolves from
+  `migrate-backend.js`'s own directory, as Node resolves it. The pin covers those three files: the rest of the two packages loads
+  unhashed, and the three are hashed again once it has (A3). #338 extends the pin to every file the cutover loads, and merges
+  before the cutover runs;
 - backs the state files up to a mode-700 temporary directory, and refuses if any differs from what the pre-scan read;
-- runs Squad's own `ensureOrphanBranch`, then its `liftInitMutableStateOntoOrphan`, without hooks;
+- calls two of Squad's functions, `ensureOrphanBranch` and then `liftInitMutableStateOntoOrphan`, and nothing else of Squad's:
+  not the migrate command, and not the hook installer, so the lift installs no hook. It doesn't switch git's hooks off for
+  the two calls; the checks after them refuse if a Squad hook, or any change under `.github`, appeared;
 - checks the result: the files returned, each file's content against the backup, nothing else changed, `hooksProblem` again,
   `squad-state-sync.sh --scan-only` on the new commit, and, last, no state file written again after the lift. A failure in
   either of Squad's calls or in any check names each state file in the working tree whose content isn't the backup's, to
-  copy aside, then prints the commands that undo the lift, with the branch's current commit. A refusal before those calls
-  has changed nothing, and prints none;
-- restores the tracked state files, and moves any inbox entry the lift didn't take into the backup, naming each.
+  copy aside, then prints the commands that undo the lift, with the branch's current commit (and no `update-ref` when no
+  branch was made). A refusal before those calls has changed nothing, and prints none;
+- restores the tracked state files, and moves any inbox entry the lift didn't take into the backup, naming each. A restore
+  that fails stops the run with the branch's commit, the backup and the command to run again; the lift stays.
 
 **It resolves the CLI more strictly than the plugin, on purpose (A6).** It refuses when `SQUAD_CLI`, `NODE_OPTIONS` or `NODE_PATH` is
 set, or the project has its own `node_modules` copy. Otherwise it takes the first executable `squad` on PATH that isn't the plugin's
@@ -121,11 +133,13 @@ isn't trying to get around their own checks. A Squad marker still makes the trip
 
 1. Prerequisites:
    - the guards PR has merged (#299, the other prerequisite, already has);
+   - #338 (the pin covers every Squad package file the cutover loads) and #388 (the cutover's restore keeps a state file
+     written late) have merged;
    - the zoe and river history lines are cleaned;
    - in the main checkout, `hooks_problem` is clean and `check-git-hooks.sh` is quiet;
    - the freeze is on.
 2. Run `node scripts/squad-state-cutover.mjs` from the main checkout, on `main`.
-3. Merge the flip PR, then `git pull` in the main checkout.
+3. Merge the flip PR, once #337 (the guards hardened before the flip) has merged, then `git pull` in the main checkout.
 4. Start a session. The tripwire is quiet, and `squad_state_health` reports `orphan`, matching `config.json`.
 5. The first publish: `scripts/squad-state-sync.sh`, then record its summary with `squad_decide`.
 6. If it refuses, the bad value is already in a commit. While nothing has been pushed, and during the freeze:
@@ -139,7 +153,9 @@ isn't trying to get around their own checks. A Squad marker still makes the trip
 
 ## Consequences
 
-- Until the flip PR merges, nothing changes in how sessions read or write state: every guard is quiet under `local`.
+- Until the flip PR merges, nothing changes in how sessions read or write state. Two guards act already, under `local`: the
+  SessionStart check warns in a clone whose hooks are off, and `pre-commit` and `pre-push` refuse while a Squad sync hook
+  could run.
 - A new Squad release means new pins: the cutover refuses any CLI other than 2.0.0 with the three reviewed hashes. The pins matter
   only for the one cutover, which runs before any upgrade.
 - **What's left:** a person working in a fresh clone outside Claude Code, who ignores `check-git-hooks.sh` and runs one of Squad's
@@ -147,7 +163,8 @@ isn't trying to get around their own checks. A Squad marker still makes the trip
   forbids those installers. And a personal-data shape that none of the four patterns covers can still be published.
   The address check reads the author and committer addresses, not their names. A worktree on a branch cut before the guards
   runs that branch's own hooks, which have no Squad check, until it merges `main`, since `core.hooksPath` is the relative
-  `.github/hooks`.
+  `.github/hooks`. Until #388 merges, a state file written between the lift and the cutover's restore is named, not kept:
+  the restore puts the tracked copy back over it.
 - Each guard has tests that fail first, and mutants of each S4 claim (M-local-copy, M-plugin-skip, M-scan-rc, M-nul-rc,
   M-version-run, M-verify, M-missing-obj, M-blobcount, M-id-anchor and M-subbranch) are killed by named cases. The three suites run
   in CI's Squad state tests job, and `.github/ci/tests/squad-hooks.test.sh`, the tracked hooks' suite, in Hook tests.

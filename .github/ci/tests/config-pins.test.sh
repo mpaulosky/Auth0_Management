@@ -235,11 +235,15 @@ pin_sandcastle_dir() { unnamed .sandcastle/ "${SANDCASTLE_DIR_EXEMPT[@]}"; }
 # both cases rather than matched caselessly: a caseless match folds the long s (U+017F) and the Kelvin sign (U+212A) into
 # ASCII letters, git grep -P only in a UTF-8 locale and .NET only the Kelvin sign, so the engines and locales disagreed
 # on text holding either (River's R1). Spelled this way, every class is ASCII in each of them. ReleasePost.EmailPattern
-# reads this pattern too, and so does scripts/squad-state-sync.sh, which reads its one assignment line here (#316).
+# reads this pattern too, and so do scripts/squad-state-sync.sh and scripts/squad-state-cutover.mjs, which each read
+# its assignment from this file's text (#316). They depend on its shape: one line that starts with the name, an equals
+# sign and a single quote, and ends at the closing quote, with no second line of that shape; each refuses unless it
+# finds exactly one.
 EMAIL_OUTSIDE_ALLOWLIST='[A-Za-z0-9._%+-]@(?!(?:[A-Za-z0-9-]+\.)*(?:[Gg][Ii][Tt][Hh][Uu][Bb]\.[Cc][Oo][Mm]|[Aa][Nn][Tt][Hh][Rr][Oo][Pp][Ii][Cc]\.[Cc][Oo][Mm]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]\.(?:[Cc][Oo][Mm]|[Oo][Rr][Gg]|[Nn][Ee][Tt])|[A-Za-z0-9-]+\.(?:[Tt][Ee][Ss][Tt]|[Ee][Xx][Aa][Mm][Pp][Ll][Ee]|[Ii][Nn][Vv][Aa][Ll][Ii][Dd]|[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]))(?![A-Za-z0-9-]|\.[A-Za-z0-9]))[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9_])'
 pin_email() { unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.test.sh; }
-# A /home/<name> path other than CI's runner or a placeholder: Q38's pin below, and scripts/squad-state-sync.sh, which
-# reads this one assignment line too (#316), so the pin and the state push refuse the same paths.
+# A /home/<name> path other than CI's runner or a placeholder: Q38's pin below, and scripts/squad-state-sync.sh and
+# scripts/squad-state-cutover.mjs, which read this assignment the same way (#316: one line of the shape described above, and
+# no second), so the pin, the state push and the cutover's pre-scan refuse the same paths.
 HOME_PATH_PATTERN='/home/(?!(?:runner|user|username|u)(?![\w.-]))[\w.-]'
 readonly HOME_PATH_PATTERN
 # readonly, as result and unmatched are where they're defined: no line after these can redefine result, unmatched or

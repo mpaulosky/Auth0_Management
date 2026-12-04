@@ -218,7 +218,7 @@ in order, the next started from `main` once the one before it merges. Say in eac
   `origin/main` (it fetches main first), because the PR couldn't merge until it's up to date: bring main in with `git merge origin/main`.
   It and the pre-commit hook also refuse while a Squad sync hook could run in the clone: remove the hook it names
   ([ADR 0019](adr/0019-squad-state-moves-to-the-orphan-backend.md)).
-  Then it runs the steps in `.github/hooks/pre-push.d/` in order, and the first that fails stops the push: the repo's own script tests,
+  Then the pre-push hook runs the steps in `.github/hooks/pre-push.d/` in order, and the first that fails stops the push: the repo's own script tests,
   the central package pins check, `.github/ci/prepare.sh`, `dotnet format`, the Release
   build with warnings as errors, the test projects CI runs, the coverage check against `.github/ci/coverage-threshold`, markdownlint,
   shellcheck, `shfmt -d`, the Node tests and yamllint. [Its README](../.github/hooks/pre-push.d/README.md) lists each

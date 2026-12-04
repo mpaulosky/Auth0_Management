@@ -125,7 +125,9 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
   `origin/main`, and any push while a Squad sync hook could run in the clone
   ([ADR 0019](docs/adr/0019-squad-state-moves-to-the-orphan-backend.md)), then runs its steps in `.github/hooks/pre-push.d/`: the script tests, `prepare.sh`, `dotnet format`, the Release
   build with warnings as errors, every test including E2E, the 95% coverage check, markdownlint and yamllint
-  ([ADR 0014](docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md)). Never skip it with `--no-verify`.
+  ([ADR 0014](docs/adr/0014-auth0-management-owns-its-ci-hooks-and-checks.md)). Never skip it with `--no-verify`. The one
+  exception is `scripts/squad-state-sync.sh`, which pushes the `squad-state` branch that way after its own scans
+  ([ADR 0019](docs/adr/0019-squad-state-moves-to-the-orphan-backend.md)).
 - The hook's opt-outs and opt-ins, all per clone:
   - `git config --local prepush.e2e false` leaves out the E2E tests (or `PREPUSH_E2E=0` for one push). Coverage below the threshold then
     only warns. CI runs E2E on every PR that changes code, and has no opt-out.
