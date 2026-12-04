@@ -5,42 +5,34 @@ namespace Scripts.Tests.Integration;
 // check_windows_paths.cs's exit code, from the built entry file, as Hook tests runs it (#229, #271). CI fails the step on the exit code
 // alone: an ::error:: line is an annotation and fails nothing, so an entry that printed its findings and exited 0 would pass the step
 // (River's finding on #249, decision 64ffba9b). Scripts.Tests.Unit's CheckWindowsPathsTests checks the logic's findings; these check that
-// the entry passes its code on: for a finding, a clean tree, a git that fails, a git that isn't there and a usage error.
+// the entry passes its code on: for a finding, a clean tree, a git that fails, a git that isn't there and a usage error. One more runs
+// the entry under a caller's GIT_DIR, GIT_INDEX_FILE and broken git config, and the last checks EntryScripts.GitIsolated itself.
 //
-// Each test has a temporary folder, by its path with no symbolic link in it (GIT_CEILING_DIRECTORIES compares that one), holding a copy
-// of this repository's global.json, so dotnet picks the SDK that built the entry. The finding and clean-tree tests make a throwaway repo
-// in it whose paths go into its index only, never onto the disk, as CheckWindowsPathsTests' do: git ls-files reads the index, and a name
-// Windows can't hold can't be a file there. Every git, the fixture's and the entry's, runs under EntryScripts.GitIsolated.
-public sealed class CheckWindowsPathsEntryTests : IAsyncLifetime
+// Each test has a temporary folder, tmp, the ceiling of every git it runs, holding a copy of this repository's global.json, so dotnet
+// picks the SDK that built the entry. The tests that need a repo make a throwaway one in it whose paths go into its index only, never
+// onto the disk, as CheckWindowsPathsTests' do: git ls-files reads the index, and a name Windows can't hold can't be a file there. The
+// not-a-repository test makes tmp itself a repo. Every git, the fixture's and the entry's, runs under EntryScripts.GitIsolated.
+public sealed class CheckWindowsPathsEntryTests : IDisposable
 {
 	const string Rules = "tests/Architecture.Tests/Rules/WindowsPathRule.cs";
 
-	readonly string made = Directory.CreateTempSubdirectory("check-windows-paths-entry.").FullName;
+	readonly string tmp;
 
-	string tmp = "";
+	readonly Dictionary<string, string> environment;
 
-	Dictionary<string, string> environment = [];
-
-	public async ValueTask InitializeAsync()
+	public CheckWindowsPathsEntryTests()
 	{
-		var physical = await Tool.RunAsync("/bin/sh", ["-c", "pwd -P"], made, ScriptBuilds.BuildEnvironment(), timeout: TimeSpan.FromSeconds(30));
-		Assert.True(physical.Code == 0, $"pwd -P exited {physical.Code?.ToString() ?? "(timed out)"}: {physical.StderrText}");
-		tmp = physical.StdoutText.TrimEnd('\n');
+		tmp = Directory.CreateTempSubdirectory("check-windows-paths-entry.").FullName;
 		EntryScripts.CopyGlobalJson(tmp);
 		environment = EntryScripts.GitIsolated(Directory.CreateDirectory(Path.Join(tmp, "home")).FullName, tmp);
 	}
 
-	public ValueTask DisposeAsync()
-	{
-		Directory.Delete(made, recursive: true);
-		return ValueTask.CompletedTask;
-	}
+	public void Dispose() => Directory.Delete(tmp, recursive: true);
 
 	// Runs git in cwd and returns its stdout; a failure fails the test with git's stderr.
-	async Task<string> GitAsync(string cwd, string[] args, CancellationToken cancellation, string? stdin = null,
-		IReadOnlyDictionary<string, string>? env = null)
+	async Task<string> GitAsync(string cwd, string[] args, CancellationToken cancellation, string? stdin = null)
 	{
-		var ran = await Tool.RunAsync("git", args, cwd, env ?? environment, stdin is null ? null : System.Text.Encoding.UTF8.GetBytes(stdin),
+		var ran = await Tool.RunAsync("git", args, cwd, environment, stdin is null ? null : System.Text.Encoding.UTF8.GetBytes(stdin),
 			TimeSpan.FromSeconds(60), cancellation);
 		Assert.True(ran.Code == 0, $"git {string.Join(" ", args)} exited {ran.Code?.ToString() ?? "(timed out)"}: {ran.StderrText}");
 		return ran.StdoutText;
@@ -116,9 +108,9 @@ public sealed class CheckWindowsPathsEntryTests : IAsyncLifetime
 	{
 		var cancellation = TestContext.Current.CancellationToken;
 		await RepoAsync(cancellation, "repo");
-		var dotnetFolder = Path.GetDirectoryName(ScriptBuilds.Dotnet)!;
-		Assert.False(File.Exists(Path.Join(dotnetFolder, "git")), $"{dotnetFolder} holds a git");
-		var noGit = new Dictionary<string, string>(environment, StringComparer.Ordinal) { ["PATH"] = dotnetFolder };
+		var bin = Directory.CreateDirectory(Path.Join(tmp, "bin")).FullName;
+		File.CreateSymbolicLink(Path.Join(bin, "dotnet"), ScriptBuilds.Dotnet);
+		var noGit = new Dictionary<string, string>(environment, StringComparer.Ordinal) { ["PATH"] = bin };
 
 		var ran = await RunAsync(cancellation, noGit, "--root", "repo");
 
