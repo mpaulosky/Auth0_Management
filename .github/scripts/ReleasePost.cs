@@ -1367,7 +1367,7 @@ static class ReleasePost
 	// www. in that run starts no URL of its own. The run stops before a scheme GitHub reads first and at any other character, an underscore
 	// included, which www. is linked after. An address straight after the end of a link or an autolink is inside what this pattern reads
 	// as that URL; ProsePaths ends the URL there for the links it is given, and says which those are.
-	// BareUrlStart is the same pattern without the URL's run to the next space, which ProsePaths finds once for all the URLs in it.
+	// BareUrlStart is the same pattern without the URL's run to the next space, which ProsePaths reads itself, a character at a time.
 	const string XmppAddress = @"(?<xmpp>xmpp:(?:(?![Hh][Tt][Tt][Pp][Ss]?://|[Ff][Tt][Pp]://)[A-Za-z0-9@./-])*)";
 	const string UrlStart = @"(?:[Hh][Tt][Tt][Pp][Ss]?://|[Ff][Tt][Pp]://|www\.)";
 	static readonly Regex BareUrl = R($@"{XmppAddress}|{UrlStart}[^ \n\r]*");
@@ -1398,44 +1398,32 @@ static class ReleasePost
 	// reads the "](" after it as text and the destination as one bare URL through the ")". A URL here runs to the next space, so the "["
 	// of a second link joined to the first is in the first one's URL as well, though not to GitHub. Every "<" the sanitizer leaves
 	// unescaped opens an autolink (EscapeText), which a bare URL stops before, so its ">" always counts; after an escaped "<" GitHub reads
-	// one URL through the ">". Any other text joined to a link's end, and an address after a link that isn't listed or whose "[" is in a
-	// URL, stays in the URL, as before: wider than GitHub reads it, and it shows as encoded.
+	// one URL through the ">". Any other text joined to a link's end stays in the URL, as before, and so does an address after a link
+	// that isn't listed or after a second link joined to the first: wider than GitHub reads it, and it shows as encoded.
 	static string ProsePaths(string prose, IReadOnlyList<(int Label, int Close)>? links = null)
 	{
 		var labels = (links ?? []).ToDictionary(link => link.Close, link => link.Label);
 		HashSet<int> inAUrl = []; // each "[" a URL read here holds
 		StringBuilder urls = new();
 		var pos = 0; // what is written so far
-		var runEnd = 0; // the next space or line break after the last URL's start
 		var autolink = false; // inside an autolink
 		while (BareUrlStart.Match(prose, pos) is { Success: true } url)
 		{
 			var isUrl = !url.Groups["xmpp"].Success;
-			var end = url.Index + url.Length;
-			if (isUrl)
-			{
-				// Found once for every URL up to it, so text full of URLs that end at a link's end is still read in one pass.
-				if (runEnd < end)
-				{
-					var space = prose.AsSpan(end).IndexOfAny(' ', '\n', '\r');
-					runEnd = space < 0 ? prose.Length : end + space;
-				}
-				end = runEnd;
-			}
+			// An address is its match. A URL runs to the next space or line break, or to the end the loop finds for it first. Each
+			// character is read once, so text full of URLs that end at a link's end is still read in one pass.
+			var end = isUrl ? prose.Length : url.Index + url.Length;
 			for (var at = pos; at < end; at++)
 			{
-				bool closes;
-				if (prose[at] == '<')
-				{
-					autolink = !OddBackslashesBefore(prose, at);
-					continue;
-				}
-				if (prose[at] == '[' && isUrl && at > url.Index)
-				{
+				var closes = false;
+				// After the match's start, so in a URL: an address holds no space and no "[".
+				if (at > url.Index && prose[at] is ' ' or '\n' or '\r')
+					end = at;
+				else if (at > url.Index && prose[at] == '[')
 					inAUrl.Add(at);
-					continue;
-				}
-				if (prose[at] == '>')
+				else if (prose[at] == '<')
+					autolink = !OddBackslashesBefore(prose, at);
+				else if (prose[at] == '>')
 					(closes, autolink) = (autolink, false);
 				else
 					closes = prose[at] == ')' && labels.TryGetValue(at, out var label) && !inAUrl.Contains(label);

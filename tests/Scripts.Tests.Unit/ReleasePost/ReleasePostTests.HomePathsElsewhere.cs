@@ -154,6 +154,15 @@ public sealed partial class ReleasePostTests
 		AssertNamesNoHomePath(post);
 	}
 
+	// The URL runs up to the space: its last character, which alone makes the path one, is in it.
+	[Fact]
+	public void SanitizeMarkdown_ABareUrlWhoseLastCharacterCompletesAHomePath_PercentEncodesTheH()
+	{
+		var post = ReleasePost.SanitizeMarkdown($"See https://example.com{HomePath("x")} today.");
+
+		Assert.Equal("See https://example.com/%68ome/x today.", post);
+	}
+
 	// A link's own text isn't linked again, and a URL in it is written as any other: it shows as encoded.
 	[Fact]
 	public void SanitizeMarkdown_ALinkWhoseTextIsAUrlNamingAHomePath_PercentEncodesTheH()
@@ -230,6 +239,10 @@ public sealed partial class ReleasePostTests
 	[InlineData("{home}https://example.com/x", "/home&#47;https://example.com/x")]
 	[InlineData("https://example.com {bob}", "https://example.com {BOB}")]
 	[InlineData("https://example.com\n{bob}", "https://example.com\n{BOB}")]
+	// A start with a space or a line break straight after it is a URL of no more than the start.
+	[InlineData("https:// {bob}", "https:// {BOB}")]
+	[InlineData("https://\n{bob}", "https://\n{BOB}")]
+	[InlineData("www. {bob}", "www. {BOB}")]
 	[InlineData("WWW.example.com{bob}", "WWW.example.com{BOB}")]
 	[InlineData("Www.example.com{bob}", "Www.example.com{BOB}")]
 	[InlineData("XMPP:a@example.com{bob}", "XMPP:a@example.com{BOB}")]
