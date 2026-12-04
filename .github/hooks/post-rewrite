@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Squad's installer writes a post-rewrite hook that runs squad sync (#316). Tracked
+# here, in core.hooksPath, the installer appends to this file instead, and the
+# file ends in a top-level exit, so what it appends never runs
+# (.github/ci/tests/squad-hooks.test.sh pins it). The hook itself only warns,
+# without failing anything, while a Squad sync hook could run in this clone:
+# pre-commit and pre-push refuse on the same finding.
+set -uo pipefail
+
+# git passes the rewritten commits on stdin; read them all, so git never writes to a closed pipe.
+cat > /dev/null || true
+
+SQUAD_GUARD="$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/squad-hooks-guard.sh"
+# shellcheck source=/dev/null
+if ! source "$SQUAD_GUARD" 2> /dev/null; then
+  echo "⚠️  Can't load ${SQUAD_GUARD}, so this hook can't check for a Squad sync hook." >&2
+elif ! SQUAD_HOOKS="$(squad_hook_markers)"; then
+  {
+    echo "⚠️  A Squad sync hook could run in this clone; remove it. pre-commit and pre-push refuse until it's gone:"
+    echo "$SQUAD_HOOKS"
+  } >&2
+fi
+
+exit 0

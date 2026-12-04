@@ -13,12 +13,16 @@ public sealed partial class ReleasePostTests
 {
 	static string HomePath(string rest) => "/home" + "/" + rest;
 
-	// home_path_files' own pattern, read from config-pins.test.sh. A method, not a static field: if the line can't be read, only the tests that
-	// use it fail, not the type initializer and with it every test in this partial class.
-	static string HomePinPattern() =>
-			Regex.Matches(File.ReadAllText(Path.Join(global::Repo.Root, ".github", "ci", "tests", "config-pins.test.sh")),
-					@"^home_path_files\(\) \{\n(?:[^\n]*\n){0,3}?[^\n]*grep -lIP -- '([^']+)'", RegexOptions.Multiline)
-				.Single().Groups[1].Value;
+	// home_path_files' own pattern, read from config-pins.test.sh: its one HOME_PATH_PATTERN assignment line (hoisted there for
+	// scripts/squad-state-sync.sh, #316), once home_path_files is shown to grep for that variable. A method, not a static field: if a line
+	// can't be read, only the tests that use it fail, not the type initializer and with it every test in this partial class.
+	static string HomePinPattern()
+	{
+		var pins = File.ReadAllText(Path.Join(global::Repo.Root, ".github", "ci", "tests", "config-pins.test.sh"));
+		Assert.Single(Regex.Matches(pins, @"^home_path_files\(\) \{\n(?:[^\n]*\n){0,3}?[^\n]*grep -lIP -- ""\$HOME_PATH_PATTERN"" ",
+			RegexOptions.Multiline));
+		return Regex.Matches(pins, @"^HOME_PATH_PATTERN='([^']+)'$", RegexOptions.Multiline).Single().Groups[1].Value;
+	}
 
 	// The generator reads the pin's pattern with every [\w.-] widened to [\w\p{N}\p{Cs}\p{Cn}.-], on purpose: git grep -P under CI's UTF-8
 	// locale reads \w as Unicode letters, numbers and _, by code point and from its own Unicode tables. .NET's \w leaves out the numbers that

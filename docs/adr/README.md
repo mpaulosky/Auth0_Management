@@ -17,7 +17,7 @@ made for this app take 0003, 0004 and 0008 onward. `AdrLinkTests` fails if a cit
 | [0006](0006-servicedefaults-is-cross-cutting-aspire-wiring.md) | ServiceDefaults is cross-cutting Aspire wiring | Accepted (retroactive) |
 | [0007](0007-ui-security-holds-cross-cutting-code.md) | UI.Security holds cross-cutting security code | Accepted (retroactive) |
 | [0008](0008-no-dev-branch-and-worktrees-off-main.md) | No dev branch; every change in a worktree off main | Accepted |
-| [0009](0009-the-local-gate-mirrors-ci-on-every-push.md) | The local gate mirrors CI and runs on every push | Accepted (amended by 0014) |
+| [0009](0009-the-local-gate-mirrors-ci-on-every-push.md) | The local gate mirrors CI and runs on every push | Accepted (amended by 0014 and 0019) |
 | [0010](0010-auth0-settings-live-in-the-ui-user-secrets.md) | Auth0 settings live in the UI project's user-secrets | Accepted (fallback removal planned) |
 | [0011](0011-pnpm-fails-on-stale-dependencies.md) | pnpm fails on stale dependencies instead of reinstalling | Accepted |
 | [0012](0012-squad-is-kept-alongside-the-baseline.md) | Squad is kept alongside the Baseline | Accepted (amended by 0014) |
@@ -27,3 +27,4 @@ made for this app take 0003, 0004 and 0008 onward. `AdrLinkTests` fails if a cit
 | [0016](0016-fixes-to-template-owned-files-are-tracked-for-the-port.md) | Fixes to Template-owned files are made here and tracked for the port | Superseded by 0017 |
 | [0017](0017-fixes-made-here-are-not-ported-to-the-template.md) | Fixes made here are not ported to the Template | Accepted |
 | [0018](0018-the-held-file-classifier-exists-once-in-csharp.md) | The held-file classifier exists once, in C#, and both workflows call it | Accepted |
+| [0019](0019-squad-state-moves-to-the-orphan-backend.md) | Squad's mutable state moves to the orphan backend, behind guards that merge first | Accepted |
