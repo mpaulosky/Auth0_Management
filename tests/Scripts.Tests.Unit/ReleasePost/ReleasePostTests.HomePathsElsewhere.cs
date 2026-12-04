@@ -107,6 +107,14 @@ public sealed partial class ReleasePostTests
 	[InlineData("**https://example.com")]
 	[InlineData("https://example.com/a\u00a0")] // GitHub reads a URL on through a no-break space and a form feed
 	[InlineData("https://example.com/a\f")]
+	// A tab too: the post holds it as "&#9;" (TidyLines), which is no white space to GitHub, so what follows the tab is in the URL as written.
+	[InlineData("https://example.com\t")]
+	// Wider than what GitHub links, so a start it does link is never missed: after a letter or a dot, and text joined to a link's end, show
+	// the path encoded though no link holds it.
+	[InlineData("xhttps://example.com")]
+	[InlineData("a.www.example.com")]
+	[InlineData("[a](https://example.com)")]
+	[InlineData("<https://example.com>")]
 	public void SanitizeMarkdown_ABareUrlNamingAHomePath_PercentEncodesTheH(string before)
 	{
 		var body = $"See {before}{HomePath("bob/x")} today.";
@@ -115,6 +123,61 @@ public sealed partial class ReleasePostTests
 
 		Assert.Equal($"See {before}/%68ome/bob/x today.", post);
 		Assert.Equal(body, Uri.UnescapeDataString(post));
+		AssertNamesNoHomePath(post);
+	}
+
+	// A link's own text isn't linked again, and a URL in it is written as any other: it shows as encoded.
+	[Fact]
+	public void SanitizeMarkdown_ALinkWhoseTextIsAUrlNamingAHomePath_PercentEncodesTheH()
+	{
+		var post = ReleasePost.SanitizeMarkdown($"See [https://example.com{HomePath("bob/x")}](https://example.org) today.");
+
+		Assert.Equal("See [https://example.com/%68ome/bob/x](https://example.org) today.", post);
+	}
+
+	// A URL whose host is "home" reads as a path from its second slash, so the host's "h" is encoded. GitHub doesn't link a bare URL with an
+	// encoded host: the text shows unlinked, which is still no dead link.
+	[Fact]
+	public void SanitizeMarkdown_ABareUrlWhoseHostIsHome_PercentEncodesTheHostsH()
+	{
+		var post = ReleasePost.SanitizeMarkdown($"See https:/{HomePath("bob/x")} today.");
+
+		Assert.Equal("See https://%68ome/bob/x today.", post);
+		AssertNamesNoHomePath(post);
+	}
+
+	// Each place prose is written from: before a code span, after the last one, and a definition's destination.
+	[Fact]
+	public void SanitizeMarkdown_ABareUrlBeforeACodeSpanAndInADefinition_PercentEncodesTheH()
+	{
+		var url = "https://example.com" + HomePath("bob/x");
+
+		var post = ReleasePost.SanitizeMarkdown($"See {url} and `x` or [s].\n\n[s]: {url}");
+
+		Assert.Equal("See https://example.com/%68ome/bob/x and `x` or [s].\n\n[s]: https://example.com/%68ome/bob/x", post);
+		AssertNamesNoHomePath(post);
+	}
+
+	// The whole post, after the passes that follow the sanitizer (TidyLines, RepoLinks): a bare URL, a link and the AI summary's bare URL
+	// keep the encoded path, a tab after a URL is written as an entity and the path after it is encoded with the URL, and a target the PR
+	// text wrote from the repo root is a URL once it is relinked, even after a "](" that closes no link, which GitHub reads as a bare URL.
+	[Fact]
+	public void RenderPost_BareUrlsNamingAHomePath_ArePercentEncodedInTheWrittenPost()
+	{
+		var path = HomePath("bob/x");
+		var pr = new FakeGitHub().Pulls[42];
+		pr["body"] = $"See https://example.com{path} and [it](https://example.com{path}).\n\nTab https://example.com\t{path} end.\n\n"
+			+ $"Root [a]({path}) and no-link]({path}) end.";
+
+		var post = ReleasePost.RenderPost(pr, "fix: Move it", "v0.0.3", "2026-09-24", [], [], $"Read www.example.com{path} first.",
+			ReleasePost.DefaultModel, tmp);
+
+		var blob = $"https://github.com/{Repo}/blob/main/%68ome/bob/x";
+		Assert.Contains("See https://example.com/%68ome/bob/x and [it](https://example.com/%68ome/bob/x).\n", post);
+		Assert.Contains("Tab https://example.com&#9;/%68ome/bob/x end.\n", post);
+		Assert.Contains($"Root [a]({blob}) and no-link]({blob}) end.\n", post);
+		Assert.Contains("Read www.example.com/%68ome/bob/x first.", post);
+		Assert.DoesNotContain("&#47;", post);
 		AssertNamesNoHomePath(post);
 	}
 
@@ -128,15 +191,19 @@ public sealed partial class ReleasePostTests
 		AssertNamesNoHomePath(post);
 	}
 
-	// Only what follows the URL's start, up to the next space, tab or line break, is the URL. A path before it, one that runs into its start,
-	// and one in the next word or on the next line are prose, which shows the entity as a slash.
+	// Only what follows the URL's start, up to the next space or line break, is the URL. A path before it, one that runs into its start, and
+	// one in the next word or on the next line are prose, which shows the entity as a slash. So is one after a start GitHub doesn't link:
+	// ftp://, www. or xmpp: in upper case, and mailto:, where it links the address alone.
 	[Theory]
 	[InlineData("{bob}/https://example.com{eve}", "{BOB}/https://example.com/%68ome/eve")]
 	[InlineData("{home}https://example.com/x", "/home&#47;https://example.com/x")]
 	[InlineData("https://example.com {bob}", "https://example.com {BOB}")]
-	[InlineData("https://example.com\t{bob}", "https://example.com\t{BOB}")]
 	[InlineData("https://example.com\n{bob}", "https://example.com\n{BOB}")]
 	[InlineData("ftp://example.com{bob}", "ftp://example.com{BOB}")]
+	[InlineData("WWW.example.com{bob}", "WWW.example.com{BOB}")]
+	[InlineData("Www.example.com{bob}", "Www.example.com{BOB}")]
+	[InlineData("XMPP:a@example.com{bob}", "XMPP:a@example.com{BOB}")]
+	[InlineData("mailto:a@example.com{bob}", "mailto:a@example.com{BOB}")]
 	public void SanitizeMarkdown_AHomePathOutsideABareUrl_IsWrittenAsProse(string body, string expected)
 	{
 		static string Fill(string text) => text.Replace("{bob}", HomePath("bob/x"), StringComparison.Ordinal)
@@ -147,6 +214,15 @@ public sealed partial class ReleasePostTests
 
 		Assert.Equal($"See {Fill(expected)} today.", post);
 		AssertNamesNoHomePath(post);
+	}
+
+	// A lone carriage return ends a line, and so a URL. Only inline text can hold one: a body's lines are split at it first.
+	[Fact]
+	public void SanitizeInline_ACarriageReturnAfterABareUrl_EndsTheUrl()
+	{
+		var title = ReleasePost.SanitizeInline($"fix: https://example.com\r{HomePath("bob/x")}");
+
+		Assert.Equal($"fix: https://example.com\r{ProsePath("bob/x")}", title);
 	}
 
 	// A path under a folder or a user named home: the second path starts at the slash the first one's match ends on, so one pass over an
