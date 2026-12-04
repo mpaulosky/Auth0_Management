@@ -13,11 +13,15 @@ namespace Workflows.Tests;
 // step runs that starts a program a PR can change: a line holding a runner's name (Runner: bash, dotnet, node and the like), a line
 // whose command is a path (scripts/x.sh, ./x, "$GITHUB_WORKSPACE/x"), a sourced file, and a local action (uses: ./...). Each line
 // found must be one the Checks table gives (a check's Run or BuildRun, which run the base's copy) or one OtherRuns lists, in order, and
-// each line listed must be found: a new line fails, and so does a list entry no step runs.
+// each line listed must be found: a new line fails, and so does a list entry no step runs. A step, a job or a workflow that names a
+// shell other than bash fails too, since a shell is a command line of its own.
 //
 // What the scan can't see, as it reads lines and doesn't parse shell: a program started through a variable that holds its name
 // (`"$tool" x`), by a runner the Runner list lacks, by a marketplace action's inputs, or by git itself (a hook, an alias, a filter
-// the PR's .gitattributes names). A step that only moves a file the PR wrote onto PATH is seen only when a later line runs it by a
+// the PR's .gitattributes names), by a file an env names for the shell to read first (BASH_ENV, in an env: or written to GITHUB_ENV),
+// by a redirect, a case arm or a VAR=$(a b) before the command, by find -exec, by a tool that takes a script file (awk -f, sed -f,
+// jq -f), or in a job's container:.
+// A step that only moves a file the PR wrote onto PATH is seen only when a later line runs it by a
 // path. A line found in a comment or a string is reported too: list it.
 public sealed partial class BaseCheckerTests
 {
@@ -48,7 +52,10 @@ public sealed partial class BaseCheckerTests
 		// Not a run: the pattern that picks the shell files holds "|^scripts/", which reads as a command that is a path.
 		[("lint-actions.yml", "shellcheck", "Run shellcheck")] =
 			["mapfile -t files < <(git ls-files | grep -E '\\.sh$|^scripts/[^/.]+$|^\\.github/hooks/((pre|post)-[a-z-]+|(prepare-)?commit-msg)$')"],
-		[("pr-size.yml", "size", "Check the PR's size")] = ["bash \"$tmp/check-pr-size.sh\""],
+		// Not the PR's code: a tool downloaded by its pinned checksum, installed as root, and a trap that removes a temp folder.
+		[("ci.yml", "hook-tests", "Install shfmt")] = ["sudo install -m 0755 shfmt /usr/local/bin/shfmt"],
+		[("lint-actions.yml", "actionlint", "Install actionlint")] = ["sudo install -m 0755 actionlint /usr/local/bin/actionlint"],
+		[("pr-size.yml", "size", "Check the PR's size")] = ["trap 'rm -rf \"$tmp\"' EXIT", "bash \"$tmp/check-pr-size.sh\""],
 	};
 
 	// The job each required check names, in RequiredChecksRule.RequiredChecks' order. A job the scan dropped, or a check that moved to
@@ -60,13 +67,15 @@ public sealed partial class BaseCheckerTests
 		"lint-yaml.yml:yamllint", "lint-actions.yml:zizmor", "ci.yml:automerge-tests", "pr-size.yml:size", "pr-description.yml:description",
 	];
 
-	// A program that runs the file or the project it is given, as a word of its own: not part of a longer word, a path or an option.
-	[GeneratedRegex(@"(?<![\w./$-])(?:bash|sh|zsh|dash|ksh|source|node|deno|bun|python[0-9.]*|ruby|perl|pwsh|powershell|dotnet|npx|pnpm|npm|yarn|make|exec|eval|xargs)(?![\w./-])")]
+	// A program that runs the file or the project it is given, or the command after it (env, sudo, timeout and the like), as a word of
+	// its own: not part of a longer word, a path or an option, but also where it is called by its path in a bin folder (/usr/bin/bash).
+	[GeneratedRegex(@"(?<![\w.$-])(?<!(?<!bin)/)(?:bash|sh|zsh|dash|ksh|source|node|deno|bun|python[0-9.]*|ruby|perl|pwsh|powershell|dotnet|npx|pnpm|npm|yarn|make|exec|eval|xargs|env|sudo|command|timeout|nohup|nice|trap|uv|uvx|pipx|tsx|go)(?![\w./-])")]
 	private static partial Regex Runner();
 
 	// A command that is a path, or a sourced file, where a command starts: at the line's start or after a shell operator or keyword,
-	// past any VAR=value before it. /usr/bin and /bin hold the runner's own tools, which the take steps run by their paths.
-	[GeneratedRegex(@"(?:^|[;&|(!]|\{\s|\b(?:do|then|else|if|elif|while|until|time)\s)\s*(?:\w+=(?:""[^""]*""|'[^']*'|[^\s""'])*\s+)*(?:\.\s+\S|[""']?(?!/usr/bin/|/bin/)[^\s""'=;|&<>()]*/)")]
+	// past any VAR=value before it. The path may start with a quoted piece or a ${{ }} expression ("$GITHUB_WORKSPACE"/x,
+	// ${{ github.workspace }}/x) or a $( ) substitution ($(pwd)/x). /usr/bin and /bin hold the runner's own tools, which the take steps run by their paths.
+	[GeneratedRegex(@"(?:^|[;&|(!`]|\{\s|\b(?:do|then|else|if|elif|while|until|time)\s)\s*(?:\w+=(?:""[^""]*""|'[^']*'|[^\s""'])*\s+)*(?:\.\s+\S|[""']?(?!/usr/bin/|/bin/)(?:[^\s""'=;|&<>()`]|""[^""/]*""|'[^'/]*'|\$\{\{[^}]*\}\}|\$\([^)]*\))*/)")]
 	private static partial Regex PathCommand();
 
 	[GeneratedRegex(@"\s+")]
@@ -125,6 +134,11 @@ public sealed partial class BaseCheckerTests
 		HashSet<(string, string, string)> seen = [];
 		foreach (var (_, workflow, job, node) in jobs)
 		{
+			foreach (var (where, defaults) in (IEnumerable<(string, YamlMappingNode)>)[("job", node), ("workflow", (YamlMappingNode)WorkflowFiles.Parse(workflows[workflow])!)])
+			{
+				if (Map(defaults, "defaults") is { } set && Map(set, "run") is { } run && Text(run, "shell") is { } shell && shell != "bash")
+					problems.Add($"{workflow}'s {job} job runs under its {where}'s default shell `{shell}`, not bash");
+			}
 			if (node.Children.ContainsKey(new YamlScalarNode("uses")))
 				problems.Add($"{workflow}'s {job} job calls another workflow, which the scan doesn't read");
 			var steps = node.Children.TryGetValue(new YamlScalarNode("steps"), out var list) && list is YamlSequenceNode sequence
@@ -144,8 +158,10 @@ public sealed partial class BaseCheckerTests
 					problems.Add($"{workflow}'s {job} job, step \"{step}\", runs `{line}`, which neither Checks nor OtherRuns lists (#321)");
 				foreach (var line in listed.Except(ran))
 					problems.Add($"{workflow}'s {job} job, step \"{step}\", doesn't run `{line}`, which Checks or OtherRuns lists");
-				if (!ran.SequenceEqual(listed) && ran.Order().SequenceEqual(listed.Order()))
+				if (!ran.SequenceEqual(listed) && !ran.Except(listed).Any() && !listed.Except(ran).Any())
 					problems.Add($"{workflow}'s {job} job, step \"{step}\", runs its lines in another order or number than listed");
+				if (Text(steps[index], "shell") is { } shell && shell != "bash")
+					problems.Add($"{workflow}'s {job} job, step \"{step}\", runs under the shell `{shell}`, not bash");
 			}
 		}
 		foreach (var (workflow, job, step) in OtherRuns.Keys.Concat(Checks.Values.SelectMany(TableSteps)).Where(key => !seen.Contains(key)))
@@ -218,12 +234,28 @@ public sealed partial class BaseCheckerTests
 	[InlineData("      - name: Run it\n        run: \"\\\"$GITHUB_WORKSPACE/scripts/check-pr-title.sh\\\"\"\n", "step \"Run it\", runs `\"$GITHUB_WORKSPACE/scripts/check-pr-title.sh\"`")]
 	[InlineData("      - run: dotnet run --file .github/scripts/x.cs\n", "step \"#3\", runs `dotnet run --file .github/scripts/x.cs`")]
 	[InlineData("      - uses: ./.github/actions/judge\n", "step \"./.github/actions/judge\", runs `uses: ./.github/actions/judge`")]
+	[InlineData("      - name: Run it\n        run: /usr/bin/bash scripts/check-pr-title.sh\n", "step \"Run it\", runs `/usr/bin/bash scripts/check-pr-title.sh`")]
+	[InlineData("      - name: Run it\n        run: ${{ github.workspace }}/scripts/check-pr-title.sh\n", "step \"Run it\", runs `${{ github.workspace }}/scripts/check-pr-title.sh`")]
+	[InlineData("      - name: Run it\n        run: sudo scripts/check-pr-title.sh\n", "step \"Run it\", runs `sudo scripts/check-pr-title.sh`")]
 	public void TheScan_FailsANewStepThatRunsAFileFromTheCheckout(string step, string expected)
 	{
 		var problems = ScanProblems(With("pr-title.yml", "      - name: Check the PR title\n", step + "      - name: Check the PR title\n"));
 
 		Assert.Single(problems);
 		Assert.Contains("pr-title.yml's title job, " + expected, problems[0], StringComparison.Ordinal);
+	}
+
+	// A job the Checks table doesn't hold, so the scan is its only guard.
+	[Theory]
+	[InlineData("bash scripts/check-yaml.sh")]
+	[InlineData("/bin/sh scripts/check-yaml.sh")]
+	[InlineData("\"$GITHUB_WORKSPACE\"/scripts/check-yaml.sh")]
+	[InlineData("timeout 60 scripts/check-yaml.sh")]
+	public void TheScan_FailsANewStepInAJobTheTableLacks(string line)
+	{
+		var problems = ScanProblems(With("lint-yaml.yml", "    steps:\n", $"    steps:\n      - name: Run it\n        run: |\n          {line}\n"));
+
+		Assert.Equal([$"lint-yaml.yml's yamllint job, step \"Run it\", runs `{line}`, which neither Checks nor OtherRuns lists (#321)"], problems);
 	}
 
 	[Fact]
@@ -250,6 +282,29 @@ public sealed partial class BaseCheckerTests
 		Assert.Equal(["pr-title.yml's title job calls another workflow, which the scan doesn't read"], calls);
 	}
 
+	[Fact]
+	public void TheScan_FailsAListedLineRunTwice_AndTwoStepsOfOneName()
+	{
+		var twice = ScanProblems(With("ci.yml", "        run: bash scripts/tests/cleanup.test.sh\n",
+			"        run: |\n          bash scripts/tests/cleanup.test.sh\n          bash scripts/tests/cleanup.test.sh\n"));
+		var named = ScanProblems(With("pr-title.yml", "      - name: Check the PR title\n", "      - name: Check the PR title\n        run: echo ok\n      - name: Check the PR title\n"));
+
+		Assert.Equal(["ci.yml's cleanup-tests job, step \"Run cleanup script tests\", runs its lines in another order or number than listed"], twice);
+		Assert.Contains("pr-title.yml's title job has two steps named \"Check the PR title\"", named);
+	}
+
+	[Theory]
+	[InlineData("      - name: Check the PR title\n", "      - name: Check the PR title\n        shell: bash scripts/x.sh {0}\n",
+		"pr-title.yml's title job, step \"Check the PR title\", runs under the shell `bash scripts/x.sh {0}`, not bash")]
+	[InlineData("    name: PR title\n", "    name: PR title\n    defaults:\n      run:\n        shell: sh\n", "pr-title.yml's title job runs under its job's default shell `sh`, not bash")]
+	[InlineData("\njobs:\n", "\ndefaults:\n  run:\n    shell: python {0}\n\njobs:\n", "pr-title.yml's title job runs under its workflow's default shell `python {0}`, not bash")]
+	public void TheScan_FailsAShellOtherThanBash(string old, string replacement, string expected) =>
+		Assert.Equal([expected], ScanProblems(With("pr-title.yml", old, replacement)));
+
+	[Fact]
+	public void TheScan_PassesAStepThatNamesBash() =>
+		Assert.Empty(ScanProblems(With("pr-title.yml", "      - name: Check the PR title\n", "      - name: Check the PR title\n        shell: bash\n")));
+
 	[Theory]
 	[InlineData("bash x.sh")]
 	[InlineData("sh -c 'x'")]
@@ -274,6 +329,54 @@ public sealed partial class BaseCheckerTests
 	[InlineData("out=$(scripts/x.sh)")]
 	[InlineData("{ scripts/x.sh; }")]
 	[InlineData("/home/runner/work/x.sh")]
+	[InlineData("/usr/bin/bash scripts/x.sh")]
+	[InlineData("/bin/sh scripts/x.sh")]
+	[InlineData("/usr/local/bin/python3 scripts/x.py")]
+	[InlineData("/usr/bin/dotnet run --file x.cs")]
+	[InlineData("/usr/bin/env scripts/x.sh")]
+	[InlineData("cat scripts/x.sh | /bin/sh")]
+	[InlineData("${{ github.workspace }}/scripts/x.sh")]
+	[InlineData("\"${{ github.workspace }}/scripts/x.sh\"")]
+	[InlineData("\"$GITHUB_WORKSPACE\"/scripts/x.sh")]
+	[InlineData("'a'/x.sh")]
+	[InlineData("out=`scripts/x.sh`")]
+	[InlineData("echo \"`scripts/x.sh`\"")]
+	[InlineData("\"${GITHUB_WORKSPACE}\"/scripts/x.sh")]
+	[InlineData("\"$PWD\"/x")]
+	[InlineData("$(pwd)/scripts/x.sh")]
+	[InlineData("if scripts/x.sh; then")]
+	[InlineData("time scripts/x.sh")]
+	[InlineData("ok && then scripts/x.sh")]
+	[InlineData("else scripts/x.sh")]
+	[InlineData("elif scripts/x.sh; then")]
+	[InlineData("while scripts/x.sh; do")]
+	[InlineData("until scripts/x.sh; do")]
+	[InlineData("npm test")]
+	[InlineData("make check")]
+	[InlineData("exec x")]
+	[InlineData("zsh x")]
+	[InlineData("dash x")]
+	[InlineData("ksh x")]
+	[InlineData("deno run x.ts")]
+	[InlineData("bun x.ts")]
+	[InlineData("ruby x.rb")]
+	[InlineData("perl x.pl")]
+	[InlineData("pwsh x.ps1")]
+	[InlineData("powershell x.ps1")]
+	[InlineData("npx x")]
+	[InlineData("yarn test")]
+	[InlineData("uvx x")]
+	[InlineData("pipx run x")]
+	[InlineData("tsx x.ts")]
+	[InlineData("sudo scripts/x.sh")]
+	[InlineData("env FOO=1 scripts/x.sh")]
+	[InlineData("timeout 60 scripts/x.sh")]
+	[InlineData("command scripts/x.sh")]
+	[InlineData("nohup ./x &")]
+	[InlineData("nice x")]
+	[InlineData("trap scripts/x.sh EXIT")]
+	[InlineData("uv run x.py")]
+	[InlineData("go run ./cmd/x")]
 	public void RunLines_FindALineThatStartsAProgram(string line) => Assert.Equal([line], RunLines("echo before\n" + line + "\necho after\n"));
 
 	[Theory]
@@ -287,6 +390,10 @@ public sealed partial class BaseCheckerTests
 	[InlineData("cat scripts/bash.sh")]
 	[InlineData("ls --root .")]
 	[InlineData("/bin/mkdir -p x")]
+	[InlineData("/usr/bin/git show x")]
+	[InlineData("cat a/sh/b")]
+	[InlineData("echo \"$GITHUB_ENV\"")]
+	[InlineData("ls environment")]
 	[InlineData("tmp=$(mktemp -d)")]
 	[InlineData("curl -o shfmt \"https://example.com/v${VERSION}/shfmt_v${VERSION}\"")]
 	[InlineData("git show \"${BASE_SHA}:.github/ci/check-pr-size.sh\" > \"$tmp/check-pr-size.sh\"")]
