@@ -110,8 +110,10 @@ released() {
     my $text = do { local $/; <$in> };
     defined $text or do { warn "config-pins: perl could not read $name\n"; exit 3 };
     # Text that is not UTF-8 is printed as it is: ReleasePost stops on it, so no release wrote its blocks and none is exempt (#218).
-    # Decoded, \s matches the spaces .NET does.
-    utf8::decode($text) or do { print $text or exit 3; exit 0 };
+    # utf8::decode also takes the extended UTF-8 of Perl (a surrogate, a code point past U+10FFFF), which the .NET decoder refuses,
+    # so those count as not UTF-8 too. Decoded, \s matches the spaces .NET does.
+    my $raw = $text;
+    (utf8::decode($text) && $text !~ /[^\x{0}-\x{D7FF}\x{E000}-\x{10FFFF}]/) or do { print $raw or exit 3; exit 0 };
     $text =~ s/\r\n?/\n/g;
     if ($name eq "docs/index.html") {
       for my $block ("RELEASES_HTML", "BLOGS_HTML") {
@@ -860,6 +862,13 @@ released_blocks() {
   # A file that isn't UTF-8 is one ReleasePost's ReadText stops on, so no release wrote its blocks and none is exempt (#218).
   released_case "$scratch" fail README.md "\xff\n$r\n| v1 | Remove $p |\n$re\n"
   released_case "$scratch" fail docs/index.html "\xff\n$h\n<td>Remove $p</td>\n$he\n"
+  # Perl's utf8::decode takes these, .NET's strict decoder doesn't: a surrogate, a code point past U+10FFFF and a 5-byte sequence.
+  released_case "$scratch" fail README.md "\xed\xa0\x80\n$r\n| v1 | Remove $p |\n$re\n"
+  released_case "$scratch" fail README.md "\xf4\x90\x80\x80\n$r\n| v1 | Remove $p |\n$re\n"
+  released_case "$scratch" fail README.md "\xf8\x88\x80\x80\x80\n$r\n| v1 | Remove $p |\n$re\n"
+  released_case "$scratch" fail docs/index.html "\xed\xa0\x80\n$h\n<td>Remove $p</td>\n$he\n"
+  # A noncharacter is valid UTF-8 to both, so its file's blocks stay exempt.
+  released_case "$scratch" pass README.md "\xef\xbf\xbe\n$r\n| v1 | Remove $p |\n$re\n"
   rm -rf "$scratch"
 }
 released_blocks
