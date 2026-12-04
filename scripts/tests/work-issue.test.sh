@@ -113,6 +113,7 @@ issue 149 "Suffixed" type:bug:minor
 issue 150 "Debug" debug
 issue 151 "Prefix only" type:
 issue 152 "No labels"
+issue 153 "Older feature branch" type:bug
 issue 99 ""
 issue 123456789 "Nine digits"
 
@@ -182,6 +183,10 @@ check "a type:bug:minor label is not type:bug" "[[ \$(bash scripts/work-issue.sh
 check "a debug label is not bug" "[[ \$(bash scripts/work-issue.sh 150 2>/dev/null) == '$wt/feature-150-debug' ]]"
 check "a type: label is not type:bug" "[[ \$(bash scripts/work-issue.sh 151 2>/dev/null) == '$wt/feature-151-prefix-only' ]]"
 check "an issue with no labels gets feature/" "[[ \$(bash scripts/work-issue.sh 152 2>/dev/null) == '$wt/feature-152-no-labels' ]]"
+# A type:bug issue whose feature/ branch was made before type:bug gave fix/ keeps that branch: no fix/ branch is made beside it
+other_push feature/153-older-feature-branch n153 origin/main
+p153=$(bash scripts/work-issue.sh 153 2> /dev/null)
+check "a type:bug issue whose feature/ branch is already on origin keeps that branch, and no fix/ one is made" "[[ '$p153' == '$wt/feature-153-older-feature-branch' && -f '$p153/n153' && ! -e '$wt/fix-153-older-feature-branch' ]] && ! git show-ref --verify --quiet refs/heads/fix/153-older-feature-branch"
 check "the header names both labels" "grep -Eq '^# The branch is fix/\{n\}-\{slug\} for an issue labelled bug or type:bug \(any case\)' '$SCRIPTS/work-issue.sh'"
 check "a leading-zero number is the same number" "[[ \$(bash scripts/work-issue.sh 054 2>/dev/null) == '$p' ]]"
 check "a title that is only a tag gets the fallback slug" "[[ \$(bash scripts/work-issue.sh 57 2>/dev/null) == '$wt/feature-57-issue' ]]"
