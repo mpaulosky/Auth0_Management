@@ -735,6 +735,34 @@ check "threads on the head and on an older commit: each line by its own commit, 
 watch-pr: thread (at 89abcde, head is 0123456): reviewer: first
 watch-pr: thread: reviewer: second
 watch-pr: thread (at 89abcde, head is 0123456): reviewer: third"
+# A labelled thread counts toward the 50 lines like a plain one: 49 and 50 are printed whole, and the 51st waits behind a 'more' line.
+# stale_threads <n>: a PR with <n> unresolved one-comment Copilot threads T1.. on $OLD.
+stale_threads() {
+  pr "$(jq -nc --argjson b "$COPILOT" --argjson t "$1" --arg old "$OLD" '
+    {reviewThreads: {nodes: [range(1; $t + 1)
+      | {isResolved: false, comments: {totalCount: 1, nodes: [{author: $b, authorAssociation: "NONE", body: "Thread \(.).", originalCommit: {oid: $old}}]}}]}}')"
+}
+labelled_count_is() { [[ $(grep -c '^watch-pr: thread (at 89abcde, head is 0123456): copilot-pull-request-reviewer: Thread [0-9]*\.$' <<< "$out") -eq $1 ]]; }
+for count in 49 50; do
+  new_repo
+  stale_threads "$count"
+  run --once 7
+  check "$count labelled threads: exit 0" status_is 0
+  check "$count labelled threads: $count lines" out_line_count_is "$count"
+  check "$count labelled threads: every line is a labelled thread" labelled_count_is "$count"
+  check "$count labelled threads: the last one is printed" out_has "Thread $count."
+  check "$count labelled threads: no 'more' line" out_lacks "watch-pr: more:"
+done
+new_repo
+stale_threads 51
+run --once 7
+check "51 labelled threads: exit 0" status_is 0
+check "51 labelled threads: 50 thread lines and the 'more' line" out_line_count_is 51
+check "51 labelled threads: 50 lines are labelled threads" labelled_count_is 50
+check "51 labelled threads: the 'more' line counts the one not printed, and is the last" \
+  test "$(tail -n 1 <<< "$out")" == "watch-pr: more: 1 more not printed; act on these and run again"
+check "51 labelled threads: the 51st isn't printed" out_lacks "Thread 51."
+check "51 labelled threads: nothing is recorded as seen" not test -s "$repo/.git/watch-pr-7.seen"
 
 new_repo
 thread false "$COPILOT" "Consider a constant here."
