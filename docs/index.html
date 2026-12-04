@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.104">v0.0.104</a></td>
+                <td>2026-12-04</td>
+                <td>test(ci): Pin check_windows_paths.cs&#x27;s exit code from the built entry</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-335-test-ci-pin-check-windows-paths-cs-s-exit-code-from-the-built-entry.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.103">v0.0.103</a></td>
                 <td>2026-12-04</td>
                 <td>fix(ci): Run the base&#x27;s copy of each checker that judges PR content</td>
@@ -282,12 +288,6 @@
                 <td>fix(ci): Report only the newest run of each check in watch-pr.sh (#281)</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-284-fix-ci-report-only-the-newest-run-of-each-check-in-watch-pr-sh-281.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.94">v0.0.94</a></td>
-                <td>2026-12-03</td>
-                <td>fix(ci): Make the description check refuse a Final row PR Auto-Merge won&#x27;t read</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-272-fix-ci-make-the-description-check-refuse-a-final-row-pr-auto-merge-won-t-read.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.104</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-335-test-ci-pin-check-windows-paths-cs-s-exit-code-from-the-built-entry.md">test(ci): Pin check_windows_paths.cs&#x27;s exit code from the built entry</a></h3>
+              <p class="post-excerpt">This release closes a gap in the CI safety net around the Windows path checker: until now, no test ran check_windows_paths.cs as a built program, so an entry that printed its ::error:: findings but…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/335">PR #335</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.103</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-284-fix-ci-report-only-the-newest-run-of-each-check-in-watch-pr-sh-281.md">fix(ci): Report only the newest run of each check in watch-pr.sh (#281)</a></h3>
               <p class="post-excerpt">scripts/watch-pr.sh no longer reports failures that a later run of the same check has already replaced. Before this fix, watch-pr.sh --once 272 printed check-failed: PR description even though…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/284">PR #284</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.94</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-272-fix-ci-make-the-description-check-refuse-a-final-row-pr-auto-merge-won-t-read.md">fix(ci): Make the description check refuse a Final row PR Auto-Merge won&#x27;t read</a></h3>
-              <p class="post-excerpt">The PR description check now refuses a Final row in the Review rounds table that PR Auto-Merge&#x27;s parser wouldn&#x27;t read, so a PR no longer sits waiting with both approvals recorded, as #262 did when…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/272">PR #272</a></p>
             </article>
           </li>
         </ul>
