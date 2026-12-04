@@ -65,8 +65,9 @@ public sealed partial class ReleasePostTests
 		AssertNamesNoHomePath(post);
 	}
 
-	// An entity isn't decoded in an autolink by every parser, so its path's "h" is percent-encoded instead, which names the same URL. A link's
-	// destination and a bare URL are prose, where CommonMark decodes the entity.
+	// An entity isn't decoded in a URL that GitHub links by itself: between "<" and ">", or bare. So a path in any URL has its "h"
+	// percent-encoded instead, which names the same URL, keeps the link live and shows the URL as encoded. A link's destination is written the
+	// same way: "](" with no "[" before it is a bare URL to GitHub, and the encoded destination opens the same page.
 	[Fact]
 	public void SanitizeMarkdown_ALinkNamingAHomePath_KeepsTheLinkAndHoldsNoPath()
 	{
@@ -75,9 +76,62 @@ public sealed partial class ReleasePostTests
 
 		var post = ReleasePost.SanitizeMarkdown(body);
 
-		var entity = "https://example.com" + ProsePath("bob/x");
-		Assert.Equal($"See <https://example.com/%68ome/bob/x>, [it]({entity}) and {entity}.", post);
-		Assert.Equal(url, Uri.UnescapeDataString("https://example.com/%68ome/bob/x"));
+		var encoded = "https://example.com/%68ome/bob/x";
+		Assert.Equal($"See <{encoded}>, [it]({encoded}) and {encoded}.", post);
+		Assert.Equal(url, Uri.UnescapeDataString(encoded));
+		AssertNamesNoHomePath(post);
+	}
+
+	// What GitHub links by itself (checked with `gh api markdown`, mode gfm): http:// and https:// in any case, www. and xmpp:. With the slash
+	// as an entity each rendered as a dead link that showed the entity, because GitHub reads a bare URL before it decodes entities.
+	[Theory]
+	[InlineData("https://example.com")]
+	[InlineData("http://example.com")]
+	[InlineData("HTTPS://example.com")]
+	[InlineData("www.example.com")]
+	[InlineData("xmpp:a@example.com")]
+	[InlineData("https://example.com/x?next=")]
+	[InlineData("no-link](https://example.com")]
+	[InlineData("**https://example.com")]
+	public void SanitizeMarkdown_ABareUrlNamingAHomePath_PercentEncodesTheH(string before)
+	{
+		var body = $"See {before}{HomePath("bob/x")} today.";
+
+		var post = ReleasePost.SanitizeMarkdown(body);
+
+		Assert.Equal($"See {before}/%68ome/bob/x today.", post);
+		Assert.Equal(body, Uri.UnescapeDataString(post));
+		AssertNamesNoHomePath(post);
+	}
+
+	// A bare URL is read again until no path is left, as an autolink is.
+	[Fact]
+	public void SanitizeMarkdown_ABareUrlNamingAHomePathUnderHome_HoldsNoPath()
+	{
+		var post = ReleasePost.SanitizeMarkdown($"See https://example.com/home{HomePath("x")}.");
+
+		Assert.Equal("See https://example.com/%68ome/%68ome/x.", post);
+		AssertNamesNoHomePath(post);
+	}
+
+	// Only what follows the URL's start, up to the next space, tab or line break, is the URL. A path before it, one that runs into its start,
+	// and one in the next word or on the next line are prose, which shows the entity as a slash.
+	[Theory]
+	[InlineData("{bob}/https://example.com{eve}", "{BOB}/https://example.com/%68ome/eve")]
+	[InlineData("{home}https://example.com/x", "/home&#47;https://example.com/x")]
+	[InlineData("https://example.com {bob}", "https://example.com {BOB}")]
+	[InlineData("https://example.com\t{bob}", "https://example.com\t{BOB}")]
+	[InlineData("https://example.com\n{bob}", "https://example.com\n{BOB}")]
+	[InlineData("ftp://example.com{bob}", "ftp://example.com{BOB}")]
+	public void SanitizeMarkdown_AHomePathOutsideABareUrl_IsWrittenAsProse(string body, string expected)
+	{
+		static string Fill(string text) => text.Replace("{bob}", HomePath("bob/x"), StringComparison.Ordinal)
+			.Replace("{eve}", HomePath("eve"), StringComparison.Ordinal).Replace("{home}", HomePath(""), StringComparison.Ordinal)
+			.Replace("{BOB}", ProsePath("bob/x"), StringComparison.Ordinal);
+
+		var post = ReleasePost.SanitizeMarkdown($"See {Fill(body)} today.");
+
+		Assert.Equal($"See {Fill(expected)} today.", post);
 		AssertNamesNoHomePath(post);
 	}
 
@@ -226,7 +280,7 @@ public sealed partial class ReleasePostTests
 
 		var post = ReleasePost.RenderPost(pr, "fix: Move it", "v0.0.3", "2026-09-24", [], [], null, ReleasePost.DefaultModel, tmp);
 
-		var relinked = $"https://github.com/{Repo}/blob/main{ProsePath("bob/f.md")}";
+		var relinked = $"https://github.com/{Repo}/blob/main/%68ome/bob/f.md";
 		Assert.Contains($"See [a]({relinked}) and [s].\n\n[s]: {relinked}\n", post);
 		AssertNamesNoHomePath(post);
 	}
