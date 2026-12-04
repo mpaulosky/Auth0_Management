@@ -881,9 +881,10 @@ scan_case "a quoted JSON password key" refuse '{"pass''word": "'"$(rep a 8)"'"}'
 scan_case "a single-quoted api_key key" refuse "{'api""_key': '$(rep a 8)'}"
 scan_case "client-secret: in YAML" refuse "client-""secret: $(rep a 8)"
 scan_case "Client Secret: in prose" refuse "Client ""Secret: $(rep a 8)"
-# What the floor of 8 counts: the characters that aren't white space after the separator. The pattern's opening quote
-# is optional, so the run can start at it: both quotes of a quoted value and a punctuation mark straight after a value
-# are each one of the 8 (R52).
+# What the floor of 8 counts: one unbroken run of characters that aren't white space, starting straight after the
+# separator and any white space that follows it (the cases for white space inside a value are further down). The
+# pattern's opening quote is optional, so the run can start at it: both quotes of a quoted value and a punctuation
+# mark straight after a value are each one of the 8 (R52).
 scan_case "a quoted value of 6 characters, 8 with its quotes" refuse "pass""word: \"$(rep 1 6)\""
 scan_case "a quoted value of 5 characters, 7 with its quotes" clean "pass""word: \"$(rep 1 5)\""
 scan_case "a value of 7 characters and a semicolon" refuse "pass""word=$(rep 1 7);"
@@ -1007,6 +1008,30 @@ scan_case "passphrase= with 20 characters" clean "pass""phrase=$(rep a 20)"
 scan_case "a secret's value after an invalid UTF-8 byte" clean "pass""word="$'\xff'"$(rep a 20)"
 scan_case "a bearer credential after an invalid UTF-8 byte" clean "Bear""er "$'\xff'"$(rep a 20)"
 scan_case "an address with an invalid UTF-8 byte before its @" clean "write to bob"$'\xff'"@""corp.io"
+# White space inside a value, which ADR 0019 lists among its known limits. The 8 after a name are one unbroken run of
+# characters that aren't white space, starting straight after the separator and its white space: white space ends the
+# run, and nothing after it is counted. The run at 7, 8 and 9, with more of the value after a space.
+scan_case "a first word of 7 characters, a space and 20 more" clean "pass""word: $(rep a 7) $(rep b 20)"
+scan_case "a first word of 8 characters, a space and 20 more" refuse "pass""word: $(rep a 8) $(rep b 20)"
+scan_case "a first word of 9 characters, a space and 20 more" refuse "pass""word: $(rep a 9) $(rep b 20)"
+scan_case "a first word of 7 characters, a tab and 20 more" clean "pass""word=$(rep a 7)"$'\t'"$(rep b 20)"
+scan_case "a passphrase of four words of 7, 5, 7 and 6 characters" clean \
+  "pass""word: $(rep a 7) $(rep b 5) $(rep c 7) $(rep d 6)"
+scan_case "a word of 2 characters before a value of 20" clean "pass""word: is $(rep a 20)"
+# The opening quote is the run's first character.
+scan_case "a quote, a first word of 6 characters, a space and 20 more" clean "pass""word: \"$(rep a 6) $(rep b 20)\""
+scan_case "a quote, a first word of 7 characters, a space and 20 more" refuse "pass""word: \"$(rep a 7) $(rep b 20)\""
+# The 20 after Bearer and the 16 after Basic are each one unbroken run of the pattern's own characters, starting
+# straight after the white space: a space, a quote or any other character outside the set ends the run.
+scan_case "Bearer, 19 characters, a space and 20 more" clean "Bear""er $(rep a 19) $(rep b 20)"
+scan_case "Bearer, 20 characters, a space and 5 more" refuse "Bear""er $(rep a 20) $(rep b 5)"
+scan_case "Bearer, 19 characters, = and 20 more" clean "Bear""er $(rep a 19)=$(rep b 20)"
+scan_case "Bearer and a quoted credential of 20 characters" clean "Bear""er \"$(rep a 20)\""
+scan_case "Bearer, a word of 2 characters and a credential of 20" clean "Bear""er is $(rep a 20)"
+scan_case "Basic, 15 characters, a space and 16 more" clean "Bas""ic $(rep a 15) $(rep b 16)"
+scan_case "Basic, 16 characters, a space and 5 more" refuse "Bas""ic $(rep a 16) $(rep b 5)"
+scan_case "Basic and a quoted credential of 16 characters" clean "Bas""ic \"$(rep a 16)\""
+scan_case "Basic, a word of 2 characters and a credential of 16" clean "Bas""ic is $(rep a 16)"
 
 # ── N3: messages, names and paths ────────────────────────────────────────────
 
