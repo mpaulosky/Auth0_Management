@@ -135,8 +135,10 @@ public sealed class ReleasePostTimingTests
 		internal const int MaskWords = 16;
 
 		// The kernel calls CpuPin makes, as a seam so the tests can refuse each one. GetAffinity and SetAffinity return 0 on success, GetCpu
-		// the CPU the thread is on, or -1. FastCpus is the kernel's list of the fast cores on a hybrid machine, or null where there's none.
-		internal sealed record Calls(Func<ulong[], int> GetAffinity, Func<int> GetCpu, Func<ulong[], int> SetAffinity, Func<string?>? FastCpus = null);
+		// the CPU the thread is on, or -1. FastCpus is the kernel's list of the fast cores on a hybrid machine, or null where there's none;
+		// FastCpusFile is the file it reads, so a test can see which one the real kernel was built with on a machine that has no such file.
+		internal sealed record Calls(Func<ulong[], int> GetAffinity, Func<int> GetCpu, Func<ulong[], int> SetAffinity, Func<string?>? FastCpus = null,
+			string? FastCpusFile = null);
 
 		// Intel's hybrid machines list their P-cores here (and their E-cores in /sys/devices/cpu_atom/cpus); other machines have no file.
 		internal const string FastCpusPath = "/sys/devices/cpu_core/cpus";
@@ -149,7 +151,8 @@ public sealed class ReleasePostTimingTests
 			mask => SchedGetAffinity(0, MaskWords * sizeof(ulong), mask),
 			SchedGetCpu,
 			mask => SchedSetAffinity(0, MaskWords * sizeof(ulong), mask),
-			() => ReadFastCpus(fastCpusPath));
+			() => ReadFastCpus(fastCpusPath),
+			fastCpusPath);
 
 		// The file's text, or null when it's missing or can't be read: a list the pin can't read leaves the thread where it is.
 		static string? ReadFastCpus(string path)
@@ -542,6 +545,7 @@ public sealed class ReleasePostTimingTests
 			var file = Path.Combine(dir.FullName, "cpus");
 			File.WriteAllText(file, "0-15\n");
 			Assert.Equal("0-15\n", CpuPin.KernelWith(file).FastCpus!());
+			Assert.Equal(file, CpuPin.KernelWith(file).FastCpusFile);
 			Assert.Null(CpuPin.KernelWith(Path.Combine(dir.FullName, "missing")).FastCpus!());
 			Assert.Null(CpuPin.KernelWith(dir.FullName).FastCpus!());
 		}
@@ -551,11 +555,13 @@ public sealed class ReleasePostTimingTests
 		}
 	}
 
-	// The real kernel reads Intel's hybrid list.
+	// The real kernel reads Intel's hybrid list: the file it was built with is checked by name, as reading it shows nothing on a machine
+	// without one, where every path reads as null.
 	[Fact]
 	public void CpuPin_Kernel_ReadsIntelsHybridList()
 	{
 		Assert.Equal("/sys/devices/cpu_core/cpus", CpuPin.FastCpusPath);
+		Assert.Equal("/sys/devices/cpu_core/cpus", CpuPin.Kernel.FastCpusFile);
 		Assert.Equal(CpuPin.KernelWith(CpuPin.FastCpusPath).FastCpus!(), CpuPin.Kernel.FastCpus!());
 	}
 
