@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# The gh BaseCheckerTests puts first on PATH for the PR description check, which renders the description with GitHub's Markdown
+# API (#279): it answers that one call, gh api markdown -f mode=gfm -F text=@-, so no test calls the network. It's run from this
+# checked-in file and never written by a test, so no test can hold it open for writing while another runs it (ETXTBSY).
+#
+# It is no Markdown renderer: it answers what GitHub does for the plain descriptions those tests send. The first paragraph is
+# printed as a <p>, as the check expects of its check line, and each line of one to six #s and a space outside a ``` fence as a
+# heading of that level. It answers only a call that has the token the test gives as github.token (GH_TOKEN), as the job's step
+# must pass it; without it, it fails as an unauthenticated call does. Any other call fails.
+set -uo pipefail
+
+if [[ "$*" != "api markdown -f mode=gfm -F text=@-" ]]; then
+	echo "the fake gh answers only gh api markdown -f mode=gfm -F text=@-, not gh $*" >&2
+	exit 64
+fi
+if [[ "${GH_TOKEN:-}" != "the-jobs-token" ]]; then
+	echo "gh: Bad credentials (HTTP 401)" >&2
+	exit 1
+fi
+LC_ALL=C awk '
+	{ sub(/\r$/, "") }
+	NR == 1 { print "<p>" $0 "</p>"; next }
+	/^```/ { fence = !fence; next }
+	!fence && match($0, /^#+ /) && RLENGTH <= 7 {
+		level = RLENGTH - 1
+		print "<h" level ">" substr($0, RLENGTH + 1) "</h" level ">"
+	}'
