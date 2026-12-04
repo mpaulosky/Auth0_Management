@@ -25,18 +25,24 @@ public sealed partial class BaseCheckerTests
 	const string StageMarkdown =
 		"mkdir \"$RUNNER_TEMP/markdown\"\n" +
 		"cd \"$GITHUB_WORKSPACE\"\n" +
-		"/usr/bin/git ls-files -z -- '*.md' > \"$RUNNER_TEMP/markdown-files\"\n" +
-		"while IFS= read -r -d '' file; do\n" +
-		"  mkdir -p \"$RUNNER_TEMP/markdown/$(dirname \"$file\")\"\n" +
-		"  cp -RP \"$file\" \"$RUNNER_TEMP/markdown/$file\"\n" +
-		"done < \"$RUNNER_TEMP/markdown-files\"\n" +
+		"/usr/bin/git ls-files -s -z -- '*.md' > \"$RUNNER_TEMP/markdown-index\"\n" +
+		": > \"$RUNNER_TEMP/markdown-files\"\n" +
+		"while IFS= read -r -d '' entry; do\n" +
+		"  if [[ \"$entry\" != 100* ]]; then\n" +
+		"    echo \"::error::A tracked Markdown file is a symlink or a submodule, which the copy won't follow. git ls-files -s -- '*.md' lists it.\"\n" +
+		"    exit 1\n" +
+		"  fi\n" +
+		"  printf '%s\\0' \"${entry#*$'\\t'}\" >> \"$RUNNER_TEMP/markdown-files\"\n" +
+		"done < \"$RUNNER_TEMP/markdown-index\"\n" +
+		"/usr/bin/git checkout-index -z --stdin --prefix=\"$RUNNER_TEMP/markdown/\" < \"$RUNNER_TEMP/markdown-files\"\n" +
 		"cp \"$RUNNER_TEMP/base/.markdownlint-cli2.jsonc\" \"$RUNNER_TEMP/markdown/.markdownlint-cli2.jsonc\"";
 
 	// markdownlint-cli2 0.24.2, the version package.json pins, the image's digest pinned as the shellcheck job pins its own.
 	const string MarkdownlintImage = "davidanson/markdownlint-cli2@sha256:c768e94d8bb161c449bde28f60656929ca1f02c3010a405f65c9cac71563a889";
 
 	const string MarkdownlintRun =
-		"docker run --rm --network none -v \"$RUNNER_TEMP/markdown:/workdir:ro\" -w /workdir \\\n" +
+		"docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \\\n" +
+		"  -v \"$RUNNER_TEMP/markdown:/workdir:ro\" -w /workdir \\\n" +
 		"  " + MarkdownlintImage + " `# v0.24.2` \\\n" +
 		"  \"**/*.md\"";
 
@@ -66,10 +72,49 @@ public sealed partial class BaseCheckerTests
 		Assert.Contains("MD009", output, StringComparison.Ordinal);
 	}
 
+	public static TheoryData<string> PageNames => ["README.md", "-x.md", "docs/-y.md", "docs/a b.md", "docs/\u00e9.md"];
+
+	// The copy holds every tracked page, whatever its name: one that starts with a dash, or holds a space or a non-ASCII letter, is linted
+	// like any other, and a bad one fails.
+	[Theory]
+	[MemberData(nameof(PageNames))]
+	public void MarkdownlintLintStep_LintsAPageWhateverItsName(string name)
+	{
+		var check = Checks["markdownlint: lint step"];
+
+		using (var good = new PullRequest(check, new() { [name] = check.Good.Files!["docs/a-page.md"] }))
+		{
+			var (code, output) = good.Run(check.Good.Event);
+			Assert.True(code == 0, $"a good {name} failed at {good.Stopped}:\n{output}");
+		}
+
+		using var bad = new PullRequest(check, new() { [name] = check.Bad.Files!["docs/a-page.md"] });
+		var (badCode, badOutput) = bad.Run(check.Bad.Event);
+		Assert.True(badCode != 0 && bad.Stopped == check.Step, $"a bad {name} stopped at {bad.Stopped}:\n{badOutput}");
+		Assert.Contains("MD009", badOutput, StringComparison.Ordinal);
+	}
+
+	// A tracked page that's a symlink could point the linter at a file outside the PR's Markdown, or at nothing; the copy refuses it.
+	[Fact]
+	public void MarkdownlintLintStep_RefusesATrackedSymlink()
+	{
+		var check = Checks["markdownlint: lint step"];
+		using var pr = new PullRequest(check, check.Good.Files);
+		File.CreateSymbolicLink(Path.Join(pr.Work, "docs", "link.md"), "../outside.txt");
+		pr.Git("add", "-A");
+		pr.Git("commit", "-q", "-m", "a symlink");
+
+		var (code, output) = pr.Run(check.Good.Event);
+
+		Assert.True(code != 0 && pr.Stopped == check.Build, $"a symlinked page stopped at {pr.Stopped}:\n{output}");
+		Assert.Contains("::error::", output, StringComparison.Ordinal);
+	}
+
 	// yamllint reads .yamllint, .yamllint.yaml or .yamllint.yml from the folder it runs in when -c names none; the step names the base's.
 	[Fact]
 	public void Yamllint_ReadsNoConfigInThePrsTree()
 	{
+		RequiredTools.Require("yamllint");
 		var check = Checks["yamllint"];
 		var files = new Dictionary<string, string?>(check.Bad.Files!)
 		{
@@ -212,9 +257,11 @@ public sealed partial class BaseCheckerTests
 		var node = Job(workflow, job);
 
 		Assert.Null(Text(node, "continue-on-error"));
+		Assert.Null(Text(node, "if"));
 		foreach (var step in StepsOf(node))
 		{
 			Assert.Null(Text(step, "continue-on-error"));
+			Assert.Null(Text(step, "if"));
 			Assert.DoesNotMatch(IgnoredExitCode(), Text(step, "run") ?? "");
 		}
 	}

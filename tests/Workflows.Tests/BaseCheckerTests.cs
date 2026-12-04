@@ -160,7 +160,7 @@ public sealed partial class BaseCheckerTests
 		// copies the PR's Markdown, alone, beside the base's config.
 		["markdownlint: lint step"] = new("lint-markdown.yml", "markdownlint", "Run markdownlint", MarkdownlintRun, Sha("PR_BASE_SHA"),
 			[MarkdownlintConfig],
-			Good: new([], new() { ["docs/a-page.md"] = "# A page\n\nA line.\n" }),
+			Good: new([], new() { ["docs/a-page.md"] = $"# A page\n\nA line of 120 characters, which the base's MD013 allows and the default doesn't: {new string('x', 39)}\n" }),
 			Bad: new([], new() { ["docs/a-page.md"] = "# A page\n\nA line with trailing spaces.   \n" }),
 			Base: Base.EventOrMainsPush, Support: BlogChecker, Build: "Stage the PR's Markdown", BuildRun: StageMarkdown,
 			Between: ["Check the release blog posts"], Passing: "{ \"config\": { \"default\": false } }\n",
@@ -750,6 +750,9 @@ public sealed partial class BaseCheckerTests
 		public string BaseSha { get; }
 
 		public string HeadSha { get; }
+
+		/// <summary>The checkout: the PR's head, checked out.</summary>
+		public string Work => work;
 
 		/// <summary>The step the last run stopped at, or null when every step passed.</summary>
 		public string? Stopped { get; private set; }

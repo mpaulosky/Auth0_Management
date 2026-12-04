@@ -1,7 +1,7 @@
 ---
 name: Lint Markdown
-# Runs markdownlint-cli2 with the rules and ignores in the base's .markdownlint-cli2.jsonc,
-# the same config the pre-commit and pre-push hooks use
+# Runs markdownlint-cli2 with the rules and ignores in the base's .markdownlint-cli2.jsonc
+# (#314). The pre-commit and pre-push hooks read the working tree's copy instead.
 
 "on":
   push:
@@ -86,22 +86,32 @@ jobs:
       # --config names, and a .cjs or .mjs one, or customRules, runs as
       # JavaScript. So it lints a copy of the PR's Markdown files alone, with
       # the base's config at the root of the copy, outside the checkout.
+      # git checkout-index writes the copy from the names git lists, whatever
+      # they hold (a leading dash, a space, a newline). A tracked symlink
+      # fails the step: it could point the linter at a file outside the copy.
       - name: Stage the PR's Markdown
         run: |
           mkdir "$RUNNER_TEMP/markdown"
           cd "$GITHUB_WORKSPACE"
-          /usr/bin/git ls-files -z -- '*.md' > "$RUNNER_TEMP/markdown-files"
-          while IFS= read -r -d '' file; do
-            mkdir -p "$RUNNER_TEMP/markdown/$(dirname "$file")"
-            cp -RP "$file" "$RUNNER_TEMP/markdown/$file"
-          done < "$RUNNER_TEMP/markdown-files"
+          /usr/bin/git ls-files -s -z -- '*.md' > "$RUNNER_TEMP/markdown-index"
+          : > "$RUNNER_TEMP/markdown-files"
+          while IFS= read -r -d '' entry; do
+            if [[ "$entry" != 100* ]]; then
+              echo "::error::A tracked Markdown file is a symlink or a submodule, which the copy won't follow. git ls-files -s -- '*.md' lists it."
+              exit 1
+            fi
+            printf '%s\0' "${entry#*$'\t'}" >> "$RUNNER_TEMP/markdown-files"
+          done < "$RUNNER_TEMP/markdown-index"
+          /usr/bin/git checkout-index -z --stdin --prefix="$RUNNER_TEMP/markdown/" < "$RUNNER_TEMP/markdown-files"
           cp "$RUNNER_TEMP/base/.markdownlint-cli2.jsonc" "$RUNNER_TEMP/markdown/.markdownlint-cli2.jsonc"
 
       # The image of the markdownlint-cli2 package.json pins, by digest, as the
-      # shellcheck job pins its own. It sees the copy alone, read-only, and no
-      # network, so nothing else the job holds can be read or changed.
+      # shellcheck job pins its own. It sees the copy alone, read-only, with no
+      # network and no capabilities, so nothing else the job holds can be read
+      # or changed.
       - name: Run markdownlint
         run: |
-          docker run --rm --network none -v "$RUNNER_TEMP/markdown:/workdir:ro" -w /workdir \
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+            -v "$RUNNER_TEMP/markdown:/workdir:ro" -w /workdir \
             davidanson/markdownlint-cli2@sha256:c768e94d8bb161c449bde28f60656929ca1f02c3010a405f65c9cac71563a889 `# v0.24.2` \
             "**/*.md"

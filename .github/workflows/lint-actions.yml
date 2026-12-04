@@ -85,7 +85,9 @@ jobs:
           persist-credentials: false
 
       # Shell scripts, plus extensionless scripts and git hooks. --norc, so a
-      # .shellcheckrc in the PR's tree can't turn a check off (#314).
+      # .shellcheckrc in the PR's tree can't turn a check off (#314). The
+      # container sees the checkout read-only, with no network and no
+      # capabilities, as Lint Markdown's markdownlint container does.
       - name: Run shellcheck
         run: |
           mapfile -t files < <(git ls-files | grep -E '\.sh$|^scripts/[^/.]+$|^\.github/hooks/((pre|post)-[a-z-]+|(prepare-)?commit-msg)$')
@@ -93,6 +95,7 @@ jobs:
             echo "No shell files to check."
             exit 0
           fi
-          docker run --rm -v "$PWD:/mnt" -w /mnt \
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+            -v "$PWD:/mnt:ro" -w /mnt \
             koalaman/shellcheck@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d `# v0.11.0` \
             --norc "${files[@]}"
