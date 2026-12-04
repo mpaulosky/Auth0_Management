@@ -33,7 +33,7 @@
 set -uo pipefail
 export GIT_NO_REPLACE_OBJECTS=1
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_DIRECTORY \
-  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE CDPATH
+  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_SHALLOW_FILE CDPATH
 
 die() {
   echo "squad-state-sync: $*" >&2
@@ -70,7 +70,7 @@ pin() {
 EMAIL_RE="$(pin EMAIL_OUTSIDE_ALLOWLIST)" || exit 1
 HOME_RE="$(pin HOME_PATH_PATTERN)" || exit 1
 TOKEN_RE='(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-ant-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,})'
-SECRET_RE='(?i)(?:client_?secret|api_?key|password)\s*[:=]\s*\S{8,}'
+SECRET_RE='(?i)(?:client[_ -]?secret|api[_ -]?key|password)[\x22\x27]?\s*[:=]\s*[\x22\x27]?\S{8,}'
 # A home directory name holding a byte that isn't valid UTF-8, which no pattern matches in the UTF-8 locale: \w can't
 # take it as the name's first character, and after an exempt name (/home/user then the byte) the home pattern sees the
 # name end there. Run in the C locale, where the pattern reads bytes and \w is ASCII: /home/, any ASCII name
@@ -201,7 +201,9 @@ echo "scan clean: $SHA (base ${BASE:-none}, $nblobs blobs)"
 
 # 6. The scanned SHA, as a fast-forward of BASE, and its reviewed tag: both or neither.
 TAG="squad-state-reviewed/$(date -u +%Y-%m-%d)-${SHA:0:12}"
-git push -q --no-verify --atomic --force-with-lease="refs/heads/squad-state:$BASE" \
+# --no-follow-tags: with push.followTags set, git would also send each local annotated tag pointing into the range, and
+# no scan reads a tag object's tagger or message.
+git push -q --no-verify --no-follow-tags --atomic --force-with-lease="refs/heads/squad-state:$BASE" \
   "$REMOTE" "$SHA:refs/heads/squad-state" "$SHA:refs/tags/$TAG" || die "push refused"
 got="$(remote_ref refs/heads/squad-state)" || exit 1
 [[ $got == "$SHA" ]] || die "$REMOTE's squad-state isn't at $SHA after the push"

@@ -150,7 +150,8 @@ state() {
 sync() {
   local path="$PATH"
   [[ -z ${STUB:-} ]] || path="$STUBS:$PATH"
-  OUT="$(cd "$W" && PATH="$path" bash "${SYNC_SCRIPT:-$SCRIPT}" "$@" 2>&1)"
+  # SYNC_ENV: one NAME=value for the script's environment that this shell can't hold itself, such as SHELLOPTS.
+  OUT="$(cd "$W" && PATH="$path" env ${SYNC_ENV:+"$SYNC_ENV"} bash "${SYNC_SCRIPT:-$SCRIPT}" "$@" 2>&1)"
   STATUS=$?
 }
 
@@ -580,6 +581,17 @@ state decisions.md "$SECRET_PLANT"
 expect_refused "a secret assignment in the tip refuses" "secret (tree at"
 never_says "the refusal doesn't print the secret" "s3cr3tvalue99"
 
+fresh follow-tags # push.followTags would send a local annotated tag in the range, which no scan reads
+state decisions.md "clean"
+git -C "$W" config push.followTags true
+git -C "$W" tag -a unscanned -m "a tag message no scan reads" "$(local_tip)"
+expect_published "push.followTags set: the publish still succeeds"
+if git -C "$O" rev-parse -q --verify refs/tags/unscanned > /dev/null; then
+  fail "push.followTags set: no other tag reaches the remote" "refs/tags/unscanned is on the remote"
+else
+  pass "push.followTags set: no other tag reaches the remote"
+fi
+
 fresh allowed
 state decisions.md "mail 1+k@users.noreply.github.com, see ~/notes and /home/runner/work, a@example.com"
 expect_published "noreply and example addresses, ~/ and /home/runner paths are allowed"
@@ -626,6 +638,12 @@ scan_case "apikey with 8 characters" refuse "api""key = $(rep a 8)"
 scan_case "apikey with 7 characters" clean "api""key = $(rep a 7)"
 scan_case "PASSWORD: with 8 characters" refuse "PASS""WORD: $(rep a 8)"
 scan_case "clientsecret= with 8 characters" refuse "client""secret=$(rep a 8)"
+# Quoted keys and other separators: an app's secrets file, YAML and prose.
+scan_case "a quoted JSON ClientSecret key" refuse '{"Auth0:Client''Secret": "'"$(rep a 8)"'"}'
+scan_case "a quoted JSON password key" refuse '{"pass''word": "'"$(rep a 8)"'"}'
+scan_case "a single-quoted api_key key" refuse "{'api""_key': '$(rep a 8)'}"
+scan_case "client-secret: in YAML" refuse "client-""secret: $(rep a 8)"
+scan_case "Client Secret: in prose" refuse "Client ""Secret: $(rep a 8)"
 scan_case "/home/user/ and /home/u/" clean "see /home/user/x and /home/u/y"
 scan_case "a home directory named users" refuse "see /home""/users/x"
 
@@ -867,6 +885,11 @@ fresh hooks-tracked
 state decisions.md "clean"
 printf '\n%s\n' "$MARK" >> "$W/.github/hooks/pre-push"
 expect_refused "a marker in .github/hooks refuses" "Squad sync hook found"
+
+fresh hooks-noglob # a caller's SHELLOPTS=noglob would leave the walk's patterns literal and every entry skipped
+state decisions.md "clean"
+printf '#!/bin/sh\n%s\nsquad sync\n' "$MARK" > "$W/.git/hooks/pre-push"
+SYNC_ENV=SHELLOPTS=noglob expect_refused "a marker refuses with SHELLOPTS=noglob from the caller" "Squad sync hook found"
 
 fresh hooks-symlink # S3
 state decisions.md "clean"

@@ -54,7 +54,7 @@ const SDK_PKG = '@bradygaster/squad-sdk';
 const MARK = '# --- squad-' + 'sync-hook ---';
 // The same text as scripts/squad-state-sync.sh's, which scripts/tests/squad-state-cutover.test.sh checks.
 const TOKEN_RE = String.raw`(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-ant-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,})`;
-const SECRET_RE = String.raw`(?i)(?:client_?secret|api_?key|password)\s*[:=]\s*\S{8,}`;
+const SECRET_RE = String.raw`(?i)(?:client[_ -]?secret|api[_ -]?key|password)[\x22\x27]?\s*[:=]\s*[\x22\x27]?\S{8,}`;
 // A home directory name holding a byte that isn't valid UTF-8, which no pattern matches in the UTF-8 locale: /home/,
 // any ASCII name characters, then a byte above 0x7f. Run in the C locale, where the pattern reads bytes.
 const HOME_BYTE_RE = String.raw`/home/\w*[\x80-\xff]`;

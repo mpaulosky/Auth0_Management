@@ -241,6 +241,13 @@ for port in bash node; do
   expect "$port" "a marker in .git/hooks while hooksPath is set is a problem (N1-no-common)" "$common_marker" problem \
     "Squad sync hook found" "$common_marker/.git/hooks" "pre-push"
   expect "$port" "a marker in .github/hooks is a problem" "$tracked_marker" problem "Squad sync hook found" "post-commit"
+  if [[ $port == bash ]]; then
+    # A caller's SHELLOPTS=noglob reaches bash at startup; the walk's patterns would stay literal and skip every entry.
+    # shellcheck disable=SC2016 # the inner shell expands them
+    OUTPUT="$(cd "$tracked_marker" && LIB="$LIB" env SHELLOPTS=noglob "$BASH_BIN" -c 'source "$LIB" && hooks_problem' 2>&1)"
+    STATUS=$?
+    check_result "$port" "a marker in .github/hooks is a problem with SHELLOPTS=noglob" problem "Squad sync hook found"
+  fi
   expect "$port" "a fresh clone after the installer reports the mismatch and the marker (N1-first-only)" "$fresh" problem \
     "git runs hooks from" "Squad sync hook found"
   # A5: with hooksPath unset, the directory git runs is <common-dir>/hooks; it's scanned once, not twice.

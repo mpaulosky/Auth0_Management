@@ -26,6 +26,10 @@ SQUAD_MARK='# --- squad-'"sync-hook ---"
 # each entry it can't read. Run in a subshell: it changes nothing, but keeps its recursion out of the caller's way.
 _squad_hooks_walk() {
   local dir="$1" depth="$2" f content
+  # Globbing as bash starts it: a caller's SHELLOPTS=noglob would keep the patterns literal, so every entry would be
+  # skipped and the directory would look clean. The walk runs in a subshell, so this changes nothing outside it.
+  set +f
+  shopt -u nullglob failglob
   for f in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
     # A pattern that matched nothing stays as the literal pattern, which names no entry.
     [[ -e $f || -L $f ]] || continue
