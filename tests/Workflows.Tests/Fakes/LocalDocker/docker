@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# A docker whose run stands for a lint container (#314): it runs the image's tool on the host, in the folder its -w names through the
+# -v mount that holds it, with the arguments after the image, so the tool sees the mounted folder and nothing else of the step's.
+# davidanson/markdownlint-cli2 runs the repo's markdownlint-cli2 (node_modules/.bin, which prepare.sh installs), else the one on PATH;
+# koalaman/shellcheck runs shellcheck. Any other image, any other docker command, and a -w no mount holds fail.
+set -euo pipefail
+[[ "${1:-}" == run ]] || { echo "the fake docker runs only docker run, not docker $*" >&2; exit 1; }
+shift
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+declare -A mounts=()
+workdir=/
+while (($#)); do
+	case "$1" in
+		-v | --volume)
+			src="${2%%:*}" rest="${2#*:}"
+			mounts["${rest%%:*}"]="$src"
+			shift 2
+			;;
+		-w | --workdir) workdir="$2"; shift 2 ;;
+		--rm) shift ;;
+		--network) shift 2 ;;
+		--network=*) shift ;;
+		-*) echo "the fake docker doesn't know $1" >&2; exit 1 ;;
+		*) break ;;
+	esac
+done
+image="${1:?the fake docker needs an image}"
+shift
+host=""
+for dst in "${!mounts[@]}"; do
+	if [[ "$workdir" == "$dst" || "$workdir" == "$dst"/* ]]; then
+		host="${mounts[$dst]}${workdir#"$dst"}"
+	fi
+done
+[[ -n "$host" ]] || { echo "the fake docker has no mount holding $workdir" >&2; exit 1; }
+cd "$host"
+case "$image" in
+	davidanson/markdownlint-cli2@*)
+		if [[ -x "$repo/node_modules/.bin/markdownlint-cli2" ]]; then
+			exec "$repo/node_modules/.bin/markdownlint-cli2" "$@"
+		fi
+		exec markdownlint-cli2 "$@"
+		;;
+	koalaman/shellcheck@*) exec shellcheck "$@" ;;
+	*) echo "the fake docker doesn't run $image" >&2; exit 1 ;;
+esac

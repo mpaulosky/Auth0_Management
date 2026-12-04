@@ -41,10 +41,14 @@ jobs:
           actionlint -version
 
       # Syntax, expressions and contexts, plus shellcheck (the runner's) on every run: block.
+      # Its config is an empty file written outside the checkout (#314), so a PR's
+      # .github/actionlint.yaml can't ignore an error or declare a runner label; the
+      # shellcheck it runs takes --norc, so a .shellcheckrc isn't read either.
       - name: Run actionlint
         run: |
           shellcheck --version
-          actionlint -color
+          : > "$RUNNER_TEMP/actionlint.yaml"
+          actionlint -color -config-file "$RUNNER_TEMP/actionlint.yaml"
 
   zizmor:
     name: zizmor
@@ -53,6 +57,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # zizmor reads zizmor.yml or .github/zizmor.yml from the repo, whose rules
+      # can turn an audit off, unless --config names another file, which turns
+      # that lookup off (#314). This one, outside the checkout, changes no rule.
+      - name: Write zizmor's config
+        run: |
+          printf 'rules: {}\n' > "$RUNNER_TEMP/zizmor.yml"
 
       # Security audit: script injection, over-broad permissions, unpinned
       # actions, dangerous triggers. advanced-security: false makes findings
@@ -63,6 +74,7 @@ jobs:
           version: "1.30.1"
           min-severity: medium
           advanced-security: false
+          config: ${{ runner.temp }}/zizmor.yml
 
   shellcheck:
     name: shellcheck
@@ -72,7 +84,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Shell scripts, plus extensionless scripts and git hooks.
+      # Shell scripts, plus extensionless scripts and git hooks. --norc, so a
+      # .shellcheckrc in the PR's tree can't turn a check off (#314).
       - name: Run shellcheck
         run: |
           mapfile -t files < <(git ls-files | grep -E '\.sh$|^scripts/[^/.]+$|^\.github/hooks/((pre|post)-[a-z-]+|(prepare-)?commit-msg)$')
@@ -82,4 +95,4 @@ jobs:
           fi
           docker run --rm -v "$PWD:/mnt" -w /mnt \
             koalaman/shellcheck@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d `# v0.11.0` \
-            "${files[@]}"
+            --norc "${files[@]}"

@@ -1,6 +1,6 @@
 ---
 name: Lint Markdown
-# Runs markdownlint-cli2 with the rules and ignores in .markdownlint-cli2.jsonc,
+# Runs markdownlint-cli2 with the rules and ignores in the base's .markdownlint-cli2.jsonc,
 # the same config the pre-commit and pre-push hooks use
 
 "on":
@@ -42,9 +42,11 @@ jobs:
       # commit checked out, which could be the PR's. Written
       # outside the checkout, with git run by its path; only a commit SHA is
       # read (an empty one would make git show read the index, the PR's
-      # files). It runs before markdownlint: the PR's markdownlint config can
-      # name customRules, JavaScript markdownlint-cli2 runs, which could put a
-      # fake git first on PATH or write a stub where the checker goes.
+      # files). It runs first, before any step that reads the PR's files.
+      #
+      # markdownlint's config is a checker too (#314): the step takes the
+      # base's .markdownlint-cli2.jsonc with the scripts, so a PR that
+      # changes the config is judged by main's until it merges.
       - name: Take the base's checker
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -67,7 +69,7 @@ jobs:
             echo "::error::The base commit isn't a commit SHA, so the base's checker can't be read."
             exit 1
           fi
-          for file in .github/ci/check-blog-posts.sh .github/ci/tests/config-pins.test.sh; do
+          for file in .github/ci/check-blog-posts.sh .github/ci/tests/config-pins.test.sh .markdownlint-cli2.jsonc; do
             mkdir -p "$(dirname "$RUNNER_TEMP/base/$file")"
             if ! /usr/bin/git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
               echo "::error::Can't read ${file} at the base commit ${BASE_SHA}, so the base's checker can't run."
@@ -79,8 +81,27 @@ jobs:
       - name: Check the release blog posts
         run: bash "$RUNNER_TEMP/base/.github/ci/check-blog-posts.sh" "$GITHUB_WORKSPACE"
 
-      # The PR's config, so last: its customRules run as JavaScript.
+      # markdownlint-cli2 reads every .markdownlint* and .markdownlint-cli2.*
+      # config in the folder it runs in and in each folder it lints, whatever
+      # --config names, and a .cjs or .mjs one, or customRules, runs as
+      # JavaScript. So it lints a copy of the PR's Markdown files alone, with
+      # the base's config at the root of the copy, outside the checkout.
+      - name: Stage the PR's Markdown
+        run: |
+          mkdir "$RUNNER_TEMP/markdown"
+          cd "$GITHUB_WORKSPACE"
+          /usr/bin/git ls-files -z -- '*.md' > "$RUNNER_TEMP/markdown-files"
+          while IFS= read -r -d '' file; do
+            mkdir -p "$RUNNER_TEMP/markdown/$(dirname "$file")"
+            cp -RP "$file" "$RUNNER_TEMP/markdown/$file"
+          done < "$RUNNER_TEMP/markdown-files"
+          cp "$RUNNER_TEMP/base/.markdownlint-cli2.jsonc" "$RUNNER_TEMP/markdown/.markdownlint-cli2.jsonc"
+
+      # The image of the markdownlint-cli2 package.json pins, by digest, as the
+      # shellcheck job pins its own. It sees the copy alone, read-only, and no
+      # network, so nothing else the job holds can be read or changed.
       - name: Run markdownlint
-        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
-        with:
-          globs: "**/*.md"
+        run: |
+          docker run --rm --network none -v "$RUNNER_TEMP/markdown:/workdir:ro" -w /workdir \
+            davidanson/markdownlint-cli2@sha256:c768e94d8bb161c449bde28f60656929ca1f02c3010a405f65c9cac71563a889 `# v0.24.2` \
+            "**/*.md"

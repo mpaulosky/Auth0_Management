@@ -14,6 +14,10 @@ namespace Workflows.Tests;
 // there is no PR: from main the commit checked out (github.sha) is the base; any other ref, and any other event, fails. A PR that changes a checker is
 // judged by main's copy until it merges.
 //
+// A linter's config is its checker too (#314): markdownlint's lint step and yamllint take theirs from the base the same way, and a PR
+// that changes one is judged by main's config until it merges. BaseCheckerTests.LintConfig.cs holds the rest of #314: the config a
+// linter would find in the PR's tree is never read, and each lint step fails when its linter does.
+//
 // ci.yml's checks (Branch name, and the C# checkers Build Solution and Hook tests run: check_central_pins.cs and check_windows_paths.cs)
 // read main's copy only. For them, main's copy is the event's base commit on a PR into main, and main's tip,
 // refs/remotes/origin/main as the checkout fetched it, on anything else (a PR into another branch, a push, a dispatch). ci.yml runs
@@ -50,11 +54,14 @@ public sealed partial class BaseCheckerTests
 	/// checker's files (the ones a test rewrites in the PR), and a good and a bad PR for it: the event's fields the steps read, and the
 	/// files the PR adds. Support is the rest of what the take step reads for it, such as the base's global.json; a C# checker has a
 	/// build step (Build, running BuildRun) between the take step and its own. Between names the other steps that may run before the
-	/// check, none of them the PR's code.
+	/// check, none of them the PR's code. A lint check's Files are the linter's config (#314): Passing and Refusing are the configs a
+	/// test rewrites them with in place of a script, one that passes everything and one that fails everything, printing "refused by the
+	/// PR's checker". Fake names the folder under Fakes put first on each step's PATH, for a step that runs a container.
 	/// </summary>
 	sealed record Check(string Workflow, string Job, string Step, string Run, Dictionary<string, string> TakeEnv, string[] Files,
 		Input Good, Input Bad, Dictionary<string, string?>? BaseFiles = null, Base Base = Base.Event, string[]? Support = null,
-		string? Build = null, string? BuildRun = null, string[]? Between = null)
+		string? Build = null, string? BuildRun = null, string[]? Between = null, string? Passing = null, string? Refusing = null,
+		string? Fake = null)
 	{
 		public string[] Taken => [.. Files, .. Support ?? []];
 
@@ -86,6 +93,11 @@ public sealed partial class BaseCheckerTests
 	static readonly string[] ScriptsBuild =
 		[Scripts + "Directory.Build.props", Scripts + "Directory.Build.targets", Scripts + "Directory.Packages.props", "global.json"];
 
+	const string MarkdownlintConfig = ".markdownlint-cli2.jsonc";
+	const string YamllintConfig = ".yamllint.yml";
+
+	// Lint Markdown takes its checkers and markdownlint's config in one step, so each of its checks takes the other's files too.
+	static readonly string[] BlogChecker = [".github/ci/check-blog-posts.sh", ConfigPins];
 
 	static string[] CSharpChecker(string script, params string[] includes) =>
 		[Scripts + script + ".cs", Scripts + "Gh.cs", .. includes];
@@ -139,10 +151,28 @@ public sealed partial class BaseCheckerTests
 			Base: Base.Main),
 		["markdownlint"] = new("lint-markdown.yml", "markdownlint", "Check the release blog posts",
 			"bash \"$RUNNER_TEMP/base/.github/ci/check-blog-posts.sh\" \"$GITHUB_WORKSPACE\"", Sha("PR_BASE_SHA"),
-			[".github/ci/check-blog-posts.sh", ConfigPins],
+			BlogChecker,
 			Good: new([], new() { ["docs/blogs/2026-12-03-pr-7-x.md"] = "A post.\n" }),
 			Bad: new([], new() { ["docs/blogs/2026-12-03-pr-7-x.md"] = "A [link](no-such-file.md).\n" }),
-			BaseFiles: new() { ["docs/blogs/2026-12-01-pr-1-x.md"] = "A post.\n" }, Base: Base.EventOrMainsPush),
+			BaseFiles: new() { ["docs/blogs/2026-12-01-pr-1-x.md"] = "A post.\n" }, Base: Base.EventOrMainsPush, Support: [MarkdownlintConfig]),
+		// markdownlint's own lint step (#314): the base's config judges the PR's Markdown. The PR's config would refuse the good page
+		// (MD043, a heading the page lacks) and pass the bad one (every rule off). The blog check runs before it, and the stage step
+		// copies the PR's Markdown, alone, beside the base's config.
+		["markdownlint: lint step"] = new("lint-markdown.yml", "markdownlint", "Run markdownlint", MarkdownlintRun, Sha("PR_BASE_SHA"),
+			[MarkdownlintConfig],
+			Good: new([], new() { ["docs/a-page.md"] = "# A page\n\nA line.\n" }),
+			Bad: new([], new() { ["docs/a-page.md"] = "# A page\n\nA line with trailing spaces.   \n" }),
+			Base: Base.EventOrMainsPush, Support: BlogChecker, Build: "Stage the PR's Markdown", BuildRun: StageMarkdown,
+			Between: ["Check the release blog posts"], Passing: "{ \"config\": { \"default\": false } }\n",
+			Refusing: "{ \"config\": { \"MD043\": { \"headings\": [\"# refused by the PR's checker\"] } } }\n", Fake: "LocalDocker"),
+		// yamllint (#314): the base's .yamllint.yml judges the PR's YAML. The PR's would pass every file (no rules), or fail to load and
+		// print its marker (an extends naming no config).
+		["yamllint"] = new("lint-yaml.yml", "yamllint", "Run yamllint",
+			$"yamllint -f parsable -c \"$RUNNER_TEMP/base/{YamllintConfig}\" .", Sha("PR_BASE_SHA"),
+			[YamllintConfig],
+			Good: new([], new() { ["ok.yml"] = "---\na: 1\n" }),
+			Bad: new([], new() { ["bad.yml"] = "---\na:   1\n" }),
+			Base: Base.EventOrMainsPush, Passing: "---\nrules: {}\n", Refusing: "---\nextends: refused by the PR's checker\n"),
 		["Build Solution: central pins"] = new("ci.yml", "build", "Check central package pins", DllRun("check_central_pins"), ShaAndRef(),
 			CSharpChecker("check_central_pins", Scripts + "CheckCentralPins.cs"),
 			Good: new([]),
@@ -620,6 +650,8 @@ public sealed partial class BaseCheckerTests
 	// files each become the script, and a C# checker's entry file becomes a program that does the same.
 	static Dictionary<string, string?> Rewrite(Check check, Dictionary<string, string?>? files, string script)
 	{
+		if (check.Passing is not null && check.Refusing is not null)
+			return With(files, check.Files, script == Passes ? check.Passing : check.Refusing);
 		if (check.Build is null)
 			return With(files, check.Files, script);
 		var all = new Dictionary<string, string?>(files ?? [])
@@ -833,8 +865,11 @@ public sealed partial class BaseCheckerTests
 					if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } value)
 						env[variable] = value;
 				}
-				if (pathFirst is not null)
-					env["PATH"] = pathFirst + ":" + (Environment.GetEnvironmentVariable("PATH") ?? "");
+				var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+				if (check.Fake is not null)
+					path = Fakes.OnPath(check.Fake, path);
+				if (pathFirst is not null || check.Fake is not null)
+					env["PATH"] = pathFirst is null ? path : pathFirst + ":" + path;
 				foreach (var (variable, value) in step.Env)
 					env[variable] = Evaluate(name, variable, value, context, pullRequest);
 				var done = global::Workflows.Tests.Support.Steps.RunStep(step with { Env = env }, env, workingDirectory: work,

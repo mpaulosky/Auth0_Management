@@ -21,9 +21,48 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
+      # yamllint's config is the checker here (#314): the base's
+      # .yamllint.yml, never the PR's, so a PR can't loosen the rules that
+      # judge it, and a PR that changes the config is judged by main's until
+      # it merges. On a push to main or a dispatch from main there is no PR,
+      # and the commit checked out is the base; a dispatch from any other
+      # branch, and any other event, fails. Written outside the checkout,
+      # with git run by its path; only a commit SHA is read (an empty one
+      # would make git show read the index, the PR's files).
+      - name: Take the base's checker
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) BASE_SHA="$PR_BASE_SHA" ;;
+            push | workflow_dispatch)
+              if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+                echo "::error::Only main's commit can judge itself, and this ${GITHUB_EVENT_NAME} run is on ${GITHUB_REF}."
+                exit 1
+              fi
+              BASE_SHA="$GITHUB_SHA"
+              ;;
+            *)
+              echo "::error::This job has no base to read the checker from on a ${GITHUB_EVENT_NAME} event."
+              exit 1
+              ;;
+          esac
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The base commit isn't a commit SHA, so the base's checker can't be read."
+            exit 1
+          fi
+          for file in .yamllint.yml; do
+            mkdir -p "$(dirname "$RUNNER_TEMP/base/$file")"
+            if ! /usr/bin/git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
+              echo "::error::Can't read ${file} at the base commit ${BASE_SHA}, so the base's checker can't run."
+              exit 1
+            fi
+          done
+
+      # The runner's yamllint. -c reads that file alone, so a .yamllint,
+      # .yamllint.yaml or .yamllint.yml in the PR's tree is never read; its
+      # ignore patterns are read from the root, where the step runs.
       - name: Run yamllint
-        uses: ibiqlik/action-yamllint@2576378a8e339169678f9939646ee3ee325e845c # v3.1.1
-        with:
-          file_or_dir: .
-          config_file: .yamllint.yml
+        run: yamllint -f parsable -c "$RUNNER_TEMP/base/.yamllint.yml" .

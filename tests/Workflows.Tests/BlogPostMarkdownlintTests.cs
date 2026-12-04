@@ -12,9 +12,12 @@ namespace Workflows.Tests;
 // docs/blogs/**, so for a post the check is check-blog-posts.sh; for the tables it is markdownlint.
 //
 // The contract:
-// - Each job has one step that uses DavidAnson/markdownlint-cli2-action at the full SHA Lint Markdown's markdownlint step pins, with
-//   the same inputs (globs "**/*.md", no config of its own, so .markdownlint-cli2.jsonc applies), so the two check the same files under
-//   the same rules and the same markdownlint-cli2. Neither workflow runs npx.
+// - Each job has one step that uses DavidAnson/markdownlint-cli2-action at one full SHA, the same in both, with the inputs Lint
+//   Markdown's markdownlint step lints with (globs "**/*.md", no config of its own, so .markdownlint-cli2.jsonc applies), so they check
+//   the same files under the same rules. Neither workflow runs npx.
+// - The markdownlint-cli2 that action bundles is the version package.json pins, and so is the image Lint Markdown's step runs (#314:
+//   that step runs the image over a copy of the PR's Markdown, outside the checkout, so it no longer uses the action). A bump of the
+//   action, the image or the pin alone fails here, so the three don't drift apart.
 // - The step runs after the step that writes the files and before the step that force-pushes them, on the push's if, with no
 //   continue-on-error.
 // - Run as the step runs it (markdownlint-cli2 over its globs, from the root), a README.md that breaks a markdownlint rule fails and a
@@ -25,6 +28,10 @@ namespace Workflows.Tests;
 public class BlogPostMarkdownlintTests
 {
 	const string Action = "DavidAnson/markdownlint-cli2-action@";
+
+	// The action's pin (v25.1.0) and the markdownlint-cli2 it bundles: a bump of the pin updates both.
+	const string ActionPin = Action + "3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7";
+	const string ActionBundles = "0.24.2";
 
 	// (workflow, job, the id of the step that writes the files)
 	public static TheoryData<string, string, string> Jobs => BlogPostCheckTests.Jobs;
@@ -43,12 +50,6 @@ public class BlogPostMarkdownlintTests
 		return found[0];
 	}
 
-	static JsonNode RequiredStep()
-	{
-		var found = LintSteps(BlogPostCheckTests.JobSteps("lint-markdown.yml", "markdownlint"));
-		Assert.True(found.Count == 1, $"Lint Markdown's markdownlint job should use {Action} once: {found.Count}");
-		return found[0];
-	}
 
 	// markdownlint-cli2 over the job's lint step's globs, from the root, as the action runs it.
 	static ProcessResult Lint(string workflow, string job, string root)
@@ -74,11 +75,23 @@ public class BlogPostMarkdownlintTests
 	{
 		_ = stepId;
 		var step = LintStep(workflow, job);
-		var required = RequiredStep();
 
-		Assert.True(JsonNode.DeepEquals(step["uses"], required["uses"]), $"{workflow}: {WorkflowFiles.Text(step["uses"])} isn't Lint Markdown's {WorkflowFiles.Text(required["uses"])}");
-		Assert.True(JsonNode.DeepEquals(step["with"], required["with"]) && JsonNode.DeepEquals(required["with"], new JsonObject { ["globs"] = "**/*.md" }),
-			step["with"]?.ToJsonString());
+		Assert.Equal(ActionPin, WorkflowFiles.Text(step["uses"]));
+		Assert.True(JsonNode.DeepEquals(step["with"], new JsonObject { ["globs"] = "**/*.md" }), step["with"]?.ToJsonString());
+		// Lint Markdown's step lints the same globs.
+		Assert.EndsWith(" \"**/*.md\"", WorkflowFiles.Step("lint-markdown.yml", "markdownlint", "Run markdownlint").Run.Trim(), StringComparison.Ordinal);
+	}
+
+	// The action, Lint Markdown's image and package.json run one markdownlint-cli2 (#314).
+	[Fact]
+	public void TheActionAndLintMarkdownsImage_RunTheMarkdownlintCli2PackageJsonPins()
+	{
+		var pinned = JsonNode.Parse(File.ReadAllText(Repo.Path("package.json")))!["devDependencies"]!["markdownlint-cli2"]!.GetValue<string>();
+		var run = WorkflowFiles.Step("lint-markdown.yml", "markdownlint", "Run markdownlint").Run;
+
+		Assert.Equal(ActionBundles, pinned);
+		Assert.Contains(" davidanson/markdownlint-cli2@sha256:", run, StringComparison.Ordinal);
+		Assert.Contains($"`# v{pinned}`", run, StringComparison.Ordinal);
 	}
 
 	[Theory]
