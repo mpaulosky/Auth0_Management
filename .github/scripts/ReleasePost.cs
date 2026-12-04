@@ -722,7 +722,8 @@ static class ReleasePost
 	}
 
 	// Whether a PR's title names a term the pins forbid where WritePost writes it: the post's title lines, its file name and its row in
-	// docs/blogs/README.md, which check-blog-posts.sh reads too. Both the title as given, which post_title holds, and the row are checked.
+	// docs/blogs/README.md, which check-blog-posts.sh reads too. ReleaseEntries asks it too, for the title in the release tables
+	// (README.md, docs/README.md and docs/index.html), which then use "PR #<n>" as the post does (#209). Both the title as given, which post_title holds, and the row are checked.
 	// The row holds the file name, and its title is sanitized, which drops an HTML comment, so a term split by one names a term there and
 	// not in the title as given. False when root has no config-pins.test.sh or the pins can't run; RedactTerms then warns for the post.
 	public static bool TitleNamesATerm(string titleLine, string mergedDate, long prNumber, string root)
@@ -2639,11 +2640,11 @@ static class ReleasePost
 	static string TagName(JsonNode? release) => Text(Get(release, "tag_name")) ?? throw new KeyNotFoundException("tag_name");
 
 	// The newest releases, newest first. current is a release that is being created now and so isn't in the Releases API response yet (its
-	// Tag, Date, Pr and Title).
-	public static List<ReleaseEntry> ReleaseEntries(IReleaseGitHub gh, string repository, string blogDir, ReleaseEntry? current = null)
+	// Tag, Date, Pr and Title). root is the repository's root: its docs/blogs holds the posts, and its config pins are the ones
+	// TitleNamesATerm reads.
+	public static List<ReleaseEntry> ReleaseEntries(IReleaseGitHub gh, string repository, string root, ReleaseEntry? current = null)
 	{
-		// blogDir is <root>/docs/blogs, and the config pins TitleNamesATerm reads are under root.
-		var root = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(blogDir))) ?? ".";
+		var blogDir = Path.Combine(root, "docs", "blogs");
 		List<ReleaseEntry> entries = current is null ? [] : [new ReleaseEntry { Tag = current.Tag, Date = current.Date, Pr = current.Pr, Title = current.Title }];
 		foreach (var release in gh.Releases())
 		{
@@ -2677,7 +2678,9 @@ static class ReleasePost
 				}
 				// The same title policy as WritePost's (#206): a title that names a term the config pins forbid would fail the tables'
 				// pins, so the row uses "PR #<n>" as the post does (#209).
-				if (entry.Title.Length > 0 && TitleNamesATerm(entry.Title, entry.Date, long.Parse(entry.Pr, CultureInfo.InvariantCulture), root))
+				// A number past a long's range can't be a real PR (gh fails on one), so it skips the check.
+				if (entry.Title.Length > 0 && long.TryParse(entry.Pr, NumberStyles.None, CultureInfo.InvariantCulture, out var prNumber)
+					&& TitleNamesATerm(entry.Title, entry.Date, prNumber, root))
 					entry.Title = $"PR #{entry.Pr}";
 			}
 			if (entry.Title.Length == 0)
@@ -3134,7 +3137,8 @@ static class ReleasePost
 		else
 			Log(log, $"::notice::PR #{prNumber} has no AI summary; writing the post without one.");
 
-		// A title that names a term would fail the post, its file name and its blog index row, and so the run: all three use "PR #<n>" (#206).
+		// A title that names a term would fail the post, its file name and its blog index row, and so the run: all three use "PR #<n>" (#206),
+		// and so does the PR's row in the release tables (ReleaseEntries, #209).
 		if (TitleNamesATerm(titleLine, mergedDate, prNumber, root))
 		{
 			titleLine = $"PR #{prNumber}";
@@ -3165,7 +3169,7 @@ static class ReleasePost
 		log ??= Console.Out;
 		var blogDir = Path.Combine(root, "docs", "blogs");
 		// The Releases tables come from the GitHub Releases API, not the blog index, so releases without a blog post are listed too.
-		var entries = ReleaseEntries(gh, repository, blogDir, current);
+		var entries = ReleaseEntries(gh, repository, root, current);
 
 		var readmePath = Path.Combine(root, "README.md");
 		var readme = Exists(readmePath) ? ReadText(readmePath) : "";
