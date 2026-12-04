@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.114](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.114) | 2026-12-04 | chore(squad): Make Fable the team's default model | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-361-chore-squad-make-fable-the-team-s-default-model.md) |
 | [v0.0.113](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.113) | 2026-12-04 | fix(ci): Run main's copy of the change classifier and test discovery | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-352-fix-ci-run-main-s-copy-of-the-change-classifier-and-test-discovery.md) |
 | [v0.0.112](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.112) | 2026-12-04 | test(ci): Fail when a required check runs the PR's copy of a repo script | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-356-test-ci-fail-when-a-required-check-runs-the-pr-s-copy-of-a-repo-script.md) |
 | [v0.0.111](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.111) | 2026-12-04 | fix(ci): Stop check_gh_repo reading gh followed by a bracket as a gh command | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-345-fix-ci-stop-check-gh-repo-reading-gh-followed-by-a-bracket-as-a-gh-command.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.107](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.107) | 2026-12-04 | fix(tests): Copy the repo for the full-pin tests without GNU tar | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-344-fix-tests-copy-the-repo-for-the-full-pin-tests-without-gnu-tar.md) |
 | [v0.0.106](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.106) | 2026-12-04 | fix(ci): Use the neutral title in the release tables for a forbidden title | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-346-fix-ci-use-the-neutral-title-in-the-release-tables-for-a-forbidden-title.md) |
 | [v0.0.105](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.105) | 2026-12-04 | fix(ci): Fail a second Review rounds section straight after a table | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-343-fix-ci-fail-a-second-review-rounds-section-straight-after-a-table.md) |
-| [v0.0.104](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.104) | 2026-12-04 | test(ci): Pin check_windows_paths.cs's exit code from the built entry | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-335-test-ci-pin-check-windows-paths-cs-s-exit-code-from-the-built-entry.md) |
 
 <!-- RELEASES_END -->
 
