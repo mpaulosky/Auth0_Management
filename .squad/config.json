@@ -4,6 +4,7 @@
   "clients": [
     "claude"
   ],
+  "defaultModel": "fable",
   "agentModelOverrides": {
     "scribe": "claude-sonnet-5.5",
     "fact-checker": "claude-sonnet-5.5"

@@ -44,10 +44,10 @@ How to decide who handles what.
 
 ## Review Economy (owner decision 6d525bfe, 2026-11-30)
 
-1. **Models.**
-   - Scribe and Fact Checker run on Sonnet, set in `config.json`.
-   - The coordinator passes Sonnet for round-2 local reviews and any triage, and Haiku for status lookups.
-   - Authors, round-1 local reviews and final reviews stay on Opus.
+1. **Models (amended by owner decisions 05e63767 and c216ed6c, 2026-12-04).**
+   - Authors, local reviews (round 1 and round 2) and final reviews run on Fable, the `defaultModel` in `config.json`.
+   - Scribe and Fact Checker run on Sonnet, set in `agentModelOverrides` in `config.json`.
+   - The coordinator passes Sonnet for any triage, and Haiku for status lookups.
 2. **No separate triage.** The local reviewer probes each finding and writes the fix list itself, which goes straight to the author. Mal rules
    only on disputed findings and on scope or owner calls.
 3. **River's final review only when security is in scope:** secrets, workflows or their permissions, auth or scopes, PR-content handling, the
