@@ -1,0 +1,9 @@
+This case's expected.code, expected.stdout and expected.stderr are written by hand, not recorded: here the C# port departs from
+check_gh_repo.py on purpose (#336). python.stdout is what the Python printed (Application_Factory 6a1a13f's
+template/owned/.github/scripts/check_gh_repo.py, the last copy there, on Python 3.13), and record.sh leaves a case with this file alone.
+
+The Python read each of these lines as a gh command and refused it (exit 1). None of them runs gh:
+- gh followed by [ is a longer word: a bracket expression stands for one more character, and a [ with no closing ] is literal;
+- in a double-quoted word, gh, an expansion, then a literal ("gh${p}_", "gh$p"x, "gh${p}""_") can't be gh, because the expansion
+  can't split a quoted word, so the literal after it stays part of the word.
+The port accepts them (exit 0, no output). Case 208 holds the lines that must stay refused.

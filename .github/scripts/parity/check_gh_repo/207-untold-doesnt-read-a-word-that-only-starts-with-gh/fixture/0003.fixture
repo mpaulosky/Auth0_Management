@@ -1,0 +1,1 @@
+for p in p o u s r; do scan_case "gh${p}_ with 36 characters" refuse "gh${p}""_$(rep a 36)"; done

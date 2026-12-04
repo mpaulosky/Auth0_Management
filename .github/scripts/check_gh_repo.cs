@@ -465,6 +465,10 @@ namespace Baseline.GhRepo
 				var before = Text.Slice(text, start, position).Replace("\\\n", "", StringComparison.Ordinal);
 				if (before.Length > BeforeChars)
 					return false;
+				// A gh in a double-quoted word that an expansion and then a literal follow ("gh${p}_"): the expansion can't split a quoted
+				// word, so the word is never gh (#336).
+				if (Patterns.GluedExpansion.Anchored.IsMatch(line, match.Index + match.Length) && InDoubleQuotes(before))
+					return null;
 				return CallTold(before, after, exportedHere);
 			}
 
@@ -486,6 +490,47 @@ namespace Baseline.GhRepo
 					found.Add($"{Text.ForLog(path)}:{number}: {Shown(line)}");
 			}
 			return found;
+		}
+
+		// Whether the end of before, a command's text up to a gh, is inside a double-quoted string. It follows plain double and single
+		// quotes and backslash escapes. What it can't follow (a backtick, $( or $(( , $'...', a ${...} that holds a quote, brace, backtick,
+		// $ or backslash, or an unclosed single quote) gives false, so the gh stays a command to judge (#336).
+		static bool InDoubleQuotes(string before)
+		{
+			var quoted = false;
+			for (var index = 0; index < before.Length; index++)
+			{
+				var character = before[index];
+				var next = index + 1 < before.Length ? before[index + 1] : '\0';
+				if (character == '`')
+					return false;
+				if (character == '\\')
+				{
+					index++;
+					continue;
+				}
+				if (character == '$' && (next == '(' || (next == '\'' && !quoted)))
+					return false;
+				if (character == '$' && next == '{')
+				{
+					var close = before.IndexOf('}', index + 2);
+					if (close < 0 || before.AsSpan(index + 2, close - index - 2).IndexOfAny("\"'`$\\{") >= 0)
+						return false;
+					index = close;
+					continue;
+				}
+				if (character == '\'' && !quoted)
+				{
+					var close = before.IndexOf('\'', index + 1);
+					if (close < 0)
+						return false;
+					index = close;
+					continue;
+				}
+				if (character == '"')
+					quoted = !quoted;
+			}
+			return quoted;
 		}
 
 		// Whether a line ends in an odd run of backslashes: a continuation, not an escaped backslash.
@@ -2395,8 +2440,9 @@ namespace Baseline.GhRepo
 	{
 		// A value that's never empty: literal (quoted or bare, with no expansion), or ${NAME:?...}, which stops the script when NAME is empty.
 		const string ValueText = """("[^"$` \t]+"|'[^' \t]+'|[^ \t`"'$;&|,()<>]+|"?\$\{[A-Za-z_][A-Za-z0-9_]*:\?[^}"'`]*\}"?)""";
-		// gh or gh.exe as a word: not part of gh_, neigh or gh.executable, nor a folder in a path (~/.config/gh/hosts.yml).
-		const string GhWord = @"gh(?:\.exe)?(?![A-Za-z0-9_.-]|/)";
+		// gh or gh.exe as a word: not part of gh_, neigh or gh.executable, nor a folder in a path (~/.config/gh/hosts.yml), nor gh[ (#336):
+		// a bracket expression stands for one more character, and a [ with no closing ] is literal, so the word is longer than gh either way.
+		const string GhWord = @"gh(?:\.exe)?(?![A-Za-z0-9_.\[-]|/)";
 		// A NAME=value word before a command, with the whitespace after it.
 		const string AssignmentWordText = """[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\$\{[A-Za-z_][A-Za-z0-9_]*:\?[^}"'`]*\}|[^ \t"';&|()]*)[ \t]+""";
 		// Python's \s in a str pattern.
@@ -2419,6 +2465,10 @@ namespace Baseline.GhRepo
 		// A bare gh whose line ends in || or &&: a lookup (command -v gh ||) that goes on to its own next command.
 		public static readonly Pattern LookupList = new(@"[ \t]*(\|\||&&)[ \t]*");
 		public static readonly Pattern AssignmentWord = new(AssignmentWordText);
+		// Right after a gh (#336): one expansion ($name or ${...} with no quote, brace, backtick, $ or backslash inside it), then a literal
+		// character of a longer word, straight after it or after the double quote closes and a quote opens again ("gh${p}_", "gh$p"x,
+		// "gh${p}""_"). The group is atomic, so $p_ is never read as $p and _. InDoubleQuotes decides whether the gh is in a double-quoted word.
+		public static readonly Pattern GluedExpansion = new("""(?>\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^{}"'`$\\]*\})"?["']?[A-Za-z0-9_.-]""");
 		// The run of such words right before gh.
 		public static readonly Pattern Prefix = new(@"(?<![A-Za-z0-9_])(?:" + AssignmentWordText + @")+$");
 		public static readonly Regex Assignment = new(@"(?<![A-Za-z0-9_])GH_REPO=", RegexOptions.CultureInvariant);

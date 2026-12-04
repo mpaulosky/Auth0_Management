@@ -1,0 +1,6 @@
+../scratch/0001:1: TOKEN_RE='(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})'
+../scratch/0002:1: ls gh[a-z]
+../scratch/0003:1: for p in p o u s r; do scan_case "gh${p}_ with 36 characters" refuse "gh${p}""_$(rep a 36)"; done
+../scratch/0004:1: echo "gh$p"x
+../scratch/0005:1: echo "gh${p}.x"
+../scratch/0006:1: echo "a\" gh${p}_x" pr
