@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.112](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.112) | 2026-12-04 | test(ci): Fail when a required check runs the PR's copy of a repo script | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-356-test-ci-fail-when-a-required-check-runs-the-pr-s-copy-of-a-repo-script.md) |
 | [v0.0.111](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.111) | 2026-12-04 | fix(ci): Stop check_gh_repo reading gh followed by a bracket as a gh command | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-345-fix-ci-stop-check-gh-repo-reading-gh-followed-by-a-bracket-as-a-gh-command.md) |
 | [v0.0.110](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.110) | 2026-12-04 | fix(tests): Stop tests writing an executable in the test host and then running it | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-309-fix-tests-stop-tests-writing-an-executable-in-the-test-host-and-then-running-it.md) |
 | [v0.0.109](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.109) | 2026-12-04 | fix(ci): Exempt no release block in a file that isn't UTF-8 | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-348-fix-ci-exempt-no-release-block-in-a-file-that-isn-t-utf-8.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.105](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.105) | 2026-12-04 | fix(ci): Fail a second Review rounds section straight after a table | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-343-fix-ci-fail-a-second-review-rounds-section-straight-after-a-table.md) |
 | [v0.0.104](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.104) | 2026-12-04 | test(ci): Pin check_windows_paths.cs's exit code from the built entry | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-335-test-ci-pin-check-windows-paths-cs-s-exit-code-from-the-built-entry.md) |
 | [v0.0.103](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.103) | 2026-12-04 | fix(ci): Run the base's copy of each checker that judges PR content | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-313-fix-ci-run-the-base-s-copy-of-each-checker-that-judges-pr-content.md) |
-| [v0.0.102](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.102) | 2026-12-03 | fix(scripts): Give the scripts' process runner a deadline | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-303-fix-scripts-give-the-scripts-process-runner-a-deadline.md) |
 
 <!-- RELEASES_END -->
 
