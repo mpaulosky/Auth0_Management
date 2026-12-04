@@ -158,12 +158,29 @@ internal sealed partial class StepRecordings
 				if (!Files.TryGetValue(path, out var old))
 					System.IO.File.Delete(Full(path));
 				else if (!old.AsSpan().SequenceEqual(content))
-					System.IO.File.WriteAllBytes(Full(path), old);
+					WriteBack(Full(path), old);
 			}
 			foreach (var (path, content) in Files.Where(file => !after.ContainsKey(file.Key)))
 				System.IO.File.WriteAllBytes(Full(path), content);
 			foreach (var folder in StepRecordings.Folders(Roots).Except(Folders).OrderByDescending(path => path.Length))
 				Directory.Delete(folder, recursive: true);
+		}
+
+		/// <summary>
+		/// Writes content back over the file at path. An executable goes back through
+		/// <see cref="Executables.Write(string, byte[], UnixFileMode)"/> with the mode it has, so the test host never holds a write handle on a
+		/// file the next run may start (#283): a fake that rewrote itself in the Python's run is put back before the C#'s starts it. Any
+		/// other file is written over in place as before, and so is a link: its snapshot is the text "-> target", which the write puts
+		/// through the link into the file it points at. That doesn't put a retargeted link back, and when the file it now points at is
+		/// executable it is a write in the host over an executable, the kind #310 tracks; it is older than #283.
+		/// </summary>
+		static void WriteBack(string path, byte[] content)
+		{
+			const UnixFileMode Execute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+			if (!OperatingSystem.IsWindows() && new FileInfo(path).LinkTarget is null && (System.IO.File.GetUnixFileMode(path) & Execute) != 0)
+				Executables.Write(path, content, System.IO.File.GetUnixFileMode(path));
+			else
+				System.IO.File.WriteAllBytes(path, content);
 		}
 
 		string Full(string key)

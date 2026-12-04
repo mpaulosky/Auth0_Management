@@ -4,6 +4,9 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-04 | [fix(tests): Stop tests writing an executable in the test host and then running it](2026-12-04-pr-309-fix-tests-stop-tests-writing-an-executable-in-the-test-host-and-then-running-it.md) | release,automation |
+| 2026-12-04 | [fix(ci): Exempt no release block in a file that isn't UTF-8](2026-12-04-pr-348-fix-ci-exempt-no-release-block-in-a-file-that-isn-t-utf-8.md) | release,automation |
+| 2026-12-04 | [fix(tests): Bound ReleasePost scans by CPU time, not the wall clock](2026-12-04-pr-318-fix-tests-bound-releasepost-scans-by-cpu-time-not-the-wall-clock.md) | release,automation |
 | 2026-12-04 | [fix(tests): Copy the repo for the full-pin tests without GNU tar](2026-12-04-pr-344-fix-tests-copy-the-repo-for-the-full-pin-tests-without-gnu-tar.md) | release,automation |
 | 2026-12-04 | [fix(ci): Use the neutral title in the release tables for a forbidden title](2026-12-04-pr-346-fix-ci-use-the-neutral-title-in-the-release-tables-for-a-forbidden-title.md) | release,automation |
 | 2026-12-04 | [fix(ci): Fail a second Review rounds section straight after a table](2026-12-04-pr-343-fix-ci-fail-a-second-review-rounds-section-straight-after-a-table.md) | release,automation |

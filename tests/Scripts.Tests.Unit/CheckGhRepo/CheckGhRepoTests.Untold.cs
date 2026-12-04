@@ -598,6 +598,72 @@ public sealed partial class CheckGhRepoTests
 		Assert.Empty(Untold(text));
 	}
 
+	// #336: gh followed by a bracket expression of letters, digits and _ is a longer word that can't glob to gh or gh.exe.
+	public static TheoryData<string> UntoldGhFollowedByABracketDoesntReadCases => new()
+	{
+		{ "TOKEN_RE='(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})'\n" },
+		{ "ls gh[abc]\n" },
+		{ "gh[_1] pr view 1\n" },
+		{ "gh.exe[1] pr view 1\n" },
+	};
+
+	[Theory]
+	[MemberData(nameof(UntoldGhFollowedByABracketDoesntReadCases))]
+	public void Untold_GhFollowedByABracket_DoesntRead(string text)
+	{
+		Assert.Empty(Untold(text));
+	}
+
+	// #336's second shape, gh then an expansion in a double-quoted word ("gh${p}_"), stays refused: Mal and River's review showed bash runs
+	// gh from it whenever the string is parsed again (eval, a pipe into sh, a variable run unquoted, perl -e, an alias) or the expansion gives
+	// several words ("${a[@]}"), and no rule that reads one line can tell those apart. A fixture line takes # gh-repo: ok instead.
+	public static TheoryData<string, int> UntoldGhThenAnExpansionIsRefusedCases => new()
+	{
+		{ "for p in p o u s r; do scan_case \"gh${p}_ with 36 characters\" refuse \"gh${p}\"\"_$(rep a 36)\"; done\n", 1 },
+		{ "echo \"gh$p\"x\n", 1 },
+		{ "\"gh${a[@]}_x\" pr view 1\n", 1 },
+		{ "eval \"gh${p}_\"\n", 1 },
+		{ "echo \"gh${p}_x pr view 1\" | sh\n", 1 },
+		{ "cmd=\"gh${p}_x pr view 1\"; $cmd\n", 1 },
+		{ "perl -e \"system 'gh${p}_x pr view 1'\"\n", 1 },
+		{ "gh${p}_ pr view 1\n", 1 },
+		{ "gh$x y\n", 1 },
+	};
+
+	// River's round 3: any other [ after gh can glob to gh.exe when the working folder holds a file of that name (gh[.]exe), so it stays a gh.
+	public static TheoryData<string, int> UntoldGhFollowedByABracketThatCanGlobToGhExeIsRefusedCases => new()
+	{
+		{ "gh[.]exe pr view 1\n", 1 },
+		{ "gh[[:punct:]]exe pr view 1\n", 1 },
+		{ "gh[.-]exe pr view 1\n", 1 },
+		{ "gh[!a]exe pr view 1\n", 1 },
+		{ "gh[^a]exe pr view 1\n", 1 },
+		{ "gh[+-0]exe pr view 1\n", 1 },
+		{ "gh[[.]exe pr view 1\n", 1 },
+		{ "gh[ pr view 1\n", 1 },
+		{ "gh[] pr view 1\n", 1 },
+	};
+
+	[Theory]
+	[MemberData(nameof(UntoldGhFollowedByABracketThatCanGlobToGhExeIsRefusedCases))]
+	public void Untold_GhFollowedByABracketThatCanGlobToGhExe_IsRefused(string text, int line)
+	{
+		AssertRefusedAt(Untold(text), text, line);
+	}
+
+	[Theory]
+	[MemberData(nameof(UntoldGhThenAnExpansionIsRefusedCases))]
+	public void Untold_GhThenAnExpansion_IsRefused(string text, int line)
+	{
+		AssertRefusedAt(Untold(text), text, line);
+	}
+
+	[Fact]
+	public void Untold_GhThenAnExpansionWithTheOptOut_IsAccepted()
+	{
+		Assert.Empty(Untold("for p in p o u s r; do scan_case \"gh${p}_ with 36 characters\" refuse \"gh${p}\"\"_$(rep a 36)\"; done # gh-repo: ok\n"));
+	}
+
 	public static TheoryData<string> UntoldAGhBehindAWrapperThatDropsGhRepoEvenAfterAnExportIsRefusedCases => new()
 	{
 		{ "sudo gh pr view 1" },
@@ -1757,5 +1823,17 @@ public sealed partial class CheckGhRepoTests
 	public void Untold_TheGhRepoOkMarkerOnlyInAComment_Honours(string text, int[] refused)
 	{
 		Assert.Equal(refused, LinesOf(Untold(text)));
+	}
+
+	// #336: GH_REPO=o/r before gh[abc] is no longer an assignment before a gh command, since gh[abc] isn't gh. It is a plain assignment
+	// on a line of its own word, which ends the export above it as any other does, so the gh on the next line is untold. Before #336 the
+	// line read as a told gh command and the export stood. The change fails closed.
+	[Fact]
+	public void Untold_AnAssignmentBeforeGhFollowedByABracket_EndsTheExportAboveIt()
+	{
+		var text = "export GH_REPO=o/r\nGH_REPO=o/r gh[abc]\ngh pr view 1\n";
+
+		AssertRefusedAt(Untold(text), text, 3);
+		Assert.Empty(Untold("export GH_REPO=o/r\nGH_REPO=o/r gh pr list\ngh pr view 1\n"));
 	}
 }

@@ -156,7 +156,7 @@ coordinator makes Rai a gate. They come from the owner's decisions Q90 1 and Q91
 - **Label every finding fail-open or fail-closed (S3).** Bot findings too. A fail-open finding is a REJECT. Each gate
   needs a test that malformed input holds, and a test that the gate failing to run holds.
 - **Bound timing tests by cost, not time (S7).** A performance test prefers an operation count through a seam, then a
-  scaling check (2n over n under about 3, best of k), and a wall-clock bound only with a recorded ×10 margin.
+  scaling check (2n over n under about 3, median of k rounds), and a wall-clock bound only with a recorded ×10 margin.
 
 ### Evidence
 

@@ -68,6 +68,7 @@ public class RequiredToolsTests
 	[InlineData("markdownlint-cli2", "pnpm install")]
 	[InlineData("openssl", "apt-get install openssl")]
 	[InlineData("perl", "apt-get install perl")]
+	[InlineData("install", "apt-get install coreutils")]
 	public void Require_AMissingTool_NamesItsOwnInstall(string tool, string install)
 	{
 		var failure = Record.Exception(() => RequiredTools.Require(tool, "/nonexistent/workflows-tests"));

@@ -37,8 +37,7 @@ public class GitEnvironmentTests
 		var repo = folder.Folder("repo");
 		Assert.Equal(0, Processes.Run("git", ["init", "-q"], env, workingDirectory: repo).ExitCode);
 		var hook = System.IO.Path.Combine(repo, ".git", "hooks", "pre-commit");
-		File.WriteAllText(hook, "#!/bin/sh\necho HOOK RAN >&2\nexit 1\n");
-		File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		Executables.Write(hook, "#!/bin/sh\necho HOOK RAN >&2\nexit 1\n");
 
 		var result = Processes.Run("git", ["commit", "-q", "--allow-empty", "-m", "test"], env, workingDirectory: repo);
 
