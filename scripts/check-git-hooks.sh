@@ -43,13 +43,39 @@ fi
 # neither can a person who can't write the config. Ask git itself whether it can
 # write the setting: it writes config.lock and renames it over config, so the
 # config file's mode says nothing about it. The probe key is removed again.
-if ! git config --local checkGitHooks.probe 1 > /dev/null 2>&1; then
-  exit 0
+#
+# The write also fails while another process holds config.lock: a git command, or this probe in a session started at
+# the same moment. The config is writable then, so the warning must stay: a lock that is there after a failed write
+# counts as writable. A write that failed with no lock there is tried again, in case the lock was dropped in between;
+# three failures with no lock in sight is a config git can't write. A lock left behind in a read-only sandbox reads as
+# writable too, and warns where nothing can be done about it, which costs a line and hides nothing.
+lock="$(git rev-parse --path-format=absolute --git-path config 2> /dev/null).lock"
+wrote=
+for _ in 1 2 3; do
+  if git config --local checkGitHooks.probe 1 > /dev/null 2>&1; then
+    wrote=key
+    break
+  fi
+  if [[ -e "$lock" ]]; then
+    wrote=locked
+    break
+  fi
+done
+[[ -n "$wrote" ]] || exit 0
+# The removal can meet the same lock. Try it as often, and say so when the key stays.
+left=
+if [[ "$wrote" == key ]]; then
+  left=" The check left a probe key in .git/config; remove it with: git config --local --unset checkGitHooks.probe"
+  for _ in 1 2 3; do
+    if git config --local --unset checkGitHooks.probe > /dev/null 2>&1; then
+      left=
+      break
+    fi
+  done
 fi
-git config --local --unset checkGitHooks.probe > /dev/null 2>&1
 
 # Kept free of double quotes and backslashes, so it goes into the JSON as is.
-message="Git hooks are off in this clone: core.hooksPath isn't .github/hooks, so the pre-push gate won't run on a push. Turn them on with: git config core.hooksPath .github/hooks"
+message="Git hooks are off in this clone: core.hooksPath isn't .github/hooks, so the pre-push gate won't run on a push. Turn them on with: git config core.hooksPath .github/hooks${left}"
 
 printf '{"systemMessage": "⚠️ %s", "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "%s"}}\n' \
   "$message" "$message"

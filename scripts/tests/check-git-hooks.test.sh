@@ -154,6 +154,46 @@ else
 fi
 chmod u+w "$repo/.git"
 
+# Another git process, or another session's probe, holds .git/config.lock: git can't write the setting right now, but
+# the config is writable, so the warning stays. The hook runs at every SessionStart, and sessions start side by side.
+repo="$(new_repo config-locked)"
+: > "$repo/.git/config.lock"
+expect_warning "a .git/config.lock held by another process still warns" "$repo"
+if [[ -e "$repo/.git/config.lock" ]]; then
+  pass "... and the other process's lock is left alone"
+else
+  fail "... and the other process's lock is left alone"
+fi
+rm -f "$repo/.git/config.lock"
+if [[ -z "$(cd "$repo" && git config --local --get checkGitHooks.probe)" ]]; then
+  pass "... and no probe key is left in .git/config"
+else
+  fail "... and no probe key is left in .git/config"
+fi
+
+# The probe key can't be removed (the lock was taken between the two writes): the warning still prints, and says the
+# key was left and how to remove it. A git first on PATH fails only the --unset.
+mkdir -p "$WORK/unset-fails"
+# shellcheck disable=SC2016 # the stub's script is meant literally
+printf '#!/usr/bin/env bash\n[[ " $* " == *" --unset "* ]] && exit 255\nexec %q "$@"\n' "$(command -v git)" \
+  > "$WORK/unset-fails/git"
+chmod +x "$WORK/unset-fails/git"
+repo="$(new_repo unset-fails-repo)"
+run_hook "$repo" "$WORK/unset-fails:$PATH"
+if [[ $STATUS -eq 0 ]] && has_warning_json "$OUTPUT" && [[ "$OUTPUT" == *"won't run"* &&
+  "$OUTPUT" == *"git config --local --unset checkGitHooks.probe"* ]]; then
+  pass "a probe key that can't be removed is reported in the warning, with the command that removes it"
+else
+  fail "a probe key that can't be removed is reported in the warning, with the command that removes it" \
+    "exit $STATUS" "output: $OUTPUT"
+fi
+run_hook "$repo"
+if [[ $STATUS -eq 0 && "$OUTPUT" != *"--unset"* && -z "$(cd "$repo" && git config --local --get checkGitHooks.probe)" ]]; then
+  pass "... and the next run, with a git that can remove it, removes it and doesn't report it"
+else
+  fail "... and the next run, with a git that can remove it, removes it and doesn't report it" "exit $STATUS" "output: $OUTPUT"
+fi
+
 # Linked worktrees are where pushes come from (docs/PROCESS.md). The setting is
 # shared, and git resolves a relative core.hooksPath against the worktree's own
 # top level, while the config to write is the main repository's.
@@ -167,6 +207,10 @@ expect_warning "hooksPath unset warns from a linked worktree's subdirectory" "$W
 git -C "$repo" config core.hooksPath .github/hooks
 expect_silent "hooksPath .github/hooks prints nothing from a linked worktree" "$WORK/worktree-linked"
 git -C "$repo" config --unset core.hooksPath
+# The config a linked worktree writes is the main repository's, and so is its lock.
+: > "$repo/.git/config.lock"
+expect_warning "the main repository's .git/config.lock, held, still warns from a linked worktree" "$WORK/worktree-linked"
+rm -f "$repo/.git/config.lock"
 chmod a-w "$repo/.git"
 if [[ -w "$repo/.git" ]]; then
   echo "skip - running as a user who can write a read-only directory, so the read-only common git directory case can't be set up"
