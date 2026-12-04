@@ -154,13 +154,15 @@ public sealed partial class ReleasePostTests
 		AssertNamesNoHomePath(post);
 	}
 
-	// The URL runs up to the space: its last character, which alone makes the path one, is in it.
-	[Fact]
-	public void SanitizeMarkdown_ABareUrlWhoseLastCharacterCompletesAHomePath_PercentEncodesTheH()
+	// The URL runs up to the space, or to the end of the text: its last character, which alone makes the path one, is in it.
+	[Theory]
+	[InlineData(" today.")]
+	[InlineData("")]
+	public void SanitizeMarkdown_ABareUrlWhoseLastCharacterCompletesAHomePath_PercentEncodesTheH(string after)
 	{
-		var post = ReleasePost.SanitizeMarkdown($"See https://example.com{HomePath("x")} today.");
+		var post = ReleasePost.SanitizeMarkdown($"See https://example.com{HomePath("x")}{after}");
 
-		Assert.Equal("See https://example.com/%68ome/x today.", post);
+		Assert.Equal($"See https://example.com/%68ome/x{after}", post);
 	}
 
 	// A link's own text isn't linked again, and a URL in it is written as any other: it shows as encoded.
@@ -337,6 +339,10 @@ public sealed partial class ReleasePostTests
 	[InlineData("\\<https://example.com/x>xmpp:a@example.com")]
 	[InlineData("<https://example.com/a>https://example.org/x>xmpp:a@example.com")]
 	[InlineData("https://example.com/x>xmpp:a@example.com")]
+	// A "[" in a URL ends nothing, with the address straight after it or not. It is in the URL straight after the URL's start too, where
+	// GitHub reads no URL for want of a host and links the address: wider than it needs, as the forms below are.
+	[InlineData("https://example.com/[xmpp:a@example.com")]
+	[InlineData("https://[a](b)xmpp:a@example.com")]
 	[InlineData("<b> https://example.com/[a b](https://example.org/y)xmpp:a@example.com")]
 	[InlineData("https://example.com/x[a](b)xmpp:a@example.com")]
 	[InlineData("https://example.com/[a b](https://example.org/y)xmpp:a@example.com")]
