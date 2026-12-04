@@ -16,7 +16,8 @@
 #     ([r]: path, with or without a title) is a target too; a footnote's text isn't. An escaped bracket (\]) closes
 #     no link, and an escaped backslash before one (\\]) leaves it a link. A repo-root path (docs/adr/...) or an
 #     absolute one (/docs/...) fails; ../adr/... passes when the record exists. Links inside code spans and fenced
-#     blocks (``` with no other ` after it on the line, or ~~~) aren't read; links inside <code> elements are. A
+#     blocks (``` with no other ` after it on the line, or ~~~) aren't read; links inside <code> elements are, a
+#     <pre><code> line's too, and a target that holds an entity (&#47;) is cut at its "#", so it names no file. A
 #     backslash-escaped backtick (\`) doesn't open a code span. A code span can wrap onto the next lines of its
 #     paragraph; a blank line or a fence ends the paragraph, and a backtick still open there opens no span. Indented
 #     code (a line indented 4 or more columns where no paragraph is open) isn't read either; a 4-column line that
@@ -301,6 +302,26 @@ expect_fail "a link in a later paragraph after an inline triple-backtick span st
   "the link (missing.md)"
 expect_fail "a link inside a <code> element still fails" \
   "$(site code-element '<code>[x](missing.md)</code>')" "the link (missing.md)"
+# ReleasePost writes a code block that names a home path as one line of <pre><code>, every symbol and line break an
+# entity (#226). The line is prose to the check, and it holds no link, because no bracket is left in it. One that did
+# hold a link would still fail.
+expect_pass "a <pre><code> line with every symbol as an entity holds no link" \
+  "$(site pre-code '<pre><code>cd &#47;tmp&#47;x&#10;handlers&#91;i&#93;&#40;args&#41;</code></pre>')"
+expect_fail "a link inside a <pre><code> line still fails" \
+  "$(site pre-code-link '<pre><code>[x](missing.md)</code></pre>')" "the link (missing.md)"
+# ReleasePost writes a relative target into a folder named home with the slash after it as an entity (#226). The check
+# decodes no entity and drops a target's #anchor, so the entity's "#" cuts the path at "../home&", which names no file,
+# though the file is there: the post is held. The same target with the slash resolves, which shows the entity is what
+# holds it.
+ENTITY_ROOT="$(site entity-target '[a](../home&#47;user/x.md)')"
+mkdir -p "$ENTITY_ROOT/docs/home/user"
+echo "# A file" > "$ENTITY_ROOT/docs/home/user/x.md"
+expect_fail "a target with an entity for a slash names no file, though the file exists" \
+  "$ENTITY_ROOT" "home?#47?user/x.md) doesn't resolve from docs/blogs/"
+SLASH_ROOT="$(site slash-target '[a](../home/user/x.md)')"
+mkdir -p "$SLASH_ROOT/docs/home/user"
+echo "# A file" > "$SLASH_ROOT/docs/home/user/x.md"
+expect_pass "the same target with the slash resolves" "$SLASH_ROOT"
 # A backslash-escaped backtick is a literal backtick, not a span's opener, so a link after it is read. Inside a span a
 # backslash is literal, so a backslash before the span's closing backtick doesn't escape it, and an escaped backslash
 # before a backtick leaves that backtick free to open a span (#38's review).
