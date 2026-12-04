@@ -166,11 +166,16 @@ isn't trying to get around their own checks. A Squad marker still makes the trip
   The token and secret patterns are a regex scan, and a regex scan is not complete. Four shapes match as they stand: the known
   token prefixes, signed web tokens, `Bearer` followed by 20 or more characters, and `Basic` followed by 16 or more. Two more
   need `:` or `=` and a value of 8 or more characters after them: a list of secret names, in any case, and any name ending in
-  upper-case `_TOKEN` or `_SECRET`. The 8 are the characters that aren't white space after the separator, so a value's
+  upper-case `_TOKEN` or `_SECRET`. The scan reads a line at a time, so the name, the separator and the value must be on one
+  line. The 8 are the characters on that line that aren't white space after the separator, so a value's
   quotes and a punctuation mark straight after it count: `password: "123456"` and `password=1234567;` are refused, and
   `password: "12345"` and `password=1234567` are clean. Known limits: a secret under a name with another suffix; a name ending in `_token` or
-  `_secret` in lower or mixed case that isn't on the list; a separator other than `:` or `=`; a value shorter than its floor
-  (8 after a name, 16 after `Basic`, 20 after `Bearer`); escaped JSON; and encrypted or unsigned web tokens. In the other
+  `_secret` in lower or mixed case that isn't on the list; a name that isn't on the list at all, such as a bare `secret`, a
+  bare `token` or `passphrase`; a separator other than `:` or `=`; a value shorter than its floor
+  (8 after a name, 16 after `Basic`, 20 after `Bearer`); a value on the line after its name, or after `Bearer` or `Basic`;
+  escaped JSON; and encrypted or unsigned web tokens. One more limit is a byte that isn't valid UTF-8 where a pattern needs a
+  character, as in `password=`, the byte, then the value. In the scans' UTF-8 locale such a byte matches nothing, so the
+  secret, token and address patterns can't match across it, and only the home pattern has a second scan. In the other
   direction, the scan can refuse ordinary prose: a line that looks like `keyword: value`; the word `basic` followed by
   white space and 16 or more letters, digits, `+` or `/` (`Basic Authentication/Authorization`, for one); or the word `bearer`
   followed by white space and 20 or more letters, digits, `.`, `_`, `~`, `+`, `/` or `-`
