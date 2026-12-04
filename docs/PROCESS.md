@@ -347,6 +347,15 @@ in order, the next started from `main` once the one before it merges. Say in eac
   PR Auto-Merge also takes `review:claude` off as soon as Claude's review of the head comes back clean (no thread, no
   finding outside the diff; an advisory doesn't count), so a later push or ready-for-review starts no paid round by
   itself. A new commit nobody reviewed gets the label back while the loop isn't exhausted and the cap isn't reached.
+- **A green PR that hasn't merged is reported, not fixed** (#395): the coordinator runs
+  [`scripts/stalled-prs.sh`](../scripts/stalled-prs.sh) in every Ralph scan and routes each line to the PR's owner. It lists
+  each open PR into `main` whose checks are all green and have been still for 10 minutes (`--minutes` changes that), ready PRs
+  first and drafts after them, with every reason it can read: a conflict, behind `main`, no `Final` row, unresolved threads,
+  `review:changes` left on with no thread open (it names the PR Description run to re-run, which wakes PR Auto-Merge), waiting
+  on Claude Review, auto-merge not armed on a bot PR, or blocked by the ruleset. After them it lists each open issue labelled
+  `in-progress` that no open PR closes and that hasn't changed for 240 minutes, so a label left behind is seen. It is
+  read-only: it never merges `main`, labels, comments, re-runs anything or removes the label. It exits 0 with lines to route, 1
+  with nothing to report and 2 when a read failed, which is an error and never "nothing stalled".
 - **The team's final approval gates the merge** (#217, decision Q54 a): the AI review runs alongside the team's first
   review round, so a PR can be marked ready early without merging early. PR Auto-Merge merges only once every `Final`
   row of the PR body's `## Review rounds` table approves, and the last one approves the head. A row approves when its
