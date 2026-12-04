@@ -159,6 +159,8 @@ public sealed class CheckWindowsPathsEntryTests : IDisposable
 		callers["GIT_INDEX_FILE"] = Path.Join(decoy, ".git", "index");
 		callers["HOME"] = callersHome;
 		callers["XDG_CONFIG_HOME"] = Path.Join(callersHome, ".config");
+		// The caller built the entry, so its dotnet data folder stays the build's when its HOME moves.
+		callers["XDG_DATA_HOME"] = EntryScripts.DotnetDataHome(ScriptBuilds.BuildEnvironment());
 
 		var ran = await RunAsync(cancellation, EntryScripts.GitIsolated(Path.Join(tmp, "home"), tmp, callers), "--root", "repo");
 
@@ -196,10 +198,64 @@ public sealed class CheckWindowsPathsEntryTests : IDisposable
 			["PATH"] = "/caller/bin",
 			["KEEP"] = "kept",
 			["GIT_CEILING_DIRECTORIES"] = "/ceiling",
+			["XDG_DATA_HOME"] = "/caller/.local/share",
 		};
 		Assert.Equal(expected.OrderBy(pair => pair.Key, StringComparer.Ordinal), isolated.OrderBy(pair => pair.Key, StringComparer.Ordinal));
 		Assert.Equal("/dev/null", isolated["GIT_CONFIG_GLOBAL"]);
 		Assert.Equal("1", isolated["GIT_CONFIG_NOSYSTEM"]);
 		Assert.Equal(home, isolated["HOME"]);
+	}
+
+	// `dotnet run --no-build --file` finds the entry's build under the dotnet data folder: XDG_DATA_HOME when it's an absolute path,
+	// otherwise HOME/.local/share. GitIsolated replaces HOME, so it keeps the caller's data folder in XDG_DATA_HOME: the caller's own value,
+	// or the caller's HOME/.local/share when the caller has none, or one dotnet ignores (empty or relative). A run that looked under the
+	// isolated HOME would find no build: CI's runner sets no XDG_DATA_HOME (River's F1 on #335). git reads no XDG_DATA_HOME.
+	[Theory]
+	[InlineData("/caller/data", "/caller/data")]
+	[InlineData(null, "/caller/.local/share")]
+	[InlineData("", "/caller/.local/share")]
+	[InlineData("relative/data", "/caller/.local/share")]
+	public void GitIsolated_KeepsTheCallersDotnetDataFolder(string? callersXdgDataHome, string expected)
+	{
+		Dictionary<string, string> callers = new(StringComparer.Ordinal) { ["PATH"] = "/caller/bin", ["HOME"] = "/caller" };
+		if (callersXdgDataHome is not null)
+			callers["XDG_DATA_HOME"] = callersXdgDataHome;
+
+		var isolated = EntryScripts.GitIsolated(Path.Join(tmp, "home"), "/ceiling", callers);
+
+		Assert.Equal(expected, isolated["XDG_DATA_HOME"]);
+		Assert.Equal(Path.Join(tmp, "home"), isolated["HOME"]);
+	}
+
+	// A caller with neither a HOME nor an absolute XDG_DATA_HOME has no data folder GitIsolated can name, so it throws rather than let
+	// the run look under the isolated HOME.
+	[Fact]
+	public void GitIsolated_ACallerWithNoDataFolder_Throws()
+	{
+		Dictionary<string, string> callers = new(StringComparer.Ordinal) { ["PATH"] = "/caller/bin" };
+
+		var thrown = Assert.Throws<ArgumentException>(() => EntryScripts.GitIsolated(Path.Join(tmp, "home"), "/ceiling", callers));
+
+		Assert.Contains("XDG_DATA_HOME", thrown.Message, StringComparison.Ordinal);
+	}
+
+	// The run finds the build whatever the caller's XDG_DATA_HOME: here the caller has none, as on CI, and its HOME's .local/share is a
+	// link to the folder the build went to, so only a run that looks in the caller's data folder, not the isolated HOME's, starts the
+	// entry. It fails wherever the run's dotnet data folder isn't the build's, even in a shell that sets XDG_DATA_HOME.
+	[Fact(Timeout = 300_000)]
+	public async Task Entry_UnderACallerWithNoXdgDataHome_FindsTheBuild()
+	{
+		var cancellation = TestContext.Current.CancellationToken;
+		var callersHome = Directory.CreateDirectory(Path.Join(tmp, "callers-home")).FullName;
+		Directory.CreateDirectory(Path.Join(callersHome, ".local"));
+		File.CreateSymbolicLink(Path.Join(callersHome, ".local", "share"), EntryScripts.DotnetDataHome(ScriptBuilds.BuildEnvironment()));
+		var callers = ScriptBuilds.BuildEnvironment();
+		callers.Remove("XDG_DATA_HOME");
+		callers["HOME"] = callersHome;
+
+		var ran = await RunAsync(cancellation, EntryScripts.GitIsolated(Path.Join(tmp, "home"), tmp, callers));
+
+		Assert.Equal(2, ran.Code);
+		Assert.Contains("--root", ran.StderrText, StringComparison.Ordinal);
 	}
 }

@@ -28,15 +28,32 @@ static class EntryScripts
 	// GitEnvironment.Isolated(home) on top but its PATH (from's stays, so dotnet and git are found): home as HOME and XDG_CONFIG_HOME's
 	// parent, no global or system config, hooks off, and the rest its own comment lists (no credential prompt, file transport only, a
 	// fixed author and committer). GIT_CEILING_DIRECTORIES is ceiling, so git looks for no repository in it or above it. home must exist.
+	// XDG_DATA_HOME is from's dotnet data folder (DotnetDataHome), so the run finds the entry's build where from's HOME would have put it,
+	// not under home: CI's runner sets no XDG_DATA_HOME (River's F1 on #335). git reads no XDG_DATA_HOME, so the isolation holds.
 	public static Dictionary<string, string> GitIsolated(string home, string ceiling, IReadOnlyDictionary<string, string>? from = null)
 	{
 		var environment = new Dictionary<string, string>(from ?? ScriptBuilds.BuildEnvironment(), StringComparer.Ordinal);
+		var data = DotnetDataHome(environment);
 		foreach (var name in environment.Keys.Where(name => name.StartsWith("GIT_", StringComparison.Ordinal)).ToList())
 			environment.Remove(name);
 		foreach (var (name, value) in Workflows.Tests.Support.GitEnvironment.Isolated(home).Where(variable => variable.Key != "PATH"))
 			environment[name] = value;
 		environment["GIT_CEILING_DIRECTORIES"] = ceiling;
+		environment["XDG_DATA_HOME"] = data;
 		return environment;
+	}
+
+	// The folder `dotnet run --no-build --file` looks for an entry's build under (in dotnet/runfile) for a run in environment, as .NET's
+	// LocalApplicationData on Linux has it: XDG_DATA_HOME when it's an absolute path, otherwise HOME/.local/share. With neither, it throws:
+	// .NET would fall back to the user's passwd entry, which this can't read from environment.
+	public static string DotnetDataHome(IReadOnlyDictionary<string, string> environment)
+	{
+		if (environment.TryGetValue("XDG_DATA_HOME", out var data) && data.StartsWith('/'))
+			return data;
+		if (environment.TryGetValue("HOME", out var home) && home.Length > 0)
+			return Path.Join(home, ".local", "share");
+		throw new ArgumentException("the environment has neither an absolute XDG_DATA_HOME nor a HOME, so it names no dotnet data folder",
+			nameof(environment));
 	}
 
 	// The repository's global.json, copied into folder.
