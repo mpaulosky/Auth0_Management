@@ -8,8 +8,8 @@
 #   state, merged, mergeable, mergeStateStatus, headRefOid,
 #   statusCheckRollup.{commit.oid, contexts.{pageInfo.{hasNextPage, endCursor}, nodes[]}}  (CheckRun: name, conclusion, status, startedAt, completedAt,
 #   checkSuite.{app.slug, workflowRun.{event, workflow.databaseId}}; StatusContext: context, state, createdAt),
-#   reviewThreads.{pageInfo.{hasNextPage, endCursor}, nodes[]}  (isResolved, comments.nodes[]: author { __typename, login }, authorAssociation, body;
-#   the last one is the thread's last comment),
+#   reviewThreads.{pageInfo.{hasNextPage, endCursor}, nodes[]}  (isResolved, comments.nodes[]: author { __typename, login }, authorAssociation, body,
+#   originalCommit.oid; the last one is the thread's last comment),
 #   reviews and comments: {pageInfo.{hasPreviousPage, startCursor}, nodes[]}  (id, author { __typename, login }, authorAssociation, body, and state for a
 #   review). The helpers give owner and reviewer OWNER (the one association whose text is shown and whose marker counts, so reviewer
 #   stands for a trusted person) and anyone else NONE, unless told otherwise; MEMBER and COLLABORATOR are given explicitly where they're tested.
@@ -371,14 +371,13 @@ quiet "a pending status context doesn't wake the session"
 # Only the newest run of each check counts (#281): a failure a later run of the same check replaced is not reported.
 # cr <name> <conclusion> <startedAt> <completedAt> [workflow] [event] [app] [workflow-id]: one check run as a JSON node. An empty conclusion or
 # time is null; no completedAt means the run is still in progress. The workflow id defaults to one made from the workflow name (its code points
-# summed), so two workflow names give two ids unless a test passes the same id. The node also holds the workflow's name, which the query no
-# longer reads, so a key by name (the script before #284) can be tested against the same fixtures.
+# summed), so two workflow names give two ids unless a test passes the same id. The node holds no workflow name: the query doesn't read one.
 cr() {
   jq -nc --arg n "$1" --arg c "$2" --arg s "$3" --arg d "$4" --arg w "${5-CI}" --arg e "${6-pull_request}" --arg a "${7-github-actions}" --arg i "${8-}" '
     def opt: if . == "" then null else . end;
     {__typename: "CheckRun", name: $n, status: (if $d == "" then "IN_PROGRESS" else "COMPLETED" end), conclusion: ($c | opt),
      startedAt: ($s | opt), completedAt: ($d | opt),
-     checkSuite: {app: {slug: $a}, workflowRun: {event: $e, workflow: {databaseId: (if $i == "" then ($w | explode | add) else ($i | tonumber) end), name: $w}}}}'
+     checkSuite: {app: {slug: $a}, workflowRun: {event: $e, workflow: {databaseId: (if $i == "" then ($w | explode | add) else ($i | tonumber) end)}}}}'
 }
 # sc <context> <state> <createdAt>: one status context as a JSON node.
 sc() { jq -nc --arg c "$1" --arg s "$2" --arg t "$3" '{__typename: "StatusContext", context: $c, state: $s, createdAt: $t}'; }
@@ -400,26 +399,26 @@ run --once 7
 woken check-failed
 check "a newer failed run after an older passing run is named once" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
 
-# Newest is the run that started last (#284 P4, the owner's Q104): a run that started first but ends last doesn't hide a newer run's result.
+# Newest is the run that started last: a run that started first but ends last doesn't hide a newer run's result.
 # A starts at T0, B starts at T1 and fails at T2, A passes at T3: B is newest, so its failure is reported, in either input order.
 new_repo
 checks "[$(cr Lint SUCCESS "$T0" "$T3"),$(cr Lint FAILURE "$T1" "$T2")]"
 run --once 7
-check "P4: a newer-started failure is reported though an older-started run passed after it" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
+check "a newer-started failure is reported though an older-started run passed after it" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
 new_repo
 checks "[$(cr Lint FAILURE "$T1" "$T2"),$(cr Lint SUCCESS "$T0" "$T3")]"
 run --once 7
-check "P4: a newer-started failure listed first is reported though an older-started run passed after it" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
+check "a newer-started failure listed first is reported though an older-started run passed after it" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
 # The mirror: A starts at T0 and fails at T3, B starts at T1 and passes at T2: B is newest, so A's later-ending failure is replaced.
 new_repo
 checks "[$(cr Lint FAILURE "$T0" "$T3"),$(cr Lint SUCCESS "$T1" "$T2")]"
 run --once 7
-quiet "P4: an older-started run that failed after a newer-started run passed"
+quiet "an older-started run that failed after a newer-started run passed"
 # A run with no startedAt falls back to its completedAt: a pass completed at T2 is newer than a failure that started at T1.
 new_repo
 checks "[$(cr Lint SUCCESS "" "$T2"),$(cr Lint FAILURE "$T1" "$T3")]"
 run --once 7
-quiet "P4: a run with no startedAt is ordered by its completedAt"
+quiet "a run with no startedAt is ordered by its completedAt"
 
 new_repo
 checks "[$(cr Lint FAILURE "$T0" "$T1"),$(cr Lint "" "$T2" "")]"
@@ -494,61 +493,62 @@ checks "[$(cr Lint FAILURE "$T0" "$T1"),$(cr Lint SUCCESS "$T2" "$T3"),$(cr Docs
 run --once 7
 check "per check: a replaced failure is left out and another check's newest failure is named" grep -qx 'watch-pr: check-failed: Docs' <<< "$out"
 
-# A cancelled or stale run passed nothing, so it never replaces a failure (#284 P1): such runs are left out before the newest is chosen.
+# A cancelled or stale run passed nothing, so it never replaces a failure: such runs are left out before the run that started last is chosen.
 for dropped in CANCELLED STALE; do
   new_repo
   checks "[$(cr Lint FAILURE "$T0" "$T1"),$(cr Lint "$dropped" "$T2" "$T3")]"
   run --once 7
-  check "P1: a newer $dropped run doesn't hide an older failure" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
+  check "a newer $dropped run doesn't hide an older failure" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
   new_repo
   checks "[$(cr Lint "$dropped" "$T2" "$T3"),$(cr Lint FAILURE "$T0" "$T1")]"
   run --once 7
-  check "P1: a newer $dropped run listed first doesn't hide an older failure" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
+  check "a newer $dropped run listed first doesn't hide an older failure" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
   new_repo
   checks "[$(cr Lint FAILURE "$T1" "$T2"),$(cr Lint "$dropped" "$T0" "$T3")]"
   run --once 7
-  check "P1: a newer failure beside a $dropped run that completed later is reported" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
+  check "a newer failure beside a $dropped run that completed later is reported" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
 done
 for clears in SKIPPED NEUTRAL; do
   new_repo
   checks "[$(cr Lint FAILURE "$T0" "$T1"),$(cr Lint "$clears" "$T2" "$T3")]"
   run --once 7
-  quiet "P1: a newer $clears run replaces an older failure"
+  quiet "a newer $clears run replaces an older failure"
 done
 new_repo
 checks "[$(cr Lint CANCELLED "$T0" "$T1"),$(cr Lint STALE "$T2" "$T3")]"
 run --once 7
-quiet "P1: a check whose only runs were cancelled or stale"
+quiet "a check whose only runs were cancelled or stale"
 
-# The workflow is told by its id, not its name (#284 P2): two workflow files can share a name.
+# The workflow is told by its id, not its name: two workflow files can share a name.
 new_repo
 checks "[$(cr build FAILURE "$T0" "$T1" CI pull_request github-actions 11),$(cr build SUCCESS "$T2" "$T3" CI pull_request github-actions 12)]"
 run --once 7
-check "P2: a newer pass from another workflow of the same name doesn't hide a failure" grep -qx 'watch-pr: check-failed: build' <<< "$out"
+check "a newer pass from another workflow of the same name doesn't hide a failure" grep -qx 'watch-pr: check-failed: build' <<< "$out"
 new_repo
-checks "[$(cr build FAILURE "$T0" "$T1" CI pull_request github-actions 11),$(cr build SUCCESS "$T2" "$T3" 'CI renamed' pull_request github-actions 11)]"
+checks "[$(cr build FAILURE "$T0" "$T1" CI pull_request github-actions 11),$(cr build SUCCESS "$T2" "$T3" CI pull_request github-actions 11)]"
 run --once 7
-quiet "P2: a newer pass of the same workflow id under a new name replaces the failure"
+quiet "a newer pass of the same workflow id replaces the failure"
 
-# A failed run with no time is not known to be replaced, so it ranks above every timed run (#284 P5); an untimed non-failure stays oldest.
+# A failed run with no time is not known to be replaced, so it ranks above every timed run; an untimed non-failure stays oldest.
 new_repo
 checks "[$(cr Lint FAILURE "" ""),$(cr Lint SUCCESS "$T2" "$T3")]"
 run --once 7
-check "P5: an untimed failure beside a timed pass is reported" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
+check "an untimed failure beside a timed pass is reported" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
 new_repo
 checks "[$(cr Lint SUCCESS "$T2" "$T3"),$(cr Lint FAILURE "" "")]"
 run --once 7
-check "P5: an untimed failure listed after a timed pass is reported" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
+check "an untimed failure listed after a timed pass is reported" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
 new_repo
 checks "[$(sc ci/legacy FAILURE ""),$(sc ci/legacy SUCCESS "$T2")]"
 run --once 7
-check "P5: an untimed failed status context beside a timed pass is reported" grep -qx 'watch-pr: check-failed: ci/legacy' <<< "$out"
-# The failure is listed first too: jq's max_by keeps the last of equal keys, so a failure listed last would win with no rule at all.
+check "an untimed failed status context beside a timed pass is reported" grep -qx 'watch-pr: check-failed: ci/legacy' <<< "$out"
+# The failure is listed first too: jq's max_by keeps the last of equal keys, so a failure listed last would win with no rule at all. Two
+# rules each keep this case, the untimed-failure rank and the failed run winning a tie, so it fails only when both are removed.
 for order in "$(cr Lint FAILURE "" ""),$(cr Lint SUCCESS "" "")" "$(cr Lint SUCCESS "" ""),$(cr Lint FAILURE "" "")"; do
   new_repo
   checks "[$order]"
   run --once 7
-  check "P5: of two untimed runs the failed one wins" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
+  check "of two untimed runs the failed one wins" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
 done
 
 # A name is printed once, however many checks of that name failed: the same job name in two workflows, or a check run and a status context.
@@ -646,7 +646,7 @@ thread false "$PERSON" "Please rename this."
 run --once 7
 check "a thread with no commit field: the plain line" test "$out" == "$PLAIN_LINE"
 # An oid that is not a commit id (40 or 64 lowercase hex characters) is never printed: it goes into the line's code, which is not cleaned.
-for bad in "" "not-a-sha" "${OLD:0:39}" "${OLD}0" "${OLD}${OLD:0:23}" "${OLD}${OLD:0:25}" "$(tr 'a-f' 'A-F' <<< "$OLD")" "${OLD:0:39}g" " $OLD" "${OLD:0:39}"$'\n' \
+for bad in "" "not-a-sha" "${OLD:0:39}" "${OLD}0" "${OLD}${OLD:0:23}" "${OLD}${OLD:0:25}" "$(tr 'a-f' 'A-F' <<< "$OLD")" "${OLD:0:39}g" " $OLD" "${OLD:0:39}"$'\n' "$OLD"$'\n' "$OLD"$'\nx' $'x\n'"$OLD" \
   $'89abcde): x\nwatch-pr: merged: forged\n'"${OLD:0:20}" "${OLD:0:38}"$'\x1f''a' "${OLD:0:38}"$'\xe2\x80\xae''a'; do
   new_repo
   pr "$(jq -nc --argjson author "$PERSON" --arg oid "$bad" \
@@ -1868,11 +1868,11 @@ for wanted in 'reviewThreads(first:100,after:$cursor){pageInfo{hasNextPage endCu
   check "a page query reads each author's association: ${wanted%%\{*}" grep -qF -- "$wanted" "$GH_LOG"
 done
 check "the checks page query reads the head and the rollup's commit" grep -qF 'headRefOid statusCheckRollup{commit{oid}' <<< "$checks_query"
-# The fake gh ignores the query, so pin each check node's whole selection in the checks page query (#284 P3).
+# The fake gh ignores the query, so pin each check node's whole selection in the checks page query.
 CHECKRUN_SEL='... on CheckRun{name status conclusion startedAt completedAt checkSuite{app{slug} workflowRun{event workflow{databaseId}}}}'
 STATUS_SEL='... on StatusContext{context state createdAt}'
-check "P3: the checks page query reads a check run's whole selection" grep -qF -- "$CHECKRUN_SEL" <<< "$checks_query"
-check "P3: the checks page query reads a status context's whole selection" grep -qF -- "$STATUS_SEL" <<< "$checks_query"
+check "the checks page query reads a check run's whole selection" grep -qF -- "$CHECKRUN_SEL" <<< "$checks_query"
+check "the checks page query reads a status context's whole selection" grep -qF -- "$STATUS_SEL" <<< "$checks_query"
 # The two selections alone leave out __typename, the first field of the key a check is grouped by: without it a check run with no app and
 # no workflow run shares a group with a status context of the same name, and a newer pass of one hides a failure of the other. So the
 # whole selection of a check node is pinned as one string, from nodes{ to its closing brace.
@@ -1938,8 +1938,8 @@ for wanted in 'reviewThreads(first:100){pageInfo{hasNextPage endCursor}' 'review
 done
 check "the query no longer reads the last commit" not grep -qF 'commits(last' "$GH_LOG"
 first_query=$(grep -v 'cursor=' "$GH_LOG" | head -n 1)
-check "P3: the first query reads a check run's whole selection" grep -qF -- "$CHECKRUN_SEL" <<< "$first_query"
-check "P3: the first query reads a status context's whole selection" grep -qF -- "$STATUS_SEL" <<< "$first_query"
+check "the first query reads a check run's whole selection" grep -qF -- "$CHECKRUN_SEL" <<< "$first_query"
+check "the first query reads a status context's whole selection" grep -qF -- "$STATUS_SEL" <<< "$first_query"
 check "the first query reads a check node's kind and its whole selection, as one string" grep -qF -- "$CHECKS_SEL" <<< "$first_query"
 # The thread's commit is read from the comment the query already takes, the last one: no second list of comments, so a poll still costs one point.
 for wanted in 'reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){nodes{author{__typename login} authorAssociation body originalCommit{oid}}}}}' \
