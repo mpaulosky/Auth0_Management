@@ -528,6 +528,21 @@ function notBackedUp(top, files, manifest) {
   });
 }
 
+// onlyInBackup(top, files, manifest): each lifted file whose backed-up content HEAD doesn't hold: one that was untracked
+// (an inbox entry, a new memory file) or had an uncommitted change when the cutover ran. After the undo, git restore brings
+// back HEAD's content and no untracked file, so the backup is its only copy. It runs inside main's catch, so it never
+// throws: a file git can't read counts.
+function onlyInBackup(top, files, manifest) {
+  return files.filter((f) => {
+    try {
+      const r = spawnSync('git', ['cat-file', 'blob', `HEAD:.squad/${f}`], { cwd: top, maxBuffer: Infinity });
+      return r.status !== 0 || crypto.createHash('sha256').update(r.stdout).digest('hex') !== manifest[f];
+    } catch {
+      return true;
+    }
+  });
+}
+
 export async function main(cwd = process.cwd(), env = process.env) {
   const say = (s) => console.log(`squad-state-cutover: ${s}`);
   const { top, files } = preconditions(cwd);
@@ -574,10 +589,14 @@ export async function main(cwd = process.cwd(), env = process.env) {
       ? `\nNot on squad-state or in the backup: ${late.map((f) => `.squad/${f}`).join(' ')}; ` +
         'copy it aside before git restore .squad.'
       : '';
+    const lost = onlyInBackup(top, files, manifest);
+    const back = lost.length
+      ? `\nand copy back from ${dir}/state what git restore can't bring back ` +
+        `(untracked or uncommitted when the cutover ran): ${lost.join(' ')}`
+      : '';
     refuse(
       `${why}${keep}\nNothing was pushed. To undo the lift:\n` +
-        `  git update-ref -d refs/heads/squad-state ${sha}\n  git restore .squad\n` +
-        `and copy the untracked inbox entries back from ${dir}/state/decisions/inbox.`,
+        `  git update-ref -d refs/heads/squad-state ${sha}\n  git restore .squad${back}`,
     );
   }
 

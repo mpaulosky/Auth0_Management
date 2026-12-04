@@ -749,6 +749,26 @@ else
     "commands: ${undo[*]}" "ran: $ran" "branch: $(local_branch)"
 fi
 
+# Claude Review on PR 334: a state file that was uncommitted or untracked when the cutover ran is, once the printed undo
+# has run, only in the backup. git restore brings back the committed content of a tracked file and no untracked file.
+fresh throw-dirty
+echo more >> "$W/.squad/decisions.md"
+printf 'new memory\n' > "$W/.squad/memory/new.md"
+FAKE_LIFT=throw undone "a lift that throws with uncommitted and untracked state files fails" "Source changed after import"
+back="${OUT##*"can't bring back"}"
+if [[ $OUT == *"can't bring back"* && $back == *" decisions.md"* && $back == *" memory/new.md"* && $back == *" decisions/inbox/zoe-x.md"* &&
+  $back != *"agents/zoe/history.md"* && $back != *"memory/a.md"* ]]; then
+  pass "... and the undo names each one to copy back from the backup, and no file git restore brings back whole"
+else
+  fail "... and the undo names each one to copy back from the backup, and no file git restore brings back whole" "output: $OUT"
+fi
+state="$(sed -n 's/^and copy back from \(.*\/state\) what .*/\1/p' <<< "$OUT")"
+if [[ -n $state && "$(cat "$state/decisions.md" 2> /dev/null)" == *more && "$(cat "$state/memory/new.md" 2> /dev/null)" == "new memory" ]]; then
+  pass "... and the folder it names holds both as they were"
+else
+  fail "... and the folder it names holds both as they were" "state: $state" "output: $OUT"
+fi
+
 # ── The script itself ───────────────────────────────────────────────────────
 
 # shellcheck disable=SC2016 # the JavaScript is meant literally
