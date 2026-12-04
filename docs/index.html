@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.110">v0.0.110</a></td>
+                <td>2026-12-04</td>
+                <td>fix(tests): Stop tests writing an executable in the test host and then running it</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-309-fix-tests-stop-tests-writing-an-executable-in-the-test-host-and-then-running-it.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.109">v0.0.109</a></td>
                 <td>2026-12-04</td>
                 <td>fix(ci): Exempt no release block in a file that isn&#x27;t UTF-8</td>
@@ -282,12 +288,6 @@
                 <td>fix(scripts): Let cleanup.sh run when main has untracked files only</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-312-fix-scripts-let-cleanup-sh-run-when-main-has-untracked-files-only.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.100">v0.0.100</a></td>
-                <td>2026-12-03</td>
-                <td>chore(squad): Commit the team&#x27;s local state</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-299-chore-squad-commit-the-team-s-local-state.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.110</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-309-fix-tests-stop-tests-writing-an-executable-in-the-test-host-and-then-running-it.md">fix(tests): Stop tests writing an executable in the test host and then running it</a></h3>
+              <p class="post-excerpt">Some tests in the suite were intermittently failing with &quot;Text file busy&quot; (ETXTBSY) because they wrote a fake script in the test host, set its execute bit, and then ran it; any process the host…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/309">PR #309</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.109</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-312-fix-scripts-let-cleanup-sh-run-when-main-has-untracked-files-only.md">fix(scripts): Let cleanup.sh run when main has untracked files only</a></h3>
               <p class="post-excerpt">scripts/cleanup.sh no longer refuses to run just because main has untracked files lying around. Before this fix, the script&#x27;s first check treated any change on main, untracked files included, as a…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/312">PR #312</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.100</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-299-chore-squad-commit-the-team-s-local-state.md">chore(squad): Commit the team&#x27;s local state</a></h3>
-              <p class="post-excerpt">This release commits the team&#x27;s local Squad state to the repository for the first time since #208: agent histories, the merged decisions log, an archive of older decisions, the governance lockout…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/299">PR #299</a></p>
             </article>
           </li>
         </ul>
