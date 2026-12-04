@@ -602,7 +602,7 @@ check "setup: origin/main gets a pnpm-lock.yaml" "[[ $? == 0 ]]"
 p161=$(bash scripts/work-issue.sh 161 2> "$work/err161")
 st=$?
 o=$(< "$work/err161")
-why="(it has no node_modules, so pnpm exec fails there, and with it the pre-push hook's markdownlint step when run by hand; a build and a whole push install for themselves)"
+why="(it has no node_modules, so pnpm exec fails there, and with it the pre-push hook's markdownlint step when run by hand; a local build and a whole push install for themselves)"
 want="$hint $wt/feature-161-with-lockfile $why"
 check "a new worktree with pnpm-lock.yaml and no node_modules gets the install hint, naming the folder" "[[ $st == 0 && -f '$wt/feature-161-with-lockfile/pnpm-lock.yaml' ]] && grep -qxF \"\$want\" <<<\"\$o\""
 check "the hint is on stderr: stdout is still the path alone" "[[ '$p161' == '$wt/feature-161-with-lockfile' ]]"

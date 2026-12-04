@@ -120,7 +120,7 @@ worktree_ok() {
 # the shell (printf %q), so the command can be pasted. Nothing is installed.
 install_hint() {
   [[ -f "$1/pnpm-lock.yaml" && ! -e "$1/node_modules" ]] || return 0
-  printf "next: run pnpm install --frozen-lockfile in %q (it has no node_modules, so pnpm exec fails there, and with it the pre-push hook's markdownlint step when run by hand; a build and a whole push install for themselves)\n" "$1" >&2
+  printf "next: run pnpm install --frozen-lockfile in %q (it has no node_modules, so pnpm exec fails there, and with it the pre-push hook's markdownlint step when run by hand; a local build and a whole push install for themselves)\n" "$1" >&2
 }
 if [[ -n "$existing" && -d "$existing" ]]; then
   worktree_ok "$existing" || die "$existing is registered as the worktree of $branch, but is not one now (the folder was recreated or replaced, or git can't read it, e.g. a safe.directory refusal): fix that, or move it away and run git worktree prune, then try again"
