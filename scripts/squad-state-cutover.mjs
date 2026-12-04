@@ -16,9 +16,9 @@
 //      liftInitMutableStateOntoOrphan. The list returned must be the pre-scanned one, and each file on squad-state must
 //      be the backup's.
 //   6. Post-checks (A3, mandatory): the snapshot is unchanged, the index matches HEAD there (git diff --cached), hooksProblem passes again,
-//      squad-state-sync.sh --scan-only passes, and, last, no lifted file is back in the working tree. On a failure it
-//      names each lifted file in the working tree whose content isn't the backup's, then prints how to undo the lift,
-//      with squad-state's current commit.
+//      squad-state-sync.sh --scan-only passes, and, last, no lifted file is back in the working tree. On a failure in
+//      step 5's two calls or in these checks, it names each lifted file in the working tree whose content isn't the
+//      backup's, then prints how to undo the lift, with squad-state's current commit.
 //   7. Restore: git restore .squad, then copy what's left of the gitignored inbox into the backup's inbox-left and
 //      remove it, naming each entry (A4).
 //
@@ -567,20 +567,23 @@ export async function main(cwd = process.cwd(), env = process.env) {
   for (const [f, want] of Object.entries(pinned)) {
     if (sha256(f) !== want) refuse(`${f} changed after the import: stop, and check the store`);
   }
-  if (mod.ensureOrphanBranch(top) !== true) refuse("2.0.0's ensureOrphanBranch couldn't make squad-state");
   let sha = '';
+  // From here on Squad's code runs, and any failure prints the undo. ensureOrphanBranch is inside: it can make the
+  // branch and then throw or return false, and a squad-state left behind makes the next run refuse.
   try {
+    if (mod.ensureOrphanBranch(top) !== true) refuse("2.0.0's ensureOrphanBranch couldn't make squad-state");
     sha = gitLine(top, ['rev-parse', '--verify', 'refs/heads/squad-state']);
     const returned = mod.liftInitMutableStateOntoOrphan(top);
     sha = gitLine(top, ['rev-parse', '--verify', 'refs/heads/squad-state']);
     postChecks(top, files, returned, manifest, before);
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err);
-    // The lift may have moved the ref before it threw; the undo must name where it is now.
+    // ensureOrphanBranch may have made the ref, and the lift may have moved it, before either failed; the undo must
+    // name where it is now.
     try {
       sha = gitLine(top, ['rev-parse', '--verify', 'refs/heads/squad-state']);
     } catch {
-      // Gone: the update-ref below then fails harmlessly.
+      // Never made, or gone: the update-ref below then changes nothing.
     }
     // Whichever check refused, a state file written after the lift took it is on neither squad-state nor the backup,
     // and the git restore below would discard it: name each one first.

@@ -95,11 +95,12 @@ It runs once, by hand, from the main checkout on `main`, after River approves bo
   of `migrate-backend.js`, `install-hooks.js` and the SDK's `state-backend.js`, and that the SDK resolves from `migrate-backend.js`'s
   own directory, as Node resolves it;
 - backs the state files up to a mode-700 temporary directory, and refuses if any differs from what the pre-scan read;
-- runs Squad's own `liftInitMutableStateOntoOrphan`, without hooks;
+- runs Squad's own `ensureOrphanBranch`, then its `liftInitMutableStateOntoOrphan`, without hooks;
 - checks the result: the files returned, each file's content against the backup, nothing else changed, `hooksProblem` again,
-  `squad-state-sync.sh --scan-only` on the new commit, and, last, no state file written again after the lift. Any failure names
-  each state file in the working tree whose content isn't the backup's, to copy aside, then prints the commands that undo the
-  lift, with the branch's current commit;
+  `squad-state-sync.sh --scan-only` on the new commit, and, last, no state file written again after the lift. A failure in
+  either of Squad's calls or in any check names each state file in the working tree whose content isn't the backup's, to
+  copy aside, then prints the commands that undo the lift, with the branch's current commit. A refusal before those calls
+  has changed nothing, and prints none;
 - restores the tracked state files, and moves any inbox entry the lift didn't take into the backup, naming each.
 
 **It resolves the CLI more strictly than the plugin, on purpose (A6).** It refuses when `SQUAD_CLI`, `NODE_OPTIONS` or `NODE_PATH` is

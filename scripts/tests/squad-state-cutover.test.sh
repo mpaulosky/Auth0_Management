@@ -142,6 +142,9 @@ export function ensureOrphanBranch(dest) {
   const tree = git(dest, ['mktree'], `100644 blob ${blob}\tREADME.md\n`);
   const c = git(dest, ['commit-tree', tree, '-m', 'init: squad-state orphan branch']);
   git(dest, ['update-ref', 'refs/heads/squad-state', c, '0'.repeat(40)]);
+  // G4: two failures after the ref is made, so a squad-state branch is left behind for the next run to refuse.
+  if (knob === 'branch-throw') throw new Error('fixture: ensureOrphanBranch threw after it made the branch');
+  if (knob === 'branch-false') return false;
   return true;
 }
 export function liftInitMutableStateOntoOrphan(dest) {
@@ -589,6 +592,51 @@ fi
 
 fresh no-branch
 FAKE_LIFT=nobranch refused "ensureOrphanBranch failing refuses" "ensureOrphanBranch"
+# G4: the undo commands print on any failure from ensureOrphanBranch on, not only from the lift on. When it fails before
+# it made the branch, the printed undo changes nothing in a clean tree; when it fails after, the branch it left behind
+# would make the next run refuse ("a local squad-state refuses"), and the undo names it.
+undo_printed() {
+  if [[ $OUT == *"git update-ref -d refs/heads/squad-state"* && $OUT == *"git restore .squad"* ]]; then
+    pass "$1"
+  else
+    fail "$1" "output: $OUT"
+  fi
+}
+undo_printed "... and prints the undo commands, though no branch was made (G4)"
+# run_undo <label>: runs each printed undo command as printed. squad-state must be gone and every state file in place
+# with its content, so the next run starts from where this one did.
+run_undo() {
+  local label="$1" undo=() cmd argv ran=0
+  mapfile -t undo < <(sed -n 's/^  \(git .*\)$/\1/p' <<< "$OUT")
+  for cmd in "${undo[@]}"; do
+    read -r -a argv <<< "$cmd"
+    (cd "$W" && "${argv[@]}") && ran=$((ran + 1))
+  done
+  if [[ ${#undo[@]} -eq 2 && $ran -eq 2 && -z "$(local_branch)" && -z "$(git -C "$W" status --porcelain)" &&
+  "$(cat "$W/.squad/decisions.md")" == *clean && -f "$W/.squad/decisions/inbox/zoe-x.md" ]]; then
+    pass "$label"
+  else
+    fail "$label" "commands: ${undo[*]}" "ran: $ran" "branch: $(local_branch)" "status: $(git -C "$W" status --porcelain)"
+  fi
+}
+fresh branch-throw
+FAKE_LIFT=branch-throw undone "ensureOrphanBranch throwing after it made squad-state prints the undo (G4)" \
+  "fixture: ensureOrphanBranch threw after it made the branch"
+if [[ -n "$(local_branch)" && $OUT == *"git update-ref -d refs/heads/squad-state $(local_branch)"* && $OUT != *"    at "* ]]; then
+  pass "... and the undo names the branch it left, with no stack trace"
+else
+  fail "... and the undo names the branch it left, with no stack trace" "branch: $(local_branch)" "output: $OUT"
+fi
+run_undo "... and the printed undo commands remove that branch and leave the state as it was"
+fresh branch-false
+FAKE_LIFT=branch-false undone "ensureOrphanBranch returning false after it made squad-state prints the undo (G4)" \
+  "ensureOrphanBranch couldn't make squad-state"
+if [[ -n "$(local_branch)" && $OUT == *"git update-ref -d refs/heads/squad-state $(local_branch)"* ]]; then
+  pass "... and the undo names the branch it left"
+else
+  fail "... and the undo names the branch it left" "branch: $(local_branch)" "output: $OUT"
+fi
+run_undo "... and the printed undo commands remove that branch and leave the state as it was"
 fresh lift-short
 FAKE_LIFT=short undone "a lift that returns fewer files than it was given fails" "returned 3 files"
 fresh lift-content
