@@ -14,7 +14,6 @@ namespace Baseline.Tests;
 public sealed class CheckCentralPinsTests : IDisposable
 {
 	const string Transitive = "<PropertyGroup><CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled></PropertyGroup>";
-	const string Command = "dotnet run --no-build --file .github/scripts/check_central_pins.cs --";
 
 	// A folder of the test's own, resolved as the script resolves --root (a temp folder may be under a symlink, /tmp on macOS).
 	readonly string tmp = PyPath.Resolve(Directory.CreateTempSubdirectory("check-central-pins.").FullName);
@@ -1767,8 +1766,10 @@ public sealed class CheckCentralPinsTests : IDisposable
 	[Fact]
 	public void CiWorkflow_BuildJob_RunsTheCheckAfterSetupDotnetAndBeforeRestore()
 	{
-		// As C# it needs the SDK, so it runs after Setup .NET (not first, as a script that needed no SDK could), built in a step of its
-		// own, and before restore, which would fail with NU1109 on a bad pin.
+		// As C# it needs the SDK, so it runs after a setup-dotnet (not first, as a script that needed no SDK could), built in a step of
+		// its own, and before restore, which would fail with NU1109 on a bad pin. It judges the PR, so it is the base's copy (#256):
+		// taken right after the checkout, set up with the base's global.json, built and run in RUNNER_TEMP/base over the PR's tree,
+		// all before the PR's own Setup .NET. tests/Workflows.Tests/BaseCheckerTests.cs runs these steps.
 		var yaml = new YamlStream();
 		yaml.Load(new StringReader(Repo.Workflow("ci.yml")));
 		var job = (YamlMappingNode)((YamlMappingNode)((YamlMappingNode)yaml.Documents[0].RootNode).Children["jobs"]).Children["build"];
@@ -1776,14 +1777,22 @@ public sealed class CheckCentralPinsTests : IDisposable
 		static string? Text(YamlMappingNode node, string key) => node.Children.TryGetValue(key, out var value) ? ((YamlScalarNode)value).Value : null;
 		var names = steps.Select(step => Text(step, "name")).ToList();
 		var step = steps.Single(step => Text(step, "name") == "Check central package pins");
+		var check = names.IndexOf("Check central package pins");
 
 		Assert.Equal("Build Solution", Text(job, "name"));
-		Assert.Equal($"{Command} --root .", Text(step, "run"));
+		Assert.Equal("cd \"$RUNNER_TEMP/base\"\ndotnet \"$RUNNER_TEMP/base-out/check_central_pins/check_central_pins.dll\" --root \"$GITHUB_WORKSPACE\"\n",
+				Text(step, "run"));
 		Assert.False(step.Children.ContainsKey("if") || step.Children.ContainsKey("continue-on-error"));
-		Assert.Equal("dotnet build .github/scripts/check_central_pins.cs", Text(steps[names.IndexOf("Check central package pins") - 1], "run"));
-		Assert.Equal(names.IndexOf("Setup .NET") + 2, names.IndexOf("Check central package pins"));
-		Assert.Equal(names.IndexOf("Checkout code") + 1, names.IndexOf("Setup .NET"));
-		Assert.True(names.IndexOf("Check central package pins") < names.IndexOf("Restore dependencies"));
+		Assert.Equal("Build the central package pins check", names[check - 1]);
+		Assert.Contains("dotnet build .github/scripts/check_central_pins.cs -o \"$RUNNER_TEMP/base-out/check_central_pins\"", Text(steps[check - 1], "run"),
+				StringComparison.Ordinal);
+		Assert.Equal("Set up .NET for the base's checker", names[check - 2]);
+		Assert.Equal("${{ runner.temp }}/base/global.json", Text((YamlMappingNode)steps[check - 2].Children["with"], "global-json-file"));
+		Assert.Equal("Take the base's checker", names[check - 3]);
+		Assert.Equal("Checkout code", names[check - 4]);
+		Assert.Equal(0, check - 4);
+		Assert.True(check < names.IndexOf("Setup .NET"));
+		Assert.True(check < names.IndexOf("Restore dependencies"));
 	}
 
 	// The port's own.

@@ -254,6 +254,27 @@ in order, the next started from `main` once the one before it merges. Say in eac
   left angle bracket), and a link target with a space or a bracket in it. Only a comment or a fenced code
   block that opens at a line's start and closes hides these last ones; inline and indented code, a comment mid-line and
   anything left open count as text a reader sees.
+- **The base's checker judges the PR** (#256, decision Q91 1, G6): a check main-rules requires that judges a PR's content with
+  a script from the repo runs the base commit's copy of that script, taken with `git show` into `RUNNER_TEMP`, outside the
+  checkout, never the PR's copy. These are **PR description**, **PR title**, **Branch name**, the blog post step of
+  **markdownlint**, the central package pins check in **Build Solution**, and the Windows path check in **Hook tests**;
+  **PR size** already did. The base's C# checkers, the pins check and the Windows path check, are built in `RUNNER_TEMP`
+  from the base's files alone, with the base's `global.json`. So a PR that changes one of those checkers is judged by
+  `main`'s rules until it merges. Hook tests' docs guard is the exception and runs the PR's copy, by Mal's ruling on #313,
+  as it checks the docs against a list the ruleset mirrors and calls no API, so a PR that guts it can only let its docs
+  misstate the list, while the base's copy would fail every PR that changes the list. The take step
+  runs before any step that runs the PR's code, and runs git by its path. A base commit that isn't a SHA, or one git can't read
+  the checker from, fails the check. On a push to `main` or a dispatch from `main`, markdownlint's base is the commit checked
+  out; a dispatch from any other branch fails. `ci.yml` runs on PRs into any branch and not again on a retarget, so its
+  base-judged checks read `main`'s copy alone: the event's base commit on a PR into `main`, `main`'s tip on anything else. The take step
+  names each file it reads, so a checker that starts to include a new file needs two PRs: the first adds the file, and
+  the second, once the first has merged, includes it and adds it to the take step. The
+  workflow that runs the checker still comes from the PR, so a PR that edits it needs River's final review, as any change under
+  `.github/workflows/` does (#320). Not yet covered: actionlint, zizmor, shellcheck, yamllint and markdownlint's own lint step read
+  the PR's lint config (#314); Detect Changes, which decides whether Build Solution and Test Suite run, runs the PR's
+  copy of its classifier (#322); and a PR into another branch, whose own workflows can pass a required check by name,
+  keeps that pass when it's retargeted to `main` (#323). Build Solution's build, Test Suite and the script test suites run the PR's code on purpose, as they
+  test it.
 - **Copilot's review stands in for Claude's** (#217, decision Q61 a): a PR whose current head Copilot code review has
   reviewed (a review by `copilot-pull-request-reviewer[bot]` of the head commit that carries Copilot's overview) gets no
   Claude review, and Claude Review is the fallback for a head Copilot hasn't reviewed. A Copilot review of an older head

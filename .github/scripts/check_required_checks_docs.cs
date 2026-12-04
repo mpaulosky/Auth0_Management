@@ -9,7 +9,9 @@
 // RequiredChecksDocsTests runs it too, in the test matrix (#229).
 //
 // Run by the Hook tests job in .github/workflows/ci.yml on every PR, docs-only included, after a step that builds it
-// (dotnet build .github/scripts/check_required_checks_docs.cs):
+// (dotnet build .github/scripts/check_required_checks_docs.cs). CI runs the PR's own copy, unlike the other checkers #256 moved to the
+// base's (Mal's ruling on #313): it checks docs against a list the ruleset mirrors and calls no API, so a PR that guts it can only let its
+// docs misstate the list, while the base's copy would fail every PR that changes the list:
 //
 //     dotnet run --no-build --file .github/scripts/check_required_checks_docs.cs -- --root .
 //
