@@ -229,6 +229,30 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.107">v0.0.107</a></td>
+                <td>2026-12-04</td>
+                <td>fix(tests): Copy the repo for the full-pin tests without GNU tar</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-344-fix-tests-copy-the-repo-for-the-full-pin-tests-without-gnu-tar.md">Post</a></td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.106">v0.0.106</a></td>
+                <td>2026-12-04</td>
+                <td>fix(ci): Use the neutral title in the release tables for a forbidden title</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-346-fix-ci-use-the-neutral-title-in-the-release-tables-for-a-forbidden-title.md">Post</a></td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.105">v0.0.105</a></td>
+                <td>2026-12-04</td>
+                <td>fix(ci): Fail a second Review rounds section straight after a table</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-343-fix-ci-fail-a-second-review-rounds-section-straight-after-a-table.md">Post</a></td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.104">v0.0.104</a></td>
+                <td>2026-12-04</td>
+                <td>test(ci): Pin check_windows_paths.cs&#x27;s exit code from the built entry</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-335-test-ci-pin-check-windows-paths-cs-s-exit-code-from-the-built-entry.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.103">v0.0.103</a></td>
                 <td>2026-12-04</td>
                 <td>fix(ci): Run the base&#x27;s copy of each checker that judges PR content</td>
@@ -264,30 +288,6 @@
                 <td>fix(ci): Run the required-checks docs guard on every PR, docs-only included</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-249-fix-ci-run-the-required-checks-docs-guard-on-every-pr-docs-only-included.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.97">v0.0.97</a></td>
-                <td>2026-12-03</td>
-                <td>fix(tests): Stop two Scripts.Tests.Unit tests failing now and then (#280)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-290-fix-tests-stop-two-scripts-tests-unit-tests-failing-now-and-then-280.md">Post</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.96">v0.0.96</a></td>
-                <td>2026-12-03</td>
-                <td>chore(claude): Lint edited files and deny reads of credential files</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-277-chore-claude-lint-edited-files-and-deny-reads-of-credential-files.md">Post</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.95">v0.0.95</a></td>
-                <td>2026-12-03</td>
-                <td>fix(ci): Report only the newest run of each check in watch-pr.sh (#281)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-284-fix-ci-report-only-the-newest-run-of-each-check-in-watch-pr-sh-281.md">Post</a></td>
-              </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.94">v0.0.94</a></td>
-                <td>2026-12-03</td>
-                <td>fix(ci): Make the description check refuse a Final row PR Auto-Merge won&#x27;t read</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-272-fix-ci-make-the-description-check-refuse-a-final-row-pr-auto-merge-won-t-read.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,38 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.107</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-344-fix-tests-copy-the-repo-for-the-full-pin-tests-without-gnu-tar.md">fix(tests): Copy the repo for the full-pin tests without GNU tar</a></h3>
+              <p class="post-excerpt">The full-pin tests in ReleasePostTests.Pins used to copy the repository by piping git ls-files through GNU tar&#x27;s --ignore-failed-read option, which BSD tar on macOS rejects, so every full-pin test…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/344">PR #344</a></p>
+            </article>
+          </li>
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.106</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-346-fix-ci-use-the-neutral-title-in-the-release-tables-for-a-forbidden-title.md">fix(ci): Use the neutral title in the release tables for a forbidden title</a></h3>
+              <p class="post-excerpt">Release runs no longer fail when a pull request&#x27;s title contains a term the repository&#x27;s config pins forbid. Blog posts already swapped in the neutral title &quot;PR #&lt;n&gt;&quot; for such titles, but the…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/346">PR #346</a></p>
+            </article>
+          </li>
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.105</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-343-fix-ci-fail-a-second-review-rounds-section-straight-after-a-table.md">fix(ci): Fail a second Review rounds section straight after a table</a></h3>
+              <p class="post-excerpt">The required PR-description check could pass a description it should have failed. After validating the first &quot;Review rounds&quot; table, the script read the next heading&#x27;s text from stale match…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/343">PR #343</a></p>
+            </article>
+          </li>
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.104</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-335-test-ci-pin-check-windows-paths-cs-s-exit-code-from-the-built-entry.md">test(ci): Pin check_windows_paths.cs&#x27;s exit code from the built entry</a></h3>
+              <p class="post-excerpt">This release closes a gap in the CI safety net around the Windows path checker: until now, no test ran check_windows_paths.cs as a built program, so an entry that printed its ::error:: findings but…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/335">PR #335</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.103</span></p>
@@ -344,38 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-249-fix-ci-run-the-required-checks-docs-guard-on-every-pr-docs-only-included.md">fix(ci): Run the required-checks docs guard on every PR, docs-only included</a></h3>
               <p class="post-excerpt">Docs-only pull requests used to skip the test matrix, which meant an edit to the Required checks list in docs/PROCESS.md could merge without ever being compared against the checks the main-rules…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/249">PR #249</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.97</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-290-fix-tests-stop-two-scripts-tests-unit-tests-failing-now-and-then-280.md">fix(tests): Stop two Scripts.Tests.Unit tests failing now and then (#280)</a></h3>
-              <p class="post-excerpt">Two unit tests in the Scripts suite were failing intermittently on unchanged code, and this release fixes both at the root rather than adding retries or waits. ScriptStartTests used to write a tool…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/290">PR #290</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.96</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-277-chore-claude-lint-edited-files-and-deny-reads-of-credential-files.md">chore(claude): Lint edited files and deny reads of credential files</a></h3>
-              <p class="post-excerpt">Claude Code sessions in this repo now lint Markdown, YAML and shell files automatically after every Edit, Write or MultiEdit, because the PostToolUse hook that the repo&#x27;s editing rules already…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/277">PR #277</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.95</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-284-fix-ci-report-only-the-newest-run-of-each-check-in-watch-pr-sh-281.md">fix(ci): Report only the newest run of each check in watch-pr.sh (#281)</a></h3>
-              <p class="post-excerpt">scripts/watch-pr.sh no longer reports failures that a later run of the same check has already replaced. Before this fix, watch-pr.sh --once 272 printed check-failed: PR description even though…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/284">PR #284</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.94</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-272-fix-ci-make-the-description-check-refuse-a-final-row-pr-auto-merge-won-t-read.md">fix(ci): Make the description check refuse a Final row PR Auto-Merge won&#x27;t read</a></h3>
-              <p class="post-excerpt">The PR description check now refuses a Final row in the Review rounds table that PR Auto-Merge&#x27;s parser wouldn&#x27;t read, so a PR no longer sits waiting with both approvals recorded, as #262 did when…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/272">PR #272</a></p>
             </article>
           </li>
         </ul>
