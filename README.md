@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.118](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.118) | 2026-12-04 | feat(ci): Label review threads on an older commit in watch-pr.sh | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-386-feat-ci-label-review-threads-on-an-older-commit-in-watch-pr-sh.md) |
 | [v0.0.117](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.117) | 2026-12-04 | fix(ci): Keep home paths in a PR body's prose and code blocks out of its release post | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-370-fix-ci-keep-home-paths-in-a-pr-body-s-prose-and-code-blocks-out-of-its-release-post.md) |
 | [v0.0.116](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.116) | 2026-12-04 | fix(scripts): Name a fix/ branch for an issue labelled type:bug | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-384-fix-scripts-name-a-fix-branch-for-an-issue-labelled-type-bug.md) |
 | [v0.0.115](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.115) | 2026-12-04 | fix(ci): Run the lint checks with the base's config, not the PR's | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-369-fix-ci-run-the-lint-checks-with-the-base-s-config-not-the-pr-s.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.111](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.111) | 2026-12-04 | fix(ci): Stop check_gh_repo reading gh followed by a bracket as a gh command | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-345-fix-ci-stop-check-gh-repo-reading-gh-followed-by-a-bracket-as-a-gh-command.md) |
 | [v0.0.110](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.110) | 2026-12-04 | fix(tests): Stop tests writing an executable in the test host and then running it | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-309-fix-tests-stop-tests-writing-an-executable-in-the-test-host-and-then-running-it.md) |
 | [v0.0.109](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.109) | 2026-12-04 | fix(ci): Exempt no release block in a file that isn't UTF-8 | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-348-fix-ci-exempt-no-release-block-in-a-file-that-isn-t-utf-8.md) |
-| [v0.0.108](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.108) | 2026-12-04 | fix(tests): Bound ReleasePost scans by CPU time, not the wall clock | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-318-fix-tests-bound-releasepost-scans-by-cpu-time-not-the-wall-clock.md) |
 
 <!-- RELEASES_END -->
 
