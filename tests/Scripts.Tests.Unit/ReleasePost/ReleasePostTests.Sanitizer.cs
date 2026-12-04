@@ -218,6 +218,9 @@ public sealed partial class ReleasePostTests
 		n => Times("<? ", n),
 		n => Times("<!X ", n),
 		n => Times("<![CDATA[ ", n),
+		// Links and autolinks with no space between them, an xmpp: address joined to each one's end: one bare URL (ProsePaths).
+		n => Times("[a](www.x)xmpp:a", n),
+		n => Times("<https://x>xmpp:a", n),
 	];
 
 	public static readonly TheoryData<int> CodeFindingShapeIndexes = [.. Enumerable.Range(0, CodeFindingShapes.Length)];
@@ -488,8 +491,10 @@ public sealed partial class ReleasePostTests
 			Assert.Equal(expected, ReleasePost.RebaseReadmeLinks(text));
 
 	[Theory]
-	// The sanitizer escapes this autolink's "<", so in the post it's text: its backtick pairs as the post reads it.
-	[InlineData("<https://x.test/a`b> `<i>`", "&lt;https://x.test/a`b> `&lt;i>`")]
+	// The sanitizer escapes this autolink's "<", so in the post it's text: its backtick pairs as the post reads it. What is left is a bare
+	// URL, which GitHub would read on through that backtick and pair the next one otherwise, so the span joined to it is written as <code>
+	// (#226).
+	[InlineData("<https://x.test/a`b> `<i>`", "&lt;https://x.test/a<code>b&#62; </code>&lt;i>`")]
 	[InlineData("[<https://x.test/a`]b> `<i>`](docs/a.md)", "[&lt;https://x.test/a<code>&#93;b&#62; </code>&lt;i>`](docs/a.md)")]
 	public void SanitizeMarkdown_EscapedAutolink_ScansItAsText(string body, string expected) => Assert.Equal(expected, ReleasePost.SanitizeMarkdown(body));
 

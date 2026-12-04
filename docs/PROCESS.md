@@ -403,3 +403,22 @@ from its description.
 - **`[skip-release]`** in the title merges a PR without a release (the release-blog PRs carry it).
 - **Dependabot bumps** merge on their own and are folded into the next Release: no Release or blog post of their own,
   but that Release contains them and its notes list them. NuGet and SDK bumps are built and tested like any PR.
+- **A home path in the description** (`/home/<name>/…`, other than CI's runner or a placeholder name) may be in no
+  tracked file, and a post is one. The post writes such a path from the PR's text so that the file holds none: in
+  prose, in a link, in a code block and in the AI summary. On GitHub, prose and a code block show the same text,
+  though a code block that names one loses its language's highlighting. A URL shows the path's `h` as `%68`, whether it
+  is written between `<` and `>` or bare: after `http://`, `https://`, `ftp://` or `www.`, up to the next space or line
+  break, so through a tab and any text joined to the URL's end. That is the same URL to a server that decodes it, so a
+  link GitHub makes from it still works, but the reader sees it encoded; where a bare URL isn't linked, as after
+  `ftp://`, it is plain text that shows `%68`. A code span joined to a URL's end (a bare URL's, a link's or an
+  autolink's) is written as `<code>`, which ends the URL there and shows the same text. A bare lower-case `xmpp:`
+  address, as far as its letters, digits, `@`, `.`, `/` and `-` run, is prose, not such a URL: GitHub links it with the
+  path as written, and `%68` there would leave no link. A URL that starts where the address stops (at `http://`,
+  `https://` or `ftp://`, or after another character such as `_`), and an upper-case `XMPP:` address with a `www.` in
+  it, are read as any URL is. Text joined to a link's end is read as part of the URL, and so is such an address there,
+  straight after the `)` that ends a link or an image or the `>` that ends an autolink, or after other text joined to
+  it: GitHub ends the URL at that `)` or `>` and links the address, and the post shows the address encoded and unlinked
+  (#382). A PR title that names a home path is written as `PR #<n>` in the
+  post (its title, heading and file name), its row in the blog index and the release tables, so keep home paths out of
+  titles. A changed file whose name runs through a folder called `home` still reads as a home path in the post's file
+  list (#366).
