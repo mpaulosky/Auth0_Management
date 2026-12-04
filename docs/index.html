@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.116">v0.0.116</a></td>
+                <td>2026-12-04</td>
+                <td>fix(scripts): Name a fix/ branch for an issue labelled type:bug</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-384-fix-scripts-name-a-fix-branch-for-an-issue-labelled-type-bug.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.115">v0.0.115</a></td>
                 <td>2026-12-04</td>
                 <td>fix(ci): Run the lint checks with the base&#x27;s config, not the PR&#x27;s</td>
@@ -282,12 +288,6 @@
                 <td>fix(tests): Copy the repo for the full-pin tests without GNU tar</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-344-fix-tests-copy-the-repo-for-the-full-pin-tests-without-gnu-tar.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.106">v0.0.106</a></td>
-                <td>2026-12-04</td>
-                <td>fix(ci): Use the neutral title in the release tables for a forbidden title</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-346-fix-ci-use-the-neutral-title-in-the-release-tables-for-a-forbidden-title.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.116</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-384-fix-scripts-name-a-fix-branch-for-an-issue-labelled-type-bug.md">fix(scripts): Name a fix/ branch for an issue labelled type:bug</a></h3>
+              <p class="post-excerpt">scripts/work-issue.sh now creates a fix/ branch for issues labelled type:bug, not just those labelled plain bug. Before this, any issue carrying this repo&#x27;s type:bug label got a feature/ branch, and…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/384">PR #384</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.115</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-344-fix-tests-copy-the-repo-for-the-full-pin-tests-without-gnu-tar.md">fix(tests): Copy the repo for the full-pin tests without GNU tar</a></h3>
               <p class="post-excerpt">The full-pin tests in ReleasePostTests.Pins used to copy the repository by piping git ls-files through GNU tar&#x27;s --ignore-failed-read option, which BSD tar on macOS rejects, so every full-pin test…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/344">PR #344</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.106</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-346-fix-ci-use-the-neutral-title-in-the-release-tables-for-a-forbidden-title.md">fix(ci): Use the neutral title in the release tables for a forbidden title</a></h3>
-              <p class="post-excerpt">Release runs no longer fail when a pull request&#x27;s title contains a term the repository&#x27;s config pins forbid. Blog posts already swapped in the neutral title &quot;PR #&lt;n&gt;&quot; for such titles, but the…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/346">PR #346</a></p>
             </article>
           </li>
         </ul>
