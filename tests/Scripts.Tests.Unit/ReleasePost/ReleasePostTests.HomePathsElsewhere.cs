@@ -379,7 +379,7 @@ public sealed partial class ReleasePostTests
 	// RepoLinks reads what the sanitizer wrote, so a target that names a path holds its entity. The entity is read back as the slash before
 	// the target is resolved, so an anchor stays the anchor and a file under docs/ is found, and the result is written again: a URL with
 	// "%68", a relative target (a docs/ file, or any when there is no repo URL) or one left as written with the entity. Only the sanitizer's
-	// own entity is read back: any other "&#47;" stays, and its "#" still reads as an anchor's.
+	// own entity is read back: any other "&#47;" stays.
 	[Theory]
 	[InlineData("[a]({P}#sec)", "[a]({U}/%68ome/bob/x.md#sec)", "[a](../..{P}#sec)")]
 	[InlineData("[s]: {P}", "[s]: {U}/%68ome/bob/x.md", "[s]: ../..{P}")]
