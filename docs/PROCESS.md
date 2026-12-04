@@ -256,14 +256,18 @@ in order, the next started from `main` once the one before it merges. Say in eac
   a script from the repo runs the base commit's copy of that script, taken with `git show` into `RUNNER_TEMP`, outside the
   checkout, never the PR's copy. These are **PR description**, **PR title**, **Branch name**, the blog post step of
   **markdownlint**, the central package pins check in **Build Solution**, and the Windows path check in **Hook tests**;
-  **PR size** already did. The base's C# checkers, the pins check and the Windows path check, are built in `RUNNER_TEMP`
-  from the base's files alone, with the base's `global.json`. A lint config is a checker too (#314): markdownlint's own lint
-  step and **yamllint** take the base's `.markdownlint-cli2.jsonc` and `.yamllint.yml` the same way, and markdownlint lints a
-  copy of the PR's Markdown files alone beside the base's config, as markdownlint-cli2 reads any config it finds in the folders
-  it lints. actionlint, zizmor and shellcheck read a config the job writes outside the checkout (an empty one, one that changes
-  no rule, and none with `--norc`), so a lint config the PR adds is never read. So a PR that changes one of those checkers, or
-  a lint config, is judged by `main`'s rules and config until it merges. An inline disable comment in a file the PR changes
-  still applies: it's part of the content the check judges, and a reviewer reads it in the diff. Hook tests' docs guard is the exception and runs the PR's copy, by Mal's ruling on #313,
+  **PR size** already did. So do **Detect Changes**, whose `code=false` skips Build Solution and Test Suite, and
+  **Discover Test Projects**, whose matrix is what Test Suite runs (#322): a skipped or missing required run passes, so a PR
+  can't rewrite either to skip its own tests. The base's C# checkers, the pins check, the Windows path check, the change
+  classifier and the test discovery, are built in `RUNNER_TEMP` from the base's files alone, with the base's `global.json`.
+  A lint config is a checker too (#314): markdownlint's own lint step and **yamllint** take the base's
+  `.markdownlint-cli2.jsonc` and `.yamllint.yml` the same way, and markdownlint lints a copy of the PR's Markdown files alone
+  beside the base's config, as markdownlint-cli2 reads any config it finds in the folders it lints. actionlint, zizmor and
+  shellcheck read a config the job writes outside the checkout (an empty one, one that changes no rule, and none with
+  `--norc`), so a lint config the PR adds is never read. So a PR that changes one of those checkers, or a lint config, is
+  judged by `main`'s rules and config until it merges. An inline disable comment in a file the PR changes still applies:
+  it's part of the content the check judges, and a reviewer reads it in the diff. Hook tests' docs guard is the exception
+  and runs the PR's copy, by Mal's ruling on #313,
   as it checks the docs against a list the ruleset mirrors and calls no API, so a PR that guts it can only let its docs
   misstate the list, while the base's copy would fail every PR that changes the list. The take step
   runs before any step that runs the PR's code, and runs git by its path. A base commit that isn't a SHA, or one git can't read
@@ -273,8 +277,7 @@ in order, the next started from `main` once the one before it merges. Say in eac
   names each file it reads, so a checker that starts to include a new file needs two PRs: the first adds the file, and
   the second, once the first has merged, includes it and adds it to the take step. The
   workflow that runs the checker still comes from the PR, so a PR that edits it needs River's final review, as any change under
-  `.github/workflows/` does (#320). Not yet covered: Detect Changes, which decides whether Build Solution and Test Suite run,
-  runs the PR's copy of its classifier (#322); and a PR into another branch, whose own workflows can pass a required check by name,
+  `.github/workflows/` does (#320). Not yet covered: a PR into another branch, whose own workflows can pass a required check by name,
   keeps that pass when it's retargeted to `main` (#323). Build Solution's build, Test Suite and the script test suites run the PR's code on purpose, as they
   test it.
 - **Copilot's review stands in for Claude's** (#217, decision Q61 a): a PR whose current head Copilot code review has
