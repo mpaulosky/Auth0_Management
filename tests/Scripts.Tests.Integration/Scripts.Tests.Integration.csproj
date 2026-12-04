@@ -27,6 +27,12 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- Workflows.Tests' isolated git environment (#2's rule), its only copy, which EntryScripts.GitIsolated gives an entry that runs
+		     git (#271). -->
+		<Compile Include="../Workflows.Tests/Support/GitEnvironment.cs" Link="Support/%(Filename)%(Extension)" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<!-- The repository root, so the tests find the scripts, their parity cases and the fake gh beside the
 		     copy of the project they were built from. -->
 		<AssemblyMetadata Include="RepoRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))" />
