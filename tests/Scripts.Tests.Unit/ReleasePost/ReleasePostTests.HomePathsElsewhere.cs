@@ -218,6 +218,25 @@ public sealed partial class ReleasePostTests
 			AssertNamesNoHomePath(text);
 	}
 
+	// A release with no Source PR is listed under its own name, which release.yml takes from the PR's title and no title policy reads. The
+	// Markdown tables sanitize it as prose, and the HTML table writes it as a card's excerpt is written.
+	[Fact]
+	public void Run_AReleaseNameNamingAHomePath_TheTablesRenderItAndHoldNoPath()
+	{
+		MakeRepo(tmp);
+		FakeGitHub gh = new(Many(
+				$$"""[{"tag_name": "v0.0.2", "name": "fix: Stop <reading> {{HomePath("someone/x")}}", "published_at": "2026-09-20T10:00:00Z", "body": ""}]"""));
+
+		Run(tmp, gh);
+
+		var index = Read(Path.Join(tmp, "docs", "index.html"));
+		Assert.Contains("<td>fix: Stop &lt;reading&gt; &#47;home&#47;someone/x</td>", index);
+		var readme = Read(Path.Join(tmp, "README.md"));
+		Assert.Contains($"| 2026-09-20 | fix: Stop &lt;reading> {ProsePath("someone/x")} |", readme);
+		foreach (var text in new[] { index, readme, Read(Path.Join(tmp, "docs", "README.md")) })
+			AssertNamesNoHomePath(text);
+	}
+
 	// A title the pin allows keeps its own words.
 	[Fact]
 	public void Run_ATitleThePinAllows_KeepsIt()

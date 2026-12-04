@@ -1332,8 +1332,8 @@ static class ReleasePost
 	// placeholder, which no tracked file may name, posts included (#222). Whatever the post copies from a PR is written so the file holds no
 	// such path and renders the same text (#226): a code span as <code> (SanitizeText), prose with the path's second slash as an entity
 	// (ProsePaths), an autolink with the path's "h" percent-encoded (EscapeText), a code block as <pre><code> (WrittenCodeBlock), and the
-	// card's excerpt with the path's slashes as entities (CardHtml). A title, which post_title and the HTML tables hold outside the
-	// sanitizer's reach, is replaced with "PR #<n>" instead (WritePost, ReleaseEntries).
+	// card's excerpt, and a title in the HTML release table, with the path's slashes as entities (CardHtml). A PR's title, which
+	// post_title and the cards' titles hold outside the sanitizer's reach, is replaced with "PR #<n>" instead (WritePost, ReleaseEntries).
 	public const string HomePathPattern = @"/home/(?!(?:runner|user|username|u)(?![\w.-]))[\w.-]";
 	// What the generator matches: the pin's pattern with each [\w.-] widened to [\w\p{N}\p{Cs}\p{Cn}.-] (a test pins this to the shell's line).
 	// git grep -P under CI's UTF-8 locale reads \w as Unicode letters, numbers and _, by code point and from its own Unicode tables. .NET's \w
@@ -1353,6 +1353,7 @@ static class ReleasePost
 
 	// A card's excerpt as docs/index.html writes it: Html.Escape, then each home path's slashes as entities. The excerpt is plain text, so a
 	// code span that the post writes as <code> comes back out as its path here; this renders the same text and leaves the pin nothing to find.
+	// The HTML release table writes a release's title the same way (RenderReleasesHtml).
 	public static string CardHtml(string excerpt) =>
 			HomePath.Replace(Html.Escape(excerpt), match => match.Value.Replace("/", "&#47;", StringComparison.Ordinal));
 	// The space a link may hold between its parts: spaces and tabs, and at most one line ending (LF or CRLF, which the README's lines keep),
@@ -2755,9 +2756,11 @@ static class ReleasePost
 		return lines;
 	}
 
+	// A title is written as a card's excerpt is (CardHtml): a release with no Source PR is listed under its own name, which release.yml
+	// takes from the PR's title and no title policy reads, so it may name a home path (#226).
 	public static List<string> RenderReleasesHtml(IEnumerable<ReleaseEntry> entries) =>
 			RenderTable(["Version", "Date", "Title", "Blog post"],
-					[.. entries.Select(e => new[] { Link(e.Url, e.Tag), Html.Escape(e.Date), Html.Escape(e.Title), e.PostUrl.Length > 0 ? Link(e.PostUrl, "Post") : "—" })],
+					[.. entries.Select(e => new[] { Link(e.Url, e.Tag), Html.Escape(e.Date), CardHtml(e.Title), e.PostUrl.Length > 0 ? Link(e.PostUrl, "Post") : "—" })],
 					"No releases yet.");
 
 	static readonly string[] Months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

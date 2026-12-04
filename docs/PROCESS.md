@@ -376,3 +376,8 @@ from its description.
 - **`[skip-release]`** in the title merges a PR without a release (the release-blog PRs carry it).
 - **Dependabot bumps** merge on their own and are folded into the next Release: no Release or blog post of their own,
   but that Release contains them and its notes list them. NuGet and SDK bumps are built and tested like any PR.
+- **A home path in the description** (`/home/<name>/…`, other than CI's runner or a placeholder name) may be in no
+  tracked file, and a post is one. The post writes such a path so that it shows the same text and the file holds no
+  path: in prose, in a link, in a code block and in the AI summary. A code block that names one loses its language's
+  highlighting. A PR title that names one is written as `PR #<n>` in the post and in the release tables, so keep home
+  paths out of titles.
