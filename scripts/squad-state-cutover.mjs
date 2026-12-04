@@ -6,7 +6,8 @@
 //
 //   1. Preconditions: the main worktree, on main; no uncommitted change but to the state files; no squad-state here or
 //      on origin; and hooksProblem (N1), the Node port of scripts/lib/squad-hooks-guard.sh's hooks_problem.
-//   2. Pre-scan: the sync script's patterns, in a UTF-8 locale, over the exact files the lift takes, plus a NUL check.
+//   2. Pre-scan: the sync script's patterns, in a UTF-8 locale, and its byte home scan, in the C locale, over the exact
+//      files the lift takes, plus a NUL check.
 //   3. Pins (N5): which squad (refusing SQUAD_CLI, NODE_OPTIONS and NODE_PATH), which file, which package, its version,
 //      and the sha256 of the three files the lift runs.
 //   4. Snapshot: every file under .github, .gitignore and .squad/config.json, and a mode-700 backup of the state files,
@@ -14,9 +15,10 @@
 //   5. Lift: import the pinned migrate-backend.js, hash the three files again, then ensureOrphanBranch and
 //      liftInitMutableStateOntoOrphan. The list returned must be the pre-scanned one, and each file on squad-state must
 //      be the backup's.
-//   6. Post-checks (A3, mandatory): the snapshot is unchanged, git diff is clean there, no lifted file is back in the
-//      working tree, hooksProblem passes again, and squad-state-sync.sh --scan-only passes. On a failure it prints how to
-//      undo the lift, with squad-state's current commit.
+//   6. Post-checks (A3, mandatory): the snapshot is unchanged, git diff is clean there, hooksProblem passes again,
+//      squad-state-sync.sh --scan-only passes, and, last, no lifted file is back in the working tree. On a failure it
+//      names each lifted file in the working tree whose content isn't the backup's, then prints how to undo the lift,
+//      with squad-state's current commit.
 //   7. Restore: git restore .squad, then copy what's left of the gitignored inbox into the backup's inbox-left and
 //      remove it, naming each entry (A4).
 //
@@ -53,9 +55,9 @@ const MARK = '# --- squad-' + 'sync-hook ---';
 // The same text as scripts/squad-state-sync.sh's, which scripts/tests/squad-state-cutover.test.sh checks.
 const TOKEN_RE = String.raw`(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-ant-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,})`;
 const SECRET_RE = String.raw`(?i)(?:client_?secret|api_?key|password)\s*[:=]\s*\S{8,}`;
-// A home directory whose name starts with a byte that isn't valid UTF-8, which no pattern matches in the UTF-8 locale.
-// Run in the C locale, where the pattern reads bytes.
-const HOME_BYTE_RE = String.raw`/home/[\x80-\xff]`;
+// A home directory name holding a byte that isn't valid UTF-8, which no pattern matches in the UTF-8 locale: /home/,
+// any ASCII name characters, then a byte above 0x7f. Run in the C locale, where the pattern reads bytes.
+const HOME_BYTE_RE = String.raw`/home/\w*[\x80-\xff]`;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -506,6 +508,21 @@ function postChecks(top, files, returned, manifest, before) {
   }
 }
 
+// notBackedUp(top, files, manifest): each lifted file now in the work tree whose content isn't the backup's (one that
+// can't be read, or isn't a regular file, counts too). The lift removes every file it takes.
+function notBackedUp(top, files, manifest) {
+  return files.filter((f) => {
+    const full = path.join(top, '.squad', f);
+    const st = fs.lstatSync(full, { throwIfNoEntry: false });
+    if (!st) return false;
+    try {
+      return !st.isFile() || sha256(full) !== manifest[f];
+    } catch {
+      return true;
+    }
+  });
+}
+
 export async function main(cwd = process.cwd(), env = process.env) {
   const say = (s) => console.log(`squad-state-cutover: ${s}`);
   const { top, files } = preconditions(cwd);
@@ -545,8 +562,15 @@ export async function main(cwd = process.cwd(), env = process.env) {
     } catch {
       // Gone: the update-ref below then fails harmlessly.
     }
+    // Whichever check refused, a state file written after the lift took it is on neither squad-state nor the backup,
+    // and the git restore below would discard it: name each one first.
+    const late = notBackedUp(top, files, manifest).filter((f) => !why.includes(`.squad/${f} was written after the lift`));
+    const keep = late.length
+      ? `\nNot on squad-state or in the backup: ${late.map((f) => `.squad/${f}`).join(' ')}; ` +
+        'copy it aside before git restore .squad.'
+      : '';
     refuse(
-      `${why}\nNothing was pushed. To undo the lift:\n` +
+      `${why}${keep}\nNothing was pushed. To undo the lift:\n` +
         `  git update-ref -d refs/heads/squad-state ${sha}\n  git restore .squad\n` +
         `and copy the untracked inbox entries back from ${dir}/state/decisions/inbox.`,
     );

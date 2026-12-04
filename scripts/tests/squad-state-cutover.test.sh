@@ -176,6 +176,15 @@ export function liftInitMutableStateOntoOrphan(dest) {
   // Any throw after the ref has moved. 2.0.0 itself catches its per-file "Source changed after import" and returns a
   // shorter list (the 'short' knob); a throw here stands for a failure in a later step.
   if (knob === 'throw') throw new Error('Source changed after import: fixture');
+  // The content the lift took, back in place: the backup holds it, so nothing is lost.
+  if (knob === 'throw-putback') {
+    fs.writeFileSync(path.join(sq, 'decisions.md'), execFileSync('git', ['cat-file', 'blob', `${c}:decisions.md`], { cwd: dest }));
+    throw new Error('Source changed after import: fixture');
+  }
+  if (knob === 'throw-rewrite') {
+    fs.writeFileSync(path.join(sq, 'decisions.md'), 'written after the lift\n');
+    throw new Error('Source changed after import: fixture');
+  }
   // A tracked state file written again after the lift took it.
   if (knob === 'rewrite') fs.writeFileSync(path.join(sq, 'decisions.md'), 'written after the lift\n');
   if (knob === 'short') files.pop();
@@ -526,9 +535,25 @@ refused "a home path on the same line as an invalid UTF-8 byte refuses" "home pa
 fresh scan-invalid-name
 printf 'see %s\n' "/home""/"$'\xe9'"mile/x" >> "$W/.squad/decisions.md"
 refused "a home directory whose name starts with an invalid UTF-8 byte refuses" "home pattern"
+# The byte range's two ends: 0x80, the first byte that isn't ASCII, and 0xff, the last.
+for b in 80 ff; do
+  fresh "scan-invalid-x$b"
+  printf 'see /home/%bmile/x\n' "\\x$b" >> "$W/.squad/decisions.md"
+  refused "a home directory whose name starts with byte 0x$b refuses" "home pattern"
+done
+# An exempt name followed at once by an invalid byte: the home pattern takes it for the exempt name; the byte scan
+# reads past the ASCII name characters.
+for name in u user username runner; do
+  fresh "scan-invalid-after-$name"
+  printf 'see /home/%s\xe9/x\n' "$name" >> "$W/.squad/decisions.md"
+  refused "/home/$name followed by an invalid UTF-8 byte refuses" "home pattern"
+done
 fresh scan-invalid-exempt
 printf 'see /home/runner/caf\xe9 and /home/u/\xe9x\n' >> "$W/.squad/decisions.md"
 done_ok "/home/runner/ and /home/u/ followed by a non-ASCII byte pass the pre-scan"
+fresh scan-x7f # 0x7f, the last ASCII byte, is no name character, and the byte scan starts at 0x80.
+printf 'see /home/\x7fx\n' >> "$W/.squad/decisions.md"
+done_ok "/home/ followed by 0x7f passes the pre-scan"
 # No UTF-8 locale in which \w is Unicode: a git first on PATH whose grep -q (the probe) finds nothing.
 fresh no-locale
 mkdir -p "$D/probe-miss"
@@ -635,6 +660,34 @@ else
   fail "... and that write is still in the work tree" "decisions.md: $(cat "$W/.squad/decisions.md" 2>&1)"
 fi
 
+# The same write, when a post-check before the last one refuses: the refusal still names it, before the undo whose git
+# restore would discard it. late_named <label>: the last run's output names .squad/decisions.md as one to copy aside.
+late_named() {
+  if [[ $OUT == *".squad/decisions.md"*"copy it aside before git restore .squad"* ]]; then
+    pass "$1"
+  else
+    fail "$1" "output: $OUT"
+  fi
+}
+fresh rewrite-refused
+copy_cutover "$D/copy"
+printf '#!/usr/bin/env bash\nprintf %q > %q\nexit 1\n' 'written during the post-checks\n' "$W/.squad/decisions.md" \
+  > "$D/copy/scripts/squad-state-sync.sh"
+undone "a state file written during a post-check that refuses fails" "scan-only"
+late_named "... and the refusal names the write to copy aside"
+# The lift itself can throw after a write: the file isn't the backup's, so it's named too.
+fresh throw-rewrite
+FAKE_LIFT=throw-rewrite undone "a lift that throws after a state file is written again fails" "Source changed after import"
+late_named "... and the refusal names the write to copy aside"
+# A state file back with the content the lift took is in the backup, so the refusal doesn't name it.
+fresh throw-putback
+FAKE_LIFT=throw-putback undone "a lift that throws with a state file put back as it was fails" "Source changed after import"
+if [[ $OUT != *"copy it aside"* ]]; then
+  pass "... and names nothing to copy aside: the backup holds that content"
+else
+  fail "... and names nothing to copy aside: the backup holds that content" "output: $OUT"
+fi
+
 # A tracked state file written after the lift took it isn't on squad-state, and git restore would discard it.
 fresh rewrite
 FAKE_LIFT=rewrite undone "a tracked state file written again after the lift fails" ".squad/decisions.md was written after the lift"
@@ -660,6 +713,11 @@ done
 # The lift throws after it has moved the ref. The undo the run prints must work as printed.
 fresh throw
 FAKE_LIFT=throw undone "a lift that throws after moving squad-state fails" "Source changed after import"
+if [[ $OUT != *"copy it aside"* ]]; then
+  pass "... and, with no state file written after the lift, names none to copy aside"
+else
+  fail "... and, with no state file written after the lift, names none to copy aside" "output: $OUT"
+fi
 mapfile -t undo < <(sed -n 's/^  \(git .*\)$/\1/p' <<< "$OUT")
 ran=0
 for cmd in "${undo[@]}"; do

@@ -12,17 +12,18 @@
 #      range (git ls-tree -r per commit, S1; rev-list --objects names a blob once, and not at all when the remote
 #      already has it).
 #   5. Scan the tree at SHA, the blobs and the names with git grep -a -P for each pattern: a home path, an address
-#      outside the allowlist, a token, a secret. Exit 1 passes; a match or a grep that couldn't run refuses. Then any
-#      blob holding a NUL byte refuses, and so does any author or committer address that isn't a GitHub noreply one.
+#      outside the allowlist, a token, a secret, and a second home scan, for a name holding a byte that isn't valid
+#      UTF-8 (HOME_BYTE_RE). Exit 1 passes; a match or a grep that couldn't run refuses. Then any blob holding a NUL
+#      byte refuses, and so does any author or committer address that isn't a GitHub noreply one.
 #   6. --scan-only stops here. Otherwise push SHA to the branch, with a lease on BASE, and a reviewed tag, atomically,
 #      and check that the remote has both at SHA.
 #
 # Every git read runs with GIT_NO_REPLACE_OBJECTS=1 (S2): a replace ref would show the scans an object pack-objects
 # doesn't send. The variables that would point git at another repository are unset, and so is CDPATH. The scans run in
-# a UTF-8 locale, whatever the caller's: \w in the home pattern is Unicode only there, as in CI's pin. The home and
-# email patterns are the ones .github/ci/tests/config-pins.test.sh pins the repository with: each is read from its one
-# assignment line there, and the script refuses if it can't read exactly one. Output names a pattern and a place, never
-# the text that matched.
+# a UTF-8 locale, whatever the caller's: \w in the home pattern is Unicode only there, as in CI's pin. The one
+# exception is the second home scan, which runs in the C locale so it reads bytes. The home and email patterns are the
+# ones .github/ci/tests/config-pins.test.sh pins the repository with: each is read from its one assignment line there,
+# and the script refuses if it can't read exactly one. Output names a pattern and a place, never the text that matched.
 #
 # The push skips the pre-push gate (--no-verify), which ADR 0009 otherwise forbids: the gate refuses the squad-state
 # branch name and builds and tests the code, which a state-only push doesn't touch. ADR 0019 records the exception and
@@ -70,9 +71,11 @@ EMAIL_RE="$(pin EMAIL_OUTSIDE_ALLOWLIST)" || exit 1
 HOME_RE="$(pin HOME_PATH_PATTERN)" || exit 1
 TOKEN_RE='(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-ant-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,})'
 SECRET_RE='(?i)(?:client_?secret|api_?key|password)\s*[:=]\s*\S{8,}'
-# A home directory whose name starts with a byte that isn't valid UTF-8: in the UTF-8 locale no pattern matches such a
-# byte, so \w can't take it. Run in the C locale, where the pattern reads bytes; the exempt names are all ASCII.
-HOME_BYTE_RE='/home/[\x80-\xff]'
+# A home directory name holding a byte that isn't valid UTF-8, which no pattern matches in the UTF-8 locale: \w can't
+# take it as the name's first character, and after an exempt name (/home/user then the byte) the home pattern sees the
+# name end there. Run in the C locale, where the pattern reads bytes and \w is ASCII: /home/, any ASCII name
+# characters, then a byte above 0x7f. A slash ends the run, so /home/runner/caf followed by such a byte passes.
+HOME_BYTE_RE='/home/\w*[\x80-\xff]'
 NAMES=(home home email token secret)
 PATTERNS=("$HOME_RE" "$HOME_BYTE_RE" "$EMAIL_RE" "$TOKEN_RE" "$SECRET_RE")
 BYTES=('' 1 '' '' '')
@@ -86,7 +89,7 @@ locals="$(git for-each-ref --format='%(refname)' 'refs/heads/squad-state/')" || 
 remote_ref() {
   local out
   out="$(git ls-remote "$REMOTE" "$1")" || die "git ls-remote $REMOTE failed"
-  awk -F'\t' -v r="$1" '$2 == r { print $1 }' <<< "$out"
+  awk -F'\t' -v r="$1" '$2 == r { print $1 }' <<< "$out" || die "awk failed reading $REMOTE's $1"
 }
 
 # 2. One SHA, read once: the push sends this commit whatever the branch does meanwhile.
@@ -94,7 +97,8 @@ SHA="$(git rev-parse --verify -q 'refs/heads/squad-state^{commit}')" || die "no 
 BASE="$(remote_ref refs/heads/squad-state)" || exit 1
 out="$(git ls-remote "$REMOTE" 'refs/heads/squad-state/*')" || die "git ls-remote $REMOTE failed"
 # The same path-tail match: only a ref under refs/heads/squad-state/ itself is a sub-branch.
-subs="$(awk -F'\t' 'index($2, "refs/heads/squad-state/") == 1 { print $2 }' <<< "$out")"
+subs="$(awk -F'\t' 'index($2, "refs/heads/squad-state/") == 1 { print $2 }' <<< "$out")" \
+  || die "awk failed reading $REMOTE's squad-state/* refs"
 [[ -z $subs ]] || die "the remote has a squad-state/* sub-branch: $(tr '\n' ' ' <<< "$subs")"
 if [[ -n $BASE ]]; then
   git cat-file -e "$BASE^{commit}" 2> /dev/null || die "the remote's squad-state, $BASE, isn't here: fetch it first"

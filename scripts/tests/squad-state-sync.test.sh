@@ -366,6 +366,22 @@ state decisions.md "a"
 git -C "$W" push -q --no-verify "$O" "$(local_tip):refs/heads/a/refs/heads/squad-state/b"
 expect_published "a remote ref that only ends in refs/heads/squad-state/<name> isn't taken for a sub-branch"
 
+# An awk that fails while reading ls-remote's output: the remote's tip or its sub-branches are then unknown, so the run
+# refuses and says why, rather than reading the empty output as "none". AWK_FAIL=ref fails the remote-tip read (the
+# awk given -v), AWK_FAIL=sub the sub-branch filter (the awk that calls index); every other awk runs.
+AWK_STUB="$WORK/awk-stub"
+mkdir -p "$AWK_STUB"
+# shellcheck disable=SC2016 # the stub's script is meant literally
+printf '#!/usr/bin/env bash\ncase "${AWK_FAIL:-}:$*" in\n  ref:*-v*|sub:*index\\(*) exit 2 ;;\nesac\nexec %q "$@"\n' \
+  "$(command -v awk)" > "$AWK_STUB/awk"
+chmod +x "$AWK_STUB/awk"
+for which in ref sub; do
+  fresh "awk-$which"
+  state decisions.md "a"
+  PATH="$AWK_STUB:$PATH" AWK_FAIL=$which expect_refused "an awk that fails reading the remote's refs ($which) refuses" \
+    "awk failed" --scan-only
+done
+
 # ── --scan-only ──────────────────────────────────────────────────────────────
 
 fresh scan-only
@@ -518,6 +534,12 @@ published_with "an inherited GIT_COMMON_DIR doesn't redirect the ref reads" GIT_
 fresh namespace
 state decisions.md "clean"
 published_with "an inherited GIT_NAMESPACE doesn't push into a namespace" GIT_NAMESPACE=elsewhere
+fresh work-tree
+state decisions.md "clean"
+mkdir -p "$D/elsewhere"
+published_with "an inherited GIT_WORK_TREE doesn't move the work tree" GIT_WORK_TREE="$D/elsewhere"
+# git sets GIT_PREFIX for an alias or a hook and reads no inherited one to choose a repository or a path, so this case
+# kills no mutant: dropping GIT_PREFIX from the script's unset passes it too. It stays to catch a git that starts to.
 fresh prefix
 state decisions.md "clean"
 published_with "an inherited GIT_PREFIX changes nothing" GIT_PREFIX=sub/
@@ -592,12 +614,13 @@ scan_case "sk-ant- with 20 characters" refuse "sk-""ant-$(rep a 20)"
 scan_case "sk-ant- with 19 characters" clean "sk-""ant-$(rep a 19)"
 for p in a b p r s; do scan_case "xox$p- with 10 characters" refuse "xo""x$p-$(rep a 10)"; done
 scan_case "xoxb- with 9 characters" clean "xo""xb-$(rep a 9)"
-# Each member of each token's character class, as the whole fill: a class that loses one lets a real token through.
-for c in A 1; do scan_case "ghp_ filled with $c" refuse "ghp""_$(rep "$c" 36)"; done
-for c in A 1 _; do scan_case "github_pat_ filled with $c" refuse "github""_pat_$(rep "$c" 22)"; done
-scan_case "AKIA filled with 1" refuse "AK""IA$(rep 1 16)"
-for c in A 1 _ -; do scan_case "sk-ant- filled with $c" refuse "sk-""ant-$(rep "$c" 20)"; done
-for c in A 1 -; do scan_case "xoxb- filled with $c" refuse "xo""xb-$(rep "$c" 10)"; done
+# Each member of each token's character class, and both ends of each of its ranges, as the whole fill: a class that
+# loses a member or shrinks a range lets a real token through. (The cases above fill with a, or A for AKIA.)
+for c in A Z z 0 9 1; do scan_case "ghp_ filled with $c" refuse "ghp""_$(rep "$c" 36)"; done
+for c in A Z z 0 9 1 _; do scan_case "github_pat_ filled with $c" refuse "github""_pat_$(rep "$c" 22)"; done
+for c in Z 0 9 1; do scan_case "AKIA filled with $c" refuse "AK""IA$(rep "$c" 16)"; done
+for c in A Z z 0 9 1 _ -; do scan_case "sk-ant- filled with $c" refuse "sk-""ant-$(rep "$c" 20)"; done
+for c in A Z z 0 9 1 -; do scan_case "xoxb- filled with $c" refuse "xo""xb-$(rep "$c" 10)"; done
 scan_case "api_key with 8 characters" refuse "api""_key = $(rep a 8)"
 scan_case "apikey with 8 characters" refuse "api""key = $(rep a 8)"
 scan_case "apikey with 7 characters" clean "api""key = $(rep a 7)"
@@ -647,6 +670,13 @@ git -C "$W" update-ref refs/heads/squad-state "$raw"
 expect_refused "... and only in a commit message" "(messages, names, paths)" --scan-only
 scan_case "/home/runner/ and /home/u/ followed by a non-ASCII byte" clean \
   "see /home/runner/caf"$'\xe9'" and /home/u/"$'\xe9'"x"
+# An exempt name followed at once by a non-ASCII byte: in the UTF-8 locale the invalid byte ends the exemption's word,
+# so the home pattern takes the name for runner, user or u. The byte scan reads past the ASCII name characters.
+for name in u user username runner alice; do
+  scan_case "/home/$name followed by an invalid UTF-8 byte" refuse "see /home""/$name"$'\xe9'"/x"
+done
+# 0x7f, the last ASCII byte, is no name character, and the byte scan starts at 0x80.
+scan_case "/home/ followed by 0x7f" clean "see /home""/"$'\x7f'"x"
 
 # ── N3: messages, names and paths ────────────────────────────────────────────
 
