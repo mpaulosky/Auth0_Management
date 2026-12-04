@@ -544,6 +544,19 @@ published_with "an inherited GIT_WORK_TREE doesn't move the work tree" GIT_WORK_
 fresh prefix
 state decisions.md "clean"
 published_with "an inherited GIT_PREFIX changes nothing" GIT_PREFIX=sub/
+# G1 (Q37 B): an inherited GIT_SHALLOW_FILE naming the tip as shallow cuts the history the scan walks at the tip, so a
+# secret in an earlier commit of the push would go unread: the scan would print "scan clean" over the tip's one blob.
+fresh shallow-file
+state decisions.md "$SECRET_PLANT"
+state decisions.md "clean"
+local_tip > "$D/shallow"
+sync_with GIT_SHALLOW_FILE="$D/shallow"
+if [[ $STATUS -ne 0 && $OUT == *"secret (pushed blobs)"* && $OUT != *"scan clean"* && -z "$(remote_tip)" ]]; then
+  pass "an inherited GIT_SHALLOW_FILE doesn't hide an earlier commit's secret from the scan"
+else
+  fail "an inherited GIT_SHALLOW_FILE doesn't hide an earlier commit's secret from the scan" "exit $STATUS" \
+    "remote: $(remote_tip)" "output: $OUT"
+fi
 # A blob only an alternate object store holds is missing from this clone, and a push can't send it: the scan must not
 # read it from the alternate and pass.
 fresh alternates
@@ -590,6 +603,25 @@ if git -C "$O" rev-parse -q --verify refs/tags/unscanned > /dev/null; then
   fail "push.followTags set: no other tag reaches the remote" "refs/tags/unscanned is on the remote"
 else
   pass "push.followTags set: no other tag reaches the remote"
+fi
+
+# G2 (Q27 A's R5): the push skips the pre-push gate (--no-verify; ADR 0019's exception to ADR 0009). Every other
+# fixture's pre-push exits 0, so it can't tell. This one refuses every push and records that it ran: the publish must
+# succeed, and the hook must not have run.
+fresh no-verify
+state decisions.md "clean"
+printf '#!/bin/sh\ntouch %q\nexit 1\n' "$D/pre-push-ran" > "$W/.github/hooks/pre-push"
+expect_published "with a tracked pre-push that refuses every push, a clean push still publishes (--no-verify)"
+if [[ ! -e "$D/pre-push-ran" ]]; then
+  pass "... and that pre-push never runs"
+else
+  fail "... and that pre-push never runs" "output: $OUT"
+fi
+# The fixture can tell: the same hook does stop a push that doesn't skip it.
+if git -C "$W" push -q origin "$(local_tip):refs/heads/probe" 2> /dev/null || [[ ! -e "$D/pre-push-ran" ]]; then
+  fail "... and the same hook refuses a push that doesn't skip it, so the case can tell"
+else
+  pass "... and the same hook refuses a push that doesn't skip it, so the case can tell"
 fi
 
 fresh allowed

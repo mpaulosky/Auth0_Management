@@ -230,6 +230,16 @@ chmod 000 "$unreadable_dir/.github/hooks/pre-push.d"
 can_lock=1
 [[ -r "$unreadable_file/.github/hooks/pre-push" ]] && can_lock=0
 
+# G3 (Q27 A's R4): a hooks directory that can't be listed (mode 311: entered, not read) holding a Squad hook. No name in
+# it can be seen, so nothing in it is found, and it must read as a problem, never as clean. One repository locks
+# <common-dir>/hooks, whose hook git runs the moment core.hooksPath is unset; the other locks the directory git runs.
+unlistable_common="$(new_repo unlistable-common)"
+installer_hook "$unlistable_common/.git/hooks/pre-commit"
+chmod 311 "$unlistable_common/.git/hooks"
+unlistable_used="$(new_repo unlistable-used)"
+installer_hook "$unlistable_used/.github/hooks/pre-commit"
+chmod 311 "$unlistable_used/.github/hooks"
+
 # --- both ports ---
 
 for port in bash node; do
@@ -289,6 +299,10 @@ for port in bash node; do
   if [[ $can_lock -eq 1 ]]; then
     expect "$port" "an unreadable hook is a problem" "$unreadable_file" problem "couldn't"
     expect "$port" "an unreadable directory under the hooks is a problem" "$unreadable_dir" problem "couldn't"
+    expect "$port" "a <common-dir>/hooks that can't be listed is a problem, not clean (G3)" "$unlistable_common" problem \
+      "couldn't read everything in $unlistable_common/.git/hooks (.)"
+    expect "$port" "a hooks directory git runs that can't be listed is a problem, not clean (G3)" "$unlistable_used" problem \
+      "couldn't read everything in $unlistable_used/.github/hooks (.)"
   else
     echo "skip - $port: running as a user who can read a mode-000 file, so the unreadable cases can't be set up"
   fi
