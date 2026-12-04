@@ -59,6 +59,9 @@ MARK='# --- squad-'"sync-hook ---"
 #   lock-for-nul  the LOCK_AFTER-th git grep of the meta directory (the last pattern's) runs, then takes every permission
 #                 off the blobs directory, so only the NUL check that follows finds it locked
 #   probe-miss    git grep -q (the locale probe) exits 1, as in a system with no UTF-8 locale
+#   objects-fail  git rev-list --objects exits 2          commits-fail  git rev-list without --objects exits 2
+#   batch-fail    git cat-file --batch-check exits 2      blob-fail     git cat-file blob exits 2
+#   commit-fail   git cat-file commit exits 2             log-fail      git log exits 2
 STUBS="$WORK/stubs"
 mkdir -p "$STUBS"
 cat > "$STUBS/git" << EOF
@@ -81,6 +84,12 @@ case "\${STUB:-}:\$sub" in
   push-ff:push) "\$real" push -q --no-verify origin "\$RACE_SHA:refs/heads/squad-state" ;;
   lock-blobs:ls-tree) chmod 000 "\$TMPDIR"/*/blobs ;;
   ls-tree-fail:ls-tree) exit 2 ;;
+  objects-fail:rev-list) [[ \$args != *" --objects "* ]] || exit 2 ;;
+  commits-fail:rev-list) [[ \$args == *" --objects "* ]] || exit 2 ;;
+  batch-fail:cat-file) [[ \$args != *" --batch-check"* ]] || exit 2 ;;
+  blob-fail:cat-file) [[ \$args != *" cat-file blob "* ]] || exit 2 ;;
+  commit-fail:cat-file) [[ \$args != *" cat-file commit "* ]] || exit 2 ;;
+  log-fail:log) exit 2 ;;
   probe-miss:grep) [[ \$args != *" -q "* ]] || exit 1 ;;
   lock-for-nul:grep)
     if [[ \$args == *"/meta grep "* ]]; then
@@ -338,6 +347,47 @@ else
   fail "a remote that moves the reviewed tag after the push fails the run (M-verify)" "exit $STATUS" "output: $OUT"
 fi
 
+# Another clone may push on top of the commit just published, before the check after the push reads the remote. The
+# push did publish then, and the run must not read as one to do again. When the remote's new tip is here and holds the
+# published commit, the run succeeds and says where the remote is.
+fresh verify-moved-on
+state decisions.md "a"
+sha="$(local_tip)"
+later="$(git -C "$W" commit-tree "$(git -C "$W" rev-parse 'squad-state^{tree}')" -p "$sha" -m "pushed on top, from elsewhere")"
+git -C "$W" push -q --no-verify "$O" "$later:refs/heads/elsewhere"
+printf '#!/bin/sh\ngit update-ref refs/heads/squad-state %s\n' "$later" > "$O/hooks/post-receive"
+chmod +x "$O/hooks/post-receive"
+sync
+tags="$(git -C "$O" for-each-ref --format='%(objectname)' 'refs/tags/squad-state-reviewed/')"
+if [[ $STATUS -eq 0 && $OUT == *"published $sha"* && $OUT == *"has since moved on to $later"* && $tags == "$sha" ]]; then
+  pass "a remote that fast-forwards past the published commit after the push is a published run, and says where it is"
+else
+  fail "a remote that fast-forwards past the published commit after the push is a published run, and says where it is" \
+    "exit $STATUS" "tags: $tags" "output: $OUT"
+fi
+# When the new tip isn't here, the script can't tell whether it holds the published commit: it stops, and says to fetch
+# and check, not that the push failed.
+fresh verify-moved-away
+state decisions.md "a"
+cat > "$O/hooks/post-receive" << 'EOF'
+#!/bin/sh
+while read -r old new ref; do
+  case $ref in refs/heads/squad-state)
+    git update-ref "$ref" "$(git commit-tree "$new^{tree}" -p "$new" -m "pushed on top, from elsewhere")"
+    ;;
+  esac
+done
+EOF
+chmod +x "$O/hooks/post-receive"
+sync
+if [[ $STATUS -ne 0 && $OUT == *"isn't here"* && $OUT == *"fetch it and check"* && $OUT == *"Don't publish again"* &&
+  $OUT != *"isn't at"* && "$(git -C "$O" rev-parse 'refs/heads/squad-state^')" == "$(local_tip)" ]]; then
+  pass "a remote tip that isn't here after the push stops the run, saying to fetch and check, not to publish again"
+else
+  fail "a remote tip that isn't here after the push stops the run, saying to fetch and check, not to publish again" \
+    "exit $STATUS" "output: $OUT"
+fi
+
 # The race above is a non-fast-forward, which git refuses with or without the lease. Here the remote moves to an
 # ancestor of the local tip, so the push would be a fast-forward: only the lease on BASE refuses it.
 fresh lease
@@ -435,6 +485,20 @@ SYNC_SCRIPT="$D/bare-copy/squad-state-sync.sh" expect_refused "a guard library t
 fresh ls-tree
 state decisions.md "clean"
 STUB=ls-tree-fail expect_refused "a git ls-tree that fails refuses" "git ls-tree"
+# Each of the other git reads the scan stands on: one that fails must refuse, not hand the scan an empty list, an empty
+# blob or no commits to read. Every case is a full run on clean state, so a read that is skipped would publish.
+for case in "objects-fail|git rev-list --objects|git rev-list failed" \
+  "batch-fail|git cat-file --batch-check|git cat-file --batch-check failed" \
+  "blob-fail|git cat-file blob|git cat-file blob " \
+  "commits-fail|git rev-list of the commits|git rev-list failed" \
+  "commit-fail|git cat-file commit|git cat-file commit " \
+  "log-fail|git log, reading the identities,|git log failed reading identities"; do
+  IFS='|' read -r stub what text <<< "$case"
+  fresh "$stub"
+  state decisions.md "clean"
+  state decisions.md "clean 2"
+  STUB=$stub expect_refused "a $what that fails refuses" "$text"
+done
 
 # A scan directory git can't enter must not pass for "no match": git grep's exit 1. chmod 000 locks nothing for root,
 # so the two cases run only where a lock holds.
@@ -544,6 +608,10 @@ published_with "an inherited GIT_WORK_TREE doesn't move the work tree" GIT_WORK_
 fresh prefix
 state decisions.md "clean"
 published_with "an inherited GIT_PREFIX changes nothing" GIT_PREFIX=sub/
+fresh index-file
+state decisions.md "clean"
+printf 'not an index\n' > "$D/index"
+published_with "an inherited GIT_INDEX_FILE that is no index changes nothing" GIT_INDEX_FILE="$D/index"
 # G1 (Q37 B): an inherited GIT_SHALLOW_FILE naming the tip as shallow cuts the history the scan walks at the tip, so a
 # secret in an earlier commit of the push would go unread: the scan would print "scan clean" over the tip's one blob.
 fresh shallow-file
@@ -822,6 +890,27 @@ fresh anchor-start # M-id-anchor
 GIT_COMMITTER_EMAIL="x!""1+k@users.noreply.github.com" state decisions.md "a"
 expect_refused "an address that only ends like a noreply one refuses (M-id-anchor)" "noreply"
 
+# The addresses checked are the ones in the commit objects, which is what a push sends: no mailmap rewrites them. A
+# mailmap that maps an address to a noreply one must not pass a commit that holds the first.
+fresh mailmap
+state decisions.md "a"
+GIT_AUTHOR_EMAIL="k@""example.com" state decisions.md "b"
+printf '<%s> <k@%s>\n' "$NOREPLY" "example.com" > "$W/.mailmap"
+git -C "$W" config log.mailmap true
+expect_refused "a .mailmap that maps an author's address to a noreply one doesn't pass the commit" "noreply"
+fresh mailmap-file
+state decisions.md "a"
+GIT_COMMITTER_EMAIL="k@""example.com" state decisions.md "b"
+printf '<%s> <k@%s>\n' "$NOREPLY" "example.com" > "$D/map"
+git -C "$W" config mailmap.file "$D/map"
+git -C "$W" config log.mailmap true
+expect_refused "a mailmap.file that maps a committer's address to a noreply one doesn't pass the commit" "noreply"
+# log.showSignature prints a line about each commit's signature among the addresses, which then aren't addresses.
+fresh show-signature
+state decisions.md "clean"
+git -C "$W" config log.showSignature true
+expect_published "log.showSignature in the clone's config puts no signature lines among the addresses"
+
 # ── N2: attributes can't hide a plant; binaries and missing objects refuse ──
 
 fresh info-attributes
@@ -912,6 +1001,19 @@ fresh hooks-stale
 state decisions.md "clean"
 printf '#!/bin/sh\n%s\nsquad sync\n' "$MARK" > "$W/.git/hooks/pre-push"
 expect_refused "a marker left in .git/hooks while core.hooksPath is .github/hooks refuses" "Squad sync hook found"
+
+# scripts/check-git-hooks.sh stays silent in a Claude Code cloud session and in GitHub Actions. That exemption is the
+# warning's alone (ADR 0019): the guard reads neither variable, so the sync refuses there as anywhere.
+fresh hooks-cloud
+state decisions.md "clean"
+printf '#!/bin/sh\n%s\nsquad sync\n' "$MARK" > "$W/.git/hooks/pre-push"
+CLAUDE_CODE_REMOTE=true GITHUB_ACTIONS=true expect_refused \
+  "a marker refuses with CLAUDE_CODE_REMOTE and GITHUB_ACTIONS set" "Squad sync hook found"
+fresh hooks-cloud-off
+state decisions.md "clean"
+git -C "$W" config --unset core.hooksPath
+CLAUDE_CODE_REMOTE=true GITHUB_ACTIONS=true expect_refused \
+  "core.hooksPath unset refuses with CLAUDE_CODE_REMOTE and GITHUB_ACTIONS set" "git runs hooks from"
 
 fresh hooks-tracked
 state decisions.md "clean"

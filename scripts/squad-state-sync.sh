@@ -16,7 +16,8 @@
 #      UTF-8 (HOME_BYTE_RE). Exit 1 passes; a match or a grep that couldn't run refuses. Then any blob holding a NUL
 #      byte refuses, and so does any author or committer address that isn't a GitHub noreply one.
 #   6. --scan-only stops here. Otherwise push SHA to the branch, with a lease on BASE, and a reviewed tag, atomically,
-#      and check that the remote has both at SHA.
+#      and check that the remote has the tag at SHA and the branch at SHA, or at a commit here that holds SHA (another
+#      clone pushed on top since).
 #
 # Every git read runs with GIT_NO_REPLACE_OBJECTS=1 (S2): a replace ref would show the scans an object pack-objects
 # doesn't send. The variables that would point git at another repository are unset, and so is CDPATH. The scans run in
@@ -206,7 +207,19 @@ TAG="squad-state-reviewed/$(date -u +%Y-%m-%d)-${SHA:0:12}"
 git push -q --no-verify --no-follow-tags --atomic --force-with-lease="refs/heads/squad-state:$BASE" \
   "$REMOTE" "$SHA:refs/heads/squad-state" "$SHA:refs/tags/$TAG" || die "push refused"
 got="$(remote_ref refs/heads/squad-state)" || exit 1
-[[ $got == "$SHA" ]] || die "$REMOTE's squad-state isn't at $SHA after the push"
+# Another clone may have pushed on top of SHA since: the push published it then, and the branch has moved on. That
+# passes only when the new tip is here and SHA is in its history. A tip that isn't here can't be checked, so the run
+# stops, but says what to check, not that the push failed.
+moved=
+if [[ $got != "$SHA" ]]; then
+  [[ -n $got ]] || die "$REMOTE's squad-state isn't at $SHA after the push: it is gone"
+  git cat-file -e "$got^{commit}" 2> /dev/null \
+    || die "the push of $SHA went through, and $REMOTE's squad-state is now $got, which isn't here: another clone may" \
+      "have pushed on top of it. Don't publish again: fetch it and check that $SHA is in its history"
+  git merge-base --is-ancestor "$SHA" "$got" \
+    || die "$REMOTE's squad-state isn't at $SHA after the push: it is at $got, which doesn't hold $SHA"
+  moved="; $REMOTE's squad-state has since moved on to $got"
+fi
 got="$(remote_ref "refs/tags/$TAG")" || exit 1
 [[ $got == "$SHA" ]] || die "$REMOTE's tag $TAG isn't at $SHA after the push"
-echo "published $SHA to $REMOTE as $TAG (base ${BASE:-none})"
+echo "published $SHA to $REMOTE as $TAG (base ${BASE:-none})$moved"
