@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 
 namespace Baseline.Tests;
 
@@ -44,11 +45,47 @@ public sealed partial class ReleasePostTests
 	{
 		var copy = Path.Join(tmp, "repo");
 		Directory.CreateDirectory(copy);
-		var (code, output) = Bash(global::Repo.Root,
-				"git ls-files -z | tar --null --ignore-failed-read -T - -cf - | tar -xf - -C \"$1\" && git -C \"$1\" init -q && git -C \"$1\" add -A",
-				copy);
+		CopyTrackedFiles(global::Repo.Root, copy, Environment.GetEnvironmentVariable("PATH"));
+		var (code, output) = Bash(copy, "git init -q && git add -A");
 		Assert.True(code == 0, output);
 		return copy;
+	}
+
+	// Copies root's tracked files, as its work tree has them, into copy, without tar (#221: GNU tar's --ignore-failed-read broke these tests on
+	// macOS, whose BSD tar refuses it). A tracked file missing from the work tree is skipped, as that option did, and so is one that is now a
+	// folder (a submodule's path, say), which tar copied and this leaves out; a symlink stays a symlink, and File.Copy keeps an executable's mode. A path git lists more than once (an
+	// unmerged one, once per stage) is copied once. A name that isn't UTF-8 fails the copy rather than being dropped. git runs with path as
+	// its PATH.
+	static void CopyTrackedFiles(string root, string copy, string? path)
+	{
+		var start = new ProcessStartInfo("git", ["-C", root, "ls-files", "-z"])
+		{
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+			StandardOutputEncoding = new UTF8Encoding(false, throwOnInvalidBytes: true),
+		};
+		if (path is not null)
+			start.Environment["PATH"] = path;
+		using var git = Process.Start(start)!;
+		var error = git.StandardError.ReadToEndAsync();
+		var listed = git.StandardOutput.ReadToEnd();
+		git.WaitForExit();
+		Assert.True(git.ExitCode == 0, error.Result);
+		foreach (var name in listed.Split('\0', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal))
+		{
+			var from = new FileInfo(Path.Join(root, name));
+			var to = Path.Join(copy, name);
+			if (from.LinkTarget is { } target)
+			{
+				Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+				File.CreateSymbolicLink(to, target);
+			}
+			else if (from.Exists)
+			{
+				Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+				File.Copy(from.FullName, to);
+			}
+		}
 	}
 
 	// The whole config-pins.test.sh, run over root after git add -A, as Hook tests runs it over the docs PR.
