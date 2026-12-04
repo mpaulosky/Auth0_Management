@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Baseline.Tests;
 
 // CopyTrackedFiles, which the full-pin tests copy this repo with (#221). It used to pipe git ls-files through GNU tar's --ignore-failed-read,
@@ -41,7 +43,10 @@ public sealed partial class ReleasePostTests
 	public void CopyTrackedFiles_WithBsdTarOnPath_CopiesEachTrackedFileAsItIs()
 	{
 		if (OperatingSystem.IsWindows())
-			return; // the scripts run on Linux and macOS
+		{
+			Assert.Skip("the scripts run on Linux and macOS");
+			return;
+		}
 
 		// Arrange
 		var source = ScratchRepoToCopy();
@@ -62,6 +67,12 @@ public sealed partial class ReleasePostTests
 	[Fact]
 	public void CopyTrackedFiles_ATrackedFileDeletedFromTheWorkTree_IsSkipped()
 	{
+		if (OperatingSystem.IsWindows())
+		{
+			Assert.Skip("the scripts run on Linux and macOS");
+			return;
+		}
+
 		// Arrange
 		var source = ScratchRepoToCopy();
 		var copy = Path.Join(tmp, "copy");
@@ -73,5 +84,63 @@ public sealed partial class ReleasePostTests
 		// Assert
 		Assert.False(File.Exists(Path.Join(copy, "gone.txt")));
 		Assert.True(File.Exists(Path.Join(copy, "a.txt")));
+	}
+
+	[Fact]
+	public void CopyTrackedFiles_AnUnmergedPathGitListsOncePerStage_IsCopiedOnce()
+	{
+		if (OperatingSystem.IsWindows())
+		{
+			Assert.Skip("the scripts run on Linux and macOS");
+			return;
+		}
+
+		// Arrange
+		var source = ScratchRepoToCopy();
+		var (code, output) = Bash(source,
+				"git -c user.name=t -c user.email=t@t commit -qam one && git checkout -qb side && echo side > a.txt && git -c user.name=t -c user.email=t@t commit -qam side && " +
+				"git checkout -q - && echo main > a.txt && git -c user.name=t -c user.email=t@t commit -qam main && { git -c user.name=t -c user.email=t@t merge -q side || true; } && " +
+				"git ls-files -z | tr '\\0' '\\n' | grep -c '^a.txt$'");
+		Assert.True(code == 0, output);
+		Assert.Equal("3", output.Trim().Split('\n')[^1]);
+		var copy = Path.Join(tmp, "copy");
+		Directory.CreateDirectory(copy);
+
+		// Act
+		CopyTrackedFiles(source, copy, Environment.GetEnvironmentVariable("PATH"));
+
+		// Assert
+		Assert.Contains("<<<<<<<", File.ReadAllText(Path.Join(copy, "a.txt")));
+	}
+
+	[Fact]
+	public void CopyTrackedFiles_ANameThatIsntUtf8_FailsTheCopy()
+	{
+		if (OperatingSystem.IsWindows())
+		{
+			Assert.Skip("the scripts run on Linux and macOS");
+			return;
+		}
+
+		// Arrange
+		var source = ScratchRepoToCopy();
+		var (code, output) = Bash(source, "touch $'bad\\xffname.txt' && git add -A");
+		Assert.SkipWhen(code != 0, $"this file system refuses a name that isn't UTF-8: {output}");
+		var copy = Path.Join(tmp, "copy");
+		Directory.CreateDirectory(copy);
+
+		try
+		{
+			// Act
+			var copying = () => CopyTrackedFiles(source, copy, Environment.GetEnvironmentVariable("PATH"));
+
+			// Assert
+			Assert.Throws<DecoderFallbackException>(copying);
+		}
+		finally
+		{
+			// .NET can't name the file to delete it with the rest of tmp.
+			Bash(source, "rm -f -- $'bad\\xffname.txt'");
+		}
 	}
 }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 
 namespace Baseline.Tests;
 
@@ -51,11 +52,18 @@ public sealed partial class ReleasePostTests
 	}
 
 	// Copies root's tracked files, as its work tree has them, into copy, without tar (#221: GNU tar's --ignore-failed-read broke these tests on
-	// macOS, whose BSD tar refuses it). A tracked file missing from the work tree is skipped, as that option did; a symlink stays a symlink and
-	// an executable stays executable. git runs with path as its PATH.
+	// macOS, whose BSD tar refuses it). A tracked file missing from the work tree is skipped, as that option did, and so is one that is now a
+	// folder (tar copied the folder); a symlink stays a symlink, and File.Copy keeps an executable's mode. A path git lists more than once (an
+	// unmerged one, once per stage) is copied once. A name that isn't UTF-8 fails the copy rather than being dropped. git runs with path as
+	// its PATH.
 	static void CopyTrackedFiles(string root, string copy, string? path)
 	{
-		var start = new ProcessStartInfo("git", ["-C", root, "ls-files", "-z"]) { RedirectStandardOutput = true, RedirectStandardError = true };
+		var start = new ProcessStartInfo("git", ["-C", root, "ls-files", "-z"])
+		{
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+			StandardOutputEncoding = new UTF8Encoding(false, throwOnInvalidBytes: true),
+		};
 		if (path is not null)
 			start.Environment["PATH"] = path;
 		using var git = Process.Start(start)!;
@@ -63,7 +71,7 @@ public sealed partial class ReleasePostTests
 		var listed = git.StandardOutput.ReadToEnd();
 		git.WaitForExit();
 		Assert.True(git.ExitCode == 0, error.Result);
-		foreach (var name in listed.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+		foreach (var name in listed.Split('\0', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal))
 		{
 			var from = new FileInfo(Path.Join(root, name));
 			var to = Path.Join(copy, name);
@@ -76,8 +84,6 @@ public sealed partial class ReleasePostTests
 			{
 				Directory.CreateDirectory(Path.GetDirectoryName(to)!);
 				File.Copy(from.FullName, to);
-				if (!OperatingSystem.IsWindows())
-					File.SetUnixFileMode(to, File.GetUnixFileMode(from.FullName));
 			}
 		}
 	}
