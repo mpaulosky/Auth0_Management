@@ -168,8 +168,14 @@ export function liftInitMutableStateOntoOrphan(dest) {
   git(dest, ['read-tree', parent], undefined, env);
   files.forEach((f, i) => {
     let content = fs.readFileSync(path.join(sq, f));
-    if (knob === 'content' && i === 0) content = Buffer.concat([content, Buffer.from('x')]);
+    const taken = content;
+    if ((knob === 'content' || knob === 'content-replaced') && i === 0) content = Buffer.concat([content, Buffer.from('x')]);
     const blob = git(dest, ['hash-object', '-w', '--stdin'], content, env);
+    // S2: a replace ref that shows the changed blob as the one the lift should have written. A read that honours
+    // replace refs sees the right content; the push would send the changed blob.
+    if (knob === 'content-replaced' && i === 0) {
+      git(dest, ['replace', blob, git(dest, ['hash-object', '-w', '--stdin'], taken, env)]);
+    }
     git(dest, ['update-index', '--add', '--cacheinfo', `100644,${blob},${f}`], undefined, env);
   });
   const tree = git(dest, ['write-tree'], undefined, env);
@@ -194,6 +200,24 @@ export function liftInitMutableStateOntoOrphan(dest) {
   if (knob === 'hook') fs.writeFileSync(path.join(dest, '.github/hooks/extra'), '#!/bin/sh\n');
   if (knob === 'gitignore') fs.appendFileSync(path.join(dest, '.gitignore'), '.squad/\n');
   if (knob === 'config') fs.writeFileSync(path.join(sq, 'config.json'), '{ "version": 1, "stateBackend": "orphan" }\n');
+  // What the snapshot holds besides content: a file's mode, that it is a file and not a link, a link's target text,
+  // and that it is a file and not a FIFO. Each knob changes that one thing and leaves the content a reader sees.
+  const hook = path.join(dest, '.github/hooks/pre-push');
+  if (knob === 'mode-only') fs.chmodSync(hook, 0o700);
+  if (knob === 'relink') {
+    fs.renameSync(hook, path.join(dest, '.git/pre-push.moved'));
+    fs.symlinkSync(path.join(dest, '.git/pre-push.moved'), hook);
+  }
+  if (knob === 'retarget') {
+    fs.copyFileSync(hook, path.join(dest, '.git/pre-push.copy'));
+    fs.chmodSync(path.join(dest, '.git/pre-push.copy'), 0o755);
+    fs.unlinkSync(path.join(dest, '.github/hooks/alias'));
+    fs.symlinkSync(path.join(dest, '.git/pre-push.copy'), path.join(dest, '.github/hooks/alias'));
+  }
+  if (knob === 'fifo') {
+    fs.unlinkSync(hook);
+    execFileSync('mkfifo', [hook]);
+  }
   // An inbox entry written while the lift ran (an agent ignoring the freeze): the lift never saw it.
   if (knob === 'straggler') fs.writeFileSync(path.join(sq, 'decisions/inbox/late.md'), 'late\n');
   // The same, holding a file nobody can read, so copying it to the backup fails.
@@ -293,12 +317,16 @@ cutover() {
 local_branch() { git -C "$W" rev-parse -q --verify refs/heads/squad-state; }
 
 # refused <label> <text>: the run fails, says <text>, and changed nothing: no squad-state, the state files in place.
+# It refused before Squad's code ran, so there is nothing to undo, and it prints no undo: a person told to run
+# git update-ref -d or git restore .squad after a refusal that changed nothing would discard their uncommitted state.
 refused() {
   local label="$1" text="$2"
   cutover
   local problems=()
   [[ $STATUS -ne 0 ]] || problems+=("exit 0, want a refusal")
   [[ $OUT == *"$text"* ]] || problems+=("output lacks: $text")
+  [[ $OUT != *"update-ref"* && $OUT != *"To undo the lift"* && $OUT != *"git restore"* ]] \
+    || problems+=("prints an undo, though nothing was changed")
   [[ -z "$(local_branch)" || -n ${KEEP_BRANCH:-} ]] || problems+=("a squad-state branch was made")
   [[ -f "$W/.squad/decisions.md" && -f "$W/.squad/decisions/inbox/zoe-x.md" ]] || problems+=("state files were moved")
   if [[ ${#problems[@]} -eq 0 ]]; then pass "$label"; else fail "$label" "${problems[@]}" "output: $OUT"; fi
@@ -482,6 +510,27 @@ refused "an uncommitted change outside the state files refuses" "uncommitted"
 fresh dirty-state
 echo more >> "$W/.squad/decisions.md"
 done_ok "an uncommitted change to a state file is what the lift takes"
+# Untracked files count as uncommitted changes, each by its own name (git status --untracked-files=all): one that isn't
+# a state file refuses, and a state file in a new directory is taken, where the directory's name alone would refuse.
+fresh untracked-other
+printf 'not state\n' > "$W/.squad/other.md"
+refused "an untracked file under .squad that isn't a state file refuses" \
+  "uncommitted changes outside the state files: .squad/other.md"
+fresh untracked-root
+printf 'not state\n' > "$W/notes.txt"
+refused "an untracked file outside .squad refuses" "uncommitted changes outside the state files: notes.txt"
+fresh untracked-state-dir
+mkdir -p "$W/.squad/memory/new"
+printf 'a new memory\n' > "$W/.squad/memory/new/b.md"
+done_ok "an untracked state file in a new directory under memory/ is what the lift takes"
+if [[ "$(git -C "$W" cat-file blob squad-state:memory/new/b.md 2> /dev/null)" == "a new memory" ]]; then
+  pass "... and it is on squad-state"
+else
+  fail "... and it is on squad-state" "output: $OUT"
+fi
+fresh detached
+git -C "$W" checkout -q --detach
+refused "a detached HEAD refuses" "run it on main, not a detached HEAD"
 fresh exists-local
 git -C "$W" branch squad-state
 KEEP_BRANCH=1 refused "a local squad-state refuses" "already exists here"
@@ -658,6 +707,34 @@ fresh lift-gitignore
 FAKE_LIFT=gitignore undone "a lift that edits .gitignore fails" "removed .gitignore ("
 fresh lift-config
 FAKE_LIFT=config undone "a lift that edits .squad/config.json fails" "removed .squad/config.json ("
+# The snapshot holds more than content. Each of these lifts leaves every file under .github reading as it did.
+fresh lift-chmod
+FAKE_LIFT=mode-only undone "a lift that only changes a file's mode under .github fails" "removed .github/hooks/pre-push ("
+fresh lift-relink
+FAKE_LIFT=relink undone "a lift that swaps a file under .github for a link to the same content fails" \
+  "removed .github/hooks/pre-push ("
+fresh lift-retarget
+ln -s pre-push "$W/.github/hooks/alias"
+git -C "$W" add .github/hooks/alias
+git -C "$W" -c core.hooksPath=/dev/null commit -qm "a link under .github"
+git -C "$W" -c core.hooksPath=/dev/null push -q origin main
+FAKE_LIFT=retarget undone "a lift that points a link under .github at another file with the same content fails" \
+  "removed .github/hooks/alias ("
+fresh lift-fifo
+FAKE_LIFT=fifo undone "a lift that swaps a file under .github for a FIFO fails, read without blocking" \
+  "removed .github/hooks/pre-push ("
+# S2: the post-check reads squad-state as git stores it, not through a replace ref. The lift wrote a changed blob and a
+# replace ref that shows it as the right one.
+fresh lift-content-replaced
+FAKE_LIFT=content-replaced undone "a changed file on squad-state fails, though a replace ref shows it as the backup's (S2)" \
+  "the content of decisions.md"
+seen="$(env -u GIT_NO_REPLACE_OBJECTS git -C "$W" cat-file blob squad-state:decisions.md 2> /dev/null)"
+if [[ -n "$(git -C "$W" replace -l)" && $seen == *clean ]]; then
+  pass "... and a read that honours the replace ref does see the backup's content, so the case can tell"
+else
+  fail "... and a read that honours the replace ref does see the backup's content, so the case can tell" \
+    "replace refs: $(git -C "$W" replace -l)" "seen: $seen"
+fi
 fresh lift-index-modify # F3: a change in the index alone
 FAKE_LIFT=index-modify undone "a lift that stages a change to .gitignore alone fails" "git diff --cached shows changes"
 fresh lift-index-remove
@@ -735,7 +812,7 @@ problems=()
 [[ -n "$(local_branch)" && $OUT == *"squad-state is $(local_branch) and the lift is done"* ]] \
   || problems+=("doesn't name squad-state's commit, or that the lift is done")
 [[ $OUT == *"git restore .squad failed"* && $OUT == *"index.lock"* ]] || problems+=("doesn't say the restore failed, with git's reason")
-[[ -n $backup && $OUT == *"$backup"* ]] || problems+=("doesn't name the backup: $backup")
+[[ -n $backup && $OUT == *"The backup is in $backup."* ]] || problems+=("the refusal doesn't name the backup: $backup")
 [[ $OUT == *$'\n'"  git restore .squad"* ]] || problems+=("doesn't print the command to run again")
 [[ $OUT != *"update-ref"* ]] || problems+=("prints an undo, though the lift is done and checked")
 [[ $OUT != *"    at "* && $OUT != *"node:internal"* ]] || problems+=("prints a stack trace")
@@ -912,6 +989,20 @@ if [[ $same == 1 ]]; then
   pass "TOKEN_RE, SECRET_RE and HOME_BYTE_RE are the same in the sync script and the cutover"
 else
   fail "TOKEN_RE, SECRET_RE and HOME_BYTE_RE are the same in the sync script and the cutover"
+fi
+
+# The cutover imports one of Squad's modules and calls two of its functions, and nothing else of Squad's: not the migrate
+# command, which installs Squad's hooks, and not the installer (ADR 0019). The post-checks' hooksProblem and snapshot
+# are what refuse a hook that appears anyway (the lift-marker and lift-hook cases); this holds the calls themselves.
+used="$(grep -o '\bmod\b[.[][A-Za-z_]*' "$SCRIPT" | sort -u | tr '\n' ' ')"
+named="$(grep -c '\bmod\b' "$SCRIPT")"
+imports="$(grep -c 'import(' "$SCRIPT")"
+if [[ $used == "mod.ensureOrphanBranch mod.liftInitMutableStateOntoOrphan " && $named == 3 && $imports == 1 ]] \
+  && ! grep -q 'installGitHooks' "$SCRIPT"; then
+  pass "the cutover calls Squad's ensureOrphanBranch and liftInitMutableStateOntoOrphan, and nothing else of Squad's"
+else
+  fail "the cutover calls Squad's ensureOrphanBranch and liftInitMutableStateOntoOrphan, and nothing else of Squad's" \
+    "uses of the imported module: $used" "lines naming it: $named" "import( calls: $imports"
 fi
 
 if grep -q "^process.env.GIT_NO_REPLACE_OBJECTS = '1';$" "$SCRIPT"; then
