@@ -256,8 +256,10 @@ in order, the next started from `main` once the one before it merges. Say in eac
   a script from the repo runs the base commit's copy of that script, taken with `git show` into `RUNNER_TEMP`, outside the
   checkout, never the PR's copy. These are **PR description**, **PR title**, **Branch name**, the blog post step of
   **markdownlint**, the central package pins check in **Build Solution**, and the Windows path check in **Hook tests**;
-  **PR size** already did. The base's C# checkers, the pins check and the Windows path check, are built in `RUNNER_TEMP`
-  from the base's files alone, with the base's `global.json`. So a PR that changes one of those checkers is judged by
+  **PR size** already did. So do **Detect Changes**, whose `code=false` skips Build Solution and Test Suite, and
+  **Discover Test Projects**, whose matrix is what Test Suite runs (#322): a skipped or missing required run passes, so a PR
+  can't rewrite either to skip its own tests. The base's C# checkers, the pins check, the Windows path check, the change
+  classifier and the test discovery, are built in `RUNNER_TEMP` from the base's files alone, with the base's `global.json`. So a PR that changes one of those checkers is judged by
   `main`'s rules until it merges. Hook tests' docs guard is the exception and runs the PR's copy, by Mal's ruling on #313,
   as it checks the docs against a list the ruleset mirrors and calls no API, so a PR that guts it can only let its docs
   misstate the list, while the base's copy would fail every PR that changes the list. The take step
