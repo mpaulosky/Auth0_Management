@@ -1349,9 +1349,10 @@ static class ReleasePost
 	public static bool NamesAHomePath(string text) => HomePath.IsMatch(text);
 
 	// Where GitHub may start a link by itself in prose (checked with `gh api markdown`, mode gfm): http:// or https:// in any case, www. or
-	// xmpp:, and then all that follows up to a space or a line break. It reads on through any other white space but a tab, and the post holds
-	// a tab as "&#9;" (TidyLines), which is no white space to it either. Wider than what it links (www. after a letter isn't linked, a link's
-	// own text isn't linked again, and text joined to a link's end is outside it): such text then shows as encoded, where the narrower
+	// xmpp:, and then all that follows up to a space or a line break. It reads on through a no-break space, a form feed and a vertical tab,
+	// and the post holds a tab as "&#9;" (TidyLines), which is no white space to it either. Wider than what it links: a start after a letter
+	// or a dot (xhttps://, a.www.) isn't linked, a link's own text isn't linked again, text joined to a link's end is outside it, and a tab
+	// TidyLines leaves as written (on a line a code span crosses) does end its link. Such text then shows as encoded, where the narrower
 	// reading would leave a dead link. A URL whose host is "home" gets the host's "h" encoded, which GitHub doesn't link: plain text.
 	static readonly Regex BareUrl = R(@"(?:[Hh][Tt][Tt][Pp][Ss]?://|www\.|xmpp:)[^ \n\r]*");
 
@@ -2182,7 +2183,9 @@ static class ReleasePost
 	// it, so each relinked target is written as prose's paths are (ProsePaths, #226): the repo's URL with the path's "h" percent-encoded.
 	// A target that named a path already has the sanitizer's entity in it, which Relink would read as an anchor's "#" and which GitHub shows
 	// in a dead link when the "](" closes no link (a bare URL). So the entity is read back as its slash first, and what Relink gives is
-	// written again: a URL with "%68", a relative target with the entity.
+	// written again: a URL with "%68", a relative target with the entity. A relative target (a file under docs/ in a folder named home, or
+	// any target when there is no repo URL) then names no file check-blog-posts.sh can find, which holds the blog PR: no form of a home
+	// path may be in a tracked file and still resolve.
 	static string RelinkParagraph(string paragraph, string root, string? repoUrl)
 	{
 		var prose = PostCodeSpanOrEscape.Replace(paragraph, m => m.Groups[1].Success ? new string(' ', m.Length) : m.Value);

@@ -107,6 +107,7 @@ public sealed partial class ReleasePostTests
 	[InlineData("**https://example.com")]
 	[InlineData("https://example.com/a\u00a0")] // GitHub reads a URL on through a no-break space and a form feed
 	[InlineData("https://example.com/a\f")]
+	[InlineData("https://example.com/a\v")]
 	// A tab too: the post holds it as "&#9;" (TidyLines), which is no white space to GitHub, so what follows the tab is in the URL as written.
 	[InlineData("https://example.com\t")]
 	// Wider than what GitHub links, so a start it does link is never missed: after a letter or a dot, and text joined to a link's end, show
@@ -373,6 +374,33 @@ public sealed partial class ReleasePostTests
 		var relinked = $"https://github.com/{Repo}/blob/main/%68ome/bob/f.md";
 		Assert.Contains($"See [a]({relinked}) and [s].\n\n[s]: {relinked}\n", post);
 		AssertNamesNoHomePath(post);
+	}
+
+	// RepoLinks reads what the sanitizer wrote, so a target that names a path holds its entity. The entity is read back as the slash before
+	// the target is resolved, so an anchor stays the anchor and a file under docs/ is found, and the result is written again: a URL with
+	// "%68", a relative target (a docs/ file, or any when there is no repo URL) or one left as written with the entity. Only the sanitizer's
+	// own entity is read back: any other "&#47;" stays, and its "#" still reads as an anchor's.
+	[Theory]
+	[InlineData("[a]({P}#sec)", "[a]({U}/%68ome/bob/x.md#sec)", "[a](../..{P}#sec)")]
+	[InlineData("[s]: {P}", "[s]: {U}/%68ome/bob/x.md", "[s]: ../..{P}")]
+	[InlineData("no-link]({P})", "no-link]({U}/%68ome/bob/x.md)", "no-link](../..{P})")]
+	[InlineData("[a](docs{P}#sec)", "[a](..{P}#sec)", "[a](..{P}#sec)")]
+	[InlineData("[a]({P}\\y)", "[a]({P}\\y)", "[a]({P}\\y)")]
+	[InlineData("[a](src/a&#47;b)", "[a]({U}/src/a&#47;b)", "[a](../../src/a&#47;b)")]
+	public void RepoLinks_ATargetTheSanitizerWroteWithAnEntity_IsResolvedFromItsPath(string text, string expected, string expectedWithNoRepoUrl)
+	{
+		var root = LinkRepo();
+		Write(Path.Join(root, "docs", "home", "bob", "x.md"), "# A file under a folder named home\n");
+		static string Fill(string value) => value.Replace("{P}", ProsePath("bob/x.md"), StringComparison.Ordinal)
+			.Replace("{U}", RepoUrl + "/blob/main", StringComparison.Ordinal);
+
+		var linked = ReleasePost.RepoLinks(Fill(text), root, RepoUrl);
+		var relative = ReleasePost.RepoLinks(Fill(text), root, null);
+
+		Assert.Equal(Fill(expected), linked);
+		Assert.Equal(Fill(expectedWithNoRepoUrl), relative);
+		AssertNamesNoHomePath(linked);
+		AssertNamesNoHomePath(relative);
 	}
 
 	// A title is written in more places than the sanitizer reaches (post_title, the HTML tables and cards), so one that names a path gets the
