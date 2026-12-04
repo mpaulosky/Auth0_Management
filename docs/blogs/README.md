@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-04 | [fix(ci): Stop check_gh_repo reading gh followed by a bracket as a gh command](2026-12-04-pr-345-fix-ci-stop-check-gh-repo-reading-gh-followed-by-a-bracket-as-a-gh-command.md) | release,automation |
 | 2026-12-04 | [fix(tests): Stop tests writing an executable in the test host and then running it](2026-12-04-pr-309-fix-tests-stop-tests-writing-an-executable-in-the-test-host-and-then-running-it.md) | release,automation |
 | 2026-12-04 | [fix(ci): Exempt no release block in a file that isn't UTF-8](2026-12-04-pr-348-fix-ci-exempt-no-release-block-in-a-file-that-isn-t-utf-8.md) | release,automation |
 | 2026-12-04 | [fix(tests): Bound ReleasePost scans by CPU time, not the wall clock](2026-12-04-pr-318-fix-tests-bound-releasepost-scans-by-cpu-time-not-the-wall-clock.md) | release,automation |

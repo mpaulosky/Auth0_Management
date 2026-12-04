@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.111">v0.0.111</a></td>
+                <td>2026-12-04</td>
+                <td>fix(ci): Stop check_gh_repo reading gh followed by a bracket as a gh command</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-345-fix-ci-stop-check-gh-repo-reading-gh-followed-by-a-bracket-as-a-gh-command.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.110">v0.0.110</a></td>
                 <td>2026-12-04</td>
                 <td>fix(tests): Stop tests writing an executable in the test host and then running it</td>
@@ -282,12 +288,6 @@
                 <td>fix(scripts): Give the scripts&#x27; process runner a deadline</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-303-fix-scripts-give-the-scripts-process-runner-a-deadline.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.101">v0.0.101</a></td>
-                <td>2026-12-03</td>
-                <td>fix(scripts): Let cleanup.sh run when main has untracked files only</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-312-fix-scripts-let-cleanup-sh-run-when-main-has-untracked-files-only.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.111</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-345-fix-ci-stop-check-gh-repo-reading-gh-followed-by-a-bracket-as-a-gh-command.md">fix(ci): Stop check_gh_repo reading gh followed by a bracket as a gh command</a></h3>
+              <p class="post-excerpt">The check_gh_repo CI check no longer mistakes gh followed by a bracket expression for a gh command. Previously, a token regex like gh[pousr]_ or a line like ls gh[abc] was refused for lacking…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/345">PR #345</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.110</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-303-fix-scripts-give-the-scripts-process-runner-a-deadline.md">fix(scripts): Give the scripts&#x27; process runner a deadline</a></h3>
               <p class="post-excerpt">The project&#x27;s C# scripts, which run git, gh and bash checks through Script.Capture, used to wait on those child processes with no time limit, so a stalled call could hang a CI job for up to six…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/303">PR #303</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.101</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-312-fix-scripts-let-cleanup-sh-run-when-main-has-untracked-files-only.md">fix(scripts): Let cleanup.sh run when main has untracked files only</a></h3>
-              <p class="post-excerpt">scripts/cleanup.sh no longer refuses to run just because main has untracked files lying around. Before this fix, the script&#x27;s first check treated any change on main, untracked files included, as a…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/312">PR #312</a></p>
             </article>
           </li>
         </ul>
