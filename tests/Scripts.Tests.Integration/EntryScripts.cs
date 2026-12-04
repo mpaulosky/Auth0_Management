@@ -28,18 +28,18 @@ static class EntryScripts
 	// GitEnvironment.Isolated(home) on top but its PATH (from's stays, so dotnet and git are found): home as HOME and XDG_CONFIG_HOME's
 	// parent, no global or system config, hooks off, and the rest its own comment lists (no credential prompt, file transport only, a
 	// fixed author and committer). GIT_CEILING_DIRECTORIES is ceiling, so git looks for no repository in it or above it. home must exist.
-	// XDG_DATA_HOME is from's dotnet data folder (DotnetDataHome), so the run finds the entry's build where from's HOME would have put it,
-	// not under home: CI's runner sets no XDG_DATA_HOME (River's F1 on #335). git reads no XDG_DATA_HOME, so the isolation holds.
+	// XDG_DATA_HOME is the build's dotnet data folder (BuildDataHome), whatever from has, so `dotnet run --no-build` finds the entry's
+	// build: with none, the run would look under home (CI's runner sets none, River's F1 on #335), and another folder would miss it too.
+	// git reads no XDG_DATA_HOME, so the isolation holds.
 	public static Dictionary<string, string> GitIsolated(string home, string ceiling, IReadOnlyDictionary<string, string>? from = null)
 	{
 		var environment = new Dictionary<string, string>(from ?? ScriptBuilds.BuildEnvironment(), StringComparer.Ordinal);
-		var data = DotnetDataHome(environment);
 		foreach (var name in environment.Keys.Where(name => name.StartsWith("GIT_", StringComparison.Ordinal)).ToList())
 			environment.Remove(name);
 		foreach (var (name, value) in Workflows.Tests.Support.GitEnvironment.Isolated(home).Where(variable => variable.Key != "PATH"))
 			environment[name] = value;
 		environment["GIT_CEILING_DIRECTORIES"] = ceiling;
-		environment["XDG_DATA_HOME"] = data;
+		environment["XDG_DATA_HOME"] = BuildDataHome();
 		return environment;
 	}
 
@@ -55,6 +55,9 @@ static class EntryScripts
 		throw new ArgumentException("the environment has neither an absolute XDG_DATA_HOME nor a HOME, so it names no dotnet data folder",
 			nameof(environment));
 	}
+
+	// The dotnet data folder ScriptBuilds built every entry under: its build ran in ScriptBuilds.BuildEnvironment().
+	public static string BuildDataHome() => DotnetDataHome(ScriptBuilds.BuildEnvironment());
 
 	// The repository's global.json, copied into folder.
 	public static void CopyGlobalJson(string folder) => File.Copy(Repo.Path("global.json"), Path.Join(folder, "global.json"));
