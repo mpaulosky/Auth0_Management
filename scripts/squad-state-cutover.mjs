@@ -18,9 +18,11 @@
 //   6. Post-checks (A3, mandatory): the snapshot is unchanged, the index matches HEAD there (git diff --cached), hooksProblem passes again,
 //      squad-state-sync.sh --scan-only passes, and, last, no lifted file is back in the working tree. On a failure in
 //      step 5's two calls or in these checks, it names each lifted file in the working tree whose content isn't the
-//      backup's, then prints how to undo the lift, with squad-state's current commit.
+//      backup's, then prints how to undo the lift, with squad-state's current commit (and no update-ref when there is
+//      no squad-state to name).
 //   7. Restore: git restore .squad, then copy what's left of the gitignored inbox into the backup's inbox-left and
-//      remove it, naming each entry (A4).
+//      remove it, naming each entry (A4). A restore or a copy that fails stops the run with squad-state's commit, the
+//      backup and what is left to do by hand; the lift stays.
 //
 // Usage: node scripts/squad-state-cutover.mjs
 // Importing this file runs nothing: scripts/tests/squad-hooks-guard.test.sh imports hooksProblem from it.
@@ -597,13 +599,28 @@ export async function main(cwd = process.cwd(), env = process.env) {
       ? `\nand copy back from ${dir}/state what git restore can't bring back ` +
         `(untracked or uncommitted when the cutover ran): ${lost.join(' ')}`
       : '';
-    refuse(
-      `${why}${keep}\nNothing was pushed. To undo the lift:\n` +
-        `  git update-ref -d refs/heads/squad-state ${sha}\n  git restore .squad${back}`,
-    );
+    // The update-ref names the commit it expects, so it deletes that branch and no other. With no commit to name there
+    // is no line to print: a bare `git update-ref -d refs/heads/squad-state` deletes whatever the ref is when it is run.
+    const undo = sha
+      ? `To undo the lift:\n  git update-ref -d refs/heads/squad-state ${sha}\n  git restore .squad`
+      : 'No squad-state branch is here (git rev-parse found none; check that before anything else), so there is no ' +
+        'ref to delete. To put the state files back:\n  git restore .squad';
+    refuse(`${why}${keep}\nNothing was pushed. ${undo}${back}`);
   }
 
-  git(top, ['restore', '.squad']);
+  // The lift is done and checked, so a restore that fails (another git process holds the index lock, a file it can't
+  // write) is no reason to undo it: say where things are and what to run again, as a refusal.
+  try {
+    git(top, ['restore', '.squad']);
+  } catch (err) {
+    const why = (err?.stderr || (err instanceof Error ? err.message : String(err))).toString().trim().split('\n')[0];
+    refuse(
+      `squad-state is ${sha} and the lift is done, but git restore .squad failed: ${why}\n` +
+        `Nothing was pushed, and nothing needs undoing. The backup is in ${dir}. Fix what stopped it, then run:\n` +
+        '  git restore .squad\n' +
+        `and move anything left in .squad/decisions/inbox to ${path.join(dir, 'inbox-left')} by hand.`,
+    );
+  }
   // A4: the gitignored inbox entries are on squad-state and in the backup; none may stay to trip the tripwire.
   const inbox = path.join(top, '.squad', 'decisions', 'inbox');
   // Copy, then remove: the backup can be on another filesystem, where a rename fails.

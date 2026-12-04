@@ -213,6 +213,9 @@ export function liftInitMutableStateOntoOrphan(dest) {
     fs.writeFileSync(path.join(sq, 'memory'), 'not a directory\n');
   }
   if (knob === 'marker') fs.writeFileSync(path.join(dest, '.git/hooks/post-commit'), `#!/bin/sh\n${'# --- squad-' + 'sync-hook ---'}\n`);
+  // Another git process holds the index lock when the lift returns: every post-check reads, and only the restore after
+  // them needs the lock.
+  if (knob === 'index-lock') fs.writeFileSync(path.join(dest, '.git/index.lock'), '');
   return files;
 }
 EOF
@@ -309,8 +312,10 @@ undone() {
   local problems=()
   [[ $STATUS -ne 0 ]] || problems+=("exit 0, want a refusal")
   [[ $OUT == *"$text"* ]] || problems+=("output lacks: $text")
-  [[ $OUT == *"git update-ref -d refs/heads/squad-state"* && $OUT == *"git restore .squad"* ]] \
-    || problems+=("no undo commands")
+  # The update-ref names the commit it expects, so it deletes that commit's branch and no other: a bare
+  # `git update-ref -d refs/heads/squad-state` would delete whatever the ref is when the person runs it.
+  [[ $OUT =~ "git update-ref -d refs/heads/squad-state "[0-9a-f]{40}($'\n'|$) && $OUT == *"git restore .squad"* ]] \
+    || problems+=("no undo commands, or an update-ref -d without the commit it expects")
   [[ -z "$(git -C "$O" rev-parse -q --verify refs/heads/squad-state)" ]] || problems+=("squad-state reached origin")
   if [[ ${#problems[@]} -eq 0 ]]; then pass "$label"; else fail "$label" "${problems[@]}" "output: $OUT"; fi
 }
@@ -590,19 +595,25 @@ fi
 
 # ── The lift and the post-checks ────────────────────────────────────────────
 
+# G4: the undo prints on any failure from ensureOrphanBranch on, not only from the lift on. When it fails after it made
+# the branch, the branch it left behind would make the next run refuse ("a local squad-state refuses"), and the undo
+# names it, with its commit. When it fails before it made the branch there is no commit to name: an update-ref -d with
+# no commit would delete whatever squad-state is when the person runs it, so the undo prints none, says there is no
+# branch, and still prints the restore.
 fresh no-branch
-FAKE_LIFT=nobranch refused "ensureOrphanBranch failing refuses" "ensureOrphanBranch"
-# G4: the undo commands print on any failure from ensureOrphanBranch on, not only from the lift on. When it fails before
-# it made the branch, the printed undo changes nothing in a clean tree; when it fails after, the branch it left behind
-# would make the next run refuse ("a local squad-state refuses"), and the undo names it.
-undo_printed() {
-  if [[ $OUT == *"git update-ref -d refs/heads/squad-state"* && $OUT == *"git restore .squad"* ]]; then
-    pass "$1"
-  else
-    fail "$1" "output: $OUT"
-  fi
-}
-undo_printed "... and prints the undo commands, though no branch was made (G4)"
+FAKE_LIFT=nobranch cutover
+problems=()
+[[ $STATUS -ne 0 ]] || problems+=("exit 0, want a refusal")
+[[ $OUT == *"ensureOrphanBranch"* ]] || problems+=("output lacks: ensureOrphanBranch")
+[[ -z "$(local_branch)" ]] || problems+=("a squad-state branch was made")
+[[ -f "$W/.squad/decisions.md" && -f "$W/.squad/decisions/inbox/zoe-x.md" ]] || problems+=("state files were moved")
+label="ensureOrphanBranch failing before it made a branch refuses"
+if [[ ${#problems[@]} -eq 0 ]]; then pass "$label"; else fail "$label" "${problems[@]}" "output: $OUT"; fi
+if [[ $OUT != *"update-ref"* && $OUT == *"No squad-state branch is here"* && $OUT == *$'\n'"  git restore .squad"* ]]; then
+  pass "... and, with no branch made, prints the restore and no update-ref -d (G4)"
+else
+  fail "... and, with no branch made, prints the restore and no update-ref -d (G4)" "output: $OUT"
+fi
 # run_undo <label>: runs each printed undo command as printed. squad-state must be gone and every state file in place
 # with its content, so the next run starts from where this one did.
 run_undo() {
@@ -712,6 +723,41 @@ else
   if [[ ${#problems[@]} -eq 0 ]]; then pass "$label"; else fail "$label" "${problems[@]}" "output: $OUT"; fi
 fi
 chmod -R u+rwx "$D/lock-probe" "$W/.squad/decisions/inbox" 2> /dev/null
+
+# git restore .squad fails after the lift and its checks passed (another git process holds the index lock). The lift is
+# done and checked, so there is nothing to undo: the run stops as a refusal, not a stack trace, and says where
+# squad-state is, where the backup is, and what to run again.
+fresh restore-fails
+FAKE_LIFT=index-lock cutover
+backup="$(find "$TMPDIR" -maxdepth 1 -name 'squad-state-backup-*' -newer "$W/.git/HEAD" | head -1)"
+problems=()
+[[ $STATUS -ne 0 ]] || problems+=("exit 0, want a refusal")
+[[ -n "$(local_branch)" && $OUT == *"squad-state is $(local_branch) and the lift is done"* ]] \
+  || problems+=("doesn't name squad-state's commit, or that the lift is done")
+[[ $OUT == *"git restore .squad failed"* && $OUT == *"index.lock"* ]] || problems+=("doesn't say the restore failed, with git's reason")
+[[ -n $backup && $OUT == *"$backup"* ]] || problems+=("doesn't name the backup: $backup")
+[[ $OUT == *$'\n'"  git restore .squad"* ]] || problems+=("doesn't print the command to run again")
+[[ $OUT != *"update-ref"* ]] || problems+=("prints an undo, though the lift is done and checked")
+[[ $OUT != *"    at "* && $OUT != *"node:internal"* ]] || problems+=("prints a stack trace")
+[[ $OUT == *"squad-state-cutover: "* ]] || problems+=("isn't a refusal in the script's own voice")
+[[ -z "$(git -C "$O" rev-parse -q --verify refs/heads/squad-state)" ]] || problems+=("squad-state reached origin")
+label="a git restore that fails after the lift stops the run with squad-state's commit, the backup and what to run again"
+if [[ ${#problems[@]} -eq 0 ]]; then pass "$label"; else fail "$label" "${problems[@]}" "output: $OUT"; fi
+# What it printed works as printed, once the lock is gone.
+rm -f "$W/.git/index.lock"
+mapfile -t again < <(sed -n 's/^  \(git .*\)$/\1/p' <<< "$OUT")
+ran=0
+for cmd in "${again[@]}"; do
+  read -r -a argv <<< "$cmd"
+  (cd "$W" && "${argv[@]}") && ran=$((ran + 1))
+done
+back="$(cat "$W/.squad/decisions.md" 2> /dev/null)"
+if [[ ${#again[@]} -eq 1 && $ran -eq 1 && -n "$(local_branch)" && -z "$(git -C "$W" status --porcelain)" && $back == *clean ]]; then
+  pass "... and the one command it prints brings the tracked state back and leaves squad-state"
+else
+  fail "... and the one command it prints brings the tracked state back and leaves squad-state" "commands: ${again[*]}" \
+    "ran: $ran" "status: $(git -C "$W" status --porcelain)"
+fi
 
 # A state file written during the post-checks (the --scan-only run is the slow one) is no more on squad-state than one
 # written during the lift, and git restore would discard it just the same: the check comes last.
