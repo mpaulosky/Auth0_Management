@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Baseline.Tests;
@@ -127,6 +128,61 @@ public sealed partial class ReleasePostTests
 		};
 		Assert.Equal(expected, (before, named));
 		Assert.Equal(after == 1, namedAgain);
+	}
+
+	// The pin prints a file that isn't strict UTF-8 as it is, with no block exempt, because the release can't have written it (#218):
+	// ReadText refuses the same bytes, so UpdateTables stops before it writes. Both sides are run on the bytes .NET's decoder and perl's
+	// lenient one disagree on (a surrogate, a code point past U+10FFFF, a 5-byte sequence) and on a lone 0xff, so a ReadText that began
+	// to replace bad bytes, and so let the release write over the block the pin still fails, fails here.
+	[Theory]
+	[InlineData("README.md", new byte[] { 0xff })]
+	[InlineData("README.md", new byte[] { 0xed, 0xa0, 0x80 })]
+	[InlineData("README.md", new byte[] { 0xf4, 0x90, 0x80, 0x80 })]
+	[InlineData("README.md", new byte[] { 0xf8, 0x88, 0x80, 0x80, 0x80 })]
+	[InlineData("docs/index.html", new byte[] { 0xff })]
+	[InlineData("docs/index.html", new byte[] { 0xed, 0xa0, 0x80 })]
+	public void UpdateTables_AFileThatIsntUtf8_StopsTheRelease_AndTheReleasePinFailsBeforeAndAfter(string file, byte[] bad)
+	{
+		var (root, path) = RepoWith(file, bad);
+		var written = File.ReadAllBytes(path);
+
+		var before = ReleasePins(root);
+		var stopped = Record.Exception(() => Release(root));
+		var after = ReleasePins(root);
+
+		Assert.Equal((1, 1), (before, after));
+		Assert.IsType<DecoderFallbackException>(stopped);
+		Assert.Throws<DecoderFallbackException>(() => ReleasePost.ReadText(path));
+		Assert.Equal(written, File.ReadAllBytes(path));
+	}
+
+	// The control: a noncharacter (U+FFFE) is strict UTF-8 to both, so the block is the release's to write and the pin passes.
+	[Theory]
+	[InlineData("README.md")]
+	[InlineData("docs/index.html")]
+	public void UpdateTables_AFileWithANoncharacter_IsReleased_AndTheReleasePinPasses(string file)
+	{
+		var (root, _) = RepoWith(file, [0xef, 0xbf, 0xbe]);
+
+		var before = ReleasePins(root);
+		var named = Release(root);
+
+		Assert.Equal((0, false), (before, named));
+		Assert.Equal(0, ReleasePins(root));
+	}
+
+	// A repo whose file holds the bytes, then a block the release writes over that names the instructions file.
+	(string Root, string Path) RepoWith(string file, byte[] bytes)
+	{
+		var root = Path.Join(tmp, "repo");
+		var path = Path.Join(root, file);
+		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+		Directory.CreateDirectory(Path.Join(root, "docs", "blogs"));
+		var block = file == "README.md" ? "\n{r}\n| v1 | Remove {p} |\n{/r}\n" : "\n{b}\n<p>Removes {p}.</p>\n{/b}\n";
+		File.WriteAllBytes(path, [.. bytes, .. ReleasePost.Utf8.GetBytes(Layout(block))]);
+		var (init, error) = Bash(root, "git init -q");
+		Assert.True(init == 0, error);
+		return (root, path);
 	}
 
 	// Runs the release's UpdateTables over root: true when README.md, docs/README.md or docs/index.html still names the tooling after it.
