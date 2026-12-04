@@ -703,6 +703,19 @@ for verdict in "" ok approved rejected Approved Rejected Pending N/A "n/a." na c
 done
 expect_fail "a second Review rounds section fails" \
   "$TITLE" "$(printf '%s\n\n%s\n\nNone yet.\n' "$(table "$ROW1")" "$RR")" "" "$SHAPE" "more than one"
+# #207: checking the first section runs match() (a Final row's approval, a SHA), which sets RSTART and RLENGTH. The
+# next heading, straight after the table with no other heading between, must still be read as the second section,
+# whichever row ends the first, and the body fails whatever the second section holds.
+for last in "$ROW1" "| Final | Mal | Approved at 1a2b3c4 (decision 1943d50d) | none | n/a |" \
+  "| Final | River (security) | A thing | 1a2b3c4 | Approved at 1a2b3c4 |"; do
+  expect_fail "a second Review rounds section straight after a table ending \"${last:0:20}\" fails" \
+    "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n\n%s\n%s\n%s\n%s\n\n| Round | Reviewer |\n' "$RR" "$HEAD_ROW" "$DELIM" "$last" "$RR")" "" \
+    "$SHAPE" "more than one"
+done
+# The same for a misnamed heading straight after the table: it is still read, and named.
+expect_fail "a ### Review rounds heading straight after a table fails, naming the one to use" \
+  "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n\n%s\n%s\n%s\n### Review rounds\n\nNone yet.\n' "$RR" "$HEAD_ROW" "$DELIM" "$ROW1")" "" \
+  "$SHAPE" "is not ## Review rounds"
 for heading in "### Review rounds" "## review rounds" "# Review Rounds" "## Review rounds ##" "  ## Review rounds"; do
   expect_fail "a \"$heading\" heading fails, naming the one to use" "$TITLE" "$(printf '%s\n\nNone yet.\n' "$heading")" "" \
     "$SHAPE" "## Review rounds"
@@ -838,10 +851,11 @@ fi
 # The workflow: a "PR description" job runs the script on every PR's text, with no job-level exemption.
 OUTPUT=""
 if awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 } job && /name: PR description$/ { named = 1 }
-  job && /run: bash \.github\/ci\/check-pr-description\.sh$/ { runs = 1 } END { exit !(named && runs) }' "$WORKFLOW" 2> /dev/null; then
-  pass "the PR Description workflow's \"PR description\" job runs .github/ci/check-pr-description.sh"
+  job && /run: bash "\$RUNNER_TEMP\/base\/\.github\/ci\/check-pr-description\.sh" "\$GITHUB_WORKSPACE"$/ { runs = 1 }
+  END { exit !(named && runs) }' "$WORKFLOW" 2> /dev/null; then
+  pass "the PR Description workflow's \"PR description\" job runs the base's copy of .github/ci/check-pr-description.sh"
 else
-  fail "the PR Description workflow's \"PR description\" job runs .github/ci/check-pr-description.sh" "no such job in $WORKFLOW"
+  fail "the PR Description workflow's \"PR description\" job runs the base's copy of .github/ci/check-pr-description.sh" "no such job in $WORKFLOW"
 fi
 if awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 } job && /^    if:/ { found = 1 } END { exit !found }' "$WORKFLOW" 2> /dev/null; then
   fail "the job exempts no PR" "it has an if:"
@@ -877,11 +891,13 @@ mkdir -p "$TMP/workflows"
 PLANT="\"\${{ github.event.pull_request.title }}\""
 awk -v plant="$PLANT" '{ print } /^ +delimiter="SUBJECTS_/ { print "          echo " plant }' "$WORKFLOW" > "$TMP/workflows/block.yml"
 awk -v plant="$PLANT" '{ print } /^ +delimiter="SUBJECTS_/ { print ""; print "          echo " plant }' "$WORKFLOW" > "$TMP/workflows/after-blank.yml"
-awk -v plant="$PLANT" '/^ +run: bash \.github\/ci\/check-pr-description\.sh$/ {
-    print "        run: >-"; print "          bash .github/ci/check-pr-description.sh"; print "          " plant; next } { print }' "$WORKFLOW" > "$TMP/workflows/folded.yml"
+awk -v plant="$PLANT" '/^ +run: bash "\$RUNNER_TEMP\/base\/\.github\/ci\/check-pr-description\.sh" "\$GITHUB_WORKSPACE"$/ {
+    print "        run: >-"; print "          bash \"$RUNNER_TEMP/base/.github/ci/check-pr-description.sh\""
+    print "          " plant; next } { print }' "$WORKFLOW" > "$TMP/workflows/folded.yml"
 awk -v plant="$PLANT" '/^ +run: \|$/ { print "        run: |+ # a comment"; next } { print }
   /^ +delimiter="SUBJECTS_/ { print "          echo " plant }' "$WORKFLOW" > "$TMP/workflows/indicators.yml"
-awk -v plant="$PLANT" '/^ +run: bash \.github\/ci\/check-pr-description\.sh$/ { print $0 " " plant; next } { print }' "$WORKFLOW" > "$TMP/workflows/one-line.yml"
+awk -v plant="$PLANT" '/^ +run: bash "\$RUNNER_TEMP\/base\/\.github\/ci\/check-pr-description\.sh" "\$GITHUB_WORKSPACE"$/ {
+    print $0 " " plant; next } { print }' "$WORKFLOW" > "$TMP/workflows/one-line.yml"
 for shape in block after-blank folded indicators one-line; do
   if ! grep -qF "$PLANT" "$TMP/workflows/$shape.yml"; then
     fail "the check finds an expression planted in run: ($shape)" "the fixture has no planted expression"

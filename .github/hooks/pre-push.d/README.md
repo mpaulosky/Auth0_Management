@@ -22,7 +22,7 @@ the helpers the steps source; it isn't a step.
 | Step | What it runs |
 | --- | --- |
 | `10-repo-tests` | each `.github/ci/tests/*.test.sh`, with `bash`; CI's Hook tests job runs this same step |
-| `12-central-pins` | `dotnet build .github/scripts/check_central_pins.cs`, then `dotnet run --no-build --file` it with `-- --root .`, as CI's build job does |
+| `12-central-pins` | `dotnet build .github/scripts/check_central_pins.cs`, then `dotnet run --no-build --file` it with `-- --root .`: the branch's own copy, where CI's build job runs the base's (#256) |
 | `20-prepare` | `bash .github/ci/prepare.sh build`, as CI does before the build |
 | `30-format` | `dotnet format <the one *.slnx> --verify-no-changes` |
 | `40-build` | `dotnet build <the one *.slnx> --configuration Release -warnaserror` |

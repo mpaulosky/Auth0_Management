@@ -4,6 +4,11 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-04 | [fix(tests): Copy the repo for the full-pin tests without GNU tar](2026-12-04-pr-344-fix-tests-copy-the-repo-for-the-full-pin-tests-without-gnu-tar.md) | release,automation |
+| 2026-12-04 | [fix(ci): Use the neutral title in the release tables for a forbidden title](2026-12-04-pr-346-fix-ci-use-the-neutral-title-in-the-release-tables-for-a-forbidden-title.md) | release,automation |
+| 2026-12-04 | [fix(ci): Fail a second Review rounds section straight after a table](2026-12-04-pr-343-fix-ci-fail-a-second-review-rounds-section-straight-after-a-table.md) | release,automation |
+| 2026-12-04 | [test(ci): Pin check_windows_paths.cs's exit code from the built entry](2026-12-04-pr-335-test-ci-pin-check-windows-paths-cs-s-exit-code-from-the-built-entry.md) | release,automation |
+| 2026-12-04 | [fix(ci): Run the base's copy of each checker that judges PR content](2026-12-04-pr-313-fix-ci-run-the-base-s-copy-of-each-checker-that-judges-pr-content.md) | release,automation |
 | 2026-12-03 | [fix(scripts): Give the scripts' process runner a deadline](2026-12-03-pr-303-fix-scripts-give-the-scripts-process-runner-a-deadline.md) | release,automation |
 | 2026-12-03 | [fix(scripts): Let cleanup.sh run when main has untracked files only](2026-12-03-pr-312-fix-scripts-let-cleanup-sh-run-when-main-has-untracked-files-only.md) | release,automation |
 | 2026-12-03 | [chore(squad): Commit the team's local state](2026-12-03-pr-299-chore-squad-commit-the-team-s-local-state.md) | release,automation |
