@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-04 | [fix(ci): Run the base's copy of each checker that judges PR content](2026-12-04-pr-313-fix-ci-run-the-base-s-copy-of-each-checker-that-judges-pr-content.md) | release,automation |
 | 2026-12-03 | [fix(scripts): Give the scripts' process runner a deadline](2026-12-03-pr-303-fix-scripts-give-the-scripts-process-runner-a-deadline.md) | release,automation |
 | 2026-12-03 | [fix(scripts): Let cleanup.sh run when main has untracked files only](2026-12-03-pr-312-fix-scripts-let-cleanup-sh-run-when-main-has-untracked-files-only.md) | release,automation |
 | 2026-12-03 | [chore(squad): Commit the team's local state](2026-12-03-pr-299-chore-squad-commit-the-team-s-local-state.md) | release,automation |

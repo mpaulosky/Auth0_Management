@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.103">v0.0.103</a></td>
+                <td>2026-12-04</td>
+                <td>fix(ci): Run the base&#x27;s copy of each checker that judges PR content</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-313-fix-ci-run-the-base-s-copy-of-each-checker-that-judges-pr-content.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.102">v0.0.102</a></td>
                 <td>2026-12-03</td>
                 <td>fix(scripts): Give the scripts&#x27; process runner a deadline</td>
@@ -282,12 +288,6 @@
                 <td>fix(ci): Make the description check refuse a Final row PR Auto-Merge won&#x27;t read</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-272-fix-ci-make-the-description-check-refuse-a-final-row-pr-auto-merge-won-t-read.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.93">v0.0.93</a></td>
-                <td>2026-12-03</td>
-                <td>chore(skills): Add the pre-push-review skill adapted to this repo</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-276-chore-skills-add-the-pre-push-review-skill-adapted-to-this-repo.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.103</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-313-fix-ci-run-the-base-s-copy-of-each-checker-that-judges-pr-content.md">fix(ci): Run the base&#x27;s copy of each checker that judges PR content</a></h3>
+              <p class="post-excerpt">Required CI checks that judge a pull request&#x27;s content no longer trust the copy of the checker in the PR itself. Previously a PR could rewrite the script that validates it and pass; now the PR…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/313">PR #313</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.102</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-272-fix-ci-make-the-description-check-refuse-a-final-row-pr-auto-merge-won-t-read.md">fix(ci): Make the description check refuse a Final row PR Auto-Merge won&#x27;t read</a></h3>
               <p class="post-excerpt">The PR description check now refuses a Final row in the Review rounds table that PR Auto-Merge&#x27;s parser wouldn&#x27;t read, so a PR no longer sits waiting with both approvals recorded, as #262 did when…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/272">PR #272</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.93</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-276-chore-skills-add-the-pre-push-review-skill-adapted-to-this-repo.md">chore(skills): Add the pre-push-review skill adapted to this repo</a></h3>
-              <p class="post-excerpt">The repo now ships a pre-push-review skill under .claude/skills/, giving authors a heavy local review to run on their branch before handing work in. It reviews the whole diff against origin/main…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/276">PR #276</a></p>
             </article>
           </li>
         </ul>
