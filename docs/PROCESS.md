@@ -134,20 +134,35 @@ columns or more, a tab reaching the next stop of 4, fails, as the parser reads i
 a table row may not. Its failures name the row and the cell.
 
 PR Auto-Merge reads only a heading that is exactly `## Review rounds` (trailing spaces or tabs allowed), so any other
-heading whose text starts with `review round` fails the check, and the failure names the heading and its line (#279).
-The owner widened the rule on 2026-12-04. A heading's text starts with `review round` when, in any case and with its
-HTML tags left out, it is: any characters that aren't ASCII letters, then `review`, then any characters that aren't
-ASCII letters or digits, then `round`, then anything. An HTML entity (`&nbsp;`, `&#160;`, `&#xa0;`) counts as such a
-character in both places, and so does a backslash escape. So these fail: `## Review rounds:`, `## Review  rounds`,
-`### Review round 2`, `## **Review rounds**`, `## Review-rounds`, `## Review: rounds`, `## [Review rounds]`,
-`## 1. Review rounds`, `## "Review rounds"`, `## Review&nbsp;rounds`, `## Review\ rounds`, and a heading with a
-zero-width space in it. A heading that starts with another word (`## Notes on review rounds`), or has a letter or a
-digit straight between the two (`## Reviewer roundup`, `## Review 2 rounds`), passes. The rule also covers a heading at
-another level, in a quote or a list item, with no space after its `#`s, indented as code, written as a setext heading
-(a line of `=` or `-` under its paragraph), or written in HTML (a line that starts with `<h1>` to `<h6>`). Such a
-heading would otherwise leave the PR waiting with nothing saying why. The section stays optional. The heading is printed
+heading whose text starts with `review round` fails the check, and the failure names the heading (#279). Such a
+heading would otherwise leave the PR waiting with nothing saying why. The section stays optional.
+
+What counts as a heading is GitHub's to say, so the check asks GitHub (the owner's ruling of 2026-12-04, Q21 B): it
+renders the description with GitHub's Markdown API (`gh api markdown`, mode `gfm`) and reads every `<h1>` to `<h6>` of
+the answer. A heading at any level, in a quote or a list item, written as a setext heading (a line of `=` or `-` under
+its paragraph) or in HTML is read as the page shows it, and a heading in a code fence or in indented code is code,
+not a heading, so an example in a fence passes. The owner widened the rule (decision 2026-12-04T16-11-16, item 3): a
+heading's text starts with `review round` when, in any case, with its tags left out, its entities decoded and every
+character but printable ASCII dropped, it is: any characters that aren't ASCII letters, then `review`, then any
+characters that aren't ASCII letters or digits, then `round`, then anything. So these fail: `## Review rounds:`,
+`## Review  rounds`, `### Review round 2`, `## **Review rounds**`, `## Review-rounds`, `## Review: rounds`,
+`## [Review rounds]`, `## 1. Review rounds`, `## "Review rounds"`, `## Review&nbsp;rounds`, `## Review\ rounds`,
+`## R&#101;view rounds` and a heading with a zero-width space in it. A heading that starts with another word
+(`## Notes on review rounds`), or has a letter or a digit straight between the two (`## Reviewer roundup`,
+`## Review 2 rounds`), passes, and so does a line GitHub shows as no heading (`#Review rounds`). The heading is printed
 with only letters, digits, spaces and `#:.,()*_-` kept, each other character as `?`, and cut after its first 80
-characters. A setext heading is named at the first line of its paragraph, with the paragraph's lines joined.
+characters; one text is named once, and with no line number, as the answer holds none.
+
+The section's own heading is told from the others by a mark: the check sends each line that is exactly
+`## Review rounds` with a random mark and its number after it, and the lines GitHub shows as a heading must be the
+lines the check reads as a section. A `## Review rounds` line GitHub doesn't show as a heading (it is inside a comment,
+raw HTML or code) fails, and so does one GitHub shows where the check reads a code fence.
+
+The limits of this: the check makes a network call, one a run for a description that has any text (the PR description
+workflow passes the job's token, and the call needs no permission), and it fails closed. With no answer after 3
+tries, or an answer that isn't the rendered description, the check fails and says to re-run it; it never passes on no
+answer. Run locally, `check-pr-description.sh` needs `gh` signed in or `GH_TOKEN` set. Letters from another alphabet
+that look like `review rounds` are not ASCII letters, so a heading written with them is not named.
 
 A line the reader doesn't see (an HTML comment, a code fence, raw HTML such as `<pre>`, or indented code) in the
 record's block, or between the heading and the block, fails the check, which reads it as a record line, and PR
