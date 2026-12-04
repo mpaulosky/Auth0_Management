@@ -128,6 +128,15 @@ for h in "${PRE_HOOKS[@]}"; do
     fail "$h with the installer's block appended refuses, naming itself, and never runs the block" \
       "exit $STATUS" "output: $OUTPUT"
   fi
+  # scripts/check-git-hooks.sh stays silent in a Claude Code cloud session and in GitHub Actions. That exemption is the
+  # warning's alone (ADR 0019): the pre-hooks read neither variable, and refuse there as anywhere.
+  OUTPUT="$(cd "$WORK/appended-$h" && CLAUDE_CODE_REMOTE=true GITHUB_ACTIONS=true bash ".github/hooks/$h" < /dev/null 2>&1)"
+  STATUS=$?
+  if [[ $STATUS -eq 1 && $OUTPUT == *"Squad sync hook found in "*": $h (remove it"* && $OUTPUT != *SQUAD-RAN* ]]; then
+    pass "$h refuses the same with CLAUDE_CODE_REMOTE and GITHUB_ACTIONS set"
+  else
+    fail "$h refuses the same with CLAUDE_CODE_REMOTE and GITHUB_ACTIONS set" "exit $STATUS" "output: $OUTPUT"
+  fi
 done
 for h in "${POST_HOOKS[@]}"; do
   run "$(scratch "appended-$h" "$h")" "$h"

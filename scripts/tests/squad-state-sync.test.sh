@@ -608,6 +608,9 @@ published_with "an inherited GIT_WORK_TREE doesn't move the work tree" GIT_WORK_
 fresh prefix
 state decisions.md "clean"
 published_with "an inherited GIT_PREFIX changes nothing" GIT_PREFIX=sub/
+# The same holds for GIT_INDEX_FILE: no git call the script makes reads the index (every scan reads a revision or a
+# directory outside the repository), so a file that is no index changes nothing, and dropping GIT_INDEX_FILE from the
+# script's unset passes this case and the suite. It stays to catch a script that starts to read the index.
 fresh index-file
 state decisions.md "clean"
 printf 'not an index\n' > "$D/index"
@@ -905,11 +908,25 @@ printf '<%s> <k@%s>\n' "$NOREPLY" "example.com" > "$D/map"
 git -C "$W" config mailmap.file "$D/map"
 git -C "$W" config log.mailmap true
 expect_refused "a mailmap.file that maps a committer's address to a noreply one doesn't pass the commit" "noreply"
-# log.showSignature prints a line about each commit's signature among the addresses, which then aren't addresses.
-fresh show-signature
-state decisions.md "clean"
-git -C "$W" config log.showSignature true
-expect_published "log.showSignature in the clone's config puts no signature lines among the addresses"
+# log.showSignature prints a line about a signed commit's signature among the addresses, which then aren't addresses:
+# a signed commit would refuse for no fault of its own. It takes a signed commit to see, so it takes ssh-keygen.
+if command -v ssh-keygen > /dev/null 2>&1 && ssh-keygen -q -t ed25519 -N '' -f "$WORK/signing-key" < /dev/null > /dev/null 2>&1; then
+  fresh show-signature
+  state decisions.md "clean"
+  signed="$(git -C "$W" -c gpg.format=ssh -c user.signingkey="$WORK/signing-key.pub" commit-tree -S \
+    "$(git -C "$W" rev-parse 'squad-state^{tree}')" -p "$(local_tip)" -m "signed")"
+  git -C "$W" update-ref refs/heads/squad-state "$signed"
+  git -C "$W" config log.showSignature true
+  shown="$(git -C "$W" log --format='%ae' squad-state 2> /dev/null | head -1)"
+  expect_published "log.showSignature in the clone's config puts no signature lines among a signed commit's addresses"
+  if [[ -n $signed && $shown != *@* ]]; then
+    pass "... and git log there does print one, so the case can tell"
+  else
+    fail "... and git log there does print one, so the case can tell" "signed: $signed" "first line: $shown"
+  fi
+else
+  echo "skip - no ssh-keygen here to sign a commit with, so the log.showSignature case can't be set up"
+fi
 
 # ── N2: attributes can't hide a plant; binaries and missing objects refuse ──
 

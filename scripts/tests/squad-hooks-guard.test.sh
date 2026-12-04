@@ -172,6 +172,23 @@ installer_hook "$nested/.github/hooks/pre-push.d/50-sync.sh"
 binary="$(new_repo binary)"
 printf '\0\1%s\0' "$MARK" > "$binary/.github/hooks/post-rewrite"
 
+# The marker between bytes that are no UTF-8 (FF FE before, C0 after): the check reads bytes, whatever the locale.
+not_utf8="$(new_repo not-utf8)"
+printf '#!/bin/sh\n\377\376%s\300\nsquad sync\n' "$MARK" > "$not_utf8/.github/hooks/post-merge"
+
+# A git older than 2.31: rev-parse has no --path-format there, and exits 129.
+mkdir -p "$WORK/old-git-bin"
+cat > "$WORK/old-git-bin/git" << EOF
+#!$BASH_BIN
+case " \$* " in *" --path-format="*)
+  echo "usage: git rev-parse [<options>] -- [<args>...]" >&2
+  exit 129
+  ;;
+esac
+exec "$(command -v git)" "\$@"
+EOF
+chmod +x "$WORK/old-git-bin/git"
+
 # Near misses: the marker's words without the marker.
 near="$(new_repo near)"
 printf '#!/bin/sh\n# squad-sync-hook is not here\n' > "$near/.github/hooks/pre-push"
@@ -274,6 +291,20 @@ for port in bash node; do
     "Squad sync hook found" "50-sync.sh"
   expect "$port" "a marker in a pre-push.d step is a problem" "$nested" problem "Squad sync hook found" "50-sync.sh"
   expect "$port" "a marker between NUL bytes is a problem" "$binary" problem "Squad sync hook found" "post-rewrite"
+  for lc in C.UTF-8 C; do
+    LC_ALL=$lc expect "$port" "a marker between bytes that are no UTF-8 is a problem under LC_ALL=$lc" "$not_utf8" problem \
+      "Squad sync hook found" "post-merge"
+  done
+  # scripts/check-git-hooks.sh stays silent in a Claude Code cloud session and in GitHub Actions. That exemption is the
+  # warning's alone (ADR 0019): the guard reads neither variable.
+  CLAUDE_CODE_REMOTE=true GITHUB_ACTIONS=true expect "$port" \
+    "a marker is a problem with CLAUDE_CODE_REMOTE and GITHUB_ACTIONS set" "$tracked_marker" problem "Squad sync hook found"
+  CLAUDE_CODE_REMOTE=true GITHUB_ACTIONS=true expect "$port" \
+    "hooksPath unset is a problem with CLAUDE_CODE_REMOTE and GITHUB_ACTIONS set" "$unset_repo" problem "git runs hooks from"
+  # The cause is named: on such a git every commit and push is refused, and "can't resolve" alone doesn't say why.
+  run_port "$port" hooks_problem "$common_marker" "$WORK/old-git-bin:$PATH"
+  check_result "$port" "a git without rev-parse --path-format is a problem that names the git it needs" problem \
+    "git can't resolve the hooks directory it runs" "git 2.31 or later" "--path-format=absolute"
   expect "$port" "the marker's words without the marker are clean" "$near" clean
   expect "$port" "a missing .github/hooks is a problem" "$missing" problem ".github/hooks is missing"
   expect "$port" "outside a work tree is a problem" "$WORK/not-a-repo" problem "not in a git work tree"

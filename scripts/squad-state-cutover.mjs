@@ -127,12 +127,12 @@ export function hookMarkers(cwd) {
   try {
     used = gitLine(cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'hooks']);
   } catch {
-    return ["git can't resolve the hooks directory it runs"];
+    return ["git can't resolve the hooks directory it runs (this takes git 2.31 or later: rev-parse --path-format=absolute)"];
   }
   try {
     common = `${gitLine(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'])}/hooks`;
   } catch {
-    return ["git can't resolve the common git directory"];
+    return ["git can't resolve the common git directory (this takes git 2.31 or later: rev-parse --path-format=absolute)"];
   }
   const dirs = [used];
   // A5: with core.hooksPath unset they are the same directory; scan it once.

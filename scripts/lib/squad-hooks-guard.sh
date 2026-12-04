@@ -51,11 +51,11 @@ _squad_hooks_walk() {
 squad_hook_markers() {
   local used common d out line found unread bad=0 dirs=()
   used="$(git rev-parse --path-format=absolute --git-path hooks 2> /dev/null)" && [[ -n $used ]] || {
-    echo "git can't resolve the hooks directory it runs"
+    echo "git can't resolve the hooks directory it runs (this takes git 2.31 or later: rev-parse --path-format=absolute)"
     return 1
   }
   common="$(git rev-parse --path-format=absolute --git-common-dir 2> /dev/null)" && [[ -n $common ]] || {
-    echo "git can't resolve the common git directory"
+    echo "git can't resolve the common git directory (this takes git 2.31 or later: rev-parse --path-format=absolute)"
     return 1
   }
   common+=/hooks
