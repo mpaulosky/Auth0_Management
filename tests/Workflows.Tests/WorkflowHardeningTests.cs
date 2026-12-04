@@ -162,7 +162,9 @@ public partial class WorkflowHardeningTests
 
 		var installed = runs.FindIndex(run => run.Contains("sha256sum -c -", StringComparison.Ordinal));
 		Assert.True(installed >= 0, "no step checks the actionlint download's SHA-256");
-		var ran = runs.Select((run, at) => (run, at)).Where(pair => pair.run.Trim().EndsWith("\nactionlint -color", StringComparison.Ordinal))
+		// The config is an empty file outside the checkout, so the PR's .github/actionlint.yaml isn't read (#314).
+		var ran = runs.Select((run, at) => (run, at))
+			.Where(pair => pair.run.Trim().EndsWith("\nactionlint -color -config-file \"$RUNNER_TEMP/actionlint.yaml\"", StringComparison.Ordinal))
 			.Select(pair => pair.at).ToList();
 		Assert.True(ran.Count > 0 && ran[0] > installed, string.Join(" | ", runs));
 		// actionlint skips its shellcheck rule when shellcheck isn't on PATH, as the docker image never did: fail instead.

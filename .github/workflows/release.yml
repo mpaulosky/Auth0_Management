@@ -785,7 +785,7 @@ jobs:
         if: steps.docs.outputs.docs_changed == 'true'
         run: bash .github/ci/check-blog-posts.sh
 
-      # Lint Markdown's markdownlint check itself: the same action at the same SHA, over the same globs, under
+      # Lint Markdown's markdownlint check itself: the markdownlint-cli2 version that job's image runs, over the same globs, under
       # .markdownlint-cli2.jsonc, so it fails on whatever would fail the blog PR (#43). That config ignores docs/blogs/**, so
       # it guards the README.md and docs/README.md tables this job rewrites; check-blog-posts.sh above guards the posts.
       - name: Lint the Markdown

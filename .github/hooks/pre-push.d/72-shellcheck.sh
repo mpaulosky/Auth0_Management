@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs shellcheck over the tracked shell files, picked as Lint Actions' shellcheck job picks them: *.sh, the extensionless
-# files directly under scripts/, and the git hooks. The repo's .shellcheckrc, if any, applies as it does in CI.
+# files directly under scripts/, and the git hooks. The working tree's .shellcheckrc, if any, applies here; CI's job passes
+# --norc, so none applies there (#314).
 set -uo pipefail
 # shellcheck source=SCRIPTDIR/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
