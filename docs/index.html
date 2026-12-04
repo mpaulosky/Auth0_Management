@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.107">v0.0.107</a></td>
+                <td>2026-12-04</td>
+                <td>fix(tests): Copy the repo for the full-pin tests without GNU tar</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-344-fix-tests-copy-the-repo-for-the-full-pin-tests-without-gnu-tar.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.106">v0.0.106</a></td>
                 <td>2026-12-04</td>
                 <td>fix(ci): Use the neutral title in the release tables for a forbidden title</td>
@@ -282,12 +288,6 @@
                 <td>fix(ci): Run the required-checks docs guard on every PR, docs-only included</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-249-fix-ci-run-the-required-checks-docs-guard-on-every-pr-docs-only-included.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.97">v0.0.97</a></td>
-                <td>2026-12-03</td>
-                <td>fix(tests): Stop two Scripts.Tests.Unit tests failing now and then (#280)</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-290-fix-tests-stop-two-scripts-tests-unit-tests-failing-now-and-then-280.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.107</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-344-fix-tests-copy-the-repo-for-the-full-pin-tests-without-gnu-tar.md">fix(tests): Copy the repo for the full-pin tests without GNU tar</a></h3>
+              <p class="post-excerpt">The full-pin tests in ReleasePostTests.Pins used to copy the repository by piping git ls-files through GNU tar&#x27;s --ignore-failed-read option, which BSD tar on macOS rejects, so every full-pin test…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/344">PR #344</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.106</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-249-fix-ci-run-the-required-checks-docs-guard-on-every-pr-docs-only-included.md">fix(ci): Run the required-checks docs guard on every PR, docs-only included</a></h3>
               <p class="post-excerpt">Docs-only pull requests used to skip the test matrix, which meant an edit to the Required checks list in docs/PROCESS.md could merge without ever being compared against the checks the main-rules…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/249">PR #249</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.97</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-290-fix-tests-stop-two-scripts-tests-unit-tests-failing-now-and-then-280.md">fix(tests): Stop two Scripts.Tests.Unit tests failing now and then (#280)</a></h3>
-              <p class="post-excerpt">Two unit tests in the Scripts suite were failing intermittently on unchanged code, and this release fixes both at the root rather than adding retries or waits. ScriptStartTests used to write a tool…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/290">PR #290</a></p>
             </article>
           </li>
         </ul>
