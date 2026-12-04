@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.118">v0.0.118</a></td>
+                <td>2026-12-04</td>
+                <td>feat(ci): Label review threads on an older commit in watch-pr.sh</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-386-feat-ci-label-review-threads-on-an-older-commit-in-watch-pr-sh.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.117">v0.0.117</a></td>
                 <td>2026-12-04</td>
                 <td>fix(ci): Keep home paths in a PR body&#x27;s prose and code blocks out of its release post</td>
@@ -282,12 +288,6 @@
                 <td>fix(ci): Exempt no release block in a file that isn&#x27;t UTF-8</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-348-fix-ci-exempt-no-release-block-in-a-file-that-isn-t-utf-8.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.108">v0.0.108</a></td>
-                <td>2026-12-04</td>
-                <td>fix(tests): Bound ReleasePost scans by CPU time, not the wall clock</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-318-fix-tests-bound-releasepost-scans-by-cpu-time-not-the-wall-clock.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.118</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-386-feat-ci-label-review-threads-on-an-older-commit-in-watch-pr-sh.md">feat(ci): Label review threads on an older commit in watch-pr.sh</a></h3>
+              <p class="post-excerpt">scripts/watch-pr.sh now flags review threads that sit on a commit older than the PR&#x27;s head. When a thread has a single comment made on an earlier commit, the watcher prints thread (at &lt;sha7&gt;, head…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/386">PR #386</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.117</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-348-fix-ci-exempt-no-release-block-in-a-file-that-isn-t-utf-8.md">fix(ci): Exempt no release block in a file that isn&#x27;t UTF-8</a></h3>
               <p class="post-excerpt">The CI config-pins check no longer treats release blocks as exempt in a file that isn&#x27;t valid UTF-8. Previously, the released helper stripped those blocks anyway, even though the release tooling&#x27;s…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/348">PR #348</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.108</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-318-fix-tests-bound-releasepost-scans-by-cpu-time-not-the-wall-clock.md">fix(tests): Bound ReleasePost scans by CPU time, not the wall clock</a></h3>
-              <p class="post-excerpt">The ReleasePost timing tests no longer fail on busy machines. They used to compare wall-clock times, which also count the time a thread spends waiting for a core, so a loaded CI box could make a…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/318">PR #318</a></p>
             </article>
           </li>
         </ul>
