@@ -31,9 +31,11 @@
 #     empty; its Fix commit is a lowercase commit SHA (7 to 40 hex characters, in backticks or not) or body edit, either
 #     with an optional (name), or none; its Re-review is Approved at <SHA>, Rejected at <SHA> with optional text after
 #     it, pending or n/a. A heading in a fence isn't the section; any other heading whose text starts with review round
-#     (any case, spacing or trailing text; ATX at any level, quoted, listed, indented or with no space, or setext) fails
-#     unless it is "## Review rounds", naming the heading with only safe characters kept, and its line (#279). Any
-#     other failure names the row and the cell, never the PR's text.
+#     (any case and trailing text, anything but ASCII letters before the words, anything but ASCII letters and digits
+#     between them, HTML entities and tags; ATX at any level, quoted, listed, indented or with no space, setext, or an
+#     HTML <h1> to <h6>) fails unless it is "## Review rounds", naming the heading with only safe characters kept, cut
+#     at 80, and its line, a setext heading's being its paragraph's first (#279, widened by the owner on 2026-12-04).
+#     Any other failure names the row and the cell, never the PR's text.
 #   - Final rows (#267): a Final row PR Auto-Merge won't read fails. One whose Finding starts with approved (any case,
 #     after any * or _), or whose Re-review is n/a and Finding isn't pending, approves in its form: Approved at <SHA> in
 #     the Re-review, or a Finding of exactly Approved at <SHA> with an optional " (decision <id>)", a none Fix commit
@@ -723,15 +725,24 @@ for heading in "### Review rounds" "## review rounds" "# Review Rounds" "## Revi
     "$SHAPE" "## Review rounds"
 done
 # A near-miss heading (#279, decision Q102 1): any heading whose text starts with review round, in any case, with any
-# spacing, invisible character or * _ ` between or before the words and anything after them, is named, unless it is
-# exactly ## Review rounds. PR Auto-Merge's parser finds only /^## Review rounds[ \t]*$/, so each of these turned the
+# characters but ASCII letters before the words, any but ASCII letters and digits between them and anything after
+# them, is named, unless it is exactly ## Review rounds. PR Auto-Merge's parser finds only /^## Review rounds[ \t]*$/, so each of these turned the
 # check and the parser off together, and the PR never merged with nothing saying why. The failure prints the heading
 # with only [A-Za-z0-9 #:.,()*_-] kept, every other character a ?, and its line in the description.
 declare -A NEAR=([colon]="## Review rounds:" [two_spaces]="## Review  rounds" [tab]=$'## Review\trounds'
   [NEL]=$'## Review rounds\xc2\x85' [MVS]=$'## Review rounds\xe1\xa0\x8e' [FS]=$'## Review rounds\x1c'
   [ZWSP]=$'## Review rounds\xe2\x80\x8b' [ZWSP_between]=$'## Review\xe2\x80\x8brounds' [ZWSP_before]=$'## \xe2\x80\x8bReview rounds'
   [NBSP_between]=$'## Review\xc2\xa0rounds' [no_space]="## Reviewrounds" [singular]="## Review round 2"
-  [bold]="## **Review rounds**" [code]="## \`Review rounds\`" [notes]="## Review rounds notes" [h3_colon]="### REVIEW ROUNDS:")
+  [bold]="## **Review rounds**" [code]="## \`Review rounds\`" [notes]="## Review rounds notes" [h3_colon]="### REVIEW ROUNDS:"
+  [underscores]="## _Review rounds_"
+  # The owner's widening of Q102 1 (2026-12-04): before the first word anything but an ASCII letter, between the words
+  # anything but an ASCII letter or digit, an HTML entity in both places, and HTML tags nowhere counted.
+  [hyphen]="## Review-rounds" [colon_between]="## Review: rounds" [brackets]="## [Review rounds]"
+  [numbered]="## 1. Review rounds" [quoted]='## "Review rounds"' [entity]="## Review&nbsp;rounds"
+  [entity_decimal]="## Review&#160;rounds" [entity_hex]="## Review&#xA0;rounds" [escape]='## Review\ rounds'
+  [entity_before]="## &nbsp;Review rounds" [entity_decimal_before]="## &#8203;Review rounds" [entity_hex_before]="## &#xA0;Review rounds" [tags]="## <b>Review rounds</b>"
+  [tag_between]="## Review<br/>rounds" [non_ascii_letter_before]=$'## \xc3\x89 Review rounds'
+  [non_ascii_letter_between]=$'## Review\xc3\xa9rounds')
 for near in "${!NEAR[@]}"; do
   for mode in "${WS_MODES[@]}"; do
     ws_run "$mode" "$(RR="${NEAR[$near]}" rounds "None yet.")"
@@ -746,6 +757,8 @@ done
 # The heading itself is named, with each character outside the kept set a ?: one per byte in C, per character in UTF-8.
 expect_fail "a near-miss heading with a colon is named as written" "$TITLE" "$(RR="## Review rounds:" rounds "None yet.")" "" \
   "$SHAPE" "(## Review rounds:)" "description line 5"
+expect_fail "a near-miss heading in underscores is named as written" "$TITLE" "$(RR="## _Review rounds_" rounds "None yet.")" "" \
+  "$SHAPE" "(## _Review rounds_)" "description line 5"
 expect_fail "a near-miss heading with two spaces is named as written" "$TITLE" "$(RR="## Review  rounds" rounds "None yet.")" "" \
   "$SHAPE" "(## Review  rounds)"
 expect_fail "a near-miss heading ending in U+0085 is named with a ? for it" "$TITLE" \
@@ -764,10 +777,50 @@ if [[ $STATUS -eq 1 && "$OUTPUT" == *"(## Review rounds xxx"*"...)"* && "$OUTPUT
 else
   fail "a long near-miss heading is cut to its first 80 characters" "exit $STATUS, want 1 and the heading cut with ..."
 fi
+# The cut is at 80 characters: a heading of 79 or 80 is printed whole, one of 81 as its first 80 and "...".
+for length in 79 80 81; do
+  HEADING="## Review rounds $(printf 'x%.0s' $(seq $((length - 17))))"
+  WANT="($HEADING)"
+  ((length > 80)) && WANT="(${HEADING:0:80}...)"
+  expect_fail "a near-miss heading of $length characters is printed to its 80th" "$TITLE" "$(RR="$HEADING" rounds "None yet.")" "" \
+    "$SHAPE" "$WANT on description line 5"
+done
+# 80 characters that aren't ASCII are 80 where awk reads characters, and more than 80 where it reads bytes, each a ?.
+HEADING="## Review rounds $(printf '\xc3\xa9%.0s' {1..63})"
+MARKS="$(printf '?%.0s' {1..63})"
+for mode in "${WS_MODES[@]}"; do
+  case "$mode" in
+    *:C.UTF-8) WANT="(## Review rounds $MARKS) on" ;;
+    *:C) WANT="(## Review rounds $MARKS...) on" ;;
+    *) continue ;;
+  esac
+  ws_run "$mode" "$(RR="$HEADING" rounds "None yet.")"
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"$WANT"* ]]; then
+    pass "a near-miss heading of 80 non-ASCII characters is cut by what $mode counts"
+  else
+    fail "a near-miss heading of 80 non-ASCII characters is cut by what $mode counts" "exit $STATUS, want 1 and $WANT"
+  fi
+done
+# The heading's text can't start a workflow command, though the kept set holds a colon: every failure line starts with
+# Review rounds, and the heading comes after it. No line of the output that starts with :: holds the heading's text.
+for body in $'## Review rounds::error::planted' $'::Review rounds::error::planted\n---' $'  :: Review rounds\n::error::planted\n==='; do
+  run "$TITLE" "$body" ""
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"Review rounds: the heading ("*"planted"* ]] \
+    && ! grep -qE '^[[:space:]]*::.*planted' <<< "$OUTPUT" && ! grep -qEv '^(Review rounds|::error::The description)' <<< "$OUTPUT"; then
+    pass "a heading that holds :: starts no line of the output: $(printf '%q' "$body")"
+  else
+    fail "a heading that holds :: starts no line of the output: $(printf '%q' "$body")" \
+      "exit $STATUS, want 1 and every line starting with Review rounds or the check's own ::error::"
+  fi
+done
 # A heading that only looks like ATX to the author is named too: no space after the #s, 7 #s, in a quote or a list, or
-# indented as code. The parser reads none of them as the section.
+# indented as code. So is an HTML heading, <h1> to <h6> at the start of a line. The parser reads none of them as the
+# section.
 for heading in "#Review rounds" "####### Review rounds" "> ## Review rounds" ">## Review rounds" "- ## Review rounds" \
-  "1. ## Review rounds" "> - ## Review rounds:" "    ## Review rounds"; do
+  "1. ## Review rounds" "> - ## Review rounds:" "    ## Review rounds" "1) ## Review rounds" "+ ## Review rounds" \
+  "* ## Review rounds" "12. ## Review rounds" $'\t## Review rounds' "<h2>Review rounds</h2>" "<h1>Review rounds" \
+  "<H6 class=\"x\">Review&nbsp;rounds:</H6>" $'<h3\tid=x>Review rounds</h3>' "> <h2>Review rounds</h2>" \
+  "- <h2><b>Review</b> rounds</h2>" "   <h4>[Review rounds]</h4>"; do
   expect_fail "a heading-like \"$heading\" line fails, naming it" "$TITLE" \
     "$(printf '## Why\n\nIt was broken.\n\n%s\n\nNone yet.\n' "$heading")" "" "$SHAPE" "is not ## Review rounds" \
     "description line 5"
@@ -795,12 +848,135 @@ expect_pass "a fence after a review rounds paragraph ends it, so a --- after the
   "$(printf 'Review rounds found nothing.\n%s\ncode\n%s\n---\n' "$FENCE" "$FENCE")" ""
 expect_pass "a heading after a review rounds paragraph ends it, so a --- after the heading passes" "$TITLE" \
   "$(printf 'Review rounds found nothing.\n## Notes\n---\n')" ""
-# Words that don't start a heading with review round pass: in prose, after another word, or in a fence.
-for heading in "## Reviews" "## Round 2 review" "## The review rounds" "## Reviewer rounds" "## Review"; do
-  expect_pass "a \"$heading\" heading passes" "$TITLE" "$(printf '%s\n\nText.\n' "$heading")" ""
+# What CommonMark reads as a setext heading, case by case. A paragraph starts only on a line that starts no other block:
+# not on an underline, a thematic break, an ATX heading, a fence, an HTML block, a link reference definition, an empty
+# list item or indented code. Its text is its lines joined, its underline is in the same quote and list item and
+# indented under 4 columns from there, and a block that interrupts it ends it. Each entry is <line>:<description>.
+SETEXT_NAMED=(
+  # Straight under a line that starts no paragraph.
+  $'3:Intro\n---\nReview rounds\n---' $'3:Intro\n===\nReview rounds\n===' $'4:Text.\n\n---\nReview rounds\n---'
+  $'4:Text.\n\n***\nReview rounds\n===' $'2:___\nReview rounds\n---' $'2:- - -\nReview rounds\n---'
+  $'2: * * *\nReview rounds\n---' $'2:## Notes\nReview rounds\n---' $'2:    code\nReview rounds\n---'
+  $'2:-\nReview rounds\n---' $'2:<!-- x -->\nReview rounds\n---' $'3:<!-- a\nb -->\nReview rounds\n---'
+  $'2:<!-->\nReview rounds\n---' $'2:<pre>x</pre>\nReview rounds\n---' $'3:<PRE>\nx</Pre>\nReview rounds\n---'
+  $'2:<?php x ?>\nReview rounds\n---' $'3:<?php\nx ?>\nReview rounds\n---' $'2:<!DOCTYPE html>\nReview rounds\n---'
+  $'3:<!DOCTYPE\nhtml>\nReview rounds\n---' $'2:<![CDATA[x]]>\nReview rounds\n---'
+  $'3:<![CDATA[\nx]]>\nReview rounds\n---' $'3:<div>\n\nReview rounds\n---' $'3:<span class="a">\n \t\nReview rounds\n---'
+  $'3:> <div>\n> x\nReview rounds\n---' $'3:- <!--\n  x\nReview rounds\n---' $'2:- -\nReview rounds\n  ---'
+  $'4:[a]:\n/u\n"t"\nReview rounds\n---' $'3:[a]: /u\n[b]: /v\nReview rounds\n---' $'2:-\n Review rounds\n---'
+  $'3:<prefix>\n\nReview rounds\n---' $'2:<script>x</script>\nReview rounds\n---' $'2:<style>x</style>\nReview rounds\n---'
+  $'2:<textarea>x</textarea>\nReview rounds\n---' $'3:> Intro\n\nReview rounds\n---' $'1:   - Review rounds\n     ---'
+  $'2:<a b="c"d>\n- Review rounds\n  ---' $'2:<span>x\n- Review rounds\n  ---'
+  $'2:[a]: https://x.test\nReview rounds\n---' $'2:   [a b]: <x y> "t"\nReview rounds\n---'
+  $'2:[a]: /u \'t\'\nReview rounds\n---' $'2:[a]: /u (t)\nReview rounds\n---'
+  $'3:Intro\r\n---\r\nReview rounds\r\n---\r'
+  # Its text is its lines joined, each without its indent.
+  $'1:Review\nrounds\n---' $'1:Review\n  rounds\n===' $'1:Review rounds\n    ---\n---' $'1:Review rounds\n\t---\n==='
+  # Indented up to 3 columns, and its underline too.
+  $'1:   Review rounds\n---' $'1:Review rounds\n   ---'
+  # In a quote or a list item, with its underline in the same one.
+  $'1:> Review rounds\n> ---' $'1:>Review rounds\n   >---' $'1:> > Review rounds\n>> ===' $'1:- Review rounds\n  ---'
+  $'1:- Review rounds\n     ---' $'1:1. Review rounds\n   ===' $'1:12) Review rounds\n    ---'
+  $'1:-   Review rounds\n    ---' $'1:-\tReview rounds\n    ---' $'1:> - Review rounds\n>   ---'
+  $'1:- > Review rounds\n  > ---' $'2:- Notes\n  - Review rounds\n    ---' $'1:- Review rounds\nso far\n  ---'
+  $'3:- Notes\n\n  Review rounds\n  ---' $'3:10. Notes\n\n    Review rounds\n    ---' $'2:Intro\n- Review rounds\n  ---' $'2:Intro\n> Review rounds\n> ---'
+  $'2:Intro\n1. Review rounds\n   ---'
+  # A line that can't interrupt a paragraph is one more of its lines.
+  $'1:Review rounds\n2. item\n---' $'1:Review rounds\n*\n---' $'1:Review rounds\n1.\n---' $'1:Review rounds\n    > x\n---'
+  $'1:Review rounds\n####### x\n---' $'1:Review rounds\n```a`\n---' $'1:Review rounds\n<span>\n---'
+  $'1:Review rounds\n#x\n---' $'1:Review rounds\n<divx>\n---' $'1:Review rounds\n*** x\n---' $'1:Review rounds\n--- '
+  $'1:Review rounds\n[a]: /u\n---' $'3:Intro\n<span>\n- Review rounds\n  ---' $'2:<b>x</b> y\n- Review rounds\n  ---'
+)
+for case in "${SETEXT_NAMED[@]}"; do
+  expect_fail "a setext heading is named at line ${case%%:*}: $(printf '%q' "${case#*:}")" "$TITLE" "${case#*:}" "" \
+    "$SHAPE" "(Review rounds" "description line ${case%%:*} starts"
 done
+SETEXT_PASSES=(
+  # No paragraph starts on these, or it starts with other words.
+  $'    Review rounds\n---' $'\tReview rounds\n---' $'-     Review rounds\n  ---' $'[a]: see the notes\nReview rounds\n---'
+  $'[a] https://x.test\nReview rounds\n---' $'x [a]: /u\nReview rounds\n---' $'[a]: /u "t" x\nReview rounds\n---'
+  $'<b>bold</b> intro\nReview rounds\n---' $'[a]: /u\n(Review rounds)\n---' $'Notes\n[a]: /u\nReview rounds\n---'
+  $'> <div>\n> x\n> Review rounds\n> ---' $'- <!--\n  x\n  Review rounds\n  ---' $'<span class="a">\n>\nReview rounds\n---'
+  $'- Review rounds found nothing.\n2. item\n  ---' $'- Review rounds found nothing.\n*\n  ---'
+  $'> Review rounds\n<span>\n> ---' $'> Review rounds found nothing.\n\n---' $'    - Review rounds\n      ---'
+  $'- - -\n      Review rounds\n      ---' $'-    Review rounds\n  ---' $'-     Review rounds\n      ---'
+  $'-   \n  Review rounds\n---' $'> Review rounds\n    > ---' $'> - Review rounds\n>  ---'
+  $'Review rounds found nothing.\n--- x' $'Review rounds\n-=-'
+  # A blank line doesn't end HTML blocks 1 to 5.
+  $'<!--\n\nReview rounds\n---\n-->' $'<pre>\n\nReview rounds\n---\n</pre>' $'<script>\n\nReview rounds\n---\n</script>'
+  $'<style>\n\nReview rounds\n---\n</style>' $'<textarea>\n\nReview rounds\n---\n</textarea>'
+  $'<pre class=x>\n\nReview rounds\n---\n</pre>' $'<pre\n\nReview rounds\n---\n</pre>' $'<?\nReview rounds\n---\n?>'
+  $'<![CDATA[\n\nReview rounds\n---\n]]>' $'<!X\n\nReview rounds\n---\n>' $'- <!--\n\n  Review rounds\n  ---\n  -->'
+  $'<?php\na > b\nReview rounds\n---\n?>' $'<![CDATA[\na > b\nReview rounds\n---\n]]>'
+  $'"[a]: /u\nReview rounds\n---' $'[a]: <u>"t"\nReview rounds\n---'
+  $'Review rounds found nothing.\n<hr/>\n---' $'Review rounds found nothing.\n</div>\n---'
+  $'Review rounds found nothing.\n<div class=x>\n---' $'Review rounds found nothing.\n<DIV\n---'
+  # An HTML block runs to its closer, or to a blank line.
+  $'<!--\nReview rounds\n---\n-->' $'<pre>\nReview rounds\n---\n</pre>' $'<script>\nReview rounds\n---\n</script>'
+  $'<style>\nReview rounds\n---\n</style>' $'<textarea>\nReview rounds\n---\n</textarea>' $'<?php\nReview rounds\n---\n?>'
+  $'<!DOCTYPE\nReview rounds\n---\n>' $'<![CDATA[\nReview rounds\n---\n]]>' $'<div>\nReview rounds\n---'
+  $'</div>\nReview rounds\n---' $'<details open>\nReview rounds\n---' $'<hr/>\nReview rounds\n---'
+  $'<span class="a">\nReview rounds\n---' $'</span>\nReview rounds\n---' $'<br />\nReview rounds\n---'
+  $'<a href=x b=\'y\' c>\nReview rounds\n---' $'<span>\n- Review rounds\n  ---' $'  <DIV\nReview rounds\n---'
+  # An underline indented 4 columns or more, outside the paragraph's quote or list item, or after a blank line.
+  $'Review rounds\n    ---' $'Review rounds\n\t---' $'Review rounds\n   \t---' $'> Review rounds\n---' $'Review rounds\n> ---'
+  $'> Review rounds\n> > ---' $'>> Review rounds\n> ---' $'* Review rounds found nothing.\n---'
+  $'+ Review rounds found nothing.\n---' $'1. Review rounds\n---' $'1) Review rounds\n---' $'- Review rounds\n ---'
+  $'- Review rounds\n      ---' $'1. Review rounds\n  ---' $'-   Review rounds\n   ---' $'> - Review rounds\n> ---'
+  $'- > Review rounds\n> ---' $'> Review rounds found nothing.\n>\n> ---' $'- Review rounds found nothing.\n\n  ---'
+  $'Review rounds found nothing.\n \t\n---'
+  # A block that interrupts the paragraph ends it.
+  $'Review rounds found nothing.\n```\ncode\n```\n---' $'Review rounds found nothing.\n~~~\n~~~\n==='
+  $'Review rounds found nothing.\n- item\n---' $'Review rounds found nothing.\n+ item\n---'
+  $'Review rounds found nothing.\n* item\n---' $'Review rounds found nothing.\n1. item\n---'
+  $'Review rounds found nothing.\n1) item\n---' $'Review rounds found nothing.\n> quote\n---'
+  $'Review rounds found nothing.\n***\n---' $'Review rounds found nothing.\n_ _ _\n---'
+  $'> Review rounds found nothing.\n> ```\n> ---' $'> Review rounds found nothing.\n> ~~~\n> ---'
+  $'> Review rounds found nothing.\n> ## Notes\n> ---' $'> Review rounds found nothing.\n> ######\n> ---'
+  $'Review rounds found nothing.\n<div>\n---' $'Review rounds found nothing.\n<!-- x\n---\n-->'
+  $'Review rounds found nothing.\n<pre>\n---\n</pre>' $'Review rounds found nothing.\n<?x\n---\n?>'
+  $'Review rounds found nothing.\n<!X\n---\n>' $'Review rounds found nothing.\n<![CDATA[\n---\n]]>'
+)
+for case in "${SETEXT_PASSES[@]}"; do
+  expect_pass "no setext Review rounds heading: $(printf '%q' "$case")" "$TITLE" "$case" ""
+done
+# Two marks are no thematic break, so they start the paragraph, and the heading, whose first word is still review.
+expect_fail "a setext heading under two dashes is named at their line" "$TITLE" $'--\nReview rounds\n---' "" \
+  "$SHAPE" "(-- Review rounds)" "description line 1 starts"
+# HTML block 6: each of CommonMark's block tags interrupts a paragraph, so a --- after it underlines nothing.
+for tag in address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl \
+  dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link \
+  main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead \
+  title tr track ul; do
+  expect_pass "a <$tag> line ends the paragraph above it" "$TITLE" "$(printf 'Review rounds found nothing.\n<%s>\n---\n' "$tag")" ""
+done
+# A line is named once, though it is both a heading-like line and a setext heading's text.
+run "$TITLE" $'#Review rounds\n---' ""
+if [[ $STATUS -eq 1 && "$(grep -c 'is not ## Review rounds' <<< "$OUTPUT")" == 1 ]]; then
+  pass "a line two rules read as a heading is named once"
+else
+  fail "a line two rules read as a heading is named once" "exit $STATUS, want 1 and one line naming the heading"
+fi
+# Words that don't start a heading with review round pass: in prose, after another word, or in a fence.
+# A letter straight before the first word, or a letter or a digit straight between the two, is no near miss, and an &
+# with no ; after its name is no entity. An HTML heading is one only at the start of its line, and only h1 to h6.
+for heading in "## Reviews" "## Round 2 review" "## The review rounds" "## Reviewer rounds" "## Review" \
+  "## Notes on review rounds" "## Reviewer roundup" "## Review 2 rounds" "## Review2rounds" "## Reviewxrounds" \
+  "## Review &amp rounds" "## Review &#160 rounds" "## &lt Review rounds" "## &#60 x Review rounds" "## x&nbsp;Review rounds" \
+  "## Review &x-y; rounds" "<h7>Review rounds</h7>" "<h0>Review rounds</h0>" "<hr>Review rounds" "<h2x>Review rounds</h2x>" \
+  "<h>Review rounds</h>" "See <h2>Review rounds</h2> above." "\`<h2>Review rounds</h2>\` is named." \
+  "<h2>Notes on review rounds</h2>" "<p>Review rounds</p>" "<h2"$'\n'"class=x>Review rounds" \
+  "<h2>"$'\n\n'"Review rounds found nothing." "<h2>Notes"$'\n'"Review rounds found nothing." \
+  "<br>"$'\n'"Review rounds found nothing." "<h2></h2>"$'\n'"Notes"$'\n'"Review rounds found nothing."; do
+  expect_pass "a \"$(printf '%q' "$heading")\" heading passes" "$TITLE" "$(printf '%s\n\nText.\n' "$heading")" ""
+done
+# An HTML heading whose tag ends its line has its text on the next one.
+expect_fail "an HTML heading with its text on the next line fails, naming that line" "$TITLE" \
+  $'Intro.\n\n<h2>\nReview rounds\n</h2>' "" "$SHAPE" "(Review rounds)" "description line 4 starts"
+expect_fail "an HTML heading with attributes and its text on the next line fails" "$TITLE" \
+  $'<H3 id="x"> \t\n  **Review rounds**' "" "$SHAPE" "description line 2 starts"
 expect_pass "a near-miss heading in a fence is an example, not a heading" "$TITLE" \
-  "$(printf '%s\n## Review rounds:\nReview rounds\n---\n%s\n' "$FENCE" "$FENCE")" ""
+  "$(printf '%s\n## Review rounds:\nReview rounds\n---\n## Review-rounds\n<h2>Review rounds</h2>\n<h2>\nReview rounds\n%s\n' "$FENCE" "$FENCE")" ""
 expect_pass "## Review rounds with trailing spaces and tabs is the section, as the parser reads it" "$TITLE" \
   "$(RR=$'## Review rounds \t ' rounds "None yet.")" ""
 # The section's heading is the parser's: a change to its regex fails here until the check follows it.
@@ -821,6 +997,56 @@ expect_fail "None yet. with a fenced block after it fails" \
   "$TITLE" "$(rounds "None yet." "$FENCE" "$ROW1" "$FENCE")" "" "$SHAPE" "line 2"
 expect_fail "a section left open in a fence fails" \
   "$TITLE" "$(rounds "$FENCE" "$HEAD_ROW" "$DELIM" "$ROW1" "$FENCE")" "" "$SHAPE"
+# A line the reader doesn't see, in the record's block or between the heading and it (#279, Zoe's decision f58d120f):
+# the check fails it and PR Auto-Merge's parser holds, and after the blank line under the record both let it be. The
+# two suites read the same bodies, the #@ lines below, so neither side can move alone:
+# .github/scripts/tests/pr-automerge.test.mjs reads them from this file. A line is "#@ <hold|approve> :: <name> ::
+# <body>", the body with \n for a line end, {T} for an approving table, each of its 3 rows ending its line, and
+# 1a2b3c4 for the commit it approves (the PR's head, in the parser's suite). hold:
+# the check fails and the parser doesn't approve. approve: the check passes and the parser approves.
+#@ hold :: a one-line comment straight after the table :: ## Review rounds\n\n{T}<!-- claude-session -->\n
+#@ hold :: a comment straight after the table, then prose :: ## Review rounds\n\n{T}<!-- note -->\n\nCloses #1\n
+#@ hold :: a two-line comment straight after the table :: ## Review rounds\n\n{T}<!-- a\nnote -->\n
+#@ hold :: a comment between the heading and the table :: ## Review rounds\n\n<!-- note -->\n{T}
+#@ hold :: a comment straight under the heading :: ## Review rounds\n<!-- note -->\n{T}
+#@ hold :: a comment and a blank line before the table :: ## Review rounds\n\n<!-- note -->\n\n{T}
+#@ hold :: a two-line comment before the table :: ## Review rounds\n\n<!-- a\nnote -->\n\n{T}
+#@ hold :: a comment inside the table :: ## Review rounds\n\n| Round | Reviewer | Finding | Fix commit | Re-review |\n<!-- note -->\n| --- | --- | --- | --- | --- |\n| Final | River | none | none | Approved at 1a2b3c4 |\n
+#@ hold :: a fence straight after the table :: ## Review rounds\n\n{T}```\ncode\n```\n
+#@ hold :: a fence before the table :: ## Review rounds\n\n```\ncode\n```\n\n{T}
+#@ hold :: a raw <pre> straight after the table :: ## Review rounds\n\n{T}<pre>x</pre>\n
+#@ hold :: a raw <pre> before the table :: ## Review rounds\n\n<pre>x</pre>\n\n{T}
+#@ hold :: indented code straight under the heading :: ## Review rounds\n    <!-- x -->\n\n{T}
+#@ hold :: indented code before the table :: ## Review rounds\n\n    code\n\n{T}
+#@ approve :: a fenced row after the record :: ## Review rounds\n\n{T}\n```\n| Final | Mal | F3 | 3c4d5e6 | pending |\n```\n
+#@ approve :: a fence after a blank line under the record :: ## Review rounds\n\n{T}\n```\ncode\n```\n
+#@ approve :: a one-line comment after a blank line under the record :: ## Review rounds\n\n{T}\n<!-- claude-session -->\n
+#@ approve :: a two-line comment after a blank line under the record :: ## Review rounds\n\n{T}\n<!-- a\nnote -->\n
+#@ approve :: a raw <pre> after a blank line under the record :: ## Review rounds\n\n{T}\n<pre>x</pre>\n
+#@ approve :: indented code after a blank line under the record :: ## Review rounds\n\n{T}\n    code\n
+SHARED_TABLE="$HEAD_ROW\\n$DELIM\\n| Final | River | none | none | Approved at 1a2b3c4 |\\n"
+SHARED_HOLD=0
+SHARED_APPROVE=0
+while IFS= read -r line; do
+  rest="${line#\#@ }"
+  kind="${rest%% :: *}"
+  rest="${rest#* :: }"
+  body="${rest#* :: }"
+  body="$(printf '%b' "${body//'{T}'/$SHARED_TABLE}")"
+  if [[ "$kind" == hold ]]; then
+    SHARED_HOLD=$((SHARED_HOLD + 1))
+    expect_fail "the check fails what the parser holds: ${rest%% :: *}" "$TITLE" "$body" "" "$SHAPE"
+  else
+    SHARED_APPROVE=$((SHARED_APPROVE + 1))
+    expect_pass "the check passes what the parser approves: ${rest%% :: *}" "$TITLE" "$body" ""
+  fi
+done < <(grep '^#@ ' "${BASH_SOURCE[0]}")
+if [[ $SHARED_HOLD -ge 14 && $SHARED_APPROVE -ge 6 ]]; then
+  pass "the shared record cases were read: $SHARED_HOLD held, $SHARED_APPROVE approved"
+else
+  OUTPUT=""
+  fail "the shared record cases were read" "$SHARED_HOLD hold and $SHARED_APPROVE approve lines, want 14 and 6 or more"
+fi
 # Every PR's record is checked, a PR that gets no post too: the record isn't the post's.
 run_as_body() {
   OUTPUT="$(cd "$TMP" && PR_AUTHOR="$1" PR_NUMBER=7 PR_TITLE="$2" PR_BODY="$3" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"

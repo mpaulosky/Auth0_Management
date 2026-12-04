@@ -32,11 +32,15 @@ fi
 # what the prose in it says, but for a Final row, which must be one PR Auto-Merge reads (#267): a Finding that reads as
 # an approval, or any Finding but pending in a row whose Re-review is n/a, is one in its form, and an approving row whose
 # Reviewer names River starts with River. Each cell is trimmed of the whitespace PR Auto-Merge's parser trims (WS).
-# Every PR's record is checked, one that gets no post too. A failure names the row and the
+# Every PR's record is checked, one that gets no post too. A failure in the record names the row and the
 # cell, never the text, which is untrusted where the log runs workflow commands. Any heading but ## Review rounds whose
-# text starts with review round fails, the parser reading only that one (#279, decision Q102 1): ATX at any level, in
-# a quote or a list, with no space after its #s or indented, or setext. Its failure names it, with only safe
-# characters kept, and its line. A heading in a fence isn't one, and a
+# text starts with review round fails, the parser reading only that one (#279, decision Q102 1, which the owner widened
+# on 2026-12-04): ATX at any level, in a quote or a list, with no space after its #s or indented, setext, or an HTML
+# heading (<h1> to <h6>). Starts with review round is: after any characters that aren't ASCII letters, review, then any
+# characters that aren't ASCII letters or digits, then round, an HTML entity counting as such a character and HTML tags
+# not at all. That failure does print the heading, with only safe characters kept and cut at 80 of them, after the
+# line's own Review rounds prefix, and the heading's line; a setext heading's line is the first of its paragraph. A
+# heading in a fence isn't one, and a
 # fence is CommonMark's: it opens on up to 3 spaces and 3 or more backticks or tildes (a backtick opener's info string
 # holds no backtick), and closes only on up to 3 spaces, the same character at least as many times, then only
 # whitespace. Any other fence-looking line inside it is code, and a fence never closed runs to the end of the
@@ -58,18 +62,26 @@ rounds_script='
   }
   function trim(s) { sub(WS_LEAD, "", s); sub(WS_TAIL, "", s); return s }
   function bad(msg) { print "Review rounds" msg; errors++ }
-  # nearmiss(s): whether a heading'"'"'s text s starts with review round (#279, decision Q102 1): in any case, after and
-  # between the words any run of space, control or non-ASCII character (an invisible one too) or * _ `, and anything
-  # after. [^!-~] is every character but printable ASCII, a byte in a C locale and a character in a UTF-8 one alike.
+  # nearmiss(s): whether a heading'"'"'s text s starts with review round (#279, decision Q102 1, which the owner widened
+  # on 2026-12-04): in any case, with its HTML tags taken out. Before the first word comes any run of characters that
+  # aren'"'"'t ASCII letters, between the words any run that aren'"'"'t ASCII letters or digits (so a backslash escape too),
+  # in both an HTML entity (&nbsp; &#160; &#xa0;) as well, and anything after. A letter or a digit straight between
+  # the words is no near miss (Reviewer roundup, Review 2 rounds). [^a-z] takes a non-ASCII character whole in a UTF-8
+  # locale and byte by byte in a C one, with the same answer.
   function nearmiss(s) {
     s = tolower(s)
-    sub(/^([^!-~]|[*_`])+/, "", s)
-    return s ~ /^review([^!-~]|[*_`])*round/
+    gsub(/<[^>]*>/, "", s)
+    sub(/^([^a-z]|&#?[a-z0-9]+;)+/, "", s)
+    return s ~ /^review([^a-z0-9]|&#?[a-z0-9]+;)*round/
   }
   # named(at, s): fails the heading s on description line at, which starts with review round but isn'"'"'t the section'"'"'s
-  # heading. The text is untrusted where the log runs workflow commands, so it prints only [A-Za-z0-9 #:.,()*_-], each
-  # other character a ? (each byte in a C locale), and its first 80 characters.
+  # heading. It prints only [A-Za-z0-9 #:.,()*_-] of s, each other character a ? (each byte in a C locale), and its
+  # first 80 characters. The text is untrusted where the log runs workflow commands, and the kept set holds a colon:
+  # what keeps a :: in it from starting a command is that bad() starts every line with Review rounds, the text after.
+  # A line is named once, though two rules read it as a heading (#Review rounds over an underline).
   function named(at, s) {
+    if (at == named_at) return
+    named_at = at
     gsub(/[^A-Za-z0-9 #:.,()*_-]/, "?", s)
     if (length(s) > 80) s = substr(s, 1, 80) "..."
     bad(": the heading (" s ") on description line " at " starts with review round but is not ## Review rounds; write ## Review rounds, or start the heading with another word")
@@ -215,17 +227,145 @@ rounds_script='
     n = run(s)
     return n >= flen && substr(s, n + 1) ~ /^[ \t]*$/
   }
+  # A setext heading (#279) is a paragraph over a line of = or -, as CommonMark reads one. The functions from here to
+  # setext() track the paragraph: open says one is, para is its lines joined and para_at its first line. ST[1..depth]
+  # holds the quotes ("q") and list items (the width of the marker and its spaces) that are open, from one line to the
+  # next. Every line is read with each tab a run of spaces, so an indent is a count of spaces. An HTML block ends on
+  # its closer or when its quote or list item does (html is the closer, html_depth how many it is in). A fence in a
+  # quote or a list item isn'"'"'t tracked: a heading in one is named as one outside it is.
+  #
+  # detab(s): s with each tab a run of spaces to the next stop of 4.
+  function detab(s,    n, i, part, out) {
+    n = split(s, part, "\t")
+    out = part[1]
+    for (i = 2; i <= n; i++) out = out substr("    ", 1, 4 - length(out) % 4) part[i]
+    return out
+  }
+  # fresh(s): the rest of s after the quote and list markers it starts with, which go on the end of ST[1..depth]. A
+  # marker is indented under 4 columns from the one before; a list marker takes up to 4 spaces after it, or 1 when 5 or
+  # more follow (indented code) or nothing does (an empty item). A thematic break (* * *) is no list item.
+  function fresh(s,    ind, rest) {
+    while (s !~ /^    / && s !~ THEMATIC) {
+      match(s, /^ */)
+      ind = RLENGTH
+      if (substr(s, ind + 1, 1) == ">") {
+        s = substr(s, ind + 2)
+        sub(/^ /, "", s)
+        ST[++depth] = "q"
+      } else if (match(s, /^ *([-*+]|[0-9]+[.)])( |$)/)) {
+        ind = RLENGTH
+        rest = substr(s, ind + 1)
+        if (substr(s, ind, 1) != " ") ind++
+        else if (match(rest, /^ +/) && RLENGTH < 4 && RLENGTH < length(rest)) {
+          ind += RLENGTH
+          rest = substr(rest, RLENGTH + 1)
+        }
+        ST[++depth] = ind
+        s = rest
+      } else break
+    }
+    return s
+  }
+  # within(s): the rest of s after the open quotes and list items it is in, and how many of them that is in got. A
+  # quote needs its >, a list item its width in spaces, or a blank line.
+  function within(s,    i) {
+    for (i = 1; i <= depth; i++) {
+      if (ST[i] == "q") {
+        if (s !~ /^ ? ? ?>/) break
+        sub(/^ *> ?/, "", s)
+      } else if (s ~ /[^ ]/) {
+        match(s, /^ */)
+        if (RLENGTH < ST[i]) break
+        s = substr(s, ST[i] + 1)
+      }
+    }
+    got = i - 1
+    return s
+  }
+  # raw(t, closer): an HTML block that starts on t and ends on a line that matches closer, t itself too.
+  function raw(t, closer) {
+    if (t !~ closer) html = closer
+    return 1
+  }
+  # starts(r, mid): whether r, a line indented under 4 columns, starts a block that is no paragraph. mid is 0 with no
+  # paragraph open, 1 with one open that r is in every quote and list item of, and 2 with one r is in fewer of. An
+  # open paragraph is interrupted only by a quote, a thematic break, a fence, an ATX heading, HTML blocks 1 to 6 and a
+  # list item: any at 2, and at 1 one that isn'"'"'t empty, an ordered one numbered 1. A tag alone on its line (HTML
+  # block 7) starts a block at 0 and 2, as GitHub reads it, and is one more line of the paragraph at 1.
+  function starts(r, mid,    t) {
+    sub(/^ +/, "", r)
+    if (r ~ /^>/ || r ~ THEMATIC || r ~ /^(```[^`]*$|~~~)/) return 1
+    if (match(r, /^#+/) && RLENGTH <= 6 && substr(r, RLENGTH + 1) ~ /^( |$)/) return 1
+    if (mid == 1 && r ~ /^([-*+]|1[.)]) +[^ ]/ || mid == 2 && r ~ /^([-*+]|[0-9]+[.)])( |$)/) return 1
+    t = tolower(r)
+    if (t ~ /^<(pre|script|style|textarea)([ >]|$)/) return raw(t, "</(pre|script|style|textarea)>")
+    if (t ~ /^<!--/) return raw(t, "-->")
+    if (t ~ /^<\?/) return raw(t, "\\?>")
+    if (t ~ /^<!\[cdata\[/) return raw(t, "\\]\\]>")
+    if (t ~ /^<![a-z]/) return raw(t, ">")
+    return (t ~ BLOCK_TAG || mid != 1 && t ~ TAG_LINE) && raw(t, "^ *$")
+  }
+  # setext(): reads the line for the paragraph it starts, goes on or underlines, and names an underlined one that
+  # starts with review round, at its first line. A blank line ends the paragraph. An
+  # underline is in every open quote and list item; a line in fewer goes on with the paragraph (a lazy line) unless
+  # it starts a block, which ends the paragraph and the quotes and list items the line isn'"'"'t in.
+  function setext(    s, r, at) {
+    s = detab($0)
+    r = within(s)
+    if (html != "" && got >= html_depth) {
+      if (tolower(r) ~ html) html = ""
+      return
+    }
+    html = ""
+    if (r !~ /[^ ]/) {
+      open = 0
+      return
+    }
+    if (open) {
+      if (got == depth && r ~ /^ ? ? ?(=+|-+) *$/) {
+        # The link reference definitions a paragraph starts with are no text of the heading. Each is [label]: then a
+        # destination and an optional title in quotes or brackets, each on the same line or the next, the last one
+        # ending its line.
+        at = para_at
+        while (sub(REF_DEF, "", para)) at = NR - gsub(/\n/, "\n", para) - 1
+        gsub(/\n/, " ", para)
+        if (nearmiss(para)) named(at, para)
+        open = 0
+        return
+      }
+      if (r ~ /^    / || !starts(r, got == depth ? 1 : 2)) {
+        sub(/^ +/, "", r)
+        para = para "\n" r
+        return
+      }
+      open = 0
+    }
+    depth = got
+    r = fresh(r)
+    html_depth = depth
+    if (r !~ /[^ ]/ || r ~ /^    / || starts(r, 0)) return
+    sub(/^ +/, "", r)
+    open = 1
+    para = r
+    para_at = NR
+  }
+  BEGIN {
+    THEMATIC = "^ *(- *- *-[- ]*|\\* *\\* *\\*[* ]*|_ *_ *_[_ ]*)$"
+    # CommonMark'"'"'s HTML block 6: one of these tags, opening or closing. Block 7: any one whole tag alone on its line.
+    BLOCK_TAG = "^</?(address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog"
+    BLOCK_TAG = BLOCK_TAG "|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr"
+    BLOCK_TAG = BLOCK_TAG "|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search"
+    BLOCK_TAG = BLOCK_TAG "|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)([ >]|/>|$)"
+    TAG_LINE = "^(<[a-z][a-z0-9-]*( +[a-z_:][a-z0-9_.:-]*( *= *([^ \"\047=<>`]+|\047[^\047]*\047|\"[^\"]*\"))?)* */?>"
+    TAG_LINE = TAG_LINE "|</[a-z][a-z0-9-]* *>) *$"
+    REF_DEF = "^\\[[^]]+\\]: *\n? *(<[^<>\n]*>|[^ <\n][^ \n]*)(( +\n? *|\n *)(\"[^\"]*\"|\047[^\047]*\047|\\([^)]*\\)))? *(\n|$)"
+  }
   { sub(/\r$/, "") }
-  !fence && /^ ? ? ?(```|~~~)/ && opens() { fence = 1; para = ""; if (in_section) take(); next }
+  !fence && /^ ? ? ?(```|~~~)/ && opens() { fence = 1; open = 0; if (in_section) take(); next }
   fence && closes() { fence = 0; if (in_section) take(); next }
   fence { if (in_section && $0 ~ /[^ \t]/) lines++; next }
-  # A setext heading (#279): a paragraph, in a quote or not, then a line of = or -. Its text is the paragraph, so the
-  # paragraph'"'"'s first line is what starts with review round. A blank line ends a paragraph.
-  { cur = $0; sub(/^[ \t]*(>[ \t]*)*/, "", cur) }
-  cur !~ /[^ \t]/ { para = "" }
-  para != "" && cur ~ /^ ? ? ?(=+|-+)[ \t]*$/ { if (nearmiss(para)) named(para_at, para); para = "" }
+  { setext() }
   /^ ? ? ?#+([ \t]|$)/ && match($0, /#+/) && RLENGTH <= 6 {
-    para = ""
     # Kept before check(), whose match() calls set RSTART and RLENGTH again (#207).
     after_hashes = RSTART + RLENGTH
     if (in_section) { check(); in_section = 0 }
@@ -239,13 +379,18 @@ rounds_script='
     next
   }
   # A line an author may take for an ATX heading that is none (#279): #s with no space after them, more than 6 of them,
-  # in a quote or a list item, or indented 4 columns or more. The parser reads none of them as the section.
+  # in a quote or a list item, or indented 4 columns or more. The parser reads none of them as the section. Nor does
+  # it read an HTML heading, a line that starts with <h1> to <h6> as those do; its text is the rest of the line, or the
+  # next line when the tag ends its own.
   {
     s = $0
     sub(/^[ \t]*((>|[-*+]|[0-9]+[.)])[ \t]*)*/, "", s)
+    h = tolower(s) ~ /^<h[1-6][ \t>]/
     if (s ~ /^#/) { sub(/^#+/, "", s); if (nearmiss(s)) named(NR, $0) }
+    else if ((h || h_open) && nearmiss(s)) named(NR, $0)
+    gsub(/<[^>]*>/, "", s)
+    h_open = h && s !~ /[^ \t]/
   }
-  cur ~ /[^ \t]/ && para == "" { para = cur; para_at = NR }
   in_section && /[^ \t]/ { take(); next }
   in_section && count > 0 { done = 1 }
   # Exit 3 for a malformed section: an awk that cannot run the program exits 1 or 2, which is a tool failure.
