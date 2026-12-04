@@ -142,7 +142,7 @@ public sealed class CheckWindowsPathsEntryTests : IDisposable
 	}
 
 	// The caller's GIT_DIR, GIT_INDEX_FILE and a home whose git config git can't read don't reach the entry's git: GitIsolated drops the
-	// first two, and its own home and GIT_CONFIG_GLOBAL each keep the config out (the last test pins both). Both repos are made under the
+	// first two, and its own home and GIT_CONFIG_GLOBAL each keep the config out (GitIsolated_DropsTheCallersGitVariables_AndAddsItsOwn pins both). Both repos are made under the
 	// class's environment first; only the entry runs under the caller's. The decoy repo's index holds no finding, so a git that read it
 	// would pass the tree, and a git that read the broken config would fail.
 	[Fact(Timeout = 300_000)]
@@ -171,7 +171,7 @@ public sealed class CheckWindowsPathsEntryTests : IDisposable
 	}
 
 	// GitIsolated keeps the caller's other variables and PATH, drops each of its GIT_* variables, and puts GitEnvironment.Isolated's on
-	// top with the ceiling.
+	// top, with the ceiling and the build's XDG_DATA_HOME.
 	[Fact]
 	public void GitIsolated_DropsTheCallersGitVariables_AndAddsItsOwn()
 	{
@@ -228,7 +228,7 @@ public sealed class CheckWindowsPathsEntryTests : IDisposable
 	}
 
 	// DotnetDataHome follows .NET's LocalApplicationData on Linux: an absolute XDG_DATA_HOME, else HOME/.local/share (an empty or relative
-	// XDG_DATA_HOME counts as none, as a probe of `dotnet run --no-build --file` with each showed).
+	// XDG_DATA_HOME counts as none). Entry_FindsTheBuild_WhereDotnetDataHomeSays checks that rule against dotnet itself.
 	[Theory]
 	[InlineData("/caller/data", "/caller/data")]
 	[InlineData(null, "/caller/.local/share")]
@@ -260,8 +260,9 @@ public sealed class CheckWindowsPathsEntryTests : IDisposable
 	}
 
 	// The run finds the build whatever the caller's XDG_DATA_HOME, which each case sets or unsets itself, so the shell's doesn't matter.
-	// The caller's HOME is an empty folder: unset, the data folder would come from it (CI's case, River's F1 on #335); set, it names
-	// another empty folder. Only a run in the build's data folder starts the entry and gets argparse's exit 2.
+	// GitIsolated's HOME is tmp/home, which holds no build. Unset, a run that kept no XDG_DATA_HOME would look under it (CI's case, River's
+	// F1 on #335); set, it names an empty folder, which a run that kept the caller's value would look in. Only a run in the build's data
+	// folder starts the entry and gets argparse's exit 2.
 	[Theory(Timeout = 300_000)]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -269,7 +270,6 @@ public sealed class CheckWindowsPathsEntryTests : IDisposable
 	{
 		var cancellation = TestContext.Current.CancellationToken;
 		var callers = ScriptBuilds.BuildEnvironment();
-		callers["HOME"] = Directory.CreateDirectory(Path.Join(tmp, "callers-home")).FullName;
 		if (callerSetsXdgDataHome)
 			callers["XDG_DATA_HOME"] = Directory.CreateDirectory(Path.Join(tmp, "callers-data")).FullName;
 		else
@@ -279,6 +279,41 @@ public sealed class CheckWindowsPathsEntryTests : IDisposable
 
 		Assert.Equal(2, ran.Code);
 		Assert.Contains("--root", ran.StderrText, StringComparison.Ordinal);
+		Assert.Equal("", ran.StdoutText);
+	}
+
+	// DotnetDataHome's rule, checked against `dotnet run --no-build --file` itself, with no GitIsolated: each case runs the entry with HOME
+	// and XDG_DATA_HOME as given. linked is a HOME whose .local/share is a link to the build's data folder, and empty a folder with nothing
+	// in it. The run starts the entry (argparse's exit 2) exactly when DotnetDataHome names the folder the link or the variable points at.
+	// An empty or a relative XDG_DATA_HOME counts as none (the relative one would name tmp/relative/data, which is empty); an absolute
+	// one wins over HOME either way.
+	[Theory(Timeout = 300_000)]
+	[InlineData(null, "linked", true)]
+	[InlineData("", "linked", true)]
+	[InlineData("relative/data", "linked", true)]
+	[InlineData("build", "empty", true)]
+	[InlineData("empty", "linked", false)]
+	public async Task Entry_FindsTheBuild_WhereDotnetDataHomeSays(string? xdgDataHome, string home, bool starts)
+	{
+		var cancellation = TestContext.Current.CancellationToken;
+		var linked = Directory.CreateDirectory(Path.Join(tmp, "linked", ".local")).Parent!.FullName;
+		File.CreateSymbolicLink(Path.Join(linked, ".local", "share"), EntryScripts.BuildDataHome());
+		var empty = Directory.CreateDirectory(Path.Join(tmp, "empty")).FullName;
+		Directory.CreateDirectory(Path.Join(tmp, "relative", "data"));
+		var environment = ScriptBuilds.BuildEnvironment();
+		environment["HOME"] = home == "linked" ? linked : empty;
+		if (xdgDataHome is null)
+			environment.Remove("XDG_DATA_HOME");
+		else
+			environment["XDG_DATA_HOME"] = xdgDataHome switch { "build" => EntryScripts.BuildDataHome(), "empty" => empty, _ => xdgDataHome };
+
+		var ran = await RunAsync(cancellation, environment);
+
+		var named = EntryScripts.DotnetDataHome(environment);
+		Assert.Equal(starts, named == Path.Join(linked, ".local", "share") || named == EntryScripts.BuildDataHome());
+		Assert.Equal(starts ? 2 : 1, ran.Code);
+		if (starts)
+			Assert.Contains("--root", ran.StderrText, StringComparison.Ordinal);
 		Assert.Equal("", ran.StdoutText);
 	}
 }
