@@ -368,7 +368,7 @@ checks '[{"__typename":"StatusContext","context":"ci/legacy","state":"PENDING"}]
 run --once 7
 quiet "a pending status context doesn't wake the session"
 
-# Only the newest run of each check counts (#281): a failure a later run of the same check replaced is not reported.
+# Only the run of each check that started last counts (#281): a failure a later-started run of the same check replaced is not reported.
 # cr <name> <conclusion> <startedAt> <completedAt> [workflow] [event] [app] [workflow-id]: one check run as a JSON node. An empty conclusion or
 # time is null; no completedAt means the run is still in progress. The workflow id defaults to one made from the workflow name (its code points
 # summed), so two workflow names give two ids unless a test passes the same id. The node holds no workflow name: the query doesn't read one.
@@ -1573,7 +1573,7 @@ page K1 checks "$FAILING" false
 run --once 7
 check "a failing check on the second page of checks is reported" grep -q '^watch-pr: check-failed:.*late-check' <<< "$out"
 
-# The newest run is chosen across pages, after the whole list is read.
+# The run that started last is chosen across pages, after the whole list is read.
 pages_repo
 pr '{"statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":true,"endCursor":"K1"},"nodes":['"$(cr Lint FAILURE "$T0" "$T1")"']}}}'
 page K1 checks "[$(cr Lint SUCCESS "$T2" "$T3")]" false
