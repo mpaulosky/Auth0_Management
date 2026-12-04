@@ -5,13 +5,14 @@ using Workflows.Tests.Support;
 
 namespace Workflows.Tests;
 
-// ci.yml's shell test suites run in four jobs, each well inside its timeout (#45).
+// ci.yml's shell test suites run in four jobs, each with a 5-minute timeout (#45).
 //
 // Hook tests ran every shell suite one after another, about 4 minutes against a 5-minute timeout, and a slow runner cancelled it at
 // 5m14s with no test failing (#42, run 46321796567). The two slowest suites, cleanup.test.sh (1m38s to 2m23s) and watch-pr.test.sh
-// (about 45s), now run in their own jobs, in parallel with the rest, so a slowdown shows in the suite's own job. Hook tests was back
-// at 3m10s to 4m35s in the 11 ci.yml runs before Actions run 47204410402, whose Hook tests job was cancelled at the 5-minute limit
-// (it passed on rerun), so the Squad state suites (#316, about 46s together on a dev machine) got a job of their own too.
+// (about 45s), now run in their own jobs, in parallel with the rest, so a slowdown shows in the suite's own job. Actions run
+// 47204410402 cancelled Hook tests at the 5-minute limit again (it passed on rerun), and it took 2m51s to 4m17s in the 15 successful
+// main ci.yml runs 47121769776 to 47228246040 (ci.yml's comment above the job gives the gh commands), so the Squad state suites
+// (#316, about 46s together on a dev machine) got a job of their own too.
 //
 // The contract:
 // - Four jobs, by id and stable name: hook-tests "Hook tests", cleanup-tests "Cleanup script tests", watch-pr-tests "PR watcher
@@ -21,8 +22,8 @@ namespace Workflows.Tests;
 //   continue-on-error, so a cancelled or failed suite fails its job and can't be read as a pass.
 // - Each checks out with a full-SHA-pinned actions/checkout and persist-credentials: false, asks for no permissions of its own (the
 //   workflow's contents: read applies) and uses no secret.
-// - Every scripts/tests/*.test.sh and .github/hooks/tests/*.test.sh runs in exactly one step of exactly one of them, and the two
-//   suites with a job of their own run only there.
+// - Every scripts/tests/*.test.sh and .github/hooks/tests/*.test.sh runs in exactly one step of exactly one of them, and the
+//   suites with a job of their own (OwnJobs) run only there.
 //
 // Ported from .github/scripts/tests/test_ci_hook_tests_layout.py (#117); docs/migration/pytest-map-workflows.tsv maps each case.
 public partial class CiHookTestsLayoutTests

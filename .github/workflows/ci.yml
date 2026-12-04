@@ -367,8 +367,10 @@ jobs:
   # work-issue.sh, check-git-hooks.sh and .claude/hooks/lint-edited-file.sh. A required status check on main-rules.
   # cleanup.sh's and watch-pr.sh's suites run in their own jobs below, in parallel with this one: in a row they took this
   # job to about 4 minutes of its 5, and a slow runner cancelled it with no test failing (#45). The Squad state suites run
-  # in a job of their own too: this one ran 3m10s to 4m35s in the 11 ci.yml runs before Actions run 47204410402, which
-  # cancelled it at the 5-minute limit (it passed on rerun). tests/Workflows.Tests/CiHookTestsLayoutTests.cs pins the layout.
+  # in a job of their own too: Actions run 47204410402 cancelled this one at the 5-minute limit (it passed on rerun). On main
+  # it took 2m51s to 4m17s in the 15 successful ci.yml runs 47121769776 to 47228246040, each run's Hook tests job's
+  # startedAt to completedAt: `gh run list --workflow ci.yml --branch main --status success --limit 15`, then
+  # `gh run view <id> --json jobs` for each. tests/Workflows.Tests/CiHookTestsLayoutTests.cs pins the layout.
   hook-tests:
     name: Hook tests
     runs-on: ubuntu-latest
