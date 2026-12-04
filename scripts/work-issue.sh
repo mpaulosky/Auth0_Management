@@ -16,6 +16,8 @@
 # These are errors: a branch list git can't read (for-each-ref failing, rather than a new branch made beside the issue's own); a folder recreated or replaced since, or one git can't read (a safe.directory refusal); a locked worktree whose folder is missing; one whose folder can't be reached (its parent folder is missing, empty, unreadable
 # or unsearchable: it may be on an unmounted drive; run git worktree prune if it was deleted for good); the primary checkout when it has the branch checked out; a directory in the way that is not that worktree is an error. It needs gh logged in, and for an origin
 # that is not on github.com, GITHUB_REPOSITORY, an owner/name of [A-Za-z0-9._-] only: any other value is an error before gh is asked anything. When origin can't be fetched (but gh works: the issue is read first) it still prints a worktree it already has, with a warning, and stops otherwise. An issue number has at most 9 digits. Run it from the primary checkout or any worktree.
+# A worktree it prints that has a pnpm-lock.yaml and no node_modules (a new one never has one, and pnpm then refuses to run anything: ERR_PNPM_VERIFY_DEPS_BEFORE_RUN) gets a line saying to run
+# pnpm install --frozen-lockfile there (#394). The script installs nothing itself.
 # Everything but the path goes to stderr.
 set -euo pipefail
 
@@ -113,10 +115,16 @@ worktree_ok() {
   c2="$(cd "$primary" && cd "$(git rev-parse --git-common-dir)" && pwd -P)" || return 1
   [[ "$c1" == "$c2" && "$(git -C "$1" symbolic-ref -q HEAD 2> /dev/null)" == "refs/heads/$branch" ]]
 }
+# install_hint <dir>: says, on stderr, to run pnpm install in a worktree that has a pnpm-lock.yaml and no node_modules (a new worktree never has one). Nothing is installed.
+install_hint() {
+  [[ -f "$1/pnpm-lock.yaml" && ! -e "$1/node_modules" ]] || return 0
+  echo "next: run pnpm install --frozen-lockfile in $1 (it has no node_modules: the build and the pre-push hook's markdownlint step need one)" >&2
+}
 if [[ -n "$existing" && -d "$existing" ]]; then
   worktree_ok "$existing" || die "$existing is registered as the worktree of $branch, but is not one now (the folder was recreated or replaced, or git can't read it, e.g. a safe.directory refusal): fix that, or move it away and run git worktree prune, then try again"
   [[ "$fetched" == true ]] || echo "⚠ can't fetch origin: using what was fetched last" >&2
   echo "reusing $existing" >&2
+  install_hint "$existing"
   echo "$existing"
   exit 0
 fi
@@ -150,4 +158,5 @@ else
   git -C "$primary" worktree add --quiet --no-track -b "$branch" "$dir" origin/main >&2
 fi
 echo "made $branch in $dir" >&2
+install_hint "$dir"
 echo "$dir"
