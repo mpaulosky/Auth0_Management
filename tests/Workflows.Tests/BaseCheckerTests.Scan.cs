@@ -164,7 +164,10 @@ public sealed partial class BaseCheckerTests
 					problems.Add($"{workflow}'s {job} job, step \"{step}\", runs under the shell `{shell}`, not bash");
 			}
 		}
-		foreach (var (workflow, job, step) in OtherRuns.Keys.Concat(Checks.Values.SelectMany(TableSteps)).Where(key => !seen.Contains(key)))
+		// A classifier's job (Detect Changes, Discover Test Projects, #322) is no required check's, so the scan never reads its steps: its
+		// take, build and run are pinned by the theories of the Checks table and BaseCheckerTests.Classifiers.cs instead.
+		foreach (var (workflow, job, step) in OtherRuns.Keys.Concat(Checks.Values.Where(check => !check.Classifier).SelectMany(TableSteps))
+			.Where(key => !seen.Contains(key)))
 			problems.Add($"{workflow}'s {job} job has no step \"{step}\", which Checks or OtherRuns lists, in a required check's job");
 		return problems;
 	}
