@@ -140,10 +140,10 @@ public sealed class ReleasePostScratchTests : IDisposable
 		Directory.CreateDirectory(bin);
 		foreach (var name in new[] { "git", "bash" })
 		{
-			var program = Path.Join(bin, name);
-			File.WriteAllText(program, "not a program\n");
+			var path = Workflows.Tests.Support.Executables.Write(Path.Join(bin, name), "not a program\n");
+			// Without an execute bit the start fails for that reason instead, and the test no longer shows a file that can't be run.
 			if (!OperatingSystem.IsWindows())
-				File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+				Assert.True(File.GetUnixFileMode(path).HasFlag(UnixFileMode.UserExecute), $"{path} has no execute bit");
 		}
 		return bin;
 	}
