@@ -12,8 +12,11 @@
 # Usage: PR_NUMBER=<n> PR_AUTHOR=<login> PR_TITLE=<title> PR_BODY=<description> PR_COMMITS=<subjects, one per line> \
 #          bash .github/ci/check-pr-description.sh [<root>]
 # <root> holds the docs/adr records (default: this repo). Exit 0 when all of it passes; 1 when a part fails, when grep,
-# sort or awk fails reading one, when config-pins.test.sh can't run (any exit but 0, or 1 with no FAIL line), or when
-# the scratch repo can't be made; 2 when PR_NUMBER isn't a number.
+# sort or awk fails reading one, when config-pins.test.sh can't run (any exit but 0, or 1 with no FAIL line), when
+# GitHub's Markdown API doesn't render the description, or when the scratch repo can't be made; 2 when PR_NUMBER isn't
+# a number.
+# It makes one network call, to GitHub's Markdown API through gh, for a description that has any text: run locally, gh
+# must be signed in (gh auth login) or GH_TOKEN set.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,15 +35,9 @@ fi
 # what the prose in it says, but for a Final row, which must be one PR Auto-Merge reads (#267): a Finding that reads as
 # an approval, or any Finding but pending in a row whose Re-review is n/a, is one in its form, and an approving row whose
 # Reviewer names River starts with River. Each cell is trimmed of the whitespace PR Auto-Merge's parser trims (WS).
-# Every PR's record is checked, one that gets no post too. A failure in the record names the row and the
-# cell, never the text, which is untrusted where the log runs workflow commands. Any heading but ## Review rounds whose
-# text starts with review round fails, the parser reading only that one (#279, decision Q102 1, which the owner widened
-# on 2026-12-04): ATX at any level, in a quote or a list, with no space after its #s or indented, setext, or an HTML
-# heading (<h1> to <h6>). Starts with review round is: after any characters that aren't ASCII letters, review, then any
-# characters that aren't ASCII letters or digits, then round, an HTML entity counting as such a character and HTML tags
-# not at all. That failure does print the heading, with only safe characters kept and cut at 80 of them, after the
-# line's own Review rounds prefix, and the heading's line; a setext heading's line is the first of its paragraph. A
-# heading in a fence isn't one, and a
+# Every PR's record is checked, one that gets no post too. A failure in the record names the row and the cell, never
+# the text, which is untrusted where the log runs workflow commands. The section's heading is the line PR Auto-Merge's
+# parser reads, exactly ## Review rounds with only spaces or tabs after it. A heading in a fence isn't one, and a
 # fence is CommonMark's: it opens on up to 3 spaces and 3 or more backticks or tildes (a backtick opener's info string
 # holds no backtick), and closes only on up to 3 spaces, the same character at least as many times, then only
 # whitespace. Any other fence-looking line inside it is code, and a fence never closed runs to the end of the
@@ -62,30 +59,6 @@ rounds_script='
   }
   function trim(s) { sub(WS_LEAD, "", s); sub(WS_TAIL, "", s); return s }
   function bad(msg) { print "Review rounds" msg; errors++ }
-  # nearmiss(s): whether a heading'"'"'s text s starts with review round (#279, decision Q102 1, which the owner widened
-  # on 2026-12-04): in any case, with its HTML tags taken out. Before the first word comes any run of characters that
-  # aren'"'"'t ASCII letters, between the words any run that aren'"'"'t ASCII letters or digits (so a backslash escape too),
-  # in both an HTML entity (&nbsp; &#160; &#xa0;) as well, and anything after. A letter or a digit straight between
-  # the words is no near miss (Reviewer roundup, Review 2 rounds). [^a-z] takes a non-ASCII character whole in a UTF-8
-  # locale and byte by byte in a C one, with the same answer.
-  function nearmiss(s) {
-    s = tolower(s)
-    gsub(/<[^>]*>/, "", s)
-    sub(/^([^a-z]|&#?[a-z0-9]+;)+/, "", s)
-    return s ~ /^review([^a-z0-9]|&#?[a-z0-9]+;)*round/
-  }
-  # named(at, s): fails the heading s on description line at, which starts with review round but isn'"'"'t the section'"'"'s
-  # heading. It prints only [A-Za-z0-9 #:.,()*_-] of s, each other character a ? (each byte in a C locale), and its
-  # first 80 characters. The text is untrusted where the log runs workflow commands, and the kept set holds a colon:
-  # what keeps a :: in it from starting a command is that bad() starts every line with Review rounds, the text after.
-  # A line is named once, though two rules read it as a heading (#Review rounds over an underline).
-  function named(at, s) {
-    if (at == named_at) return
-    named_at = at
-    gsub(/[^A-Za-z0-9 #:.,()*_-]/, "?", s)
-    if (length(s) > 80) s = substr(s, 1, 80) "..."
-    bad(": the heading (" s ") on description line " at " starts with review round but is not ## Review rounds; write ## Review rounds, or start the heading with another word")
-  }
   # indent(s): the columns of space and tab s starts with, a tab reaching the next stop of 4, as the parser'"'"'s indentOf
   # counts them (#272 round 3).
   function indent(s,    i, c, cols) {
@@ -227,188 +200,170 @@ rounds_script='
     n = run(s)
     return n >= flen && substr(s, n + 1) ~ /^[ \t]*$/
   }
-  # A setext heading (#279) is a paragraph over a line of = or -, as CommonMark reads one. The functions from here to
-  # setext() track the paragraph: open says one is, para is its lines joined and para_at its first line. ST[1..depth]
-  # holds the quotes ("q") and list items (the width of the marker and its spaces) that are open, from one line to the
-  # next. Every line is read with each tab a run of spaces, so an indent is a count of spaces. An HTML block ends on
-  # its closer or when its quote or list item does (html is the closer, html_depth how many it is in). A fence in a
-  # quote or a list item isn'"'"'t tracked: a heading in one is named as one outside it is.
-  #
-  # detab(s): s with each tab a run of spaces to the next stop of 4.
-  function detab(s,    n, i, part, out) {
-    n = split(s, part, "\t")
-    out = part[1]
-    for (i = 2; i <= n; i++) out = out substr("    ", 1, 4 - length(out) % 4) part[i]
-    return out
+  {
+    sub(/\r$/, "")
+    # The section is the line PR Auto-Merge'"'"'s parser reads. No other heading is judged here: the headings GitHub
+    # renders are, below.
+    exact = ($0 == "## Review rounds" || $0 ~ /^## Review rounds[ \t]+$/)
+    if (exact) exact_lines++
   }
-  # fresh(s): the rest of s after the quote and list markers it starts with, which go on the end of ST[1..depth]. A
-  # marker is indented under 4 columns from the one before; a list marker takes up to 4 spaces after it, or 1 when 5 or
-  # more follow (indented code) or nothing does (an empty item). A thematic break (* * *) is no list item.
-  function fresh(s,    ind, rest) {
-    while (s !~ /^    / && s !~ THEMATIC) {
-      match(s, /^ */)
-      ind = RLENGTH
-      if (substr(s, ind + 1, 1) == ">") {
-        s = substr(s, ind + 2)
-        sub(/^ /, "", s)
-        ST[++depth] = "q"
-      } else if (match(s, /^ *([-*+]|[0-9]+[.)])( |$)/)) {
-        ind = RLENGTH
-        rest = substr(s, ind + 1)
-        if (substr(s, ind, 1) != " ") ind++
-        else if (match(rest, /^ +/) && RLENGTH < 4 && RLENGTH < length(rest)) {
-          ind += RLENGTH
-          rest = substr(rest, RLENGTH + 1)
-        }
-        ST[++depth] = ind
-        s = rest
-      } else break
-    }
-    return s
-  }
-  # within(s): the rest of s after the open quotes and list items it is in, and how many of them that is in got. A
-  # quote needs its >, a list item its width in spaces, or a blank line.
-  function within(s,    i) {
-    for (i = 1; i <= depth; i++) {
-      if (ST[i] == "q") {
-        if (s !~ /^ ? ? ?>/) break
-        sub(/^ *> ?/, "", s)
-      } else if (s ~ /[^ ]/) {
-        match(s, /^ */)
-        if (RLENGTH < ST[i]) break
-        s = substr(s, ST[i] + 1)
-      }
-    }
-    got = i - 1
-    return s
-  }
-  # raw(t, closer): an HTML block that starts on t and ends on a line that matches closer, t itself too.
-  function raw(t, closer) {
-    if (t !~ closer) html = closer
-    return 1
-  }
-  # starts(r, mid): whether r, a line indented under 4 columns, starts a block that is no paragraph. mid is 0 with no
-  # paragraph open, 1 with one open that r is in every quote and list item of, and 2 with one r is in fewer of. An
-  # open paragraph is interrupted only by a quote, a thematic break, a fence, an ATX heading, HTML blocks 1 to 6 and a
-  # list item: any at 2, and at 1 one that isn'"'"'t empty, an ordered one numbered 1. A tag alone on its line (HTML
-  # block 7) starts a block at 0 and 2, as GitHub reads it, and is one more line of the paragraph at 1.
-  function starts(r, mid,    t) {
-    sub(/^ +/, "", r)
-    if (r ~ /^>/ || r ~ THEMATIC || r ~ /^(```[^`]*$|~~~)/) return 1
-    if (match(r, /^#+/) && RLENGTH <= 6 && substr(r, RLENGTH + 1) ~ /^( |$)/) return 1
-    if (mid == 1 && r ~ /^([-*+]|1[.)]) +[^ ]/ || mid == 2 && r ~ /^([-*+]|[0-9]+[.)])( |$)/) return 1
-    t = tolower(r)
-    if (t ~ /^<(pre|script|style|textarea)([ >]|$)/) return raw(t, "</(pre|script|style|textarea)>")
-    if (t ~ /^<!--/) return raw(t, "-->")
-    if (t ~ /^<\?/) return raw(t, "\\?>")
-    if (t ~ /^<!\[cdata\[/) return raw(t, "\\]\\]>")
-    if (t ~ /^<![a-z]/) return raw(t, ">")
-    return (t ~ BLOCK_TAG || mid != 1 && t ~ TAG_LINE) && raw(t, "^ *$")
-  }
-  # setext(): reads the line for the paragraph it starts, goes on or underlines, and names an underlined one that
-  # starts with review round, at its first line. A blank line ends the paragraph. An
-  # underline is in every open quote and list item; a line in fewer goes on with the paragraph (a lazy line) unless
-  # it starts a block, which ends the paragraph and the quotes and list items the line isn'"'"'t in.
-  function setext(    s, r, at) {
-    s = detab($0)
-    r = within(s)
-    if (html != "" && got >= html_depth) {
-      if (tolower(r) ~ html) html = ""
-      return
-    }
-    html = ""
-    if (r !~ /[^ ]/) {
-      open = 0
-      return
-    }
-    if (open) {
-      if (got == depth && r ~ /^ ? ? ?(=+|-+) *$/) {
-        # The link reference definitions a paragraph starts with are no text of the heading. Each is [label]: then a
-        # destination and an optional title in quotes or brackets, each on the same line or the next, the last one
-        # ending its line.
-        at = para_at
-        while (sub(REF_DEF, "", para)) at = NR - gsub(/\n/, "\n", para) - 1
-        gsub(/\n/, " ", para)
-        if (nearmiss(para)) named(at, para)
-        open = 0
-        return
-      }
-      if (r ~ /^    / || !starts(r, got == depth ? 1 : 2)) {
-        sub(/^ +/, "", r)
-        para = para "\n" r
-        return
-      }
-      open = 0
-    }
-    depth = got
-    r = fresh(r)
-    html_depth = depth
-    if (r !~ /[^ ]/ || r ~ /^    / || starts(r, 0)) return
-    sub(/^ +/, "", r)
-    open = 1
-    para = r
-    para_at = NR
-  }
-  BEGIN {
-    THEMATIC = "^ *(- *- *-[- ]*|\\* *\\* *\\*[* ]*|_ *_ *_[_ ]*)$"
-    # CommonMark'"'"'s HTML block 6: one of these tags, opening or closing. Block 7: any one whole tag alone on its line.
-    BLOCK_TAG = "^</?(address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog"
-    BLOCK_TAG = BLOCK_TAG "|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr"
-    BLOCK_TAG = BLOCK_TAG "|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search"
-    BLOCK_TAG = BLOCK_TAG "|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)([ >]|/>|$)"
-    TAG_LINE = "^(<[a-z][a-z0-9-]*( +[a-z_:][a-z0-9_.:-]*( *= *([^ \"\047=<>`]+|\047[^\047]*\047|\"[^\"]*\"))?)* */?>"
-    TAG_LINE = TAG_LINE "|</[a-z][a-z0-9-]* *>) *$"
-    REF_DEF = "^\\[[^]]+\\]: *\n? *(<[^<>\n]*>|[^ <\n][^ \n]*)(( +\n? *|\n *)(\"[^\"]*\"|\047[^\047]*\047|\\([^)]*\\)))? *(\n|$)"
-  }
-  { sub(/\r$/, "") }
-  !fence && /^ ? ? ?(```|~~~)/ && opens() { fence = 1; open = 0; if (in_section) take(); next }
+  !fence && /^ ? ? ?(```|~~~)/ && opens() { fence = 1; if (in_section) take(); next }
   fence && closes() { fence = 0; if (in_section) take(); next }
   fence { if (in_section && $0 ~ /[^ \t]/) lines++; next }
-  { setext() }
   /^ ? ? ?#+([ \t]|$)/ && match($0, /#+/) && RLENGTH <= 6 {
-    # Kept before check(), whose match() calls set RSTART and RLENGTH again (#207).
-    after_hashes = RSTART + RLENGTH
     if (in_section) { check(); in_section = 0 }
-    if (!nearmiss(substr($0, after_hashes))) next
-    if ($0 != "## Review rounds" && $0 !~ /^## Review rounds[ \t]+$/) {
-      named(NR, $0)
-      next
-    }
+    if (!exact) next
+    read = read " " exact_lines
     if (++sections > 1) { bad(": the description has more than one Review rounds section"); next }
     in_section = 1
     next
   }
-  # A line an author may take for an ATX heading that is none (#279): #s with no space after them, more than 6 of them,
-  # in a quote or a list item, or indented 4 columns or more. The parser reads none of them as the section. Nor does
-  # it read an HTML heading, a line that starts with <h1> to <h6> as those do; its text is the rest of the line, or the
-  # next line when the tag ends its own.
-  {
-    s = $0
-    sub(/^[ \t]*((>|[-*+]|[0-9]+[.)])[ \t]*)*/, "", s)
-    h = tolower(s) ~ /^<h[1-6][ \t>]/
-    if (s ~ /^#/) { sub(/^#+/, "", s); if (nearmiss(s)) named(NR, $0) }
-    else if ((h || h_open) && nearmiss(s)) named(NR, $0)
-    gsub(/<[^>]*>/, "", s)
-    h_open = h && s !~ /[^ \t]/
-  }
   in_section && /[^ \t]/ { take(); next }
   in_section && count > 0 { done = 1 }
-  # Exit 3 for a malformed section: an awk that cannot run the program exits 1 or 2, which is a tool failure.
-  END { if (in_section) check(); exit errors > 0 ? 3 : 0 }
+  # The last line printed names the section lines read as a heading, each by its place among the lines that are
+  # exactly ## Review rounds, in code or not. Exit 3 for a malformed section: an awk that cannot run the program exits
+  # 1 or 2, which is a tool failure.
+  END { if (in_section) check(); print "sections" read; exit errors > 0 ? 3 : 0 }
 '
 rounds_failed=0
 rounds="$(printf '%s\n' "${PR_BODY:-}" | awk "$rounds_script")"
 case $? in
   0) ;;
-  3)
-    printf '%s\n' "$rounds"
-    rounds_failed=1
-    ;;
+  3) rounds_failed=1 ;;
   *)
     echo "::error::awk failed reading the description, so its Review rounds section can't be checked"
     exit 1
     ;;
 esac
+SECTIONS="${rounds##*$'\n'}"
+if [[ ! "$SECTIONS" =~ ^sections(\ [0-9]+)*$ ]]; then
+  echo "::error::awk failed listing the description's Review rounds sections, so they can't be checked"
+  exit 1
+fi
+SECTIONS="${SECTIONS#sections}"
+[[ "$rounds" == *$'\n'* ]] && printf '%s\n' "${rounds%$'\n'*}"
+
+# The headings GitHub renders (#279, the owner's ruling of 2026-12-04, Q21 B). PR Auto-Merge reads the record only under
+# a line that is exactly "## Review rounds", so any other heading that reads like it leaves the PR waiting with
+# nothing saying why. What is a heading is GitHub's to say, not this script's: the description is rendered with
+# GitHub's Markdown API (gh api markdown, mode gfm), and each <h1> to <h6> of the answer is judged. So a setext heading,
+# one in a quote or a list, one written in HTML and one whose words are built from entities or emphasis are all read
+# as GitHub shows them, and a heading in code is none.
+#   - A heading reads like Review rounds under the owner's widened rule (decision 2026-12-04T16-11-16, item 3): its
+#     text, with its tags taken out, its entities decoded and every byte but printable ASCII dropped, is, in any case:
+#     any characters but ASCII letters, review, any characters but ASCII letters and digits, round, then anything.
+#     Such a heading fails. The failure prints its text with only [A-Za-z0-9 #:.,()*_-] kept, each other byte a ?, and
+#     its first 80 bytes; the text is untrusted where the log runs workflow commands, and what keeps it from starting
+#     one is that each of those lines starts with Review rounds. A text is named once.
+#   - The section's own heading is not one of them. Each line that is exactly ## Review rounds is sent with a mark
+#     after it that the author can't know (random, made here) and its number among those lines, so the <h2> GitHub
+#     renders for it holds both and any other heading reading Review rounds doesn't. The lines GitHub shows as a
+#     heading must be the lines read as a section above, line for line: one read above and not shown is one GitHub
+#     hides (in a comment, raw HTML or code), so a reader of the page can't see the record PR Auto-Merge reads; one
+#     shown and not read above is one this script took for code.
+#   - Fail closed: when gh can't be run, the call fails (no network, no token, any status but 200) or the answer
+#     doesn't start with the check line sent ahead of the description, the check fails and says to re-run it. It is
+#     tried 3 times. A description with no text makes no call.
+# The awk runs in the C locale, so it reads bytes, folds only ASCII case and gives one answer in every locale.
+# Run locally, this needs gh signed in (gh auth login) or GH_TOKEN set; the PR Description workflow passes the job's
+# token, which needs no permission for this call.
+CHECK_LINE="pr-description-render-check"
+if [[ "${PR_BODY:-}" =~ [^[:space:]] ]]; then
+  MARK="pr-description-section-$(od -An -N16 -tx1 /dev/urandom 2> /dev/null | tr -d ' \n')"
+  if [[ ! "$MARK" =~ ^pr-description-section-[0-9a-f]{32}$ ]]; then
+    echo "::error::The check couldn't make its section mark, so the description's headings can't be checked. Re-run the check."
+    exit 1
+  fi
+  # shellcheck disable=SC2016 # awk's own fields, not shell expansions
+  sent="$(printf '%s\n\n%s\n' "$CHECK_LINE" "$PR_BODY" | LC_ALL=C awk -v mark="$MARK" '
+    {
+      cr = sub(/\r$/, "")
+      if ($0 ~ /^## Review rounds[ \t]*$/) $0 = "## Review rounds " mark "-" ++exact_lines
+      print $0 (cr ? "\r" : "")
+    }')" || {
+    echo "::error::awk failed marking the description's Review rounds sections, so its headings can't be checked"
+    exit 1
+  }
+  rendered=""
+  said=""
+  for try in 1 2 3; do
+    # stderr is read with the answer: gh writes there only when the call fails, and its last line then says why. That
+    # line is printed with only [A-Za-z0-9 .,()/-] kept and its first 200 bytes, so it can start no workflow command.
+    # The call is marked for the gh-repo check, which wants each gh told its repository: this one reads none, the
+    # Markdown API taking only the text.
+    rendered="$(printf '%s\n' "$sent" | gh api markdown -f mode=gfm -F text=@- 2>&1)" # gh-repo: ok
+    status=$?
+    if [[ $status -eq 0 && "$rendered" == "<p>$CHECK_LINE</p>"* ]]; then
+      break
+    fi
+    said="$(printf '%s\n' "$rendered" | LC_ALL=C tr -c 'A-Za-z0-9 .,()/\n-' '?' | tail -n 1 | cut -c1-200)"
+    rendered=""
+    ((try < 3)) && sleep 2
+  done
+  if [[ -z "$rendered" ]]; then
+    [[ -n "$said" ]] && echo "The call said: $said"
+    echo "::error::GitHub's Markdown API didn't render the description (3 tries), so its headings can't be checked. Re-run the check; run locally, it needs the GitHub CLI signed in."
+    exit 1
+  fi
+  # shellcheck disable=SC2016 # awk's own fields and regexes, not shell expansions
+  headings="$(printf '%s\n' "$rendered" | LC_ALL=C awk -v mark="$MARK" -v sections="$SECTIONS" '
+    function bad(msg) { print "Review rounds" msg; errors++ }
+    { html = html $0 "\n" }
+    END {
+      lead = "Review rounds " mark "-"
+      # GitHub writes a tag in lower case, with < and > in its text and its attributes as entities. The scan goes on
+      # from the opening tag, not the closing one, so a heading inside a heading is judged too.
+      while (match(html, /<h[1-6]( [^>]*)?>/)) {
+        tag = substr(html, RSTART, RLENGTH)
+        html = substr(html, RSTART + RLENGTH)
+        closer = index(html, "</h" substr(tag, 3, 1) ">")
+        text = closer ? substr(html, 1, closer - 1) : html
+        if (tag == "<h2>" && index(text, lead) == 1 && substr(text, length(lead) + 1) ~ /^[0-9]+$/) {
+          i = substr(text, length(lead) + 1) + 0
+          shown[i] = 1
+          if (i > last) last = i
+          continue
+        }
+        gsub(/<[^>]*>/, "", text)
+        gsub(/&lt;/, "<", text)
+        gsub(/&gt;/, ">", text)
+        gsub(/&quot;/, "\"", text)
+        gsub(/&#39;/, "\047", text)
+        gsub(/&amp;/, "\\&", text)
+        gsub(/[ \t\r\n]+/, " ", text)
+        sub(/^ /, "", text)
+        sub(/ $/, "", text)
+        plain = tolower(text)
+        gsub(/[^ -~]/, "", plain)
+        if (plain !~ /^[^a-z]*review[^a-z0-9]*round/ || text in named) continue
+        named[text] = 1
+        gsub(/[^A-Za-z0-9 #:.,()*_-]/, "?", text)
+        if (length(text) > 80) text = substr(text, 1, 80) "..."
+        bad(": the heading (" text ") starts with review round but is not the ## Review rounds section; write a line that is exactly ## Review rounds, or start the heading with another word")
+      }
+      n = split(sections, list, " ")
+      for (i = 1; i <= n; i++) {
+        k = list[i] + 0
+        read[k] = 1
+        if (!(k in shown)) bad(": GitHub does not show a ## Review rounds line (number " k " of those in the description) as a heading; keep the line out of comments, raw HTML and code")
+      }
+      for (i = 1; i <= last; i++) {
+        if (i in shown && !(i in read)) bad(": GitHub shows as a heading a ## Review rounds line (number " i " of those in the description) that this check reads as code; close the code fence above it")
+      }
+      exit errors > 0 ? 3 : 0
+    }')"
+  case $? in
+    0) ;;
+    3)
+      printf '%s\n' "$headings"
+      rounds_failed=1
+      ;;
+    *)
+      echo "::error::awk failed reading the description as GitHub renders it, so its headings can't be checked"
+      exit 1
+      ;;
+  esac
+fi
 rounds_error() {
   echo "::error::The description's Review rounds section fails the checks above. Write it as docs/PROCESS.md shows: None yet., or the table with a row per review or finding."
 }

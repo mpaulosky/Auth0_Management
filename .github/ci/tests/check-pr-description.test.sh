@@ -26,16 +26,23 @@
 #   - Review rounds (#190): the description's "## Review rounds" section is optional, and checked on every PR, an
 #     exempt one too. If present, it's the only one, and its first block (up to a blank line) is "None yet." alone or
 #     the table | Round | Reviewer | Finding | Fix commit | Re-review | with its delimiter row and any number of rows,
-#     none too. No block, or only the footer, is an empty section, as None yet. is. Prose may follow the block (Fixes #n, a footer), but a table row may not. A row has 5 cells: its Round
-#     is a number from 1, Final, or Claude Review with an optional (n); its Reviewer and Finding are free text, not
-#     empty; its Fix commit is a lowercase commit SHA (7 to 40 hex characters, in backticks or not) or body edit, either
-#     with an optional (name), or none; its Re-review is Approved at <SHA>, Rejected at <SHA> with optional text after
-#     it, pending or n/a. A heading in a fence isn't the section; any other heading whose text starts with review round
-#     (any case and trailing text, anything but ASCII letters before the words, anything but ASCII letters and digits
-#     between them, HTML entities and tags; ATX at any level, quoted, listed, indented or with no space, setext, or an
-#     HTML <h1> to <h6>) fails unless it is "## Review rounds", naming the heading with only safe characters kept, cut
-#     at 80, and its line, a setext heading's being its paragraph's first (#279, widened by the owner on 2026-12-04).
-#     Any other failure names the row and the cell, never the PR's text.
+#     none too. No block, or only the footer, is an empty section, as None yet. is. Prose may follow the block (Fixes
+#     #n, a footer), but a table row may not. A row has 5 cells: its Round is a number from 1, Final, or Claude Review
+#     with an optional (n); its Reviewer and Finding are free text, not empty; its Fix commit is a lowercase commit SHA
+#     (7 to 40 hex characters, in backticks or not) or body edit, either with an optional (name), or none; its
+#     Re-review is Approved at <SHA>, Rejected at <SHA> with optional text after it, pending or n/a. A failure names
+#     the row and the cell, never the PR's text.
+#   - Headings (#279, the owner's ruling of 2026-12-04, Q21 B): the section's heading is a line that is exactly
+#     "## Review rounds", with only spaces or tabs after it. Which other lines are headings is GitHub's to say: the
+#     check sends the description to GitHub's Markdown API (gh api markdown, mode gfm) and reads the h1 to h6 of the
+#     answer. One whose text, with its tags dropped and its entities decoded, starts with "review" and then "round"
+#     (any case; nothing but characters that aren't letters before "review", none that are letters or digits between
+#     the two: decision 2026-12-04T16-11-16, item 3) fails, named once. A "## Review rounds" line GitHub doesn't show
+#     as a heading, or shows as one where this check reads code, fails too. With no answer after 3 tries the check
+#     fails and says to re-run it; a description with no text makes no call.
+#
+# No test here calls the network: a stub gh, first on PATH, answers from check-pr-description.rendered.txt, GitHub's
+# own answers for these descriptions as recorded on the date and by the command that file's header gives.
 #   - Final rows (#267): a Final row PR Auto-Merge won't read fails. One whose Finding starts with approved (any case,
 #     after any * or _), or whose Re-review is n/a and Finding isn't pending, approves in its form: Approved at <SHA> in
 #     the Re-review, or a Finding of exactly Approved at <SHA> with an optional " (decision <id>)", a none Fix commit
@@ -91,6 +98,119 @@ fi
 SITE="$TMP/site"
 mkdir -p "$SITE/docs/adr"
 echo "# A record" > "$SITE/docs/adr/0004-a-record.md"
+
+# The renderer (#279). The script sends the description to GitHub's Markdown API through gh; no case here calls the
+# network. A stub gh is first on PATH for every case, and answers from check-pr-description.rendered.txt, which holds
+# what GitHub answered for each description in it (the file's header has the date and the command). The stub:
+#   - takes only the call the script makes (api markdown -f mode=gfm -F text=@-) and a text that starts with the check
+#     line, and fails any other;
+#   - finds the answer by the text sent, with the script's random mark read as MARK, and writes the mark back into it;
+#   - for a description the file doesn't hold, writes the check line's paragraph and an <h2> for each marked section
+#     line outside a ``` or ~~~ fence that starts its line: what GitHub shows of the plain descriptions the record cases
+#     use, and no more. A case about what GitHub reads as a heading is in the file, never left to this;
+#   - GH_STUB picks a failure instead: fail (exit 1, a JSON body and gh's stderr line), missing (exit 127), empty (no
+#     output), json (an answer that isn't HTML), late (the check line's paragraph after other text), other (another
+#     check line), flaky-<n> (fails the first n calls); GH_STUB_ANSWER names a file whose text is the answer after the
+#     check line's paragraph, for an answer written here, not recorded.
+# Each call is a line in $STUB/calls and each mark in $STUB/marks. A stub sleep, also first on PATH, writes its
+# argument to $STUB/sleeps and returns at once, so a retry doesn't wait.
+RENDERED="$ROOT/.github/ci/tests/check-pr-description.rendered.txt"
+STUB="$TMP/gh-stub"
+mkdir -p "$STUB/bin" "$STUB/rendered"
+cat > "$STUB/bin/gh" << 'STUB_GH' # gh-repo: ok
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GH_STUB_DIR/calls"
+if [[ "$*" != "api markdown -f mode=gfm -F text=@-" ]]; then
+  echo "stub: not the call the check makes: $*" >&2
+  exit 64
+fi
+text="$(
+  cat
+  printf x
+)"
+text="${text%x}"
+calls="$(wc -l < "$GH_STUB_DIR/calls")"
+case "${GH_STUB:-}" in
+  fail)
+    echo '{"message":"Bad credentials","status":"401"}'
+    echo 'Bad credentials (HTTP 401), a-z/A-Z 0.9 ::error::planted `$(id)`' >&2
+    exit 1
+    ;;
+  long)
+    printf 'a%.0s' {1..201} >&2
+    exit 1
+    ;;
+  missing) exit 127 ;;
+  empty) exit 0 ;;
+  json)
+    echo '{"message":"Not HTML"}'
+    exit 0
+    ;;
+  late) echo "<p>first</p>" ;;
+  flaky-*)
+    if ((calls <= ${GH_STUB#flaky-})); then
+      echo 'HTTP 502' >&2
+      exit 1
+    fi
+    ;;
+esac
+if [[ "$text" != "pr-description-render-check"$'\n\n'* ]]; then
+  echo "stub: the text doesn't start with the check line" >&2
+  exit 65
+fi
+mark="$(grep -o 'pr-description-section-[0-9a-f]*' <<< "$text" | head -n 1)"
+[[ -n "$mark" ]] && printf '%s\n' "$mark" >> "$GH_STUB_DIR/marks"
+key="$(printf '%s' "${text//${mark:-MARK}/MARK}" | cksum)"
+if [[ "${GH_STUB:-}" == other ]]; then
+  echo "<p>pr-description-render-check-2</p>"
+else
+  echo "<p>pr-description-render-check</p>"
+fi
+if [[ -n "${GH_STUB_ANSWER:-}" ]]; then
+  answer="$(< "$GH_STUB_ANSWER")"
+  printf '%s\n' "${answer//MARK/$mark}"
+elif [[ -f "$GH_STUB_DIR/rendered/${key// /-}" ]]; then
+  answer="$(< "$GH_STUB_DIR/rendered/${key// /-}")"
+  printf '%s\n' "${answer//MARK/$mark}"
+elif [[ -n "$mark" ]]; then
+  printf '%s' "$text" | LC_ALL=C awk -v lead="## Review rounds $mark-" '
+    { sub(/\r$/, "") }
+    /^(```|~~~)/ { fence = !fence; next }
+    !fence && index($0, lead) == 1 { print "<h2>" substr($0, 4) "</h2>" }'
+fi
+# partial: the whole answer, from a call that fails all the same (cut off, say).
+[[ "${GH_STUB:-}" == partial ]] && exit 1
+exit 0
+STUB_GH
+cat > "$STUB/bin/sleep" << 'STUB_SLEEP'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GH_STUB_DIR/sleeps"
+STUB_SLEEP
+chmod +x "$STUB/bin/gh" "$STUB/bin/sleep" # gh-repo: ok
+export GH_STUB_DIR="$STUB"
+export PATH="$STUB/bin:$PATH"
+unset GH_STUB GH_STUB_ANSWER
+# sent <description>: the text the script sends for it, each line that is exactly ## Review rounds marked MARK-<n>.
+sent() {
+  printf 'pr-description-render-check\n\n%s\n' "$1" | LC_ALL=C awk '
+    {
+      cr = sub(/\r$/, "")
+      if ($0 ~ /^## Review rounds[ \t]*$/) $0 = "## Review rounds MARK-" ++n
+      print $0 (cr ? "\r" : "")
+    }'
+}
+RENDERED_CASES=0
+while IFS='|' read -r kind spec html _; do
+  [[ "$kind" == named || "$kind" == ok || "$kind" == hidden || "$kind" == code || "$kind" == stub ]] || continue
+  key="$(sent "$(printf '%b' "$spec")" | cksum)"
+  printf '%b\n' "$html" > "$STUB/rendered/${key// /-}"
+  RENDERED_CASES=$((RENDERED_CASES + 1))
+done < "$RENDERED"
+# stub_reset forgets the calls, the marks and the sleeps; stub_count <calls|marks|sleeps> counts the ones since.
+stub_reset() { rm -f "$STUB/calls" "$STUB/marks" "$STUB/sleeps"; }
+stub_count() {
+  if [[ -f "$STUB/$1" ]]; then wc -l < "$STUB/$1" | tr -d ' '; else echo 0; fi
+}
 
 # run <title> <description> <commit subjects>: the script from another folder, on PR 7, its output in OUTPUT and its
 # exit in STATUS.
@@ -569,9 +689,19 @@ done
 expect_fail "a table indented 4 spaces whole fails, as the parser reads it as code" "$TITLE" \
   "$(rounds "    $HEAD_ROW" "    $DELIM" "    | Final | Mal | Approved at 1a2b3c4 | none | n/a |")" "" "$SHAPE" "header row"
 # A heading with NBSP after it is no section to the parser (/^## Review rounds[ \t]*$/), so the check names it rather
-# than skip it: its trim takes NBSP, so the heading reads as review rounds (#272 round 3).
+# than skip it (#272 round 3): GitHub renders it as a heading that reads Review rounds.
 expect_fail "## Review rounds with NBSP after it fails, naming the heading" "$TITLE" \
-  "$(RR="## Review rounds${WS[NBSP]}" rounds "None yet.")" "" "$SHAPE" "is not ## Review rounds"
+  "$(RR="## Review rounds${WS[NBSP]}" rounds "None yet.")" "" "$SHAPE" "the heading (Review rounds??) starts with review round"
+expect_pass "## Review rounds with trailing spaces and tabs is the section, as the parser reads it" "$TITLE" \
+  "$(RR=$'## Review rounds \t ' rounds "None yet.")" ""
+# The section's heading is the parser's: a change to its regex fails here until the check follows it.
+if grep -qF -- 'inSection = /^## Review rounds[ \t]*$/.test(line);' "$ROOT/.github/workflows/pr-automerge.yml"; then
+  pass "PR Auto-Merge's parser still finds the section at /^## Review rounds[ \\t]*\$/ only"
+else
+  OUTPUT=""
+  fail "PR Auto-Merge's parser still finds the section at /^## Review rounds[ \\t]*\$/ only" \
+    "pr-automerge.yml no longer has it; make the check's heading rule follow it"
+fi
 # The rule is the parser's, so the patterns above are pinned to it: a change to either regex there fails here, until
 # this check and its cases follow it. So are its line and cell trim() calls and its indentOf refusal, which the
 # check's WS trim and indent() follow.
@@ -716,277 +846,311 @@ for last in "$ROW1" "| Final | Mal | Approved at 1a2b3c4 (decision 1943d50d) | n
     "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n\n%s\n%s\n%s\n%s\n\n| Round | Reviewer |\n' "$RR" "$HEAD_ROW" "$DELIM" "$last" "$RR")" "" \
     "$SHAPE" "more than one"
 done
-# The same for a misnamed heading straight after the table: it is still read, and named.
-expect_fail "a ### Review rounds heading straight after a table fails, naming the one to use" \
-  "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n\n%s\n%s\n%s\n### Review rounds\n\nNone yet.\n' "$RR" "$HEAD_ROW" "$DELIM" "$ROW1")" "" \
-  "$SHAPE" "is not ## Review rounds"
-for heading in "### Review rounds" "## review rounds" "# Review Rounds" "## Review rounds ##" "  ## Review rounds"; do
-  expect_fail "a \"$heading\" heading fails, naming the one to use" "$TITLE" "$(printf '%s\n\nNone yet.\n' "$heading")" "" \
-    "$SHAPE" "## Review rounds"
-done
-# A near-miss heading (#279, decision Q102 1): any heading whose text starts with review round, in any case, with any
-# characters but ASCII letters before the words, any but ASCII letters and digits between them and anything after
-# them, is named, unless it is exactly ## Review rounds. PR Auto-Merge's parser finds only /^## Review rounds[ \t]*$/, so each of these turned the
-# check and the parser off together, and the PR never merged with nothing saying why. The failure prints the heading
-# with only [A-Za-z0-9 #:.,()*_-] kept, every other character a ?, and its line in the description.
-declare -A NEAR=([colon]="## Review rounds:" [two_spaces]="## Review  rounds" [tab]=$'## Review\trounds'
-  [NEL]=$'## Review rounds\xc2\x85' [MVS]=$'## Review rounds\xe1\xa0\x8e' [FS]=$'## Review rounds\x1c'
-  [ZWSP]=$'## Review rounds\xe2\x80\x8b' [ZWSP_between]=$'## Review\xe2\x80\x8brounds' [ZWSP_before]=$'## \xe2\x80\x8bReview rounds'
-  [NBSP_between]=$'## Review\xc2\xa0rounds' [no_space]="## Reviewrounds" [singular]="## Review round 2"
-  [bold]="## **Review rounds**" [code]="## \`Review rounds\`" [notes]="## Review rounds notes" [h3_colon]="### REVIEW ROUNDS:"
-  [underscores]="## _Review rounds_"
-  # The owner's widening of Q102 1 (2026-12-04): before the first word anything but an ASCII letter, between the words
-  # anything but an ASCII letter or digit, an HTML entity in both places, and HTML tags nowhere counted.
-  [hyphen]="## Review-rounds" [colon_between]="## Review: rounds" [brackets]="## [Review rounds]"
-  [numbered]="## 1. Review rounds" [quoted]='## "Review rounds"' [entity]="## Review&nbsp;rounds"
-  [entity_decimal]="## Review&#160;rounds" [entity_hex]="## Review&#xA0;rounds" [escape]='## Review\ rounds'
-  [entity_before]="## &nbsp;Review rounds" [entity_decimal_before]="## &#8203;Review rounds" [entity_hex_before]="## &#xA0;Review rounds" [tags]="## <b>Review rounds</b>"
-  [tag_between]="## Review<br/>rounds" [non_ascii_letter_before]=$'## \xc3\x89 Review rounds'
-  [non_ascii_letter_between]=$'## Review\xc3\xa9rounds')
-for near in "${!NEAR[@]}"; do
-  for mode in "${WS_MODES[@]}"; do
-    ws_run "$mode" "$(RR="${NEAR[$near]}" rounds "None yet.")"
-    if [[ $STATUS -eq 1 && "$OUTPUT" == *"is not ## Review rounds"* && "$OUTPUT" == *"description line 5"* ]]; then
-      pass "a near-miss heading ($near) fails under $mode, naming it and its line"
-    else
-      fail "a near-miss heading ($near) fails under $mode, naming it and its line" \
-        "exit $STATUS, want 1 and the output naming the heading's line 5 and ## Review rounds"
-    fi
-  done
-done
-# The heading itself is named, with each character outside the kept set a ?: one per byte in C, per character in UTF-8.
-expect_fail "a near-miss heading with a colon is named as written" "$TITLE" "$(RR="## Review rounds:" rounds "None yet.")" "" \
-  "$SHAPE" "(## Review rounds:)" "description line 5"
-expect_fail "a near-miss heading in underscores is named as written" "$TITLE" "$(RR="## _Review rounds_" rounds "None yet.")" "" \
-  "$SHAPE" "(## _Review rounds_)" "description line 5"
-expect_fail "a near-miss heading with two spaces is named as written" "$TITLE" "$(RR="## Review  rounds" rounds "None yet.")" "" \
-  "$SHAPE" "(## Review  rounds)"
-expect_fail "a near-miss heading ending in U+0085 is named with a ? for it" "$TITLE" \
-  "$(RR=$'## Review rounds\xc2\x85' rounds "None yet.")" "" "$SHAPE" "(## Review rounds?"
-run "$TITLE" "$(RR=$'## Review rounds\x1c::error::x"`$(id)' rounds "None yet.")" ""
-if [[ $STATUS -eq 1 && "$OUTPUT" == *"(## Review rounds?::error::x???(id))"* && "$OUTPUT" != *"\$(id)"* ]]; then
-  pass "a near-miss heading is printed with only the kept characters, so its text can't run a workflow command"
-else
-  fail "a near-miss heading is printed with only the kept characters, so its text can't run a workflow command" \
-    "exit $STATUS, want 1 and the heading with each other character a ?"
-fi
-LONG="## Review rounds $(printf 'x%.0s' {1..200})"
-run "$TITLE" "$(RR="$LONG" rounds "None yet.")" ""
-if [[ $STATUS -eq 1 && "$OUTPUT" == *"(## Review rounds xxx"*"...)"* && "$OUTPUT" != *"$(printf 'x%.0s' {1..100})"* ]]; then
-  pass "a long near-miss heading is cut to its first 80 characters"
-else
-  fail "a long near-miss heading is cut to its first 80 characters" "exit $STATUS, want 1 and the heading cut with ..."
-fi
-# The cut is at 80 characters: a heading of 79 or 80 is printed whole, one of 81 as its first 80 and "...".
-for length in 79 80 81; do
-  HEADING="## Review rounds $(printf 'x%.0s' $(seq $((length - 17))))"
-  WANT="($HEADING)"
-  ((length > 80)) && WANT="(${HEADING:0:80}...)"
-  expect_fail "a near-miss heading of $length characters is printed to its 80th" "$TITLE" "$(RR="$HEADING" rounds "None yet.")" "" \
-    "$SHAPE" "$WANT on description line 5"
-done
-# 80 characters that aren't ASCII are 80 where awk reads characters, and more than 80 where it reads bytes, each a ?.
-HEADING="## Review rounds $(printf '\xc3\xa9%.0s' {1..63})"
-MARKS="$(printf '?%.0s' {1..63})"
-for mode in "${WS_MODES[@]}"; do
-  case "$mode" in
-    *:C.UTF-8) WANT="(## Review rounds $MARKS) on" ;;
-    *:C) WANT="(## Review rounds $MARKS...) on" ;;
+# The headings GitHub renders (#279; the owner's ruling of 2026-12-04, Q21 B). PR Auto-Merge's parser finds the record
+# only under a line that is exactly ## Review rounds, so any other heading that reads like it leaves the PR waiting.
+# What a heading is, GitHub says: the script judges each <h1> to <h6> of GitHub's rendering of the description. One
+# reads like Review rounds under the owner's widened rule (decision 2026-12-04T16-11-16, item 3): its text, without its
+# tags, with its entities decoded and only its printable ASCII read, is in any case any characters but ASCII letters,
+# review, any characters but ASCII letters and digits, round, and anything. The failure names the text with only
+# [A-Za-z0-9 #:.,()*_-] kept, each other byte a ?, and its first 80 bytes. Every case of
+# check-pr-description.rendered.txt runs here, on GitHub's recorded answer, under each awk and locale.
+HEADING_SAYS="starts with review round but is not the ## Review rounds section"
+HIDDEN_SAYS="of those in the description) as a heading; keep the line out of comments, raw HTML and code"
+CODE_SAYS="of those in the description) that this check reads as code"
+RENDERED_RUN=0
+while IFS='|' read -r kind spec _ want; do
+  body="$(printf '%b' "$spec")"
+  name="$(printf '%q' "$body")"
+  case "$kind" in
+    named) ws_expect 1 "a heading GitHub renders reads like Review rounds, and is named $want: ${name:0:90}" "$body" \
+      "Review rounds: the heading $want $HEADING_SAYS" ;;
+    ok) ws_expect 0 "no heading GitHub renders reads like Review rounds: ${name:0:90}" "$body" ;;
+    hidden) ws_expect 1 "a section line GitHub doesn't show as a heading fails: ${name:0:90}" "$body" \
+      "GitHub does not show a ## Review rounds line (number 1 $HIDDEN_SAYS" ;;
+    code) ws_expect 1 "a section line the check reads as code and GitHub shows fails: ${name:0:90}" "$body" \
+      "GitHub shows as a heading a ## Review rounds line (number 1 $CODE_SAYS" ;;
     *) continue ;;
   esac
-  ws_run "$mode" "$(RR="$HEADING" rounds "None yet.")"
-  if [[ $STATUS -eq 1 && "$OUTPUT" == *"$WANT"* ]]; then
-    pass "a near-miss heading of 80 non-ASCII characters is cut by what $mode counts"
-  else
-    fail "a near-miss heading of 80 non-ASCII characters is cut by what $mode counts" "exit $STATUS, want 1 and $WANT"
-  fi
-done
-# The heading's text can't start a workflow command, though the kept set holds a colon: every failure line starts with
-# Review rounds, and the heading comes after it. No line of the output that starts with :: holds the heading's text.
-for body in $'## Review rounds::error::planted' $'::Review rounds::error::planted\n---' $'  :: Review rounds\n::error::planted\n==='; do
+  RENDERED_RUN=$((RENDERED_RUN + 1))
+done < "$RENDERED"
+if [[ $RENDERED_RUN -ge 130 && $RENDERED_CASES -ge 160 ]]; then
+  pass "the recorded answers were read: $RENDERED_CASES, $RENDERED_RUN of them cases run here"
+else
+  OUTPUT=""
+  fail "the recorded answers were read" "$RENDERED_CASES answers and $RENDERED_RUN cases, want 160 and 130 or more"
+fi
+# heading_lines: how many lines of the output name a heading.
+heading_lines() { grep -c "$HEADING_SAYS" <<< "$OUTPUT"; }
+# #207: a misnamed heading straight after the table is still read, and named, though the record above it passes.
+run "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n\n%s\n%s\n%s\n### Review rounds\n\nNone yet.\n' "$RR" "$HEAD_ROW" "$DELIM" "$ROW1")" ""
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"the heading (Review rounds) $HEADING_SAYS"* && "$(heading_lines)" == 1 ]]; then
+  pass "a ### Review rounds heading straight after a table fails, naming it once"
+else
+  fail "a ### Review rounds heading straight after a table fails, naming it once" "exit $STATUS, want 1 and one line naming it"
+fi
+# A text is named once, however many headings hold it, and two texts are two lines.
+run "$TITLE" $'## Review-rounds\n\ntext\n\n### Review-rounds' ""
+if [[ $STATUS -eq 1 && "$(heading_lines)" == 1 ]]; then
+  pass "two headings with one text are named once"
+else
+  fail "two headings with one text are named once" "exit $STATUS, want 1 and one line naming a heading"
+fi
+run "$TITLE" $'## Review-rounds\n\n## Review+rounds' ""
+if [[ $STATUS -eq 1 && "$(heading_lines)" == 2 && "$OUTPUT" == *"(Review-rounds)"* && "$OUTPUT" == *"(Review?rounds)"* ]]; then
+  pass "two headings with two texts are named each"
+else
+  fail "two headings with two texts are named each" "exit $STATUS, want 1 and two lines naming a heading"
+fi
+# A line that only starts with ## Review rounds is no section line: it is named as a heading and nothing more, with no
+# word of a section GitHub doesn't show, or of a second section.
+run "$TITLE" "## Review rounds:" ""
+if [[ $STATUS -eq 1 && "$(grep -c '^Review rounds' <<< "$OUTPUT")" == 1 && "$(heading_lines)" == 1 ]]; then
+  pass "a heading with text after ## Review rounds is named, and is no section line"
+else
+  fail "a heading with text after ## Review rounds is named, and is no section line" "exit $STATUS, want 1 and one Review rounds line"
+fi
+# The text can't start a workflow command, though the kept set holds a colon: every line that names it starts with
+# Review rounds. No line of the output but the check's own closing ::error:: starts with anything else.
+for body in $'## Review rounds::error::planted' $'::Review rounds::error::planted\n---'; do
   run "$TITLE" "$body" ""
-  if [[ $STATUS -eq 1 && "$OUTPUT" == *"Review rounds: the heading ("*"planted"* ]] \
-    && ! grep -qE '^[[:space:]]*::.*planted' <<< "$OUTPUT" && ! grep -qEv '^(Review rounds|::error::The description)' <<< "$OUTPUT"; then
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"planted"* ]] \
+    && ! grep -qEv '^(Review rounds: |::error::The description.s Review rounds section fails)' <<< "$OUTPUT"; then
     pass "a heading that holds :: starts no line of the output: $(printf '%q' "$body")"
   else
     fail "a heading that holds :: starts no line of the output: $(printf '%q' "$body")" \
       "exit $STATUS, want 1 and every line starting with Review rounds or the check's own ::error::"
   fi
 done
-# A heading that only looks like ATX to the author is named too: no space after the #s, 7 #s, in a quote or a list, or
-# indented as code. So is an HTML heading, <h1> to <h6> at the start of a line. The parser reads none of them as the
-# section.
-for heading in "#Review rounds" "####### Review rounds" "> ## Review rounds" ">## Review rounds" "- ## Review rounds" \
-  "1. ## Review rounds" "> - ## Review rounds:" "    ## Review rounds" "1) ## Review rounds" "+ ## Review rounds" \
-  "* ## Review rounds" "12. ## Review rounds" $'\t## Review rounds' "<h2>Review rounds</h2>" "<h1>Review rounds" \
-  "<H6 class=\"x\">Review&nbsp;rounds:</H6>" $'<h3\tid=x>Review rounds</h3>' "> <h2>Review rounds</h2>" \
-  "- <h2><b>Review</b> rounds</h2>" "   <h4>[Review rounds]</h4>"; do
-  expect_fail "a heading-like \"$heading\" line fails, naming it" "$TITLE" \
-    "$(printf '## Why\n\nIt was broken.\n\n%s\n\nNone yet.\n' "$heading")" "" "$SHAPE" "is not ## Review rounds" \
-    "description line 5"
-done
-# A setext heading (a paragraph, then a line of = or -) is a heading that the parser doesn't read either.
-for underline in "---" "===" "   -" "=== "; do
-  expect_fail "a setext Review rounds heading over \"$underline\" fails, naming it" "$TITLE" \
-    "$(printf '## Why\n\nIt was broken.\n\nReview rounds\n%s\n\nNone yet.\n' "$underline")" "" "$SHAPE" \
-    "(Review rounds)" "description line 5"
-done
-expect_fail "a setext heading in a quote fails" "$TITLE" "$(printf '> Review rounds\n> ---\n\nNone yet.\n')" "" \
-  "$SHAPE" "is not ## Review rounds"
-expect_fail "a setext heading is named by its paragraph's first line" "$TITLE" \
-  "$(printf 'Before.\n\nReview rounds\nso far\n---\n')" "" "$SHAPE" "description line 3"
-expect_pass "a setext heading whose paragraph starts with other words passes" "$TITLE" \
-  "$(printf 'Notes on\nreview rounds\n---\n\nNone yet.\n')" ""
-expect_pass "a paragraph that starts with review rounds, then a blank line and ---, passes" "$TITLE" \
-  "$(printf 'Review rounds found nothing.\n\n---\n')" ""
-expect_pass "a list item that starts with review rounds, then ---, passes" "$TITLE" \
-  "$(printf -- '- Review rounds found nothing.\n---\n')" ""
-expect_pass "a --- after a fence that ends with review rounds passes" "$TITLE" \
-  "$(printf '%s\nReview rounds\n%s\n---\n' "$FENCE" "$FENCE")" ""
-# A fence or an ATX heading ends the paragraph above it, so a --- after them underlines nothing.
-expect_pass "a fence after a review rounds paragraph ends it, so a --- after the fence passes" "$TITLE" \
-  "$(printf 'Review rounds found nothing.\n%s\ncode\n%s\n---\n' "$FENCE" "$FENCE")" ""
-expect_pass "a heading after a review rounds paragraph ends it, so a --- after the heading passes" "$TITLE" \
-  "$(printf 'Review rounds found nothing.\n## Notes\n---\n')" ""
-# What CommonMark reads as a setext heading, case by case. A paragraph starts only on a line that starts no other block:
-# not on an underline, a thematic break, an ATX heading, a fence, an HTML block, a link reference definition, an empty
-# list item or indented code. Its text is its lines joined, its underline is in the same quote and list item and
-# indented under 4 columns from there, and a block that interrupts it ends it. Each entry is <line>:<description>.
-SETEXT_NAMED=(
-  # Straight under a line that starts no paragraph.
-  $'3:Intro\n---\nReview rounds\n---' $'3:Intro\n===\nReview rounds\n===' $'4:Text.\n\n---\nReview rounds\n---'
-  $'4:Text.\n\n***\nReview rounds\n===' $'2:___\nReview rounds\n---' $'2:- - -\nReview rounds\n---'
-  $'2: * * *\nReview rounds\n---' $'2:## Notes\nReview rounds\n---' $'2:    code\nReview rounds\n---'
-  $'2:-\nReview rounds\n---' $'2:<!-- x -->\nReview rounds\n---' $'3:<!-- a\nb -->\nReview rounds\n---'
-  $'2:<!-->\nReview rounds\n---' $'2:<pre>x</pre>\nReview rounds\n---' $'3:<PRE>\nx</Pre>\nReview rounds\n---'
-  $'2:<?php x ?>\nReview rounds\n---' $'3:<?php\nx ?>\nReview rounds\n---' $'2:<!DOCTYPE html>\nReview rounds\n---'
-  $'3:<!DOCTYPE\nhtml>\nReview rounds\n---' $'2:<![CDATA[x]]>\nReview rounds\n---'
-  $'3:<![CDATA[\nx]]>\nReview rounds\n---' $'3:<div>\n\nReview rounds\n---' $'3:<span class="a">\n \t\nReview rounds\n---'
-  $'3:> <div>\n> x\nReview rounds\n---' $'3:- <!--\n  x\nReview rounds\n---' $'2:- -\nReview rounds\n  ---'
-  $'4:[a]:\n/u\n"t"\nReview rounds\n---' $'3:[a]: /u\n[b]: /v\nReview rounds\n---' $'2:-\n Review rounds\n---'
-  $'3:<prefix>\n\nReview rounds\n---' $'2:<script>x</script>\nReview rounds\n---' $'2:<style>x</style>\nReview rounds\n---'
-  $'2:<textarea>x</textarea>\nReview rounds\n---' $'3:> Intro\n\nReview rounds\n---' $'1:   - Review rounds\n     ---'
-  $'2:<a b="c"d>\n- Review rounds\n  ---' $'2:<span>x\n- Review rounds\n  ---'
-  $'2:[a]: https://x.test\nReview rounds\n---' $'2:   [a b]: <x y> "t"\nReview rounds\n---'
-  $'2:[a]: /u \'t\'\nReview rounds\n---' $'2:[a]: /u (t)\nReview rounds\n---'
-  $'3:Intro\r\n---\r\nReview rounds\r\n---\r'
-  # Its text is its lines joined, each without its indent.
-  $'1:Review\nrounds\n---' $'1:Review\n  rounds\n===' $'1:Review rounds\n    ---\n---' $'1:Review rounds\n\t---\n==='
-  # Indented up to 3 columns, and its underline too.
-  $'1:   Review rounds\n---' $'1:Review rounds\n   ---'
-  # In a quote or a list item, with its underline in the same one.
-  $'1:> Review rounds\n> ---' $'1:>Review rounds\n   >---' $'1:> > Review rounds\n>> ===' $'1:- Review rounds\n  ---'
-  $'1:- Review rounds\n     ---' $'1:1. Review rounds\n   ===' $'1:12) Review rounds\n    ---'
-  $'1:-   Review rounds\n    ---' $'1:-\tReview rounds\n    ---' $'1:> - Review rounds\n>   ---'
-  $'1:- > Review rounds\n  > ---' $'2:- Notes\n  - Review rounds\n    ---' $'1:- Review rounds\nso far\n  ---'
-  $'3:- Notes\n\n  Review rounds\n  ---' $'3:10. Notes\n\n    Review rounds\n    ---' $'2:Intro\n- Review rounds\n  ---' $'2:Intro\n> Review rounds\n> ---'
-  $'2:Intro\n1. Review rounds\n   ---'
-  # A line that can't interrupt a paragraph is one more of its lines.
-  $'1:Review rounds\n2. item\n---' $'1:Review rounds\n*\n---' $'1:Review rounds\n1.\n---' $'1:Review rounds\n    > x\n---'
-  $'1:Review rounds\n####### x\n---' $'1:Review rounds\n```a`\n---' $'1:Review rounds\n<span>\n---'
-  $'1:Review rounds\n#x\n---' $'1:Review rounds\n<divx>\n---' $'1:Review rounds\n*** x\n---' $'1:Review rounds\n--- '
-  $'1:Review rounds\n[a]: /u\n---' $'3:Intro\n<span>\n- Review rounds\n  ---' $'2:<b>x</b> y\n- Review rounds\n  ---'
-)
-for case in "${SETEXT_NAMED[@]}"; do
-  expect_fail "a setext heading is named at line ${case%%:*}: $(printf '%q' "${case#*:}")" "$TITLE" "${case#*:}" "" \
-    "$SHAPE" "(Review rounds" "description line ${case%%:*} starts"
-done
-SETEXT_PASSES=(
-  # No paragraph starts on these, or it starts with other words.
-  $'    Review rounds\n---' $'\tReview rounds\n---' $'-     Review rounds\n  ---' $'[a]: see the notes\nReview rounds\n---'
-  $'[a] https://x.test\nReview rounds\n---' $'x [a]: /u\nReview rounds\n---' $'[a]: /u "t" x\nReview rounds\n---'
-  $'<b>bold</b> intro\nReview rounds\n---' $'[a]: /u\n(Review rounds)\n---' $'Notes\n[a]: /u\nReview rounds\n---'
-  $'> <div>\n> x\n> Review rounds\n> ---' $'- <!--\n  x\n  Review rounds\n  ---' $'<span class="a">\n>\nReview rounds\n---'
-  $'- Review rounds found nothing.\n2. item\n  ---' $'- Review rounds found nothing.\n*\n  ---'
-  $'> Review rounds\n<span>\n> ---' $'> Review rounds found nothing.\n\n---' $'    - Review rounds\n      ---'
-  $'- - -\n      Review rounds\n      ---' $'-    Review rounds\n  ---' $'-     Review rounds\n      ---'
-  $'-   \n  Review rounds\n---' $'> Review rounds\n    > ---' $'> - Review rounds\n>  ---'
-  $'Review rounds found nothing.\n--- x' $'Review rounds\n-=-'
-  # A blank line doesn't end HTML blocks 1 to 5.
-  $'<!--\n\nReview rounds\n---\n-->' $'<pre>\n\nReview rounds\n---\n</pre>' $'<script>\n\nReview rounds\n---\n</script>'
-  $'<style>\n\nReview rounds\n---\n</style>' $'<textarea>\n\nReview rounds\n---\n</textarea>'
-  $'<pre class=x>\n\nReview rounds\n---\n</pre>' $'<pre\n\nReview rounds\n---\n</pre>' $'<?\nReview rounds\n---\n?>'
-  $'<![CDATA[\n\nReview rounds\n---\n]]>' $'<!X\n\nReview rounds\n---\n>' $'- <!--\n\n  Review rounds\n  ---\n  -->'
-  $'<?php\na > b\nReview rounds\n---\n?>' $'<![CDATA[\na > b\nReview rounds\n---\n]]>'
-  $'"[a]: /u\nReview rounds\n---' $'[a]: <u>"t"\nReview rounds\n---'
-  $'Review rounds found nothing.\n<hr/>\n---' $'Review rounds found nothing.\n</div>\n---'
-  $'Review rounds found nothing.\n<div class=x>\n---' $'Review rounds found nothing.\n<DIV\n---'
-  # An HTML block runs to its closer, or to a blank line.
-  $'<!--\nReview rounds\n---\n-->' $'<pre>\nReview rounds\n---\n</pre>' $'<script>\nReview rounds\n---\n</script>'
-  $'<style>\nReview rounds\n---\n</style>' $'<textarea>\nReview rounds\n---\n</textarea>' $'<?php\nReview rounds\n---\n?>'
-  $'<!DOCTYPE\nReview rounds\n---\n>' $'<![CDATA[\nReview rounds\n---\n]]>' $'<div>\nReview rounds\n---'
-  $'</div>\nReview rounds\n---' $'<details open>\nReview rounds\n---' $'<hr/>\nReview rounds\n---'
-  $'<span class="a">\nReview rounds\n---' $'</span>\nReview rounds\n---' $'<br />\nReview rounds\n---'
-  $'<a href=x b=\'y\' c>\nReview rounds\n---' $'<span>\n- Review rounds\n  ---' $'  <DIV\nReview rounds\n---'
-  # An underline indented 4 columns or more, outside the paragraph's quote or list item, or after a blank line.
-  $'Review rounds\n    ---' $'Review rounds\n\t---' $'Review rounds\n   \t---' $'> Review rounds\n---' $'Review rounds\n> ---'
-  $'> Review rounds\n> > ---' $'>> Review rounds\n> ---' $'* Review rounds found nothing.\n---'
-  $'+ Review rounds found nothing.\n---' $'1. Review rounds\n---' $'1) Review rounds\n---' $'- Review rounds\n ---'
-  $'- Review rounds\n      ---' $'1. Review rounds\n  ---' $'-   Review rounds\n   ---' $'> - Review rounds\n> ---'
-  $'- > Review rounds\n> ---' $'> Review rounds found nothing.\n>\n> ---' $'- Review rounds found nothing.\n\n  ---'
-  $'Review rounds found nothing.\n \t\n---'
-  # A block that interrupts the paragraph ends it.
-  $'Review rounds found nothing.\n```\ncode\n```\n---' $'Review rounds found nothing.\n~~~\n~~~\n==='
-  $'Review rounds found nothing.\n- item\n---' $'Review rounds found nothing.\n+ item\n---'
-  $'Review rounds found nothing.\n* item\n---' $'Review rounds found nothing.\n1. item\n---'
-  $'Review rounds found nothing.\n1) item\n---' $'Review rounds found nothing.\n> quote\n---'
-  $'Review rounds found nothing.\n***\n---' $'Review rounds found nothing.\n_ _ _\n---'
-  $'> Review rounds found nothing.\n> ```\n> ---' $'> Review rounds found nothing.\n> ~~~\n> ---'
-  $'> Review rounds found nothing.\n> ## Notes\n> ---' $'> Review rounds found nothing.\n> ######\n> ---'
-  $'Review rounds found nothing.\n<div>\n---' $'Review rounds found nothing.\n<!-- x\n---\n-->'
-  $'Review rounds found nothing.\n<pre>\n---\n</pre>' $'Review rounds found nothing.\n<?x\n---\n?>'
-  $'Review rounds found nothing.\n<!X\n---\n>' $'Review rounds found nothing.\n<![CDATA[\n---\n]]>'
-)
-for case in "${SETEXT_PASSES[@]}"; do
-  expect_pass "no setext Review rounds heading: $(printf '%q' "$case")" "$TITLE" "$case" ""
-done
-# Two marks are no thematic break, so they start the paragraph, and the heading, whose first word is still review.
-expect_fail "a setext heading under two dashes is named at their line" "$TITLE" $'--\nReview rounds\n---' "" \
-  "$SHAPE" "(-- Review rounds)" "description line 1 starts"
-# HTML block 6: each of CommonMark's block tags interrupts a paragraph, so a --- after it underlines nothing.
-for tag in address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl \
-  dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link \
-  main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead \
-  title tr track ul; do
-  expect_pass "a <$tag> line ends the paragraph above it" "$TITLE" "$(printf 'Review rounds found nothing.\n<%s>\n---\n' "$tag")" ""
-done
-# A line is named once, though it is both a heading-like line and a setext heading's text.
-run "$TITLE" $'#Review rounds\n---' ""
-if [[ $STATUS -eq 1 && "$(grep -c 'is not ## Review rounds' <<< "$OUTPUT")" == 1 ]]; then
-  pass "a line two rules read as a heading is named once"
+# The section's own heading is told from every other by where it is, not by what it reads: the lines GitHub shows as a
+# heading must be the lines the check read as a section, line for line. One hidden and one shown where the check read
+# code are the same number of headings, and fail both ways.
+run "$TITLE" $'<!--\n## Review rounds\n\nNone yet.\n-->\n\n<!--\n```\n-->\n## Review rounds\n\nNone yet.' ""
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"does not show a ## Review rounds line (number 1 $HIDDEN_SAYS"* &&
+  "$OUTPUT" == *"shows as a heading a ## Review rounds line (number 2 $CODE_SAYS"* ]]; then
+  pass "a section line GitHub hides and another it shows where the check reads code fail, each by its number"
 else
-  fail "a line two rules read as a heading is named once" "exit $STATUS, want 1 and one line naming the heading"
+  fail "a section line GitHub hides and another it shows where the check reads code fail, each by its number" \
+    "exit $STATUS, want 1 and both lines"
 fi
-# Words that don't start a heading with review round pass: in prose, after another word, or in a fence.
-# A letter straight before the first word, or a letter or a digit straight between the two, is no near miss, and an &
-# with no ; after its name is no entity. An HTML heading is one only at the start of its line, and only h1 to h6.
-for heading in "## Reviews" "## Round 2 review" "## The review rounds" "## Reviewer rounds" "## Review" \
-  "## Notes on review rounds" "## Reviewer roundup" "## Review 2 rounds" "## Review2rounds" "## Reviewxrounds" \
-  "## Review &amp rounds" "## Review &#160 rounds" "## &lt Review rounds" "## &#60 x Review rounds" "## x&nbsp;Review rounds" \
-  "## Review &x-y; rounds" "<h7>Review rounds</h7>" "<h0>Review rounds</h0>" "<hr>Review rounds" "<h2x>Review rounds</h2x>" \
-  "<h>Review rounds</h>" "See <h2>Review rounds</h2> above." "\`<h2>Review rounds</h2>\` is named." \
-  "<h2>Notes on review rounds</h2>" "<p>Review rounds</p>" "<h2"$'\n'"class=x>Review rounds" \
-  "<h2>"$'\n\n'"Review rounds found nothing." "<h2>Notes"$'\n'"Review rounds found nothing." \
-  "<br>"$'\n'"Review rounds found nothing." "<h2></h2>"$'\n'"Notes"$'\n'"Review rounds found nothing."; do
-  expect_pass "a \"$(printf '%q' "$heading")\" heading passes" "$TITLE" "$(printf '%s\n\nText.\n' "$heading")" ""
-done
-# An HTML heading whose tag ends its line has its text on the next one.
-expect_fail "an HTML heading with its text on the next line fails, naming that line" "$TITLE" \
-  $'Intro.\n\n<h2>\nReview rounds\n</h2>' "" "$SHAPE" "(Review rounds)" "description line 4 starts"
-expect_fail "an HTML heading with attributes and its text on the next line fails" "$TITLE" \
-  $'<H3 id="x"> \t\n  **Review rounds**' "" "$SHAPE" "description line 2 starts"
-expect_pass "a near-miss heading in a fence is an example, not a heading" "$TITLE" \
-  "$(printf '%s\n## Review rounds:\nReview rounds\n---\n## Review-rounds\n<h2>Review rounds</h2>\n<h2>\nReview rounds\n%s\n' "$FENCE" "$FENCE")" ""
-expect_pass "## Review rounds with trailing spaces and tabs is the section, as the parser reads it" "$TITLE" \
-  "$(RR=$'## Review rounds \t ' rounds "None yet.")" ""
-# The section's heading is the parser's: a change to its regex fails here until the check follows it.
-if grep -qF -- 'inSection = /^## Review rounds[ \t]*$/.test(line);' "$ROOT/.github/workflows/pr-automerge.yml"; then
-  pass "PR Auto-Merge's parser still finds the section at /^## Review rounds[ \\t]*\$/ only"
+run "$TITLE" $'## Review rounds\n\nNone yet.\n\n<!--\n## Review rounds\n-->' ""
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"more than one"* && "$OUTPUT" == *"does not show a ## Review rounds line (number 2 $HIDDEN_SAYS"* &&
+  "$OUTPUT" != *"(number 1 "* ]]; then
+  pass "a second section line in a comment fails as a second section and as a line GitHub doesn't show"
 else
-  OUTPUT=""
-  fail "PR Auto-Merge's parser still finds the section at /^## Review rounds[ \\t]*\$/ only" \
-    "pr-automerge.yml no longer has it; make the check's heading rule follow it"
+  fail "a second section line in a comment fails as a second section and as a line GitHub doesn't show" \
+    "exit $STATUS, want 1, more than one, and number 2 not shown"
 fi
+# Answers written here, not recorded: what the script makes of an answer GitHub could give. answer <text> sets the
+# stub's answer after the check line's paragraph, with MARK for the script's mark; no_answer puts the stub back.
+answer() {
+  printf '%s\n' "$1" > "$TMP/answer"
+  export GH_STUB_ANSWER="$TMP/answer"
+}
+no_answer() { unset GH_STUB_ANSWER; }
+# written <0|1> <name> <description> <answer> [<text the output must name>...]
+written() {
+  local want="$1" name="$2" body="$3" text bad=""
+  answer "$4"
+  shift 4
+  run "$TITLE" "$body" ""
+  no_answer
+  [[ $STATUS -eq $want ]] || bad+=" exit $STATUS, want $want;"
+  for text in "$@"; do
+    grep -qF -- "$text" <<< "$OUTPUT" || bad+=" no $text;"
+  done
+  if [[ -z "$bad" ]]; then pass "$name"; else fail "$name" "$bad"; fi
+}
+NONE=$'## Review rounds\n\nNone yet.'
+written 0 "the section's marked heading alone passes" "$NONE" $'<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>'
+written 1 "a heading tag with attributes is a heading" "Text." '<h2 dir="auto" class="x">Review-rounds</h2>' \
+  "the heading (Review-rounds) $HEADING_SAYS"
+written 0 "a tag that only starts like a heading's is none" "Text." '<h2x>Review-rounds</h2x><h7>Review rounds</h7><h>Review rounds</h>'
+written 1 "&quot; and &#39; in a heading are its quotes" "Text." '<h2>&quot;Review&#39; rounds&quot;</h2>' \
+  "the heading (?Review? rounds?) $HEADING_SAYS"
+written 1 "a heading inside a heading is judged too" "Text." '<h2>Notes<h3>Review rounds</h3></h2>' \
+  "the heading (Review rounds) $HEADING_SAYS"
+written 1 "a heading with no closing tag is read to the end of the answer" "Text." $'<h4>Review\nrounds' \
+  "the heading (Review rounds) $HEADING_SAYS"
+written 1 "a heading's text is named without the space around it" "Text." $'<h2>\n <b> Review\t\r\n rounds </b>\n</h2>' \
+  "the heading (Review rounds) $HEADING_SAYS"
+written 1 "a heading's text ends at its own closing tag" "Text." '<h2>Notes</h2><p>Review rounds</p><h3>Review: round</h3><p>x</p>' \
+  "the heading (Review: round) $HEADING_SAYS"
+written 0 "text after a heading's closing tag is not its text" "Text." '<h2>Notes</h2><p>Review rounds</p>'
+written 1 "a heading's text runs past the closing tag of another level" "Text." '<h2>Review<h3></h3> rounds</h2>' \
+  "the heading (Review rounds) $HEADING_SAYS"
+written 1 "a heading's text runs past a closing tag that only starts like a heading's" "Text." '<h2>Review</header> rounds</h2>' \
+  "the heading (Review rounds) $HEADING_SAYS"
+written 1 "the mark in a heading that is no <h2> is no section's heading" "$NONE" $'<h3>Review rounds MARK-1</h3>\n<p>None yet.</p>' \
+  "does not show a ## Review rounds line (number 1 $HIDDEN_SAYS" "the heading (Review rounds pr-description-section-"
+written 1 "the mark with text after its number is no section's heading" "$NONE" '<h2>Review rounds MARK-1x</h2>' \
+  "does not show a ## Review rounds line (number 1 $HIDDEN_SAYS" "$HEADING_SAYS"
+written 1 "the mark with no number is no section's heading" "$NONE" '<h2>Review rounds MARK-</h2>' \
+  "does not show a ## Review rounds line (number 1 $HIDDEN_SAYS" "$HEADING_SAYS"
+written 1 "the mark after other text is no section's heading" "$NONE" '<h2>x Review rounds MARK-1</h2><h2>Review rounds  MARK-1</h2>' \
+  "does not show a ## Review rounds line (number 1 $HIDDEN_SAYS"
+written 1 "a marked heading with another line's number fails both ways" "$NONE" '<h2>Review rounds MARK-2</h2>' \
+  "does not show a ## Review rounds line (number 1 $HIDDEN_SAYS" "shows as a heading a ## Review rounds line (number 2 $CODE_SAYS"
+written 1 "a guess at the mark is a heading that reads like Review rounds" \
+  "$NONE"$'\n\n## Review rounds pr-description-section-00000000000000000000000000000000-1' \
+  $'<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>\n<h2>Review rounds pr-description-section-00000000000000000000000000000000-1</h2>' \
+  "the heading (Review rounds pr-description-section-00000000000000000000000000000000-1) $HEADING_SAYS"
+# The mark is random: 32 hex digits from /dev/urandom, new on every run, and the check fails without it.
+stub_reset
+run "$TITLE" "$NONE" ""
+run "$TITLE" "$NONE" ""
+MARKS="$(sort -u "$STUB/marks" 2> /dev/null)"
+if [[ "$(grep -cE '^pr-description-section-[0-9a-f]{32}$' <<< "$MARKS")" == 2 && "$(wc -l <<< "$MARKS")" -eq 2 ]]; then
+  pass "each run marks its section lines with 32 new hex digits"
+else
+  OUTPUT="$MARKS"
+  fail "each run marks its section lines with 32 new hex digits" "want two different marks of 32 hex digits"
+fi
+mkdir -p "$TMP/od-shim"
+cat > "$TMP/od-shim/od" << 'SHIM'
+#!/usr/bin/env bash
+printf '%s\n' "$OD_SAYS"
+SHIM
+chmod +x "$TMP/od-shim/od"
+HEX31="0123456789abcdef0123456789abcde"
+for digits in "" " 00 01 02" "$HEX31" "${HEX31}f0" "${HEX31}F" "${HEX31}g"; do
+  stub_reset
+  OUTPUT="$(cd "$TMP" && OD_SAYS="$digits" PATH="$TMP/od-shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$NONE" PR_COMMITS="" \
+    bash "$SCRIPT" "$SITE" 2>&1)"
+  STATUS=$?
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"::error::The check couldn't make its section mark"*"Re-run the check"* && "$(stub_count calls)" == 0 ]]; then
+    pass "a mark that isn't 32 lowercase hex digits (${#digits} characters) fails the check before any call"
+  else
+    fail "a mark that isn't 32 lowercase hex digits (${#digits} characters) fails the check before any call" \
+      "exit $STATUS, want 1, the error and no call"
+  fi
+done
+stub_reset
+OUTPUT="$(cd "$TMP" && OD_SAYS=" 01 23 45 67 89 ab cd ef 01 23 45 67 89 ab cd ef" PATH="$TMP/od-shim:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" \
+  PR_BODY="$NONE" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+STATUS=$?
+if [[ $STATUS -eq 0 && "$(cat "$STUB/marks" 2> /dev/null)" == "pr-description-section-${HEX31}f" ]]; then
+  pass "a mark of 32 hex digits, as od writes them, is the one sent"
+else
+  fail "a mark of 32 hex digits, as od writes them, is the one sent" "exit $STATUS, want 0 and that mark sent"
+fi
+# Fail closed: when gh can't be run, the call fails or the answer isn't the rendering of what was sent, the check
+# fails after 3 tries, 2 seconds apart, and says to re-run it. It never passes.
+API_SAYS="::error::GitHub's Markdown API didn't render the description (3 tries), so its headings can't be checked. Re-run the check; run locally, it needs the GitHub CLI signed in."
+# stubbed <mode> <description>: a run with the stub in that mode, counting its calls and sleeps from none.
+stubbed() {
+  stub_reset
+  OUTPUT="$(cd "$TMP" && GH_STUB="$1" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$2" PR_COMMITS="" bash "$SCRIPT" "$SITE" 2>&1)"
+  STATUS=$?
+}
+for mode in fail missing empty json late other partial flaky-3; do
+  stubbed "$mode" "$NONE"
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"$API_SAYS"* && "$OUTPUT" != *"pass the config pins"* && "$(stub_count calls)" == 3 &&
+  "$(sort -u "$STUB/sleeps" 2> /dev/null)" == 2 && "$(stub_count sleeps)" == 2 ]]; then
+    pass "the check fails closed when the renderer's answer is $mode, after 3 calls 2 seconds apart"
+  else
+    fail "the check fails closed when the renderer's answer is $mode, after 3 calls 2 seconds apart" \
+      "exit $STATUS, $(stub_count calls) calls, $(stub_count sleeps) sleeps; want 1, the error, 3 and 2"
+  fi
+done
+# What the failed call wrote last is printed, with only [A-Za-z0-9 .,()/-] kept and its first 200 bytes.
+stubbed fail "$NONE"
+if [[ "$(grep -cxF 'The call said: Bad credentials (HTTP 401), a-z/A-Z 0.9 ??error??planted ??(id)?' <<< "$OUTPUT")" == 1 ]] \
+  && ! grep -q 'error::planted' <<< "$OUTPUT"; then
+  pass "a failed call's last line is printed with only its safe characters kept"
+else
+  fail "a failed call's last line is printed with only its safe characters kept" "want the line, each other character a ?"
+fi
+stubbed long "$NONE"
+if grep -qx "The call said: $(printf 'a%.0s' {1..200})" <<< "$OUTPUT"; then
+  pass "a failed call's last line is cut to its first 200 bytes"
+else
+  fail "a failed call's last line is cut to its first 200 bytes" "want The call said: and 200 a"
+fi
+stubbed empty "$NONE"
+if [[ "$OUTPUT" != *"The call said"* ]]; then
+  pass "a call that says nothing prints no line for it"
+else
+  fail "a call that says nothing prints no line for it" "want no The call said: line"
+fi
+for tries in 0 1 2; do
+  stubbed "flaky-$tries" "$NONE"
+  if [[ $STATUS -eq 0 && "$(stub_count calls)" == $((tries + 1)) && "$(stub_count sleeps)" == "$tries" ]]; then
+    pass "the check passes when call $((tries + 1)) is answered, and calls no more"
+  else
+    fail "the check passes when call $((tries + 1)) is answered, and calls no more" \
+      "exit $STATUS, $(stub_count calls) calls, $(stub_count sleeps) sleeps; want 0, $((tries + 1)) and $tries"
+  fi
+done
+stubbed fail $'## Review rounds\n\ngarbage'
+if [[ $STATUS -eq 1 && "$OUTPUT" == *"Review rounds line 1"* && "$OUTPUT" == *"$API_SAYS"* ]]; then
+  pass "a malformed record is still named when the renderer fails"
+else
+  fail "a malformed record is still named when the renderer fails" "exit $STATUS, want 1, the record's line and the error"
+fi
+# A description with no text makes no call; any text makes one.
+for body in "" " " $' \t\n\r\n '; do
+  stubbed "" "$body"
+  if [[ $STATUS -eq 0 && "$(stub_count calls)" == 0 ]]; then
+    pass "a description with no text ($(printf '%q' "$body")) passes with no call"
+  else
+    fail "a description with no text ($(printf '%q' "$body")) passes with no call" "exit $STATUS, $(stub_count calls) calls"
+  fi
+done
+stubbed "" "x"
+if [[ $STATUS -eq 0 && "$(stub_count calls)" == 1 ]]; then
+  pass "a description of one letter makes one call"
+else
+  fail "a description of one letter makes one call" "exit $STATUS, $(stub_count calls) calls"
+fi
+stubbed fail ""
+if [[ $STATUS -eq 0 ]]; then
+  pass "a description with no text passes though the renderer is down"
+else
+  fail "a description with no text passes though the renderer is down" "exit $STATUS, want 0"
+fi
+# An awk that fails where the sections are marked, or where GitHub's answer is read, is a tool failure, and so is a
+# list of sections that isn't one: none reads as a description that passes or one that fails.
+REAL_AWK="$(command -v awk)"
+export REAL_AWK
+mkdir -p "$TMP/awk-marks" "$TMP/awk-answer" "$TMP/awk-no-list" "$TMP/awk-bad-list"
+cat > "$TMP/awk-marks/awk" << 'SHIM'
+#!/usr/bin/env bash
+[[ "$*" == *mark=* && "$*" != *sections=* ]] && exit 2
+exec "$REAL_AWK" "$@"
+SHIM
+cat > "$TMP/awk-answer/awk" << 'SHIM'
+#!/usr/bin/env bash
+[[ "$*" == *sections=* ]] && exit 2
+exec "$REAL_AWK" "$@"
+SHIM
+cat > "$TMP/awk-no-list/awk" << 'SHIM'
+#!/usr/bin/env bash
+[[ "$*" == *mark=* ]] && exec "$REAL_AWK" "$@"
+"$REAL_AWK" "$@" | sed '$d'
+exit "${PIPESTATUS[0]}"
+SHIM
+cat > "$TMP/awk-bad-list/awk" << 'SHIM'
+#!/usr/bin/env bash
+[[ "$*" == *mark=* ]] && exec "$REAL_AWK" "$@"
+"$REAL_AWK" "$@" | sed '$s/.*/sections 1x/'
+exit "${PIPESTATUS[0]}"
+SHIM
+chmod +x "$TMP"/awk-{marks,answer,no-list,bad-list}/awk
+for shim in "marks:awk failed marking the description's Review rounds sections" \
+  "answer:awk failed reading the description as GitHub renders it" \
+  "no-list:awk failed listing the description's Review rounds sections" \
+  "bad-list:awk failed listing the description's Review rounds sections"; do
+  OUTPUT="$(cd "$TMP" && PATH="$TMP/awk-${shim%%:*}:$PATH" PR_NUMBER=7 PR_TITLE="$TITLE" PR_BODY="$NONE" PR_COMMITS="" \
+    bash "$SCRIPT" "$SITE" 2>&1)"
+  STATUS=$?
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"::error::${shim#*:}"* && "$OUTPUT" != *"fails the checks above"* &&
+    "$OUTPUT" != *"pass the config pins"* ]]; then
+    pass "an awk that fails (${shim%%:*}) fails the check as a tool failure: ${shim#*:}"
+  else
+    fail "an awk that fails (${shim%%:*}) fails the check as a tool failure: ${shim#*:}" \
+      "exit $STATUS, want 1, the error, and no shape error"
+  fi
+done
 expect_fail "a table after a blank line under None yet. fails" \
   "$TITLE" "$(printf '%s\n\nNone yet.\n\n%s\n%s\n%s\n' "$RR" "$HEAD_ROW" "$DELIM" "$ROW1")" "" "$SHAPE" "line 2" "outside"
 expect_fail "a row after a blank line under the table fails" \
@@ -1064,6 +1228,15 @@ if [[ $STATUS -eq 0 && "$OUTPUT" == *"::notice::"* ]]; then
 else
   fail "a Dependabot PR's well-formed Review rounds passes with its notice" "exit $STATUS, want 0 and a notice"
 fi
+# The headings are GitHub's on those PRs too.
+for exempt in "dependabot[bot]:build(deps): Bump a thing" "someone:docs: Add release blog for PR #7 [skip-release]"; do
+  run_as_body "${exempt%%:*}" "${exempt#*:}" "## Review-rounds"
+  if [[ $STATUS -eq 1 && "$OUTPUT" == *"the heading (Review-rounds) $HEADING_SAYS"* ]]; then
+    pass "a PR that gets no post (${exempt%%:*}) still fails on a heading that reads like Review rounds"
+  else
+    fail "a PR that gets no post (${exempt%%:*}) still fails on a heading that reads like Review rounds" "exit $STATUS, want 1 and the heading"
+  fi
+done
 # A failure names the row and the cell, never the PR's text, which is untrusted where the log runs workflow commands.
 run "$TITLE" "$(table "| 1 | ::error::spoof${ESC}[2K | A thing | zzzzzzz | ::warning::x |")" ""
 if [[ $STATUS -eq 1 && "$OUTPUT" == *"$SHAPE"* && "$OUTPUT" != *spoof* && "$OUTPUT" != *"$ESC"* && "$OUTPUT" != *"::warning::"* &&
@@ -1185,6 +1358,24 @@ if awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 }
   pass "the job passes PR_AUTHOR from pull_request.user.login through env:"
 else
   fail "the job passes PR_AUTHOR from pull_request.user.login through env:" "no such env: entry in $WORKFLOW"
+fi
+# The check step calls GitHub's Markdown API (#279), so it has the job's token, and the job's permissions are the two
+# reads it had: the call needs none.
+if awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 }
+  job && /^      - name: / { step = ($0 ~ /^      - name: Check the PR description$/) }
+  job && step && /^          GH_TOKEN: \$\{\{ github\.token \}\}$/ { token = 1 } END { exit !token }' "$WORKFLOW" 2> /dev/null; then
+  pass "the step that checks the description has the job's token, for the Markdown API"
+else
+  OUTPUT=""
+  fail "the step that checks the description has the job's token, for the Markdown API" "no GH_TOKEN: \${{ github.token }} in that step's env:"
+fi
+PERMISSIONS="$(awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 }
+  job && /^    permissions:/ { on = 1; next } on && !/^      / { on = 0 } on { sub(/^ +/, ""); print }' "$WORKFLOW" 2> /dev/null)"
+if [[ "$PERMISSIONS" == $'contents: read\npull-requests: read' ]]; then
+  pass "the job's permissions are contents: read and pull-requests: read, and no more"
+else
+  OUTPUT="$PERMISSIONS"
+  fail "the job's permissions are contents: read and pull-requests: read, and no more" "the job's permissions: differ"
 fi
 # spliced <workflow>: whether a run: in the description job expands an expression, on its own line or in a block
 # scalar's body (run: | or run: >, with any indicators), so PR text could be spliced into a shell command.
