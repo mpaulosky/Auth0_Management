@@ -747,6 +747,34 @@ scan_case "a quoted JSON password key" refuse '{"pass''word": "'"$(rep a 8)"'"}'
 scan_case "a single-quoted api_key key" refuse "{'api""_key': '$(rep a 8)'}"
 scan_case "client-secret: in YAML" refuse "client-""secret: $(rep a 8)"
 scan_case "Client Secret: in prose" refuse "Client ""Secret: $(rep a 8)"
+# A signed web token: three base64url parts, the first two starting as an encoded JSON object does. Each part at 9, 10
+# and 11 characters, and each class's members.
+jwt() { printf '%s.%s.%s' "ey""J$(rep "${4:-a}" "$1")" "ey""J$(rep "${4:-a}" "$2")" "$(rep "${4:-a}" "$3")"; }
+scan_case "a web token with parts of 10, 10 and 10 characters" refuse "token $(jwt 10 10 10)"
+scan_case "a web token with parts of 11, 11 and 11 characters" refuse "token $(jwt 11 11 11)"
+scan_case "a web token whose first part has 9 characters" clean "token $(jwt 9 10 10)"
+scan_case "a web token whose second part has 9 characters" clean "token $(jwt 10 9 10)"
+scan_case "a web token whose third part has 9 characters" clean "token $(jwt 10 10 9)"
+scan_case "two web token parts and no third" clean "token ey""J$(rep a 10).ey""J$(rep a 10)"
+for c in A Z z 0 9 _ -; do scan_case "a web token filled with $c" refuse "token $(jwt 10 10 10 "$c")"; done
+# A bearer credential: the word, in any case, white space, and 20 characters or more of a token's alphabet.
+scan_case "Bearer with 20 characters" refuse "Authorization: Bear""er $(rep a 20)"
+scan_case "Bearer with 21 characters" refuse "Authorization: Bear""er $(rep a 21)"
+scan_case "Bearer with 19 characters" clean "Authorization: Bear""er $(rep a 19)"
+scan_case "bearer in lower case" refuse "bear""er $(rep a 20)"
+scan_case "BEARER in upper case" refuse "BEAR""ER $(rep a 20)"
+scan_case "Bearer, a tab and 20 characters" refuse "Bear""er"$'\t'"$(rep a 20)"
+scan_case "Bearer with no space before 20 characters" clean "Bear""er$(rep a 20)"
+scan_case "Bearer in prose" clean "a Bear""er token is sent with each request to the Management API"
+for c in A Z z 0 9 . _ '~' + / -; do scan_case "Bearer filled with $c" refuse "Bear""er $(rep "$c" 20)"; done
+# The other names a secret is kept under, each with 7, 8 and 9 characters after it.
+for kw in passwd secret_key secretkey "secret key" access_key "access-key" private_key access_token auth_token \
+  refresh_token bearer_token api_token "refresh token" connection_string "connection string" ConnectionString; do
+  scan_case "$kw with 8 characters" refuse "$kw = $(rep a 8)"
+  scan_case "$kw with 9 characters" refuse "$kw: $(rep a 9)"
+  scan_case "$kw with 7 characters" clean "$kw = $(rep a 7)"
+done
+scan_case "token and key alone, which name nothing" clean "token = $(rep a 8), key = $(rep a 8), string: $(rep a 8)"
 scan_case "/home/user/ and /home/u/" clean "see /home/user/x and /home/u/y"
 scan_case "a home directory named users" refuse "see /home""/users/x"
 

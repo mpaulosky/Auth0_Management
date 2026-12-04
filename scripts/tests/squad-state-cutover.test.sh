@@ -308,9 +308,11 @@ fresh() {
   CUTOVER="$PINNED"
 }
 
-# cutover: runs the copy from W (or RUN_DIR). Sets OUT and STATUS.
+# cutover: runs the copy from W (or RUN_DIR). Sets OUT and STATUS. CUTOVER_ENV holds NAME=value pairs for the cutover's
+# environment alone, so the checks a case makes afterwards run without them.
+CUTOVER_ENV=()
 cutover() {
-  OUT="$(cd "${RUN_DIR:-$W}" && PATH="$RUN_PATH" node "$CUTOVER" 2>&1)"
+  OUT="$(cd "${RUN_DIR:-$W}" && PATH="$RUN_PATH" env "${CUTOVER_ENV[@]}" node "$CUTOVER" 2>&1)"
   STATUS=$?
 }
 
@@ -537,6 +539,64 @@ KEEP_BRANCH=1 refused "a local squad-state refuses" "already exists here"
 fresh exists-origin
 git -C "$W" -c core.hooksPath=/dev/null push -q origin main:refs/heads/squad-state
 refused "a squad-state on origin refuses" "already exists on origin"
+
+# The cutover reads and writes the repository it is run in, whatever git variables its caller holds (a hook, an alias,
+# a wrapper): the same ones the sync drops. Each case sets one for the cutover's run alone.
+fresh env-git-dir
+git clone -q --bare "$W" "$D/other.git"
+CUTOVER_ENV=(GIT_DIR="$D/other.git")
+done_ok "an inherited GIT_DIR doesn't point the cutover at another repository"
+if [[ -z "$(git -C "$D/other.git" rev-parse -q --verify refs/heads/squad-state)" ]]; then
+  pass "... and the other repository gets no squad-state"
+else
+  fail "... and the other repository gets no squad-state" "output: $OUT"
+fi
+fresh env-work-tree
+mkdir -p "$D/elsewhere"
+CUTOVER_ENV=(GIT_WORK_TREE="$D/elsewhere")
+done_ok "an inherited GIT_WORK_TREE doesn't move the cutover's work tree"
+fresh env-index-file
+printf 'not an index\n' > "$D/index"
+CUTOVER_ENV=(GIT_INDEX_FILE="$D/index")
+done_ok "an inherited GIT_INDEX_FILE doesn't change the index the cutover reads"
+fresh env-common-dir
+git init -q --bare "$D/other.git"
+CUTOVER_ENV=(GIT_COMMON_DIR="$D/other.git")
+done_ok "an inherited GIT_COMMON_DIR doesn't redirect the cutover's refs"
+if [[ -z "$(git -C "$D/other.git" for-each-ref)" ]]; then
+  pass "... and the other repository gets no ref"
+else
+  fail "... and the other repository gets no ref" "refs: $(git -C "$D/other.git" for-each-ref)"
+fi
+fresh env-object-dir
+mkdir -p "$D/empty-objects/info" "$D/empty-objects/pack"
+CUTOVER_ENV=(GIT_OBJECT_DIRECTORY="$D/empty-objects")
+done_ok "an inherited GIT_OBJECT_DIRECTORY doesn't redirect the cutover's objects"
+if [[ -z "$(find "$D/empty-objects" -type f)" ]]; then
+  pass "... and nothing is written to the other object store"
+else
+  fail "... and nothing is written to the other object store" "$(find "$D/empty-objects" -type f | head -3)"
+fi
+fresh env-shallow-file
+git -C "$W" rev-parse HEAD > "$D/shallow"
+git -C "$W" -c core.hooksPath=/dev/null commit -q --allow-empty -m "a second commit"
+git -C "$W" -c core.hooksPath=/dev/null push -q origin main
+CUTOVER_ENV=(GIT_SHALLOW_FILE="$D/shallow")
+done_ok "an inherited GIT_SHALLOW_FILE changes nothing"
+# A namespace reaches the remote's side of a local transport, which then shows only the refs under it: the squad-state
+# on origin would go unseen.
+fresh env-namespace
+git -C "$W" push -q --no-verify "$O" "$(git -C "$W" rev-parse main):refs/heads/squad-state"
+CUTOVER_ENV=(GIT_NAMESPACE=elsewhere)
+refused "an inherited GIT_NAMESPACE doesn't hide a squad-state on origin" "already exists on origin"
+fresh env-alternates
+git init -q --bare "$D/alt.git"
+CUTOVER_ENV=(GIT_ALTERNATE_OBJECT_DIRECTORIES="$D/alt.git/objects")
+done_ok "an inherited GIT_ALTERNATE_OBJECT_DIRECTORIES changes nothing"
+fresh env-prefix
+CUTOVER_ENV=(GIT_PREFIX=sub/)
+done_ok "an inherited GIT_PREFIX changes nothing"
+CUTOVER_ENV=()
 # ls-remote matches its pattern as a path tail: refs/heads/a/refs/heads/squad-state isn't origin's squad-state.
 fresh tail-ref
 git -C "$W" -c core.hooksPath=/dev/null push -q origin main:refs/heads/a/refs/heads/squad-state
@@ -588,6 +648,17 @@ refused "an address outside the allowlist refuses" "email pattern"
 fresh scan-secret
 printf '%s\n' "client_""secret = s3cr3tvalue99" >> "$W/.squad/memory/a.md"
 refused "a secret refuses" "secret pattern"
+# The pre-scan's patterns are the sync's (the sameness check below), whose suite has every alternative; one of each
+# kind here shows the pre-scan runs them.
+fresh scan-web-token
+printf 'token %s.%s.%s\n' "ey""Jaaaaaaaaaa" "ey""Jaaaaaaaaaa" "aaaaaaaaaa" >> "$W/.squad/memory/a.md"
+refused "a signed web token refuses" "token pattern"
+fresh scan-bearer
+printf 'Authorization: %s %s\n' "Bear""er" "aaaaaaaaaaaaaaaaaaaa" >> "$W/.squad/decisions.md"
+refused "a bearer credential refuses" "token pattern"
+fresh scan-connection-string
+printf '%s = %s\n' "connection_string" "aaaaaaaa" >> "$W/.squad/agents/zoe/history.md"
+refused "a connection string refuses" "secret pattern"
 fresh scan-binary-attr # N2: -a, so no attribute makes git grep skip a file
 printf '* binary\n' > "$D/attributes"
 printf 'token %s\n' "$TOKEN_PLANT" >> "$W/.squad/decisions.md"
@@ -1003,6 +1074,16 @@ if [[ $used == "mod.ensureOrphanBranch mod.liftInitMutableStateOntoOrphan " && $
 else
   fail "the cutover calls Squad's ensureOrphanBranch and liftInitMutableStateOntoOrphan, and nothing else of Squad's" \
     "uses of the imported module: $used" "lines naming it: $named" "import( calls: $imports"
+fi
+
+# The git variables the cutover drops are the ones the sync unsets: three of them (GIT_SHALLOW_FILE,
+# GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_PREFIX) change nothing a case above can see, so this holds the list itself.
+sync_drops="$(grep -A1 '^unset GIT_DIR ' "$ROOT/scripts/squad-state-sync.sh" | grep -o 'GIT_[A-Z_]*' | sort | tr '\n' ' ')"
+cutover_drops="$(sed -n '/^for (const name of \[$/,/^\]) {$/p' "$SCRIPT" | grep -o 'GIT_[A-Z_]*' | sort | tr '\n' ' ')"
+if [[ -n $sync_drops && $cutover_drops == "$sync_drops" ]] && grep -q '^  delete process.env\[name\];$' "$SCRIPT"; then
+  pass "the cutover drops the git variables the sync unsets"
+else
+  fail "the cutover drops the git variables the sync unsets" "sync: $sync_drops" "cutover: $cutover_drops"
 fi
 
 if grep -q "^process.env.GIT_NO_REPLACE_OBJECTS = '1';$" "$SCRIPT"; then

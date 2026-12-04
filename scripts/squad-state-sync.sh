@@ -70,8 +70,8 @@ pin() {
 }
 EMAIL_RE="$(pin EMAIL_OUTSIDE_ALLOWLIST)" || exit 1
 HOME_RE="$(pin HOME_PATH_PATTERN)" || exit 1
-TOKEN_RE='(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-ant-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,})'
-SECRET_RE='(?i)(?:client[_ -]?secret|api[_ -]?key|password)[\x22\x27]?\s*[:=]\s*[\x22\x27]?\S{8,}'
+TOKEN_RE='(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-ant-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|(?i:bearer)\s+[A-Za-z0-9._~+/-]{20,})'
+SECRET_RE='(?i)(?:client[_ -]?secret|api[_ -]?key|password|passwd|secret[_ -]?key|access[_ -]?key|private[_ -]?key|(?:access|auth|refresh|bearer|api)[_ -]?token|connection[_ -]?string)[\x22\x27]?\s*[:=]\s*[\x22\x27]?\S{8,}'
 # A home directory name holding a byte that isn't valid UTF-8, which no pattern matches in the UTF-8 locale: \w can't
 # take it as the name's first character, and after an exempt name (/home/user then the byte) the home pattern sees the
 # name end there. Run in the C locale, where the pattern reads bytes and \w is ASCII: /home/, any ASCII name

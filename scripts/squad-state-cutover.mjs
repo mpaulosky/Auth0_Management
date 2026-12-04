@@ -36,6 +36,22 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // S2: a replace ref would show these reads an object other than the one git stores.
 process.env.GIT_NO_REPLACE_OBJECTS = '1';
+// The variables that would point git at another repository, index, object store or namespace: dropped, as
+// scripts/squad-state-sync.sh drops them, so every git call here, and every one Squad's code makes, is about the
+// repository the cutover is run in.
+for (const name of [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_PREFIX',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_NAMESPACE',
+  'GIT_SHALLOW_FILE',
+]) {
+  delete process.env[name];
+}
 
 // The reviewed build. Upgrading Squad is a reviewed change of these values (ADR 0019). The tests swap this block for a
 // fixture's, between the two marker lines.
@@ -55,8 +71,8 @@ const SDK_PKG = '@bradygaster/squad-sdk';
 // Two parts (A1), as in the guard library.
 const MARK = '# --- squad-' + 'sync-hook ---';
 // The same text as scripts/squad-state-sync.sh's, which scripts/tests/squad-state-cutover.test.sh checks.
-const TOKEN_RE = String.raw`(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-ant-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,})`;
-const SECRET_RE = String.raw`(?i)(?:client[_ -]?secret|api[_ -]?key|password)[\x22\x27]?\s*[:=]\s*[\x22\x27]?\S{8,}`;
+const TOKEN_RE = String.raw`(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-ant-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|(?i:bearer)\s+[A-Za-z0-9._~+/-]{20,})`;
+const SECRET_RE = String.raw`(?i)(?:client[_ -]?secret|api[_ -]?key|password|passwd|secret[_ -]?key|access[_ -]?key|private[_ -]?key|(?:access|auth|refresh|bearer|api)[_ -]?token|connection[_ -]?string)[\x22\x27]?\s*[:=]\s*[\x22\x27]?\S{8,}`;
 // A home directory name holding a byte that isn't valid UTF-8, which no pattern matches in the UTF-8 locale: /home/,
 // any ASCII name characters, then a byte above 0x7f. Run in the C locale, where the pattern reads bytes.
 const HOME_BYTE_RE = String.raw`/home/\w*[\x80-\xff]`;
