@@ -1348,13 +1348,19 @@ static class ReleasePost
 
 	public static bool NamesAHomePath(string text) => HomePath.IsMatch(text);
 
-	// Where GitHub may start a link by itself in prose (checked with `gh api markdown`, mode gfm): http:// or https:// in any case, www. or
-	// xmpp:, and then all that follows up to a space or a line break. It reads on through a no-break space, a form feed and a vertical tab,
-	// and the post holds a tab as "&#9;" (TidyLines), which is no white space to it either. Wider than what it links: a start after a letter
-	// or a dot (xhttps://, a.www.) isn't linked, a link's own text isn't linked again, text joined to a link's end is outside it, and a tab
-	// TidyLines leaves as written (on a line a code span crosses) does end its link. Such text then shows as encoded, where the narrower
-	// reading would leave a dead link. A URL whose host is "home" gets the host's "h" encoded, which GitHub doesn't link: plain text.
-	static readonly Regex BareUrl = R(@"(?:[Hh][Tt][Tt][Pp][Ss]?://|www\.|xmpp:)[^ \n\r]*");
+	// Where GitHub reads a URL by itself in prose, from the text as written and before it decodes entities (checked with `gh api markdown`,
+	// mode gfm): http://, https:// or ftp:// in any case, or www., and then all that follows up to a space or a line break. It links the
+	// first two and www.; ftp:// it leaves as text, and shows an entity in it undecoded. It reads on through a no-break space, a form feed
+	// and a vertical tab, and the post holds a tab as "&#9;" (TidyLines), which is no white space to it either. Wider than what it reads so: a
+	// start after a letter or a dot (xhttps://, a.www.) isn't linked, a link's own text isn't linked again, text joined to a link's end is
+	// outside it, and a tab TidyLines leaves as written (on a line a code span crosses) does end its link. Such text then shows as encoded,
+	// where the narrower reading would leave a dead link. A URL whose host is "home" gets the host's "h" encoded, which GitHub doesn't link:
+	// plain text.
+	// A lower-case xmpp: address is the exception, and the first alternative, which ProsePaths leaves as prose: GitHub links it after it
+	// decodes entities, as far as its letters, digits, "@", ".", "/" and "-" run, so the entity keeps the link and "%68" would end it. A
+	// www. in that run starts no URL of its own. The run stops before a scheme GitHub reads first and at any other character, an underscore
+	// included, which www. is linked after.
+	static readonly Regex BareUrl = R(@"(?<xmpp>xmpp:(?:(?![Hh][Tt][Tt][Pp][Ss]?://|[Ff][Tt][Pp]://)[A-Za-z0-9@./-])*)|(?:[Hh][Tt][Tt][Pp][Ss]?://|[Ff][Tt][Pp]://|www\.)[^ \n\r]*");
 
 	// The URL with the "h" of each home path percent-encoded: "/%68ome/" names the same URL and is no path to the pin. Again while one is
 	// left: a match ends past the slash that a path under it (a folder or a user named home) starts at, and each pass leaves one "/home/" fewer.
@@ -1365,15 +1371,15 @@ static class ReleasePost
 		return url;
 	}
 
-	// Sanitized prose with no home path left in it. One in a bare URL has its "h" percent-encoded, as an autolink's has: GitHub links a bare
-	// URL from the text as written, before it decodes entities, so an entity there makes a dead link that shows the entity. The link stays
-	// live and shows the URL as encoded. A link's destination that is such a URL is written the same way, since "](" with no "[" before it is
+	// Sanitized prose with no home path left in it. One in a bare URL has its "h" percent-encoded, as an autolink's has: GitHub reads a bare
+	// URL (BareUrl) from the text as written, before it decodes entities, so an entity there shows as the entity, in a dead link where the URL
+	// is linked. Encoded, a link stays live and shows the URL as encoded. A link's destination that is such a URL is written the same way, since "](" with no "[" before it is
 	// a bare URL too, and the encoded destination opens the same page. Any other path has the slash after "home" as an entity: it renders the
 	// same text, and "/home&#47;" is no path to the pin. That slash, not the first: a backslash before the path escapes the first slash, and
 	// before an entity it would escape the "&" and show the entity's text. The entities are written last and over the whole text, so a path
 	// that starts before a URL and runs into it is found too.
 	static string ProsePaths(string prose) =>
-			HomePath.Replace(BareUrl.Replace(prose, url => PercentPaths(url.Value)), match => string.Concat(ProsePathStart, match.Value.AsSpan(6)));
+			HomePath.Replace(BareUrl.Replace(prose, url => url.Groups["xmpp"].Success ? url.Value : PercentPaths(url.Value)), match => string.Concat(ProsePathStart, match.Value.AsSpan(6)));
 	const string ProsePathStart = "/home&#47;";
 
 	// A card's excerpt as docs/index.html writes it: Html.Escape, then each home path's slashes as entities. The excerpt is plain text, so a
@@ -2786,8 +2792,8 @@ static class ReleasePost
 		return lines;
 	}
 
-	// A title is written as a card's excerpt is (CardHtml): a release with no Source PR is listed under its own name, which release.yml
-	// takes from the PR's title and no title policy reads, so it may name a home path (#226).
+	// A title is written as a card's excerpt is (CardHtml): a release with no Source PR is listed under its own name, which no title policy
+	// reads. release.yml names each release "Release <tag>", but a name can be edited on GitHub, so it may name a home path (#226).
 	public static List<string> RenderReleasesHtml(IEnumerable<ReleaseEntry> entries) =>
 			RenderTable(["Version", "Date", "Title", "Blog post"],
 					[.. entries.Select(e => new[] { Link(e.Url, e.Tag), Html.Escape(e.Date), CardHtml(e.Title), e.PostUrl.Length > 0 ? Link(e.PostUrl, "Post") : "—" })],

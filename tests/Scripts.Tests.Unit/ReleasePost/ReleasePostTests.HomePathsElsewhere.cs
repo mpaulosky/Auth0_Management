@@ -124,6 +124,8 @@ public sealed partial class ReleasePostTests
 	// the path encoded though no link holds it.
 	[InlineData("xhttps://example.com")]
 	[InlineData("a.www.example.com")]
+	// And a www. inside an upper-case XMPP: address, which GitHub doesn't link as xmpp:.
+	[InlineData("XMPP:a@www.example.com")]
 	[InlineData("[a](https://example.com)")]
 	[InlineData("<https://example.com>")]
 	public void SanitizeMarkdown_ABareUrlNamingAHomePath_PercentEncodesTheH(string before)

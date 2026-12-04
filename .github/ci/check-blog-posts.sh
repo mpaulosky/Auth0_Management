@@ -21,12 +21,14 @@ set -uo pipefail
 # link. Indented code is a line indented 4 or more columns (a tab is 4) where no paragraph is open: after a blank line,
 # a fence, other indented code or the start. A 4-column line that continues a paragraph is prose. ReleasePost.RepoLinks
 # leaves indented code as written, as it reads it by CommonMark, which also finds it in a quote or after a heading with
-# no blank line, and this reads those as prose. A post holds neither, because ReleasePost fences every code block in the
-# PR text, and check-pr-description.sh fails any repo-relative ADR link in a PR's text wherever it is, so this reading
+# no blank line, and this reads those as prose. A post holds neither, because ReleasePost writes every code block in the
+# PR text as a fence, or as one line of <pre><code> when it names a home path (#226), and check-pr-description.sh fails
+# any repo-relative ADR link in a PR's text wherever it is, so this reading
 # doesn't have to find them. A dropped span leaves a space, so the text either side of it
 # can't join into a link that isn't there (x]`y`(z.md)). Each paragraph is printed with a blank line after it, so a
 # reading that crosses a line break stays within its paragraph. Generated posts hold only top-level fences, because
-# ReleasePost's SanitizeMarkdown hoists every code block, in a quote or a list item too, to one. The leading YAML front
+# ReleasePost's SanitizeMarkdown hoists every code block, in a quote or a list item too, to one (or to that <pre><code> line, which is
+# raw HTML and holds every symbol as an entity, so no link). The leading YAML front
 # matter, from a --- on the first line to the next ---, is dropped too: it isn't Markdown and never renders as a link,
 # and its post_title is the PR title as written, which RepoLinks doesn't relink (#99). Only --- closes it, as only ---
 # closes the front matter ReleasePost writes and reads. A front matter that is never closed exits 200, and one that
