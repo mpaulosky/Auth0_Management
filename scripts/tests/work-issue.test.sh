@@ -187,7 +187,7 @@ check "an issue with no labels gets feature/" "[[ \$(bash scripts/work-issue.sh 
 other_push feature/153-older-feature-branch n153 origin/main
 p153=$(bash scripts/work-issue.sh 153 2> /dev/null)
 check "a type:bug issue whose feature/ branch is already on origin keeps that branch, and no fix/ one is made" "[[ '$p153' == '$wt/feature-153-older-feature-branch' && -f '$p153/n153' && ! -e '$wt/fix-153-older-feature-branch' ]] && ! git show-ref --verify --quiet refs/heads/fix/153-older-feature-branch"
-check "the header names both labels" "grep -Eq '^# The branch is fix/\{n\}-\{slug\} for an issue labelled bug or type:bug \(any case\)' '$SCRIPTS/work-issue.sh'"
+check "the header names both labels, and says a near miss is another label" "grep -Eq '^# The branch is fix/\{n\}-\{slug\} for an issue labelled bug or type:bug \(any case\), feature/\{n\}-\{slug\} for any other \(debug or type:bugfix is another label\)\. ' '$SCRIPTS/work-issue.sh'"
 check "a leading-zero number is the same number" "[[ \$(bash scripts/work-issue.sh 054 2>/dev/null) == '$p' ]]"
 check "a title that is only a tag gets the fallback slug" "[[ \$(bash scripts/work-issue.sh 57 2>/dev/null) == '$wt/feature-57-issue' ]]"
 check "non-ASCII letters are word breaks" "[[ \$(bash scripts/work-issue.sh 58 2>/dev/null) == '$wt/feature-58-caf-au-lait' ]]"
