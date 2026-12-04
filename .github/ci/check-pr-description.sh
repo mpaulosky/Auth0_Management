@@ -201,8 +201,10 @@ rounds_script='
   fence && closes() { fence = 0; if (in_section) take(); next }
   fence { if (in_section && $0 ~ /[^ \t]/) lines++; next }
   /^ ? ? ?#+([ \t]|$)/ && match($0, /#+/) && RLENGTH <= 6 {
+    # Kept before check(), whose match() calls set RSTART and RLENGTH again (#207).
+    after_hashes = RSTART + RLENGTH
     if (in_section) { check(); in_section = 0 }
-    text = tolower(trim(substr($0, RSTART + RLENGTH)))
+    text = tolower(trim(substr($0, after_hashes)))
     sub(/[ \t]+#+$/, "", text)
     if (text != "review rounds") next
     if ($0 != "## Review rounds" && $0 !~ /^## Review rounds[ \t]+$/) {
