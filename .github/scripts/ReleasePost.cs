@@ -1342,17 +1342,18 @@ static class ReleasePost
 	// leaves out the numbers that aren't decimal digits (², Ⅷ), \p{N}; reads a character past U+FFFF as two surrogates, neither a word
 	// character, \p{Cs}; and knows no character newer than its tables, \p{Cn}. Widened in the path and in the placeholder lookahead alike, it
 	// finds every path the pin finds (a test compares the two over every code point) and some the pin doesn't, such as /home/ before an
-	// emoji. That only means encoding more than the pin needs, which renders the same.
+	// emoji. That only means encoding more than the pin needs: the same text on screen, or in a URL "%68ome" for "home".
 	public static readonly string HomePathSuperset = HomePathPattern.Replace(@"[\w.-]", @"[\w\p{N}\p{Cs}\p{Cn}.-]", StringComparison.Ordinal);
 	static readonly Regex HomePath = R(HomePathSuperset);
 
 	public static bool NamesAHomePath(string text) => HomePath.IsMatch(text);
 
 	// Where GitHub may start a link by itself in prose (checked with `gh api markdown`, mode gfm): http:// or https:// in any case, www. or
-	// xmpp:, and then all that follows up to a space, a tab or a line break (it reads on through any other white space). Wider than what it
-	// links (www. after a letter isn't linked, and a link's own text isn't linked again): a URL that isn't linked then shows as encoded, where
-	// the narrower reading would leave a dead link.
-	static readonly Regex BareUrl = R(@"(?:[Hh][Tt][Tt][Pp][Ss]?://|www\.|xmpp:)[^ \t\n\r]*");
+	// xmpp:, and then all that follows up to a space or a line break. It reads on through any other white space but a tab, and the post holds
+	// a tab as "&#9;" (TidyLines), which is no white space to it either. Wider than what it links (www. after a letter isn't linked, a link's
+	// own text isn't linked again, and text joined to a link's end is outside it): such text then shows as encoded, where the narrower
+	// reading would leave a dead link. A URL whose host is "home" gets the host's "h" encoded, which GitHub doesn't link: plain text.
+	static readonly Regex BareUrl = R(@"(?:[Hh][Tt][Tt][Pp][Ss]?://|www\.|xmpp:)[^ \n\r]*");
 
 	// The URL with the "h" of each home path percent-encoded: "/%68ome/" names the same URL and is no path to the pin. Again while one is
 	// left: a match ends past the slash that a path under it (a folder or a user named home) starts at, and each pass leaves one "/home/" fewer.
@@ -1371,7 +1372,8 @@ static class ReleasePost
 	// before an entity it would escape the "&" and show the entity's text. The entities are written last and over the whole text, so a path
 	// that starts before a URL and runs into it is found too.
 	static string ProsePaths(string prose) =>
-			HomePath.Replace(BareUrl.Replace(prose, url => PercentPaths(url.Value)), match => string.Concat("/home&#47;", match.Value.AsSpan(6)));
+			HomePath.Replace(BareUrl.Replace(prose, url => PercentPaths(url.Value)), match => string.Concat(ProsePathStart, match.Value.AsSpan(6)));
+	const string ProsePathStart = "/home&#47;";
 
 	// A card's excerpt as docs/index.html writes it: Html.Escape, then each home path's slashes as entities. The excerpt is plain text, so a
 	// code span that the post writes as <code> comes back out as its path here; this renders the same text and leaves the pin nothing to find.
@@ -1952,7 +1954,7 @@ static class ReleasePost
 	// Code spans and comments are found first, on the raw text, so code keeps its text. A span holding anything risky
 	// becomes <code>; one that crossed a line break has it as a space, as CommonMark renders it. The rest is prose: the comments are dropped
 	// from it, so a destination a comment split is read whole, then its links are neutralized, its HTML escaped and its home paths written
-	// with an entity (ProsePaths), last, so a path that a dropped comment put together is found too. continues and definitions are as for
+	// so the file holds none (ProsePaths: an entity, or "%68" in a URL), last, so a path that a dropped comment put together is found too. continues and definitions are as for
 	// ParagraphBreaks() and InlineCode().
 	public static string SanitizeText(string text, IReadOnlyList<bool>? continues = null, bool liquid = false, bool definitions = true)
 	{
@@ -2178,6 +2180,9 @@ static class ReleasePost
 	// blanked to as many spaces, so each sits where it does in the paragraph, and text either side of a span can't join into a link.
 	// A target the PR text wrote from the repo root into a folder named home reads as a home path once the repo's URL and a slash are before
 	// it, so each relinked target is written as prose's paths are (ProsePaths, #226): the repo's URL with the path's "h" percent-encoded.
+	// A target that named a path already has the sanitizer's entity in it, which Relink would read as an anchor's "#" and which GitHub shows
+	// in a dead link when the "](" closes no link (a bare URL). So the entity is read back as its slash first, and what Relink gives is
+	// written again: a URL with "%68", a relative target with the entity.
 	static string RelinkParagraph(string paragraph, string root, string? repoUrl)
 	{
 		var prose = PostCodeSpanOrEscape.Replace(paragraph, m => m.Groups[1].Success ? new string(' ', m.Length) : m.Value);
@@ -2191,7 +2196,7 @@ static class ReleasePost
 		{
 			if (target.Index < done)
 				continue; // inside a definition's destination, which was relinked whole
-			written.Append(paragraph, done, target.Index - done).Append(ProsePaths(Relink(target.Value, root, repoUrl, image)));
+			written.Append(paragraph, done, target.Index - done).Append(ProsePaths(Relink(target.Value.Replace(ProsePathStart, "/home/", StringComparison.Ordinal), root, repoUrl, image)));
 			done = target.Index + target.Length;
 		}
 		return written.Append(paragraph, done, paragraph.Length - done).ToString();
