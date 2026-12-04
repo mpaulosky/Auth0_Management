@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.103](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.103) | 2026-12-04 | fix(ci): Run the base's copy of each checker that judges PR content | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-313-fix-ci-run-the-base-s-copy-of-each-checker-that-judges-pr-content.md) |
 | [v0.0.102](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.102) | 2026-12-03 | fix(scripts): Give the scripts' process runner a deadline | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-303-fix-scripts-give-the-scripts-process-runner-a-deadline.md) |
 | [v0.0.101](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.101) | 2026-12-03 | fix(scripts): Let cleanup.sh run when main has untracked files only | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-312-fix-scripts-let-cleanup-sh-run-when-main-has-untracked-files-only.md) |
 | [v0.0.100](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.100) | 2026-12-03 | chore(squad): Commit the team's local state | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-299-chore-squad-commit-the-team-s-local-state.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.96](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.96) | 2026-12-03 | chore(claude): Lint edited files and deny reads of credential files | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-277-chore-claude-lint-edited-files-and-deny-reads-of-credential-files.md) |
 | [v0.0.95](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.95) | 2026-12-03 | fix(ci): Report only the newest run of each check in watch-pr.sh (#281) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-284-fix-ci-report-only-the-newest-run-of-each-check-in-watch-pr-sh-281.md) |
 | [v0.0.94](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.94) | 2026-12-03 | fix(ci): Make the description check refuse a Final row PR Auto-Merge won't read | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-272-fix-ci-make-the-description-check-refuse-a-final-row-pr-auto-merge-won-t-read.md) |
-| [v0.0.93](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.93) | 2026-12-03 | chore(skills): Add the pre-push-review skill adapted to this repo | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-276-chore-skills-add-the-pre-push-review-skill-adapted-to-this-repo.md) |
 
 <!-- RELEASES_END -->
 
