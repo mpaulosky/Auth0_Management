@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.112">v0.0.112</a></td>
+                <td>2026-12-04</td>
+                <td>test(ci): Fail when a required check runs the PR&#x27;s copy of a repo script</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-356-test-ci-fail-when-a-required-check-runs-the-pr-s-copy-of-a-repo-script.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.111">v0.0.111</a></td>
                 <td>2026-12-04</td>
                 <td>fix(ci): Stop check_gh_repo reading gh followed by a bracket as a gh command</td>
@@ -282,12 +288,6 @@
                 <td>fix(ci): Run the base&#x27;s copy of each checker that judges PR content</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-313-fix-ci-run-the-base-s-copy-of-each-checker-that-judges-pr-content.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.102">v0.0.102</a></td>
-                <td>2026-12-03</td>
-                <td>fix(scripts): Give the scripts&#x27; process runner a deadline</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-303-fix-scripts-give-the-scripts-process-runner-a-deadline.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.112</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-356-test-ci-fail-when-a-required-check-runs-the-pr-s-copy-of-a-repo-script.md">test(ci): Fail when a required check runs the PR&#x27;s copy of a repo script</a></h3>
+              <p class="post-excerpt">A new test file, BaseCheckerTests.Scan.cs, closes a gap in the CI test suite: required checks were pinned to the base branch&#x27;s copy of each repo script only through a hand-written table, so a new…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/356">PR #356</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.111</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-313-fix-ci-run-the-base-s-copy-of-each-checker-that-judges-pr-content.md">fix(ci): Run the base&#x27;s copy of each checker that judges PR content</a></h3>
               <p class="post-excerpt">Required CI checks that judge a pull request&#x27;s content no longer trust the copy of the checker in the PR itself. Previously a PR could rewrite the script that validates it and pass; now the PR…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/313">PR #313</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.102</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-303-fix-scripts-give-the-scripts-process-runner-a-deadline.md">fix(scripts): Give the scripts&#x27; process runner a deadline</a></h3>
-              <p class="post-excerpt">The project&#x27;s C# scripts, which run git, gh and bash checks through Script.Capture, used to wait on those child processes with no time limit, so a stalled call could hang a CI job for up to six…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/303">PR #303</a></p>
             </article>
           </li>
         </ul>
