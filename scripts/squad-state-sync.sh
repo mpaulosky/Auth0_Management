@@ -209,8 +209,9 @@ git push -q --no-verify --no-follow-tags --atomic --force-with-lease="refs/heads
 got="$(remote_ref refs/heads/squad-state)" || exit 1
 tag_at="$(remote_ref "refs/tags/$TAG")" || exit 1
 # Only the branch at SHA and the tag at SHA is a published run. Another clone may have pushed on top of SHA since: the
-# push published it then, but the run doesn't end as a success, because it scanned nothing past SHA. Each message says
-# what is known: the tag is read first, so what it says about the tag is true.
+# push published it then, but the run doesn't end as a success, because it scanned nothing past SHA. The tag is read
+# straight after the branch and before any message is chosen, so what a message says about the tag is what the remote
+# said when it was read.
 if [[ $got != "$SHA" ]]; then
   [[ -n $got ]] || die "$REMOTE's squad-state isn't at $SHA after the push: it is gone"
   if ! git cat-file -e "$got^{commit}" 2> /dev/null; then

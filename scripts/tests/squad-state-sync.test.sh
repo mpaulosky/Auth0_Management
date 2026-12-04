@@ -401,8 +401,9 @@ else
   fail "... and with the local squad-state at the later commit as well, the run still stops and names the commits it didn't scan" \
     "exit $STATUS" "local $(local_tip), remote $(remote_tip), later $later" "output: $OUT"
 fi
-# The message says the tag is set, so the tag is read first: a remote that moved on and moved the tag too is told as
-# a tag that isn't where it should be, not as a published and tagged commit.
+# The message says the tag is set, so the tag is read straight after the branch and before any message is chosen: a
+# remote that moved on and moved the tag too is told as a tag that isn't where it should be, not as a published and
+# tagged commit.
 fresh verify-moved-on-tag
 state decisions.md "a"
 sha="$(local_tip)"
@@ -423,6 +424,38 @@ if [[ $STATUS -ne 0 && $OUT == *"tag squad-state-reviewed/"*"isn't at $sha"* && 
   pass "a remote that moved on and moved the tag isn't reported as published and tagged"
 else
   fail "a remote that moved on and moved the tag isn't reported as published and tagged" "exit $STATUS" "output: $OUT"
+fi
+# The run reads nothing a scan reads once the push has started: the commits past the published one are named, not
+# scanned (R50). The wrapper notes the push, and lists each read a scan makes (grep, rev-list, ls-tree, log, and
+# cat-file of a blob, a commit or a batch) before it and after it. The list before shows the wrapper saw the scan.
+fresh verify-moved-on-scan
+state decisions.md "a"
+sha="$(local_tip)"
+later="$(git -C "$W" commit-tree "$(git -C "$W" rev-parse 'squad-state^{tree}')" -p "$sha" -m "pushed on top, from elsewhere")"
+git -C "$W" push -q --no-verify "$O" "$later:refs/heads/elsewhere"
+printf '#!/bin/sh\ngit update-ref refs/heads/squad-state %s\n' "$later" > "$O/hooks/post-receive"
+chmod +x "$O/hooks/post-receive"
+mkdir -p "$D/bin"
+cat > "$D/bin/git" << EOF
+#!/usr/bin/env bash
+list="$D/before-push"
+[[ ! -e "$D/pushed" ]] || list="$D/after-push"
+case " \$* " in
+  *" push "*) : > "$D/pushed" ;;
+  *" grep "* | *" rev-list "* | *" ls-tree "* | *" log "* | *" cat-file blob "* | *" cat-file commit "* | *" cat-file --batch"*)
+    printf '%s\n' "\$*" >> "\$list"
+    ;;
+esac
+exec "$(command -v git)" "\$@"
+EOF
+chmod +x "$D/bin/git"
+PATH="$D/bin:$PATH" sync
+if [[ $STATUS -ne 0 && $OUT == *"were not scanned by this run"* && -e "$D/pushed" && -s "$D/before-push" && ! -e "$D/after-push" ]]; then
+  pass "a remote that moved on is not scanned again: no scan read runs once the push has started"
+else
+  fail "a remote that moved on is not scanned again: no scan read runs once the push has started" "exit $STATUS" \
+    "reads after the push: $(cat "$D/after-push" 2> /dev/null)" "reads before it: $(wc -l < "$D/before-push" 2> /dev/null)" \
+    "output: $OUT"
 fi
 # When the new tip isn't here, the script can't tell whether it holds the published commit: it stops, and says to fetch
 # and check, not that the push failed. It reads the tag there too, and says where it is.
