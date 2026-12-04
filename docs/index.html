@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.113">v0.0.113</a></td>
+                <td>2026-12-04</td>
+                <td>fix(ci): Run main&#x27;s copy of the change classifier and test discovery</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-352-fix-ci-run-main-s-copy-of-the-change-classifier-and-test-discovery.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.112">v0.0.112</a></td>
                 <td>2026-12-04</td>
                 <td>test(ci): Fail when a required check runs the PR&#x27;s copy of a repo script</td>
@@ -282,12 +288,6 @@
                 <td>test(ci): Pin check_windows_paths.cs&#x27;s exit code from the built entry</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-335-test-ci-pin-check-windows-paths-cs-s-exit-code-from-the-built-entry.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.103">v0.0.103</a></td>
-                <td>2026-12-04</td>
-                <td>fix(ci): Run the base&#x27;s copy of each checker that judges PR content</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-313-fix-ci-run-the-base-s-copy-of-each-checker-that-judges-pr-content.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.113</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-352-fix-ci-run-main-s-copy-of-the-change-classifier-and-test-discovery.md">fix(ci): Run main&#x27;s copy of the change classifier and test discovery</a></h3>
+              <p class="post-excerpt">CI&#x27;s Detect Changes and Discover Test Projects jobs used to run the pull request&#x27;s own copy of detect_changes.cs and discover_tests.cs, so a PR could rewrite the classifier to report &quot;docs-only&quot; or…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/352">PR #352</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.112</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-335-test-ci-pin-check-windows-paths-cs-s-exit-code-from-the-built-entry.md">test(ci): Pin check_windows_paths.cs&#x27;s exit code from the built entry</a></h3>
               <p class="post-excerpt">This release closes a gap in the CI safety net around the Windows path checker: until now, no test ran check_windows_paths.cs as a built program, so an entry that printed its ::error:: findings but…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/335">PR #335</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.103</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-313-fix-ci-run-the-base-s-copy-of-each-checker-that-judges-pr-content.md">fix(ci): Run the base&#x27;s copy of each checker that judges PR content</a></h3>
-              <p class="post-excerpt">Required CI checks that judge a pull request&#x27;s content no longer trust the copy of the checker in the PR itself. Previously a PR could rewrite the script that validates it and pass; now the PR…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/313">PR #313</a></p>
             </article>
           </li>
         </ul>

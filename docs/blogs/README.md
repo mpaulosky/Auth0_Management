@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-04 | [fix(ci): Run main's copy of the change classifier and test discovery](2026-12-04-pr-352-fix-ci-run-main-s-copy-of-the-change-classifier-and-test-discovery.md) | release,automation |
 | 2026-12-04 | [test(ci): Fail when a required check runs the PR's copy of a repo script](2026-12-04-pr-356-test-ci-fail-when-a-required-check-runs-the-pr-s-copy-of-a-repo-script.md) | release,automation |
 | 2026-12-04 | [fix(ci): Stop check_gh_repo reading gh followed by a bracket as a gh command](2026-12-04-pr-345-fix-ci-stop-check-gh-repo-reading-gh-followed-by-a-bracket-as-a-gh-command.md) | release,automation |
 | 2026-12-04 | [fix(tests): Stop tests writing an executable in the test host and then running it](2026-12-04-pr-309-fix-tests-stop-tests-writing-an-executable-in-the-test-host-and-then-running-it.md) | release,automation |

@@ -4,10 +4,13 @@
 #:property PublishAot=false
 // Decide whether a pull request changes code, or only docs. DetectChanges.cs holds the logic; Gh.cs the argument parser and Script.Run.
 //
-// Called by the "Detect Changes" job in .github/workflows/ci.yml on a pull request, from a full-history checkout of the PR merged into its
-// base, after a step that builds it (dotnet build .github/scripts/detect_changes.cs):
+// Called by the "Detect Changes" job in .github/workflows/ci.yml on a pull request, in a full-history checkout of the PR merged into its
+// base. The job runs main's copy, never the PR's (#322): it takes this file and its includes from the base with git show into
+// RUNNER_TEMP, builds them there, and runs the dll in the checkout, where git reads the PR's changes:
 //
-//     dotnet run --no-build --file .github/scripts/detect_changes.cs -- --base <base sha> --output "$GITHUB_OUTPUT"
+//     dotnet "$RUNNER_TEMP/base-out/detect_changes/detect_changes.dll" --base <base sha> --output "$GITHUB_OUTPUT"
+//
+// So a change to this file, or to what it includes, takes effect in CI once it merges.
 //
 // It appends "code=true" or "code=false" to the output file, and skip_reason: "docs-only", "actions-bump", or empty when the build runs. A
 // PR is docs-only when every changed path is under docs/, ends in .md, or is Squad's team state under .squad/ (#219); the build, test

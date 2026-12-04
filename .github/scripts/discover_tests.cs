@@ -4,10 +4,12 @@
 #:property PublishAot=false
 // List the test projects under tests/ as the CI test matrix. DiscoverTests.cs holds the logic; Gh.cs the argument parser and Script.Run.
 //
-// Called by the "Discover Test Projects" job in .github/workflows/ci.yml, after a step that builds it
-// (dotnet build .github/scripts/discover_tests.cs):
+// Called by the "Discover Test Projects" job in .github/workflows/ci.yml, which runs main's copy, never the PR's (#322): it takes this
+// file and its includes from the base with git show into RUNNER_TEMP, builds them there, and runs the dll over the PR's tree:
 //
-//     dotnet run --no-build --file .github/scripts/discover_tests.cs -- --output "$GITHUB_OUTPUT"
+//     dotnet "$RUNNER_TEMP/base-out/discover_tests/discover_tests.dll" --root "$GITHUB_WORKSPACE" --output "$GITHUB_OUTPUT"
+//
+// So a change to this file, or to what it includes, takes effect in CI once it merges.
 //
 // It appends the matrix ({"include": [...]}, one entry per test project, in json.dumps's form) and
 // has_tests=true|false to the output file. The pre-push hook's 50-test step runs it with --list instead, which prints each test project's
