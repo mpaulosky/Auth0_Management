@@ -3,8 +3,9 @@ using System.Diagnostics.CodeAnalysis;
 
 using Workflows.Tests.Support;
 
-// RequiredTools, linked from Workflows.Tests for Processes.Run, reads a file's Unix mode. Workflows.Tests is marked Linux and macOS
-// only, as Processes.Run is (python3's setsid, libc's kill); this assembly isn't, so the warning is suppressed on that one type.
+// RequiredTools, linked from Workflows.Tests for Processes.Run and Executables.Write, reads a file's Unix mode.
+// Workflows.Tests is marked Linux and macOS only, as Processes.Run is (python3's setsid, libc's kill); this assembly
+// isn't, so the warning is suppressed on that one type.
 [assembly: SuppressMessage("Interoperability", "CA1416:Validate platform compatibility",
 	Scope = "type", Target = "~T:Workflows.Tests.Support.RequiredTools",
 	Justification = "Linked from Workflows.Tests, which runs on Linux and macOS only.")]
@@ -215,9 +216,10 @@ public sealed class CheckWindowsPathsTests : IDisposable
 		{
 			var marker = Path.Combine(hostile, "fsmonitor-ran");
 			var monitor = Path.Combine(hostile, "fsmonitor.sh");
-			File.WriteAllText(monitor, $"#!/bin/sh\ntouch '{marker}'\nexit 1\n");
+			Executables.Write(monitor, $"#!/bin/sh\ntouch '{marker}'\nexit 1\n");
+			// A monitor git can't run proves nothing about whether git would run it.
 			if (!OperatingSystem.IsWindows())
-				File.SetUnixFileMode(monitor, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+				Assert.True(File.GetUnixFileMode(monitor).HasFlag(UnixFileMode.UserExecute), $"{monitor} has no execute bit");
 			File.WriteAllText(Path.Combine(hostile, "ignore-all"), "*\n");
 			var config = $"[core]\n\texcludesFile = {hostile}/ignore-all\n\tfsmonitor = {monitor}\n";
 			File.WriteAllText(Path.Combine(hostile, ".gitconfig"), config);

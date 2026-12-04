@@ -67,9 +67,8 @@ public partial class DiffParityTests
 			// The first git, as it starts: the real one, until --name-only has run; then the one that can't start.
 			var first = folders[1];
 			var armed = Path.Combine(repo.Folder($"armed{run}"), "git");
-			File.WriteAllText(armed, $"#!/bin/sh\n'{real}' \"$@\"\ncode=$?\ncase \" $* \" in *\" --name-only \"*) {Break(first, gits[0])}; "
+			Executables.Write(armed, $"#!/bin/sh\n'{real}' \"$@\"\ncode=$?\ncase \" $* \" in *\" --name-only \"*) {Break(first, gits[0])}; "
 				+ "exit \"$code\" ;; esac\nexit \"$code\"\n");
-			File.SetUnixFileMode(armed, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 			function = $"rm -rf '{first}'; mkdir '{first}'; cp '{armed}' '{first}/git'; " + function;
 		}
 		folders.AddRange(after);
@@ -91,24 +90,21 @@ public partial class DiffParityTests
 			return;
 		}
 		var path = Path.Combine(Directory.CreateDirectory(folder).FullName, "git");
-		var executable = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 		switch (git)
 		{
 			case PathGit.Real:
 				File.CreateSymbolicLink(path, real);
 				return;
 			case PathGit.NoInterpreter:
-				File.WriteAllText(path, "#!/nonexistent/interpreter\n");
+				Executables.Write(path, "#!/nonexistent/interpreter\n");
 				break;
 			case PathGit.NotExecutable:
-				File.WriteAllText(path, $"#!/bin/sh\nexec '{real}' \"$@\"\n");
-				executable = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+				Executables.Write(path, $"#!/bin/sh\nexec '{real}' \"$@\"\n", UnixFileMode.UserRead | UnixFileMode.UserWrite);
 				break;
 			case PathGit.NotAProgram:
-				File.WriteAllBytes(path, [0x01, 0x02, 0x03, (byte)'\n']);
+				Executables.Write(path, [0x01, 0x02, 0x03, (byte)'\n']);
 				break;
 		}
-		File.SetUnixFileMode(path, executable);
 	}
 
 	/// <summary>The shell commands that turn folder's working git into git, from the git itself as it runs.</summary>
@@ -188,8 +184,7 @@ public partial class DiffParityTests
 		foreach (var folder in (string[])["", "relative"])
 		{
 			var git = Path.Combine(Directory.CreateDirectory(Path.Combine(repo.Path, folder)).FullName, "git");
-			File.WriteAllText(git, $"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{marker}'\nexec '{real}' \"$@\"\n");
-			File.SetUnixFileMode(git, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+			Executables.Write(git, $"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{marker}'\nexec '{real}' \"$@\"\n");
 		}
 		var output = Path.Combine(repo.Folder("output"), "output");
 		File.WriteAllText(output, "");
