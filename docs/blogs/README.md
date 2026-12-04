@@ -4,6 +4,7 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-04 | [feat(ci): Label review threads on an older commit in watch-pr.sh](2026-12-04-pr-386-feat-ci-label-review-threads-on-an-older-commit-in-watch-pr-sh.md) | release,automation |
 | 2026-12-04 | [fix(ci): Keep home paths in a PR body's prose and code blocks out of its release post](2026-12-04-pr-370-fix-ci-keep-home-paths-in-a-pr-body-s-prose-and-code-blocks-out-of-its-release-post.md) | release,automation |
 | 2026-12-04 | [fix(scripts): Name a fix/ branch for an issue labelled type:bug](2026-12-04-pr-384-fix-scripts-name-a-fix-branch-for-an-issue-labelled-type-bug.md) | release,automation |
 | 2026-12-04 | [fix(ci): Run the lint checks with the base's config, not the PR's](2026-12-04-pr-369-fix-ci-run-the-lint-checks-with-the-base-s-config-not-the-pr-s.md) | release,automation |

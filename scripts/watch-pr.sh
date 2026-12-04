@@ -7,12 +7,20 @@
 #   merged, closed    the PR is done (printed alone)
 #   conflict          the PR conflicts with its base
 #   behind            the base branch moved and the repo requires an up-to-date branch
-#   check-failed      a check run failed, timed out, needs action or didn't start, or a status context failed, in its newest run
+#   check-failed      a check run failed, timed out, needs action or didn't start, or a status context failed, in the run of that check
+#                     that started last, cancelled and stale runs aside; each name once
 #   changes-requested a person's review requested changes (reported once)
 #   review            a person's review with a body (reported once)
 #   comment           a person's PR comment (reported once)
 #   thread            an unresolved review thread whose last comment is not the session's (after the one-shot events,
-#                     so no number of threads keeps them out of the 50 lines)
+#                     so no number of threads keeps them out of the 50 lines). When the thread has one comment and it was made on a
+#                     commit other than the PR's head, the code is `thread (at <sha7>, head is <sha7>)`: the reviewer saw the first
+#                     commit, and whether a later one already answers the thread is for the session to judge. Every other thread keeps
+#                     the plain `thread`: one on the head; one with a reply (GitHub gives a reply the commit of the comment it answers,
+#                     whenever it was written, so nothing says which commit a reply was made on); one whose count of comments GitHub
+#                     doesn't give, or gives as anything but the number 1; one whose commit GitHub doesn't return (a force push
+#                     removed it) or gives as anything but a commit id (40 or 64 lowercase hex characters); and every thread when
+#                     the head's id is not a commit id.
 #   more              how many reasons past the first 50 a poll didn't print (last): no comment flood floods the session. Only the
 #                     printed one-shot events are recorded as seen, so the next run prints the rest; a thread past the first 50 shows
 #                     once those ahead of it are resolved.
@@ -168,14 +176,14 @@ common_dir="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
 seen_file="$common_dir/watch-pr-$pr.seen"
 
 # shellcheck disable=SC2016 # GraphQL's $variables are not the shell's
-QUERY='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state merged mergeable mergeStateStatus headRefOid statusCheckRollup{commit{oid} contexts(first:100){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{name status conclusion startedAt completedAt checkSuite{app{slug} workflowRun{event workflow{databaseId}}}} ... on StatusContext{context state createdAt}}}} reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){nodes{author{__typename login} authorAssociation body}}}} reviews(last:100){pageInfo{hasPreviousPage startCursor} nodes{id state author{__typename login} authorAssociation body}} comments(last:100){pageInfo{hasPreviousPage startCursor} nodes{id author{__typename login} authorAssociation body}}}}}'
+QUERY='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state merged mergeable mergeStateStatus headRefOid statusCheckRollup{commit{oid} contexts(first:100){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{name status conclusion startedAt completedAt checkSuite{app{slug} workflowRun{event workflow{databaseId}}}} ... on StatusContext{context state createdAt}}}} reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){totalCount nodes{author{__typename login} authorAssociation body originalCommit{oid}}}}} reviews(last:100){pageInfo{hasPreviousPage startCursor} nodes{id state author{__typename login} authorAssociation body}} comments(last:100){pageInfo{hasPreviousPage startCursor} nodes{id author{__typename login} authorAssociation body}}}}}'
 
 # A list with more than the first query's 100 is read on, a page of 100 at a time, from its cursor: threads and checks forward from their end cursor,
 # reviews and comments back from their start cursor (the first query took the newest 100). Each page query reads that one list.
 # shellcheck disable=SC2016 # GraphQL's $variables are not the shell's
 PAGE_PR='query($owner:String!,$name:String!,$number:Int!,$cursor:String!){repository(owner:$owner,name:$name){pullRequest(number:$number){'
 # shellcheck disable=SC2016
-PAGE_QUERY_threads="${PAGE_PR}"'reviewThreads(first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){nodes{author{__typename login} authorAssociation body}}}}}}}'
+PAGE_QUERY_threads="${PAGE_PR}"'reviewThreads(first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){totalCount nodes{author{__typename login} authorAssociation body originalCommit{oid}}}}}}}}'
 # shellcheck disable=SC2016
 PAGE_QUERY_reviews="${PAGE_PR}"'reviews(last:100,before:$cursor){pageInfo{hasPreviousPage startCursor} nodes{id state author{__typename login} authorAssociation body}}}}}'
 # shellcheck disable=SC2016
@@ -225,6 +233,8 @@ REASONS_JQ="$OURS_JQ"'
   # What the session is shown of a node: the first line of its body when its author is the owner or a bot, else a fixed phrase.
   def said: if is_owner or (person | not) then .body | first_line else "(text not shown: the author is not the repository owner)" end;
   def line($code; $detail; $id): [$code, ($detail | clean), $id] | join("\u001f");
+  # commit_id: a commit id as GitHub writes one (40 lowercase hex characters, or 64 in a SHA-256 repository), else null.
+  def commit_id: if type == "string" and test("\\A(?:[0-9a-f]{40}|[0-9a-f]{64})\\z") then . else null end;
   .data.repository.pullRequest as $pr
   | ($seen | sub("\n+\\z"; "") | split("\n")) as $seen_ids
   | if $pr.state == "MERGED" or $pr.merged == true then line("merged"; "the PR was merged"; "")
@@ -233,15 +243,18 @@ REASONS_JQ="$OURS_JQ"'
       (if $pr.mergeable == "CONFLICTING" then line("conflict"; "the PR conflicts with its base branch"; "")
        elif $pr.mergeStateStatus == "BEHIND" then line("behind"; "the base branch has moved on; merge it into the PR"; "")
        else empty end),
-      # Only the newest run of each check counts, as when GitHub decides whether the PR can merge: a failure a later run of the same
-      # check replaced is not reported (#281). A cancelled or stale run passed nothing, so it is left out first and never replaces a
-      # failure. A check is its kind, app, workflow (by its id: two workflow files can share a name), event and name (a status context:
-      # its context), so a passing run of a same-named check from another workflow does not hide a failure. Limit: two jobs of the same
-      # name in one workflow are one check here, as GitHub gives no field that tells such siblings from a re-run of one job (a re-run
-      # keeps its workflow run, and runAttempt is of the run, not of a job), so the newer of the two decides. Newest is the run that
-      # started last (the owner, Q104): by startedAt, else completedAt, else createdAt (a status context). So a run that started first
-      # but ends last never hides the result of a run started after it. A failed run with no time is not known to be replaced, so it
-      # ranks above every timed run; a run with no time that did not fail sorts oldest. On a tie the failed run wins.
+      # Only the run of each check that started last counts: a failure that a later-started run of the same check replaced is not
+      # reported (#281). A cancelled or stale run passed nothing, so it is left out first and never replaces a failure. A check is its
+      # kind, app, workflow (by its id: two workflow files can share a name), event and name (a status context: its context), so a
+      # passing run of a same-named check from another workflow does not hide a failure. Started last is by startedAt, else completedAt,
+      # else createdAt (a status context), so a run that started first but ends last never hides the result of a run started after it.
+      # A failed run with no time is not known to be replaced, so it ranks above every timed run; a run with no time that did not fail
+      # sorts oldest. On a tie the failed run wins. A name is printed once, however many checks of that name failed, in name order.
+      # Two limits. Two jobs of the same name in one workflow are one check here, as GitHub gives no field that tells such siblings
+      # from a re-run of one job (a re-run keeps its workflow run, and runAttempt is of the run, not of a job), so the later-started of
+      # the two decides. And a run that started earlier and fails after a later-started run of its check began is not reported when
+      # that later run did not itself fail (it passed, was skipped, is neutral or is still in progress; a cancelled or stale one is
+      # left out, as above): the earlier failure is taken as replaced.
       ([($pr.statusCheckRollup.contexts.nodes // [])
         | map(select(.conclusion as $c | ["CANCELLED", "STALE"] | index($c) | not))
         | map(. + {failed: ((.conclusion as $c | ["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"] | index($c))
@@ -250,6 +263,7 @@ REASONS_JQ="$OURS_JQ"'
         | map(max_by((.startedAt // .completedAt // .createdAt // "") as $t | [($t == "" and .failed), $t, .failed]))[]
         | select(.failed)
         | (.name // .context)]
+       | unique
        | if length > 0 then line("check-failed"; join(", "); "") else empty end),
       ($pr.reviews.nodes[]
        | select(person and (ours_node | not) and (.id as $id | $seen_ids | index($id) | not))
@@ -260,12 +274,20 @@ REASONS_JQ="$OURS_JQ"'
        | select(person and (ours_node | not) and (.id as $id | $seen_ids | index($id) | not))
        | line("comment"; "\(who): \(said)"; .id)),
       # Threads last: one is reported every poll until resolved, so many of them must not keep the one-shot events above out of the
-      # 50 lines a poll prints.
-      ($pr.reviewThreads.nodes[]
+      # 50 lines a poll prints. A thread of one comment that was made on another commit than the head says so in its code (#246). The
+      # commit is the originalCommit of that comment. Only a thread of one comment (totalCount 1, read from the list the query already
+      # takes, so a poll costs what it did) is labelled: GitHub gives a reply the originalCommit of the comment it answers, whenever the
+      # reply was written, and `commit` is shared by the whole thread too, so no field dates a reply, and an answer a reviewer wrote on
+      # the head would read as stale. A count that is not 1 or is missing, no commit, or an id that is not one, gives the plain code: no
+      # SHA is guessed, and the code is printed as it is, so only seven hex characters of each id ever reach it.
+      (($pr.headRefOid | commit_id) as $head
+       | $pr.reviewThreads.nodes[]
        | select(.isResolved == false)
        | (.comments.nodes | last) as $last
        | select($last != null and ($last | ours_node | not))
-       | line("thread"; "\($last | who): \($last | said)"; ""))
+       | ($last.originalCommit | if type == "object" then .oid | commit_id else null end) as $at
+       | line(if .comments.totalCount == 1 and $at != null and $head != null and $at != $head then "thread (at \($at[0:7]), head is \($head[0:7]))" else "thread" end;
+              "\($last | who): \($last | said)"; ""))
     end
 '
 
