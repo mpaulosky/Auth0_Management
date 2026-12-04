@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.109">v0.0.109</a></td>
+                <td>2026-12-04</td>
+                <td>fix(ci): Exempt no release block in a file that isn&#x27;t UTF-8</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-348-fix-ci-exempt-no-release-block-in-a-file-that-isn-t-utf-8.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.108">v0.0.108</a></td>
                 <td>2026-12-04</td>
                 <td>fix(tests): Bound ReleasePost scans by CPU time, not the wall clock</td>
@@ -282,12 +288,6 @@
                 <td>chore(squad): Commit the team&#x27;s local state</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-299-chore-squad-commit-the-team-s-local-state.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.99">v0.0.99</a></td>
-                <td>2026-12-03</td>
-                <td>docs(claude): Say the repo now wires the lint hook</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-295-docs-claude-say-the-repo-now-wires-the-lint-hook.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.109</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-348-fix-ci-exempt-no-release-block-in-a-file-that-isn-t-utf-8.md">fix(ci): Exempt no release block in a file that isn&#x27;t UTF-8</a></h3>
+              <p class="post-excerpt">The CI config-pins check no longer treats release blocks as exempt in a file that isn&#x27;t valid UTF-8. Previously, the released helper stripped those blocks anyway, even though the release tooling&#x27;s…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/348">PR #348</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.108</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-299-chore-squad-commit-the-team-s-local-state.md">chore(squad): Commit the team&#x27;s local state</a></h3>
               <p class="post-excerpt">This release commits the team&#x27;s local Squad state to the repository for the first time since #208: agent histories, the merged decisions log, an archive of older decisions, the governance lockout…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/299">PR #299</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.99</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-295-docs-claude-say-the-repo-now-wires-the-lint-hook.md">docs(claude): Say the repo now wires the lint hook</a></h3>
-              <p class="post-excerpt">This documentation-only change corrects stale comments about the repository&#x27;s lint hook for Claude Code sessions. The header of .claude/hooks/lint-edited-file.sh and the two rules files…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/295">PR #295</a></p>
             </article>
           </li>
         </ul>
