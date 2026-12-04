@@ -163,11 +163,16 @@ isn't trying to get around their own checks. A Squad marker still makes the trip
 - **What's left:** a person working in a fresh clone outside Claude Code, who ignores `check-git-hooks.sh` and runs one of Squad's
   hook installers (`squad upgrade`, `squad init --state-backend`), gets Squad's live `pre-push`. The flip PR's PROCESS.md section
   forbids those installers. And a personal-data shape that none of the four patterns covers can still be published.
-  The token and secret patterns are a regex scan, and a regex scan is not complete. They match the known token prefixes, signed
-  web tokens, `Bearer` and `Basic` credentials, a list of secret names, and upper-case names ending in `_TOKEN` or `_SECRET`,
-  each followed by `:` or `=` and a value. Known limits: a secret under a name with another suffix, a separator other than `:`
-  or `=`, escaped JSON, and encrypted or unsigned web tokens. In the other direction, the scan can refuse ordinary prose that
-  looks like `keyword: value`. A refusal is the safe side: reword the line, then publish.
+  The token and secret patterns are a regex scan, and a regex scan is not complete. Four shapes match as they stand: the known
+  token prefixes, signed web tokens, `Bearer` followed by 20 or more characters, and `Basic` followed by 16 or more. Two more
+  need `:` or `=` and a value of 8 or more characters after them: a list of secret names, in any case, and any name ending in
+  upper-case `_TOKEN` or `_SECRET`. Known limits: a secret under a name with another suffix; a name ending in `_token` or
+  `_secret` in lower or mixed case that isn't on the list; a separator other than `:` or `=`; a value shorter than its floor
+  (8 after a name, 16 after `Basic`, 20 after `Bearer`); escaped JSON; and encrypted or unsigned web tokens. In the other
+  direction, the scan can refuse ordinary prose: a line that looks like `keyword: value`, or the word `basic` followed by
+  white space and 16 or more letters, digits, `+` or `/` (`Basic Authentication/Authorization`, for one). A refusal is the safe
+  side. The scan reads every commit in the range it pushes, not only the tip, so a refusal clears only once no commit in that
+  range holds the text: reword the line and rewrite those commits (amend, squash or rebase), then publish.
   The address check reads the author and committer addresses, not their names. A worktree on a branch cut before the guards
   runs that branch's own hooks, which have no Squad check, until it merges `main`, since `core.hooksPath` is the relative
   `.github/hooks`. Until #388 merges, a state file written between the lift and the cutover's restore is named, not kept:
