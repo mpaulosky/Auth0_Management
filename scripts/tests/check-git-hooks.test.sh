@@ -287,22 +287,26 @@ printf '#!/usr/bin/env bash\n[[ " $* " == *" --unset "* ]] && exit 0\nexec %q "$
 chmod +x "$WORK/unset-lies/git"
 repo="$(new_repo unset-lies-repo)"
 run_hook "$repo" "$WORK/unset-lies:$PATH"
-if [[ $STATUS -eq 0 && "$OUTPUT" == *"git config --local --unset checkGitHooks.probe"* && "$(probe_key "$repo")" == 1 ]]; then
+if [[ $STATUS -eq 0 && "$OUTPUT" == *"The check left a probe key"*"git config --local --unset checkGitHooks.probe"* ]] \
+  && [[ "$OUTPUT" != *"may have left"* && "$(probe_key "$repo")" == 1 ]]; then
   pass "a key that is still there after a removal that exited 0 is reported as left behind"
 else
   fail "a key that is still there after a removal that exited 0 is reported as left behind" "exit $STATUS" "output: $OUTPUT"
 fi
-# And when the key can't be read back at all, the script can't tell, and says the key may be there.
+# And when the key can't be read back at all, the script can't tell, and says the check may have left it (R48): it
+# doesn't state as fact what it didn't read.
 mkdir -p "$WORK/get-fails"
 # shellcheck disable=SC2016 # the stub's script is meant literally
 printf '#!/usr/bin/env bash\n[[ " $* " == *" --get "* ]] && exit 3\nexec %q "$@"\n' "$(command -v git)" > "$WORK/get-fails/git"
 chmod +x "$WORK/get-fails/git"
 repo="$(new_repo get-fails-repo)"
 run_hook "$repo" "$WORK/get-fails:$PATH"
-if [[ $STATUS -eq 0 ]] && has_warning_json "$OUTPUT" && [[ "$OUTPUT" == *"git config --local --unset checkGitHooks.probe"* ]]; then
-  pass "a key that can't be read back after the removal is reported, since it may be there"
+if [[ $STATUS -eq 0 ]] && has_warning_json "$OUTPUT" \
+  && [[ "$OUTPUT" == *"The check may have left a probe key"*"git config --local --unset checkGitHooks.probe"* ]] \
+  && [[ "$OUTPUT" != *"The check left"* ]]; then
+  pass "a key that can't be read back after the removal is reported as one the check may have left"
 else
-  fail "a key that can't be read back after the removal is reported, since it may be there" "exit $STATUS" "output: $OUTPUT"
+  fail "a key that can't be read back after the removal is reported as one the check may have left" "exit $STATUS" "output: $OUTPUT"
 fi
 
 # Linked worktrees are where pushes come from (docs/PROCESS.md). The setting is

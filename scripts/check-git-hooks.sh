@@ -66,7 +66,8 @@ done
 # The removal can meet the same lock, so it is tried as often. Whether the key is still there is read back from the
 # config, not taken from what --unset returned: a session started at the same moment writes and removes the same key,
 # and then --unset exits 5 here over a key that is already gone. --get exits 1 for a key that isn't set; anything else
-# (the key, or a config that can't be read just now) keeps the note, which then names a key that may be there.
+# keeps the note: 0 is the key, read, and the note says the check left it; another status is a config that can't be
+# read just now, and the note says the check may have left it.
 left=
 if [[ "$wrote" == key ]]; then
   for _ in 1 2 3; do
@@ -75,11 +76,11 @@ if [[ "$wrote" == key ]]; then
     left=$?
     [[ $left -eq 1 ]] && break
   done
-  if [[ $left -eq 1 ]]; then
-    left=
-  else
-    left=" The check left a probe key in .git/config; remove it with: git config --local --unset checkGitHooks.probe"
-  fi
+  case $left in
+    1) left= ;;
+    0) left=" The check left a probe key in .git/config; remove it with: git config --local --unset checkGitHooks.probe" ;;
+    *) left=" The check may have left a probe key in .git/config; remove it with: git config --local --unset checkGitHooks.probe" ;;
+  esac
 fi
 
 # Kept free of double quotes and backslashes, so it goes into the JSON as is.
