@@ -53,9 +53,11 @@ How to decide who handles what.
      them as a per-spawn directive, which outranks `agentModelOverrides`, `defaultModel` and the charter. Every other spawn resolves
      from `config.json`, where a member's `agentModelOverrides` entry outranks `defaultModel`.
    - Every spawn of a member runs at medium effort: authors, successors, local and final reviews (decision 1deed528), and Scribe
-     and Fact Checker too (decision 269bb517). A spawn can't carry its own effort, so the setting is `defaultReasoningEffort` in
-     `config.json`, which `squad upgrade` writes as `effort: medium` into every `.claude/agents/<member>.md`. Run `squad upgrade`
-     again after changing it, and commit only what it changes under `.claude/agents/`: it also rewrites and creates
+     and Fact Checker too (decision 269bb517). Squad sets the effort in each member's file: `squad upgrade` writes
+     `defaultReasoningEffort` from `config.json` as `effort: medium` into every `.claude/agents/<member>.md`. Claude Code's `Agent`
+     tool also takes an `effort` parameter, which would override the member's file for that spawn, so the coordinator passes no
+     `effort` on an `Agent` call unless the owner directs one for that spawn. Run `squad upgrade` again after changing
+     `defaultReasoningEffort`, and commit only what it changes under `.claude/agents/`: it also rewrites and creates
      `.github/workflows/` files, which this repository keeps as they are, so revert those.
    - A successor after a rejection is an author, so it runs on Fable at medium effort. That replaces Q36 a's Opus at high effort
      (decisions 05e63767 and 1deed528). Q36 a's brief, to sweep the whole class of each finding, stands.
