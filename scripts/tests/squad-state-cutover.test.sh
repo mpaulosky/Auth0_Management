@@ -824,7 +824,9 @@ FAKE_LIFT=retarget undone "a lift that points a link under .github at another fi
   "removed .github/hooks/alias ("
 # A cutover that opened the FIFO would wait for a writer that never comes, so this run has a deadline (R40). No
 # mutant of the snapshot's label kills this case: labelled as a file or as special, a FIFO in a file's place differs
-# from the snapshot either way. What the case pins is that the run ends, and how.
+# from the snapshot either way. What the case pins is that the run ends, and how. The deadline is a hang guard, not a
+# speed limit: this case and the next each take about 0.3s, fixture included (three runs on a Linux desktop held to
+# four cores, 2026-12-04), so 60s is some 200 times that, and well over ten times it on a slower CI runner.
 fresh lift-fifo
 CUTOVER_DEADLINE=60
 FAKE_LIFT=fifo undone "a lift that swaps a file under .github for a FIFO fails, read without blocking" \
