@@ -992,6 +992,21 @@ for name in u user username runner alice; do
 done
 # 0x7f, the last ASCII byte, is no name character, and the byte scan starts at 0x80.
 scan_case "/home/ followed by 0x7f" clean "see /home""/"$'\x7f'"x"
+# Three more shapes the scan passes, which ADR 0019 lists among its known limits. The scan reads a line at a time, so
+# a value on the line after its name and separator is not that name's value.
+scan_case "a value on the line after its name" clean "pass""word:"$'\n'"$(rep a 20)"
+scan_case "a bearer credential on the line after Bearer" clean "Authorization: Bear""er"$'\n'"$(rep a 20)"
+scan_case "a Basic credential on the line after Basic" clean "Authorization: Bas""ic"$'\n'"$(rep a 16)"
+# A name that isn't on the list at all, with a separator and a long value.
+scan_case "a bare secret: with 20 characters" clean "sec""ret: $(rep a 20)"
+scan_case "a bare token: with 20 characters" clean "tok""en: $(rep a 20)"
+scan_case "passphrase= with 20 characters" clean "pass""phrase=$(rep a 20)"
+# A byte that isn't valid UTF-8 where a pattern needs a character. In the UTF-8 locale it matches nothing, so no
+# pattern matches across it, and only the home pattern has a byte scan: after a secret's separator, after a bearer
+# credential's white space, and before an address's @.
+scan_case "a secret's value after an invalid UTF-8 byte" clean "pass""word="$'\xff'"$(rep a 20)"
+scan_case "a bearer credential after an invalid UTF-8 byte" clean "Bear""er "$'\xff'"$(rep a 20)"
+scan_case "an address with an invalid UTF-8 byte before its @" clean "write to bob"$'\xff'"@""corp.io"
 
 # ── N3: messages, names and paths ────────────────────────────────────────────
 
