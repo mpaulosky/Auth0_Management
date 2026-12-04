@@ -1824,4 +1824,16 @@ public sealed partial class CheckGhRepoTests
 	{
 		Assert.Equal(refused, LinesOf(Untold(text)));
 	}
+
+	// #336: GH_REPO=o/r before gh[abc] is no longer an assignment before a gh command, since gh[abc] isn't gh. It is a plain assignment
+	// on a line of its own word, which ends the export above it as any other does, so the gh on the next line is untold. Before #336 the
+	// line read as a told gh command and the export stood. The change fails closed.
+	[Fact]
+	public void Untold_AnAssignmentBeforeGhFollowedByABracket_EndsTheExportAboveIt()
+	{
+		var text = "export GH_REPO=o/r\nGH_REPO=o/r gh[abc]\ngh pr view 1\n";
+
+		AssertRefusedAt(Untold(text), text, 3);
+		Assert.Empty(Untold("export GH_REPO=o/r\nGH_REPO=o/r gh pr list\ngh pr view 1\n"));
+	}
 }
