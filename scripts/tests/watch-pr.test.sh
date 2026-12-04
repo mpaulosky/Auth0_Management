@@ -582,8 +582,9 @@ thread true "$PERSON" "Please rename this."
 run --once 7
 quiet "a resolved thread"
 
-# A thread whose last comment was made on a commit other than the PR's head says so (#246): the session reads which commit the reviewer saw
-# before it reads the thread. A thread on the head, or one whose commit GitHub doesn't give, keeps the plain line.
+# A thread of one comment that was made on a commit other than the PR's head says so (#246): the session reads which commit the reviewer saw
+# before it reads the thread. A thread on the head, one with a reply, one with no commit or no count of its comments (or a count that is not
+# the number 1), and one whose commit id or whose head's id is not a commit id, keeps the plain line.
 OLD="89abcdef0123456789abcdef0123456789abcdef"
 STALE_LINE="watch-pr: thread (at 89abcde, head is 0123456): reviewer: Please rename this."
 PLAIN_LINE="watch-pr: thread: reviewer: Please rename this."

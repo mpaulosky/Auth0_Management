@@ -18,8 +18,9 @@
 #                     commit, and whether a later one already answers the thread is for the session to judge. Every other thread keeps
 #                     the plain `thread`: one on the head; one with a reply (GitHub gives a reply the commit of the comment it answers,
 #                     whenever it was written, so nothing says which commit a reply was made on); one whose count of comments GitHub
-#                     doesn't give; one whose commit GitHub doesn't return (a force push removed it) or gives as anything but a commit
-#                     id (40 or 64 lowercase hex characters); and every thread when the head's id is not a commit id.
+#                     doesn't give, or gives as anything but the number 1; one whose commit GitHub doesn't return (a force push
+#                     removed it) or gives as anything but a commit id (40 or 64 lowercase hex characters); and every thread when
+#                     the head's id is not a commit id.
 #   more              how many reasons past the first 50 a poll didn't print (last): no comment flood floods the session. Only the
 #                     printed one-shot events are recorded as seen, so the next run prints the rest; a thread past the first 50 shows
 #                     once those ahead of it are resolved.
