@@ -544,11 +544,15 @@ run --once 7
 check "an untimed failed status context beside a timed pass is reported" grep -qx 'watch-pr: check-failed: ci/legacy' <<< "$out"
 # The failure is listed first too: jq's max_by keeps the last of equal keys, so a failure listed last would win with no rule at all. Two
 # rules each keep this case, the untimed-failure rank and the failed run winning a tie, so it fails only when both are removed.
-for order in "$(cr Lint FAILURE "" ""),$(cr Lint SUCCESS "" "")" "$(cr Lint SUCCESS "" ""),$(cr Lint FAILURE "" "")"; do
+for order in first last; do
   new_repo
-  checks "[$order]"
+  if [[ "$order" == first ]]; then
+    checks "[$(cr Lint FAILURE "" ""),$(cr Lint SUCCESS "" "")]"
+  else
+    checks "[$(cr Lint SUCCESS "" ""),$(cr Lint FAILURE "" "")]"
+  fi
   run --once 7
-  check "of two untimed runs the failed one wins" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
+  check "of two untimed runs the failed one wins, the failure listed $order" grep -qx 'watch-pr: check-failed: Lint' <<< "$out"
 done
 
 # A name is printed once, however many checks of that name failed: the same job name in two workflows, or a check run and a status context.
