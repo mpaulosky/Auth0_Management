@@ -434,3 +434,147 @@ Learning: to check a new text-pin test, plant a file that violates it in a throw
 - 2026-12-01 #190 (draft PR #202, head f7683fd, 1 piece): optional "## Review rounds" PR-body section documented in docs/PROCESS.md and shape-checked by check-pr-description.sh on every PR. The record is the section's first block ("None yet." or the Round/Reviewer/Finding/Fix/Verdict table); prose such as Fixes #n may follow after a blank line. Squash setting is COMMIT_MESSAGES, so the squash commit doesn't carry the record: it lives in the PR body and the release blog post's copy (answer posted on #190). Lessons: validate the real PR body against a new body check before opening (it caught the Fixes/footer flaw); run awk programs under gawk --posix (a function sharing a parameter's name broke it); give awk shape failures their own exit code (3) so a parse failure isn't read as one; no apostrophes in comments inside a single-quoted awk program.
 
 - 2026-12-01, PR #203 (#7 part B) round-2 fix, successor after Wash's REJECT at d72d317 (Kaylee and Simon locked out). Added c19fe6e: a recorded resolved-step run whose path holds tab, U+0085, U+00A0, U+00AD, U+200B, U+202E, U+3000, U+E000, U+0378 (unassigned in Unicode 15 and 16), U+E0001, U+10FFFF and an emoji (R1); a theory with startCursor null and "" under hasPreviousPage true, three gh calls without before, warning (R2). Fake ThreadPages gh takes a page's optional third item as its cursor. Python and C# matched, no port change. All six of Wash's mutants killed on /tmp/mal203b. Merged origin/main (dc98518), 8 pieces, Workflows.Tests 1086 and Scripts.Tests.Unit 3236 pass. Body's Review rounds table moved to the team format, one row per finding (#202's checker allows one SHA per Fix commit); passes both the current and #202's check-pr-description.sh. Lesson: C# verbatim strings still process \uXXXX escapes, so write expected repr escapes as doubled backslashes in a regular string.
+
+- 2026-12-02 PR #215 (#213) final review at 066db73: REJECT. The one finding: the body doesn't say how #211 gets merging, which #213 Fix 3 asks ("Say which"). The fix is a body edit. The code is sound: perl `released` matches ReleasePost's block regexes. #211's head 954899b passes 066db73's pins (328/0) and fails the old ones (283/1). Evidence is in /tmp/lr215/final.md, with scratch copies in /tmp/mal215f and /tmp/mal215f-211. Learnings:
+  - Read every Fix item in an issue, not only the Done-when boxes. A "Say which" in Fix can block even when the matching Done-when box can only be confirmed after merge.
+  - To prove a CI fix unblocks another PR, overlay the fixed checker on that PR's head in a scratch worktree and run it there. Check that the PR doesn't touch the checker, so its merge ref will pick up main's version.
+
+- 2026-12-02 PR #215 (#213) final re-review at 066db73: APPROVE (body-only fix by Wash). Evidence in /tmp/lr215/final-rr.md. Learnings:
+  - `gh api graphql` userContentEdits on a pullRequest returns each earlier body, so a body-only revision can be diffed to scope a re-review.
+  - A Done-when box that can only be met after merge ("#211 merges") doesn't block a closing keyword when the body says it's open and the follow-up is tracked; ask the coordinator to confirm it after merge.
+  - `rm` on this machine goes through gio trash and fails on /tmp, so don't chain it after `git worktree remove` with `&&` and expect success.
+
+### 2026-12-02: PR #210 round 3 (pr210-7c1-r3): every equivalence claim needs the input that was tried
+
+- Simon's REJECT: the `:881 ASCII lower` survivor was called equivalent because pr.diff's paths are quoted (core.quotePath=true). But `context_files` hands the same `kind_of` raw paths (core.quotePath=false), and a Kelvin-sign path drops and reorders context files. Lesson: before calling a case-fold or escape mutant equivalent, list every caller of the site and the git config behind each one's paths.
+- Sweeping the class also killed `:1003 sorted by path`. git lists paths in byte order, and a path that isn't UTF-8 decodes to U+FFFD, so byte order isn't code-point order. Shown by `src/\x80cred1.py` vs `src/écred2.py` (fix 866f601, 9 pieces, 132 killed and 4 survive of Wash's 136; 9 of my 24 new mutants killed).
+- Distinguishing probes: record scratch inputs from the unchanged Python in a second clone, then run the survivors against them. A slow GitShim mode (sleep 1.5 s) with the timeout at 1 or 2 shows USERS_TIMEOUT ±1 is timing only.
+- Python 3.12 `lower()` vs .NET `ToLowerInvariant()`: 56 code points differ, and only İ involves ASCII (Python gives i plus U+0307; ICU keeps İ). The other 55 come from Unicode 15 vs 16 data, which a C2 decision has to cover.
+- The PR description check accepts only a number, Final or Claude Review in the Round cell. A re-review's finding takes the same round number (`| 2 | ...`), not `2 re-review`.
+
+- 2026-12-02 PR #237 (#7 C2) review at 954416f: REJECT on body counts only. The body said "C1's 43 recordings"; C1 left 41 files and 46 runs. The mutant table also lists two limit mutants twice. The code is sound: 9/9 C# mutants killed, Workflows 1161 and unit 3490 pass, 5 pieces, scope is C2 only. Q83 c fits Q31 a, since the runner's Python 3.14.4 and .NET 11 are both Unicode 16.0. Learnings:
+  - Check a "N recordings" claim with `git ls-tree origin/main <dir>/ | wc -l` (files) and the line count of the jsonl files (runs). This machine's `ls` alias prints ./ and ../, so `ls | wc -l` is 2 too high.
+  - To check a Unicode-parity claim quickly, dump unicodedata.category/decimal for every code point in Python and GetUnicodeCategory/GetDecimalDigitValue in a file-based `dotnet run x.cs`, then diff the two. It takes under a minute.
+  - Workflows.Tests builds claude_review_steps.cs from the checkout at run time, so a mutant needs no project rebuild there. Scripts.Tests.Unit compiles the file in, so it does.
+
+- 2026-12-02 PR #237 (#7 C2) re-review at 954416f: APPROVE. Zoe's body edit cleared both counts. The base had 41 files and 46 runs, and the PR adds 6 Edge files with 9 runs. The 11-limit mutant row no longer double-counts. All checks pass. Learning: when a fix is body-only, confirm the head SHA is unchanged and verify each count against `git diff --stat <base>..<head> -- <dir>`. Also confirm the PR description check reran green after the edit. Don't redo the code review.
+
+- 2026-12-03 ADR 0018 (Q86 a) on chore/adr-0018-one-file-classifier at a5e4896 (no PR yet; lead opens it). One held-file classifier: C2's `Held` in claude_review_steps.cs plus a new `held BASE HEAD` step that runs the git diff itself. pr-automerge's three jobs build main's dll (github.sha) in a no-secret step, fetch refs/pull/N/head into a bare repo, and run the dll with an allowlisted env (no PAT_TOKEN, no INPUT_GITHUB-TOKEN). Failures fail closed (Q79 a). Order: #223, #237, H1 (record new cases from the live Python and add held, before E), H2 (pr-automerge switch, delete JS), E.
+  - Learnings:
+    - The pre-push hook accepts only feature/, fix/, hotfix/ and chore/ branch names. A `squad/` branch the lead names gets refused, so push it as chore/ and say so.
+    - The JS/Python held-file differences come mostly from different inputs (API patches vs `git diff --no-renames`), not only from the language. Unifying the input matters as much as unifying the code.
+    - github-script's child processes inherit INPUT_GITHUB-TOKEN and any step env secret. Any exec from a PAT-holding job needs an explicit env allowlist and a test that pins it.
+    - claude-review.yml runs on pull_request, so a PR can rewrite it. Never let main-side gating trust an output that workflow publishes.
+
+- 2026-12-03 PR #237 (#7 C2) re-review at 2310ce3: REJECT (decision 0a30c31f). PR merged as ebf5ac5 during the review, so the fix needs a follow-up PR. Script.Start's own rules are pinned: A1-A6 and the diff-step caller (C3) are killed, the Edge recordings re-record byte-identical from Python 3.14.10, and the counts are true. But Gh.Run and the check step's Git.Started can go back to .NET's own lookup (which tries cwd, the PR checkout, first) and both full suites still pass. This gap existed at 954416f too, and I missed it then. Learnings:
+  - When a helper is pinned by unit tests, also mutate each caller to bypass it. A helper can be fully tested while its callers aren't held to it.
+  - Check whether the PR is still open before a long review (`gh pr view --json state,mergedAt`).
+
+- 2026-12-03 PR #253 (ADR 0018, Q86 a) opened after merging main at 36bf575 and 9fe393b. Corrections only: #223's round 5 (pathReason, 1 MiB WHOLE_BLOB_MAX_BYTES, O(1) blankBefore, timeout-minutes 15), #237's Script.Start, Q87 1 and Q89 c. Learnings:
+  - The C# `BlankBefore` that #237 ported is still the quadratic form (version lines times blank lines) that River rejected in the JS at 1614ae8. When one copy of a rule gets a cost fix, check the other copies for the same cost.
+  - check-pr-description.sh rejects `pending` in the Fix commit cell. A pending Final row is `| Final | pending | pending | none | pending |`. Also, a repo-relative docs/adr/ path in the body fails the check, so name the ADR in words.
+  - Run the check without `| tail`, or the exit code you print is tail's. Earlier runs looked like exit 0 when the check had failed.
+  - `gh event listen` exits at once when event subscriptions aren't enabled. Wait with a polling loop instead.
+
+- 2026-12-03 PR #254 (#250) re-review of #237's REJECT at ace16f8: APPROVE. All 18 of my mutants that change behaviour were killed. That covers every Script.Start caller, per call site (resolved, notes, Capture, Status, diff), including a bare-name retry at the caller level. Two timeout values inside the claimed window survive as equivalent. Workflows 1218 and unit 3524 pass. `--filter-class '*Diff*'` at aaaa244 gives 145. Learnings:
+  - Split a shared helper's caller mutants by call site (args.Contains("graphql") picks resolved vs notes; Status vs Capture in Git). A test can cover the helper and still miss one call path.
+  - A config-literal claim ("timeout-minutes: 4") is held by its bounds: at least grep+1, and within the job budget. Values inside those bounds are equivalent mutants, not survivors that count against Q90.
+  - A Python mutator driven by exact-count string replacement (assert count == 1) and run from outside the worktree keeps mutant runs reproducible. Restore with `git checkout --` between runs.
+
+- 2026-12-03 PR #262 (#7 part D) review at a0d5926: REJECT. The port, wiring and gate failures are sound: 29 of 36 mutants were killed, the 5 workflow and 3 Python fallback mutants among them, and a crash or build failure fails closed. M07 survived both suites: counting an unanswered batch's Reads is fail-open and drops the merge hold. M11 (dedupe ignores body), M03 (first result) and M25 (last malformed) survived too. The body says 71 recording files; there are 69. Evidence is in /tmp/mal262h. Learnings:
+  - A differential harness (the heredoc extracted to a file, run beside the dll on JSON cases, with EOF_ and stop-commands tokens normalized) proves each survivor is a real difference in minutes, and doesn't touch the worktree.
+  - Workflows.Tests builds the checkout's script fresh per run, so `--no-build` plus `--filter-class` with the answer, build and recording classes (330 tests, about 24 s) is a cheap mutant loop. Scripts.Tests.Unit needs a rebuild, and its namespace is Baseline.PostReview.Tests, not *PostClaudeReview*.
+  - Recorded tests often give the "negative" batch empty inputs (no Reads, the same body). Mutate the guard that excludes it (answer is not null, the body in a key) and see whether any test feeds it the input the guard exists for.
+  - This machine's `ls -d` adds a trailing slash. Use plain globs when building names.
+
+- 2026-12-02 PR #262 (#7 part D) re-review at 35f7e6d: APPROVE. The PR was OPEN at 35f7e6d at the start and at the end. M07, M11, M03 and M25 are killed in both the C# and the answer step's Python heredoc. The 4 extra mutants (X07, X11, X03, X25) are killed too. Counts: 73 files and 125 runs, Answer classes 156 tests, Workflows 1315 of 1315. Advisory (fail-closed): the job budget comment leaves out the two base build steps. Learnings:
+  - A workflow mutant has to target one step: the same Python line (`reversed(messages ...)`) appears in two heredocs. Search between the step's `- name:` and the next `- name:`.
+  - When a re-review's script file is unchanged since the rejected head (check `git diff --stat`), the old C# mutant files drop in as they are. The workflow's copies have to be rebuilt after a merge from main.
+  - A "N tests" count can name a subset of classes (156 = 4 classes, but Answer* gives 227). Re-run the exact filters the body names before calling the count wrong.
+  - Remove my own worktree at the end of every round. /tmp/mal262 from round 1 was still there.
+
+- 2026-12-03 PR #249 (#239, Zoe) code review at 22bd38c: REJECT (decision 839c6871). The PR was OPEN at 22bd38c at the start and at the end. 40 of my 41 mutants were killed, and one (R3) didn't compile. R7 survived: the separator regex drops ", and ", but no test bullet and not the real doc uses an Oxford comma, so part of a Claims row isn't held (fail-closed). A second Required checks bullet that is wrong passes the guard, because the rule reads only the first match (fail-open, pre-existing in main's test). Counts re-ran true: Workflows 1355, unit 3619, pins 357. The probe run 47009280997 is honest. I accepted Zoe's reply on thread 9kv9. Learnings:
+  - When a claim lists several alternatives (", ", ", and ", " and "), mutate each alternative away on its own. An author's single "separator" mutant usually removes just one of them.
+  - A rule that reads a doc with `Regex.Match` reads only the first match. Feed it a second, wrong copy of the thing it checks. A duplicate section is the cheapest fail-open to test.
+  - In mutants, `if (false)` doesn't compile under warnaserror (CS0162). Use a runtime-false condition such as `if (x.Count < 0)`.
+  - To probe the guard on hand-made input, build the entry script once, then run `dotnet run --no-build --file <script> -- --root <tmpdir>`. The tmp dir needs a copy of docs/PROCESS.md and ci.yml.
+
+### 2026-12-03: PR #270, reviewer rules into docs/PROCESS.md and the reviewer charters
+- Wrote Q90 1 and Q91 1's reviewer rules (S2-S8, G4, G5, the escape log) into a "Reviewing a PR" section of docs/PROCESS.md. Mal, River, Simon, Zoe and Rai's charters each got a "Reviewer Rules" section linking to it. Q92 1 only orders ADR 0018's work and holds no reviewer rule.
+- PROCESS.md already sets out the Final-row forms in the "final approval gates the merge" bullet (Checks, review and merging). Before documenting a mechanism, grep PROCESS.md for it and link to it instead of restating it. Claude Review caught my duplicate as an advisory, and d70e8b4 fixed it.
+- Final-row facts, checked in pr-automerge.yml `finalApproval` at a85feda: a row approves either with Re-review `Approved at <sha>`, or cleanly with Finding `Approved at <sha>[ (decision <id>)]`, Fix commit `none` and Re-review `n/a`. River needs her own row whose Reviewer cell starts with River (riverHolds, Q80 b).
+- markdownlint's config ignores `.squad/**`, so `markdownlint-cli2 <charter>` lints nothing. To check charter edits, lint copies outside the repo and compare them with main's copies. River, Simon and Rai already have 9, 4 and 10 violations on main.
+- `scripts/watch-pr.sh --once` printing nothing with exit 1 means quiet: nothing needs the session.
+
+- 2026-12-02 PR #249 (#239) re-review at 341611b: REJECT (decision 87a685ad). The PR was OPEN at 341611b at the start and at the end. R7, first-match and E1 are all killed now: 18 of 24 mutants killed, and the other 6 are equivalent (FM8, FM9, H3, H4, H5 on exit code; BASE is the unmutated control). Unit 3625. #269 touched none of the PR's files. F3 (fail-open): a list kept only in `<!-- -->` passes, and so does a right list in a comment with a visible wrong list whose label differs by one letter. Counting every label doesn't stop text the reader never sees from standing in for the list. Learnings:
+  - When the fix for a "hidden copy" finding counts copies instead of removing hidden text, probe a hidden copy with no visible one, and a hidden copy beside a visible one whose label is slightly off. The count only catches exact-label pairs.
+  - Check the fix's own code comment as a claim. "can't stand in for a different visible one" was falsifiable in one probe.
+  - This machine aliases `rm` to gio trash, which fails under /tmp. Use `command rm` in probe loops. Overwriting files hid the failure this time.
+
+- 2026-12-02 PR #249 (#239) round-3 re-review at d9ded10 (Simon's fix): REJECT (decision 4b993a20). The PR was OPEN at d9ded10 at the start and at the end. P3 and P4 now exit 1.
+  - F4 (fail-open): 9 respelled labels on a visible second, wrong bullet pass. They are a tag with attributes (the stated limit), `\:`, `** **`, `_checks_`, `&colon;`, a link, and `Re<!-- -->quired`. GitHub's /markdown API renders each one as "Required checks:".
+  - F5 (fail-open gap): `<wbr/>` is unpinned (N6).
+  - F6 (fail-closed gaps): N1, N2, N5, N7 and N8 survive.
+  - Simon's 7 mutants I re-ran were all killed. Both dead-code removals are equivalent and pinned. Unit 3676 re-ran true.
+
+  Learnings:
+  - A fix that enumerates spellings of a rendered label is whack-a-mole. Render the probes with `gh api markdown -f mode=gfm -f text=...` to prove the reader sees the label, then point the author at a fold that can't be respelled (strip markup, letters only).
+  - Mutate the order of each step in a normalise/decode pipeline, and remove each repeated pass. Here the first Normalize was untested, and it over-hides.
+  - In bash probe scripts, don't name a helper `p`: an alias shadows it. Put the cases in a script file.
+
+- 2026-12-03 PR #249 (#239) round-4 re-review at 115a44d (Wash's fold): REJECT (decision 6d95a22f). The PR was OPEN at 115a44d at the start and at the end. All 9 F4 spellings and the F5 `<wbr/>` probes exit 1 now.
+  - F7 (fail-open): a Markdown table row `| Required checks | <wrong list> |` exits 0 and passes markdownlint, and GitHub renders it as a labelled list. A table row is no block start and has no colon. The stated gap ("Required checks - list" after a hard break) is fail-open too.
+  - F8: the heading, quote, decimal-width and processing-instruction clauses are each unpinned (A3, A12, A7, A6 survive 143 tests).
+  - Wash's W2, W3, W6, W18, W22 and C2 were killed, and all 3 removals are equivalent. Unit class 143 re-ran true. Evidence is in /tmp/mal249r4-mut (mutants.py, run.sh, *.log).
+
+  Learnings:
+  - A fold with a "block start" rule needs one probe per GFM block type: list, heading after a paragraph line, quote after a paragraph line, table body row, table header cell, and a hard break. Tables are the one a line-marker regex forgets.
+  - When the author says a mutant is killed, re-place it in each caller of the step. Mine (decode before the tag drop) sat in Read, Wash's in Fold, and only Fold's order is pinned.
+  - One mutant per regex alternative (each block marker, each Tag alternative, each entity form's width) finds the unpinned clauses fast. Then probe the clause's input on the unmutated entry and render it, which proves the survivor is a fail-open gap and not an equivalent mutant.
+  - A mutant run against one prebuilt test class takes about 30 s, so 25 mutants fit in one background job with a per-mutant log.
+
+- 2026-12-02 PR #276 review (REJECT, 8e14580): Read the failed logs of the required checks, not only pass/pending. PR description failed on the D4 term "Sandcastle", so a PR text that cites decisions must name ADR 0013 in words or by URL, not by the term. A skill that names a subagent_type must have its agent definition in the repo's .claude/agents/; the user-level ~/.claude/agents hides that gap locally. The `.claude/` tracked files evidently escape the D4 grep, because README naming Sandcastle passes.
+
+- 2026-12-02 PR #276 round-2 re-review at 5278669: APPROVE (decision 187ac012). The PR was OPEN at 5278669 at the start and at the end. The body no longer names the D4 term, and the PR description check passes. SKILL.md documents the user-level pre-push-reviewer agent and stops when it is missing. README names check_gh_repo.cs. The 8e14580..5278669 diff is 2 files and 9 lines, with nothing new. Learnings:
+  - If you file a finding against a user-level agent, accept a documented dependency with a stop-if-missing rule as the fix. `squad client sync` owns `.claude/agents/` (Q40), so asking for the agent there conflicts with the sync.
+  - To wait for CI, run a background loop on `gh pr checks` until nothing is pending, then run `watch-pr.sh --once`. Each `gh pr` call prints the `gh event listen` hint to stderr; ignore it.
+  - Decisions this new aren't in decisions.md yet. Grep `.squad/decisions/inbox/` for their IDs.
+
+- 2026-12-03 PR #249 (#239) round-5 re-review at a521ec8 (Wash, under Q93 1): REJECT (decision a1551866). The PR was OPEN at a521ec8 at the start and at the end.
+  - F7, F8 and F9 are fixed. 23 of my 24 mutants were killed; Q16 (line breaks back in the hidden text) is equivalent. Unit 178, entry 44 and Workflows 1357 re-ran true. Round 5 has no merge: main's tip a9c1f4e was already the merge base.
+  - New fail-open findings: F10, math (`$\text{Required}\ \text{checks}$`, `$$...$$`, a ```` ```math ```` fence the guard treats as a hidden code block); F11, a footnote reference between the words; F12, image alt text, which Fold drops whole.
+  - Learnings:
+    - A count-every-mention fold that keeps letters can still be split by letters that never render: TeX command names, footnote labels and reference-definition labels. Probe each Markdown construct that turns source letters into something else on screen: math, footnotes, emoji shortcodes and image alt text.
+    - Render every probe with `gh api markdown`. GitHub's tagfilter escapes `<style>` and `<script>`, so those show as text and aren't findings, while ```` ```math ```` shows as math, not code.
+    - Publish the entry once (`dotnet publish` of the file-based script) and probe the binary. Probes then run beside a mutant job on the same worktree.
+    - A `break` mutant inside a braceless `for` fails on CS0162 because warnings are errors. Mutate the increment (`count = 1`) instead.
+
+- 2026-12-03 PR #277 final lead review at bd0fe38: APPROVE (decision 5f1ae23f). Comment 7383712929. Final row applied; check-pr-description exited 0.
+  - The owner pushed c2fee59 during the review, a merge of main (#284, #288). `git diff 40bd7a9 bd0fe38` and `git diff 1bd4876 c2fee59` are identical.
+  - Advisories: .claude/hooks/ is outside check_gh_repo's Scope, which is latent because the hook calls no gh. #285 already tracks the header and rules wording.
+  - Learnings:
+    - Read the head at the end, before you post. If it moved, compare the PR's own diff across the two merge bases before you decide the verdict still holds.
+    - When a script moves, check which folder-scoped guards (check_gh_repo Scope, the gate's globs) still cover it, not only the text references.
+    - ADR 0016's file list is a superseded, dated snapshot. A stale path in it isn't a live reference.
+
+- 2026-12-03 PR #290 (#280) lead gate at 405e0f7: APPROVE. Comment 7386268106. The PR was OPEN at 405e0f7 at the start and at the end.
+  - The author's 20-run evidence was taken at 4942b71, before the S1/S2 fix commits. I reran the 20 full runs at the head (about 35 min in the background) rather than accept evidence from an older commit. Both target tests passed all 20. ReleasePostTimingTests failed twice (#242).
+  - Learnings:
+    - When a "Done when" count was measured at an earlier commit than the head, rerun it at the head before you approve. Later commits that touch the same helper can change the result.
+    - Fixture tests that read through Repo.Path read the source tree, so you can mutate a fixture's mode or presence without a rebuild. Do those mutations before you start a long loop on the same worktree.
+    - To test a stdin fix, revert it and run the pinning test 3 times. A 1 MiB payload fills the 64 KB pipe and makes EPIPE fail every time.
+
+- 2026-12-03 PR #249 (#239) round-6 lead gate re-review at c9a3ef9: REJECT for a body edit only. The PR was OPEN at c9a3ef9 at the start and at the end. PR comment 7386320304.
+  - The code is ready. #239's Done-when is met, and Q107, Q111 and Q112 are met. K1 and K2 are in #291 as owner-accepted fail-opens. My 6 K3/K4 mutants were all killed (Baseline.Tests.CheckRequiredChecksDocsTests, 388 tests). CI is green.
+  - L1: Review rounds had one Claude Review row, at the wrong SHA (0b7be3e, a merge onto 5612b29), and no rows for the clean reviews at 341611b and 115a44d. Every earlier round, mine included, missed it.
+  - Learnings:
+    - Check Review rounds against `gh api .../pulls/N/reviews`, not against the body alone. Clean Claude reviews leave no thread, so they are the rows that go missing.
+    - The Scripts.Tests.Unit classes sit in namespace `Baseline.Tests`. A wrong `--filter-class` exits 8 with "No tests ran". Check the BASE mutant's total before reading the other results.
+    - A `<SHA>` placeholder in a PR comment renders as an HTML tag and vanishes. Put it in backticks.
+
+- 2026-12-03 PR #249 (#239) round-7 lead gate re-review at 86587f5 (Simon's a88b267 under Q113 2, plus a clean merge of main): APPROVE (decision b80ba295). Comment 7387395711. The PR was OPEN at 86587f5 at the start and at the end. L1 is fixed. R2's empty-comment refusal is right, and its docs match. 408/408 passed; my M1, M2, M3 and M5 were killed. CI: 34 passed and 6 skipped. check-pr-description exited 0.
+  - Learnings:
+    - A FindIndex-to-FindLastIndex mutant on a refusal that names a line survives whenever every test has one match. That costs only which line is named, not the exit code. Accept it as cosmetic, the same as the sibling refusals.
+    - Probe the built entry end to end on a copy of the repo (docs/ plus .github/workflows/ci.yml under `--root`). It checks the line number and message the body claims, not only the unit tests.
+    - A bash `cmd | tail; echo $?` reports tail's exit code. Use `${PIPESTATUS[0]}` when the exit code is the evidence.
+    - `gh pr comment` with `2>/dev/null` hides why it failed. Leave stderr visible on write calls.

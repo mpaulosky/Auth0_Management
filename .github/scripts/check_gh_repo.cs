@@ -2395,8 +2395,11 @@ namespace Baseline.GhRepo
 	{
 		// A value that's never empty: literal (quoted or bare, with no expansion), or ${NAME:?...}, which stops the script when NAME is empty.
 		const string ValueText = """("[^"$` \t]+"|'[^' \t]+'|[^ \t`"'$;&|,()<>]+|"?\$\{[A-Za-z_][A-Za-z0-9_]*:\?[^}"'`]*\}"?)""";
-		// gh or gh.exe as a word: not part of gh_, neigh or gh.executable, nor a folder in a path (~/.config/gh/hosts.yml).
-		const string GhWord = @"gh(?:\.exe)?(?![A-Za-z0-9_.-]|/)";
+		// gh or gh.exe as a word: not part of gh_, neigh or gh.executable, nor a folder in a path (~/.config/gh/hosts.yml), nor gh followed by a bracket
+		// expression of letters, digits and _ alone (#336: gh[pousr]_ in a token regex). That stands for one more letter, digit or _, so the
+		// word is longer than gh and can't be gh.exe, whose next character is a dot. Any other [ (gh[.]exe, gh[[:punct:]]exe, a range, a
+		// negation, a [ with no closing ]) can glob to gh.exe, so it stays a gh.
+		const string GhWord = @"gh(?:\.exe)?(?![A-Za-z0-9_.-]|/|\[[A-Za-z0-9_]+\])";
 		// A NAME=value word before a command, with the whitespace after it.
 		const string AssignmentWordText = """[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\$\{[A-Za-z_][A-Za-z0-9_]*:\?[^}"'`]*\}|[^ \t"';&|()]*)[ \t]+""";
 		// Python's \s in a str pattern.

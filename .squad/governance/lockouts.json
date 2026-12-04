@@ -468,29 +468,6 @@
       "successor": "kaylee"
     },
     {
-      "subject": "add-secrets-validation",
-      "paths": [
-        "~/github/GitHub_Secrets/add-secrets.sh"
-      ],
-      "state": "author-locked",
-      "lockedAuthors": [
-        "zoe",
-        "kaylee",
-        "simon"
-      ],
-      "reviewer": "river",
-      "reason": "A padded token plus a non-ASCII invisible space (NBSP, ZWSP, ideographic) passes; clear when a value with no ASCII letter or digit is rejected, with regression cases (River 044f1657)",
-      "overrides": [
-        {
-          "author": "simon",
-          "by": "user",
-          "reason": "Owner accepted Simon's revision as is (option a), 2026-11-30",
-          "at": "2026-11-30T21:47:18.269Z"
-        }
-      ],
-      "updatedAt": "2026-11-30T21:47:18.269Z"
-    },
-    {
       "subject": "pr127-test-name",
       "paths": [
         "tests/Scripts.Tests.Unit/DiscoverTests/DiscoverTestsTests.cs"
@@ -1316,6 +1293,98 @@
       "successor": "zoe"
     },
     {
+      "subject": "pr215-release-card-pins",
+      "paths": [
+        ".github/ci/tests/config-pins.test.sh",
+        "tests/Scripts.Tests.Unit/ReleasePost/**",
+        ".github/scripts/ReleasePost.cs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "zoe",
+      "reason": "Round 1 REJECT at 5b05aeb: index block stripping in config-pins.test.sh:102 doesn't match ReplaceBetween (newline substitution creates a line start, so a hand-written mention after RELEASES_HTML_END on the BLOGS_HTML_START line is hidden); README mid-line START pass case missing (anchor mutant survives). Clears when both are fixed with tests and re-review approves. Per /tmp/lr215/r1.md",
+      "overrides": [],
+      "updatedAt": "2026-12-02T16:14:14.895Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr216-decisions-archive-r3",
+      "paths": [
+        ".squad/decisions-archive.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "kaylee",
+      "reason": "Round 3 REJECT (body) at bb927f9: Privacy 'local username: 0' holds only as a whole word; 12 matches start a longer handle already on main. Clears when the bullet is qualified and re-review approves.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T16:17:32.240Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr208-team-state-r3",
+      "paths": [
+        ".squad/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "mal"
+      ],
+      "reviewer": "kaylee",
+      "reason": "Round 3 REJECT (body) at b9cae55: 'moved 274 older decisions ... kept the 15 most recent' is false (nap ranks by date only); casting-history.json 'only empty lists' should be 'no entries'. Clears when the body is corrected and re-review approves.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T16:17:32.419Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr215-body-211-route",
+      "paths": [
+        "none"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "#213 Fix 3: body must say how #211 gets merging (release-run rewrite vs #211 update). Clears when the body says which, with evidence.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T16:22:16.420Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr216-decisions-archive-r4",
+      "paths": [
+        ".squad/decisions-archive.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "river"
+      ],
+      "reviewer": "simon",
+      "reason": "Archive keeps 9 doubled blank lines (MD012) that b9cae55 removed in #208; nap paragraph omits its 30-day rule. Clears with one commit removing exactly those 9 lines, body sizes and nap rule corrected.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T17:11:05.452Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr208-team-state-r4",
+      "paths": [
+        "none"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "kaylee",
+      "reason": "Body: yamllint does not skip .claude/agents/; squad init does not write flat casting-*.json and no runtime reader found; 'not duplicates' clashes with byte-identical casting-policy.json. Clears when the body is corrected per /tmp/lr208/r3rr.md.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T17:18:43.368Z",
+      "successor": "simon"
+    },
+    {
       "subject": "pr208-team-state",
       "paths": [
         ".gitignore",
@@ -1323,15 +1392,403 @@
         ".squad/**",
         ".github/agents/squad.agent.md"
       ],
-      "state": "revision-assigned",
+      "state": "cleared",
       "lockedAuthors": [
         "zoe"
       ],
-      "reviewer": "wash",
+      "reviewer": "kaylee",
       "reason": "Pin for .squad/backend/ missing (mutant survives); PR size 48 pieces over cap 32; body's /home path privacy claim wrong; per /tmp/lr208/r1.md",
       "overrides": [],
-      "updatedAt": "2026-12-02T14:47:52.643Z",
+      "updatedAt": "2026-12-02T18:02:42.019Z",
       "successor": "river"
+    },
+    {
+      "subject": "pr208-team-state-r2",
+      "paths": [
+        ".squad/**",
+        ".claude/agents/river.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "river"
+      ],
+      "reviewer": "kaylee",
+      "reason": "Round 2 REJECT at 696ba2e: .squad/decisions.md ends with a doubled blank line (MD012); body says pre-commit linted staged Markdown with 0 issues though .squad/** and .claude ignores apply. Clears when both are fixed and re-review approves.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T18:02:42.183Z",
+      "successor": "mal"
+    },
+    {
+      "subject": "pr216-decisions-archive",
+      "paths": [
+        ".squad/decisions-archive.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "river"
+      ],
+      "reviewer": "kaylee",
+      "reason": "Round 1 REJECT at bb927f9: body claims markdownlint linted the archive though .squad/** is ignored (D11); Summary gives the pre-rewrite size 1,296,589 (committed 1,296,508). Clears when the body is corrected and re-review approves.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T18:02:42.353Z",
+      "successor": "mal"
+    },
+    {
+      "subject": "pr216-decisions-archive-r2",
+      "paths": [
+        ".squad/decisions-archive.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "mal"
+      ],
+      "reviewer": "kaylee",
+      "reason": "Round 2 REJECT at bb927f9: body says nap kept the 15 most recent (5 archived are later than 13 kept; nap ranks by date only); commit message bb927f9 says 258 older entries (274). Clears when the body is corrected, the commit-message route is decided by the owner, and re-review approves.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T18:02:42.518Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr210-7c1-r2",
+      "paths": [
+        "tests/**",
+        ".github/workflows/claude-review.yml"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "river",
+      "reason": "Round 2 REJECT at cf5f5ce: limits unpinned from above (LIM+1 survives at piece/context/total bytes and 8 comparisons), UTF-8 context handling unpinned, .NET-default port divergences survive, 2 recordings depend on host TMPDIR, body mutant table wrong (MAX_BATCHES=5 missing). Clears when every F1-F5 mutant is killed and re-review approves.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T18:08:08.381Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "pr210-7c1-r3",
+      "paths": [
+        ".github/tests/**",
+        "tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "river",
+      "reason": "Q31 a gap: :881 ASCII-lower mutant survives with a U+212A path via context_files kind_of on raw paths; body's '6 equivalent survivors' false. Clears when Kelvin kind cases are pinned, :881 killed, body corrected.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T18:08:08.556Z",
+      "successor": "mal"
+    },
+    {
+      "subject": "pr210-7c1-r4",
+      "paths": [
+        "tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "mal"
+      ],
+      "reviewer": "river",
+      "reason": "Q55 a must-fix: ':1233 prints Cs' survives with a non-UTF-8 file name in a pinned action's source; add token\\x80.js, tokené.js, tokenＡ.js to PinnedActions_AddTheirGatekeepingSource, re-record from unchanged Python, correct the body. Clears on a re-review approval.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T18:08:08.729Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr225-home-paths",
+      "paths": [
+        ".github/scripts/ReleasePost*.cs",
+        "tests/Scripts.Tests.*/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "mal",
+      "reason": "#222 Done-when 1: Unicode \\w gap (git grep -P \\w matches \\p{N}, .NET's doesn't) leaves /home/<²x> plain; a home-path span in the docs/index.html card's first paragraph fails config-pins; PR body needs ## Why and 'Fixes #222'. Clears on Mal's APPROVE of the revision.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T20:38:17.849Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr-231",
+      "paths": [
+        ".gitignore",
+        ".github/ci/tests/config-pins.test.sh"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "simon",
+      "reason": "#214 guard tests let three mutants through: (1) the tracked case must fail unless both root pnpm-lock.yaml and pnpm-workspace.yaml are tracked; (2) a scratch-repo self-test must kill dropping grep -x and globbing only src/UI; (3) the ignore loop must cover src/UI/sub/ and tests/ so narrowing to /src/*/ fails. Clears when Simon approves the revision.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T22:07:30.745Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr-233",
+      "paths": [
+        "tests/Scripts.Tests.Unit/CheckWindowsPaths/**",
+        "tests/Workflows.Tests/RequiredChecksDocsTests.cs",
+        "docs/PROCESS.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "wash"
+      ],
+      "reviewer": "river",
+      "reason": "River REJECT at 8af8ac5 (3d6bc623): (1) PROCESS.md required-checks bullet and RequiredChecksDocsTests must include 'PR description' (main-rules now requires 15); (2) CheckWindowsPathsTests fixture must isolate git (GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1, temp HOME, hooks off) per #2's rule, with a test that a hostile global config can't affect it. Clears when River approves the revision. Zoe (original author of the fixture) also locked out.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T23:25:36.201Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr-233-fixture",
+      "paths": [
+        "tests/Scripts.Tests.Unit/CheckWindowsPaths/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "river",
+      "reason": "Fixture git isolation gap from c6b6bf6 (decision 3d6bc623); revision goes to Simon.",
+      "overrides": [],
+      "updatedAt": "2026-12-02T23:25:36.377Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr-223",
+      "paths": [
+        ".github/workflows/pr-automerge.yml",
+        ".github/workflows/claude-review.yml",
+        ".github/scripts/tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe"
+      ],
+      "reviewer": "river",
+      "reason": "River REJECT at 1614ae8 (decision 7704345e): blankBefore is O(version lines x blank lines) and the renamed-file blob has no size cap (48Y1 row and 'cost is the patch's size' not met); mutants R6 and R7 survive. Clears when the classifier is linear, an oversized renamed blob holds without getBlob, R6 and R7 are killed, and River re-approves.",
+      "overrides": [],
+      "updatedAt": "2026-12-03T01:03:33.653Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr-237",
+      "paths": [
+        ".github/scripts/claude_review_steps.cs",
+        "tests/Workflows.Tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "mal",
+      "reason": "Post-merge REJECT at 2310ce3 (decision 0a30c31f): Gh.Run and the check step's Git.Started can revert to bare-name Process.Start with every suite green. Clears when a follow-up PR's Workflows tests kill both mutants (a git/gh in the checkout and in a relative PATH folder never runs).",
+      "overrides": [],
+      "updatedAt": "2026-12-03T02:35:21.535Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr-253",
+      "paths": [
+        "docs/adr/0018-*"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "mal",
+        "wash"
+      ],
+      "reviewer": "zoe",
+      "reason": "Zoe REJECT at c8f33a1 (4bf09453): ADR lines 38-39 and 194 state #261's 7cbf0cf sizes as settled; describe #261 as open with an 8 KiB margin (at most 122,880 bytes) or drop the byte counts. Clears on Zoe's APPROVE.",
+      "overrides": [],
+      "updatedAt": "2026-12-03T02:41:25.874Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr-261",
+      "paths": [
+        ".github/workflows/pr-automerge.yml",
+        "tests/Workflows.Tests/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon"
+      ],
+      "reviewer": "river",
+      "reason": "River REJECT at 7cbf0cf (94cb03d3): R1 the guard needs a margin under MAX_ARG_STRLEN (Q91 G1); R2 fixture tests that kill M1 NUL, M2 env, M3 with, M4 off-by-one, M6 bytes-vs-chars (Q90 1); R3 body says 127,595, test measures 127,594. Clears on River's re-review APPROVE.",
+      "overrides": [],
+      "updatedAt": "2026-12-03T02:54:25.012Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr-262",
+      "paths": [
+        "tests/**",
+        ".github/scripts/**",
+        ".github/workflows/claude-review.yml"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "kaylee"
+      ],
+      "reviewer": "mal",
+      "reason": "Mal REJECT at a0d5926: M07 fail-open (an unanswered batch whose execution file has whole Reads of its pieces must still hold the merge), M11 (two batches, same path and line, different bodies, both posted), M03 (two result messages, the last answer is used), M25 (two malformed batches, the first reason is posted), and the body must say 69 files and 121 runs. Clears when every finding has a test that fails first and Mal re-reviews.",
+      "overrides": [],
+      "updatedAt": "2026-12-03T03:21:43.025Z",
+      "successor": "simon"
+    },
+    {
+      "subject": "pr-270",
+      "paths": [
+        ".squad/agents/mal/charter.md",
+        ".squad/agents/rai/charter.md",
+        ".squad/agents/river/charter.md",
+        ".squad/agents/simon/charter.md",
+        ".squad/agents/zoe/charter.md",
+        "docs/PROCESS.md"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "mal"
+      ],
+      "reviewer": "zoe",
+      "reason": "Decision ac12f71c. R1: charters' Q90 1 bullet drops 'on a code or test PR' and the untestable exception. R2: escape-log text names only Claude Review and drops '(reviewer and SHA)'. R3: Rai's charter narrows Q90 1 and drops S2's per-caller mutant and S3's gate tests. Clears when each matches the decision's meaning and Zoe re-approves.",
+      "overrides": [],
+      "updatedAt": "2026-12-03T04:28:29.851Z",
+      "successor": "wash"
+    },
+    {
+      "subject": "add-secrets-validation",
+      "paths": [
+        "~/github/GitHub_Secrets/add-secrets.sh"
+      ],
+      "state": "author-locked",
+      "lockedAuthors": [
+        "zoe",
+        "kaylee",
+        "simon"
+      ],
+      "reviewer": "river",
+      "reason": "A padded token plus a non-ASCII invisible space (NBSP, ZWSP, ideographic) passes; clear when a value with no ASCII letter or digit is rejected, with regression cases (River 044f1657)",
+      "overrides": [
+        {
+          "author": "simon",
+          "by": "user",
+          "reason": "Owner accepted Simon's revision as is (option a), 2026-11-30",
+          "at": "2026-11-30T21:47:18.269Z"
+        },
+        {
+          "author": "zoe",
+          "by": "user",
+          "reason": "Owner 2026-12-03: clear old lock (Q94 2 follow-up)",
+          "at": "2026-12-03T05:48:08.275Z"
+        },
+        {
+          "author": "kaylee",
+          "by": "user",
+          "reason": "Owner 2026-12-03: clear old lock (Q94 2 follow-up)",
+          "at": "2026-12-03T05:48:08.474Z"
+        }
+      ],
+      "updatedAt": "2026-12-03T05:48:08.474Z"
+    },
+    {
+      "subject": "pr-276",
+      "paths": [
+        ".claude/skills/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "coordinator"
+      ],
+      "reviewer": "mal",
+      "reason": "D4 Sandcastle in body; pre-push-reviewer agent dependency undocumented. Clears on both fixed and re-review",
+      "overrides": [
+        {
+          "author": "coordinator",
+          "by": "user",
+          "reason": "Q94 2 rolling lockout",
+          "at": "2026-12-03T06:29:16.781Z"
+        }
+      ],
+      "updatedAt": "2026-12-03T06:32:07.556Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr-272",
+      "paths": [
+        ".github/ci/**"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "simon",
+        "kaylee"
+      ],
+      "reviewer": "zoe",
+      "reason": "F11 delimiter-row indent untested (C2 survives, fail-open on regression). Clears on tests and re-review",
+      "overrides": [
+        {
+          "author": "kaylee",
+          "by": "user",
+          "reason": "Q94 2 rolling lockout",
+          "at": "2026-12-03T06:55:12.193Z"
+        },
+        {
+          "author": "simon",
+          "by": "user",
+          "reason": "Q94 2 rolling lockout",
+          "at": "2026-12-03T07:28:42.441Z"
+        }
+      ],
+      "updatedAt": "2026-12-03T07:35:03.754Z",
+      "successor": "kaylee"
+    },
+    {
+      "subject": "pr-277",
+      "paths": [
+        ".claude/settings.json"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "coordinator"
+      ],
+      "reviewer": "river",
+      "reason": "R1 ask on lint script edits; R2 .env.* deny; R3 home credential denies. Clears on all three and re-review",
+      "overrides": [],
+      "updatedAt": "2026-12-03T15:40:50.637Z",
+      "successor": "zoe"
+    },
+    {
+      "subject": "pr-249",
+      "paths": [
+        "tests/Workflows.Tests/Rules/RequiredChecksRule.cs",
+        ".github/scripts/check_required_checks_docs.cs",
+        "docs/PROCESS.md",
+        "tests/Scripts.Tests.Unit/**/CheckRequiredChecksDocsTests.cs"
+      ],
+      "state": "cleared",
+      "lockedAuthors": [
+        "zoe",
+        "kaylee",
+        "simon",
+        "wash"
+      ],
+      "reviewer": "river",
+      "reason": "R3 at 86587f5: the list is read only through Hidden, so an escaped <!-- or a comment crossing a blank line hides text GitHub shows (fail-open). Clears when R3 is fixed or recorded per the owner's answer to Q115, and River approves.",
+      "overrides": [
+        {
+          "author": "kaylee",
+          "by": "user",
+          "reason": "Q94 2 rolling lockout: Wash revised round 4 after kaylee's last rejected revision",
+          "at": "2026-12-03T05:47:15.463Z"
+        }
+      ],
+      "updatedAt": "2026-12-03T18:04:28.181Z",
+      "successor": "kaylee"
     }
   ]
 }

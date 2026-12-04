@@ -7,12 +7,15 @@ internal static class RequiredTools
 	{
 		["bash"] = "Install bash: apt-get install bash, or brew install bash.",
 		["git"] = "Install git: apt-get install git, or brew install git.",
+		["install"] = "Install coreutils, which has install: apt-get install coreutils (macOS has its own in /usr/bin).",
 		["jq"] = "Install jq: apt-get install jq, or brew install jq.",
 		["markdownlint-cli2"] = "Run pnpm install at the repo root, which puts the version package.json pins in node_modules/.bin.",
 		["openssl"] = "Install OpenSSL: apt-get install openssl, or brew install openssl.",
 		["perl"] = "Install Perl: apt-get install perl, or brew install perl.",
 		["python3"] = "Install Python 3: apt-get install python3, or brew install python.",
+		["shellcheck"] = "Install shellcheck v0.11.0, the version CI runs: apt-get install shellcheck, or brew install shellcheck.",
 		["shfmt"] = "Install shfmt: apt-get install shfmt, brew install shfmt, or go install mvdan.cc/sh/v3/cmd/shfmt@latest.",
+		["yamllint"] = "Install yamllint: pipx install yamllint, apt-get install yamllint, or brew install yamllint.",
 	};
 
 	const UnixFileMode AnyExecute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;

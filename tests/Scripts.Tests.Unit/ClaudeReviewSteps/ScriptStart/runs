@@ -1,0 +1,3 @@
+#!/bin/sh
+# ScriptStartTests' "runs" tool: prints its own folder (the link's, as $0 names it), so a test can tell which one ran.
+printf '%s' "${0%/tool}"

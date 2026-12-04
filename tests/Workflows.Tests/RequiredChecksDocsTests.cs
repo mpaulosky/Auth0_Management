@@ -1,47 +1,29 @@
-using System.Text.RegularExpressions;
-
+using Workflows.Tests.Rules;
 using Workflows.Tests.Support;
 
 namespace Workflows.Tests;
 
 // The docs name the checks main's ruleset (main-rules) requires, and agree with it (#229, Copilot on #233).
 //
-// The list below is main-rules' required status checks, copied from the live ruleset
-// (gh api repos/{owner}/{repo}/rulesets/{id}). The tests don't call the API: when the ruleset changes, change this list, docs/PROCESS.md's
-// "Required checks" bullet and ci.yml's job comments together.
-public partial class RequiredChecksDocsTests
+// The list and the parsing are Rules/RequiredChecksRule.cs's, its only copy: Hook tests runs the same rule on every PR through
+// .github/scripts/check_required_checks_docs.cs, since a docs-only PR skips this matrix (#239, RequiredChecksDocsJobTests). When the
+// ruleset changes, change that list, docs/PROCESS.md's "Required checks" bullet and ci.yml's job comments together.
+public class RequiredChecksDocsTests
 {
-	static readonly string[] RequiredChecks =
-	[
-		"Branch name", "Build Solution", "Cleanup script tests", "Hook tests", "PR title", "PR watcher script tests", "Test Suite",
-		"actionlint", "markdownlint", "shellcheck", "yamllint", "zizmor", "Auto-merge tests", "PR size", "PR description",
-	];
-
-	[GeneratedRegex(@"^- \*\*Required checks:\*\* (?<names>[^.]*)\.", RegexOptions.Multiline)]
-	private static partial Regex RequiredChecksBullet();
-
-	// docs/PROCESS.md's bullet, "A, B, ... and Z.", folded onto one line.
-	static List<string> ProcessListedChecks()
-	{
-		var text = File.ReadAllText(Repo.Path("docs", "PROCESS.md")).Replace("\r\n", "\n", StringComparison.Ordinal);
-		var match = RequiredChecksBullet().Match(Regex.Replace(text, @"\n  (?=\S)", " "));
-		Assert.True(match.Success, "docs/PROCESS.md has no \"- **Required checks:** ...\" bullet");
-		return [.. Regex.Split(match.Groups["names"].Value, @", (?:and )?| and ").Select(name => name.Trim())];
-	}
-
 	[Fact]
 	public void ProcessDoc_RequiredChecks_AreTheRulesetsChecks()
 	{
-		var listed = ProcessListedChecks();
+		var listed = RequiredChecksRule.ListedChecks(File.ReadAllText(Repo.Path("docs", "PROCESS.md")));
 
+		Assert.True(listed is not null, "docs/PROCESS.md has no \"- **Required checks:** ...\" bullet");
 		Assert.Equal(listed.Count, listed.Distinct(StringComparer.Ordinal).Count());
-		Assert.Equal(RequiredChecks.Order(StringComparer.Ordinal), listed.Order(StringComparer.Ordinal));
+		Assert.Equal(RequiredChecksRule.RequiredChecks.Order(StringComparer.Ordinal), listed.Order(StringComparer.Ordinal));
 	}
 
 	// The comment block right above a ci.yml job that main-rules requires doesn't call it "not a required status check".
 	[Fact]
 	public void CiJobComments_OfARequiredJob_DontSayItIsntRequired() =>
-			Assert.Empty(RequiredJobsCalledNotRequired(File.ReadAllLines(Repo.Path(".github", "workflows", "ci.yml"))));
+			Assert.Empty(RequiredChecksRule.RequiredJobsCalledNotRequired(File.ReadAllLines(Repo.Path(".github", "workflows", "ci.yml"))));
 
 	// The scan finds a job's header comment when other lines sit between the job's key and its name: Test Suite's job (report) has an
 	// if: and a comment of its own there (Copilot on #233).
@@ -59,27 +41,25 @@ public partial class RequiredChecksDocsTests
 			"    runs-on: ubuntu-latest",
 		];
 
-		Assert.Equal(["Test Suite"], RequiredJobsCalledNotRequired(lines));
+		Assert.Equal(["Test Suite"], RequiredChecksRule.RequiredJobsCalledNotRequired(lines));
 	}
 
-	// The names of the required jobs in a workflow whose comment block, the run of "  #" lines right above the job's key, calls it "not a
-	// required (status) check". The key is the nearest two-space "  key:" line above the job's "    name:".
-	static List<string> RequiredJobsCalledNotRequired(string[] lines)
+	// ListedChecks reads the list a reader sees, never one in an HTML comment (Mal's N7 and River's C4 on #249).
+	[Fact]
+	public void ListedChecks_ReadsOnlyTheVisibleBullet()
 	{
-		var wrong = new List<string>();
-		for (var i = 0; i < lines.Length; i++)
-		{
-			var name = Regex.Match(lines[i], @"^    name: ""?(?<name>[^""]+)""?$");
-			if (!name.Success || !RequiredChecks.Contains(name.Groups["name"].Value, StringComparer.Ordinal))
-				continue;
-			var key = i - 1;
-			while (key >= 0 && !Regex.IsMatch(lines[key], @"^  [A-Za-z0-9_-]+:\s*$"))
-				key--;
-			var comment = string.Join(" ", lines[..Math.Max(key, 0)].Reverse().TakeWhile(line => line.StartsWith("  #", StringComparison.Ordinal)));
-			if (Regex.IsMatch(comment, @"not a required (status )?check", RegexOptions.IgnoreCase))
-				wrong.Add(name.Groups["name"].Value);
-		}
-
-		return wrong;
+		Assert.Null(RequiredChecksRule.ListedChecks("# Process\n\n<!--\n- **Required checks:** A and B.\n-->\n"));
+		Assert.Equal(["C", "D"], RequiredChecksRule.ListedChecks("<!--\n- **Required checks:** A and B.\n-->\n- **Required checks:** C and D.\n"));
 	}
+
+	// ListedChecks reads the list as a reader sees it, tags dropped and entities decoded, as FindViolations does (Mal's K4 on #249).
+	[Fact]
+	public void ListedChecks_ReadsTheListAsShown() =>
+			Assert.Equal(["Hook tests", "PR size"], RequiredChecksRule.ListedChecks("- **Required checks:** Hook<b></b>&#32;tests and PR&nbsp;size.\n"));
+
+	// FindViolations, the guard's whole check, finds nothing in this repository's own files.
+	[Fact]
+	public void FindViolations_ThisRepository_FindsNothing() =>
+			Assert.Empty(RequiredChecksRule.FindViolations(
+				File.ReadAllText(Repo.Path("docs", "PROCESS.md")), File.ReadAllText(Repo.Path(".github", "workflows", "ci.yml"))));
 }

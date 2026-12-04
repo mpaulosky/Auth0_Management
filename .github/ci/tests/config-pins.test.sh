@@ -101,15 +101,19 @@ RELEASE_FILES=(README.md docs/README.md docs/index.html)
 # and a lone \r each a line break. In docs/index.html, the first RELEASES_HTML block whose START begins a line (after spaces and tabs),
 # then the first BLOGS_HTML one in what that leaves (ReplaceBetween). In README.md and docs/README.md, each legacy BLOG block goes first,
 # as UpdateReadme's LegacyBlog drops it, joining the text either side, and then every RELEASES block in what's left, wherever its START
-# is. A dropped BLOG block isn't text the release writes, so it's printed after the rest, to be read. Exit 3 when perl can't read it.
+# is. A dropped BLOG block isn't text the release writes, so it's printed after the rest, to be read. A file that isn't UTF-8 is printed
+# as it is. Exit 3 when perl can't read it.
 released() {
   perl -e '
     my ($name, $path) = @ARGV;
     open(my $in, "<", $path) or do { warn "config-pins: perl could not read $name: $!\n"; exit 3 };
     my $text = do { local $/; <$in> };
     defined $text or do { warn "config-pins: perl could not read $name\n"; exit 3 };
-    # Text that is not UTF-8 stays bytes: ReleasePost stops on it, so no release wrote it. Decoded, \s matches the spaces .NET does.
-    utf8::decode($text);
+    # Text that is not UTF-8 is printed as it is: ReleasePost stops on it, so no release wrote its blocks and none is exempt (#218).
+    # utf8::decode also takes the extended UTF-8 of Perl (a surrogate, a code point past U+10FFFF), which the .NET decoder refuses,
+    # so those count as not UTF-8 too. Decoded, \s matches the spaces .NET does.
+    my $raw = $text;
+    (utf8::decode($text) && $text !~ /[^\x{0}-\x{D7FF}\x{E000}-\x{10FFFF}]/) or do { print $raw or exit 3; exit 0 };
     $text =~ s/\r\n?/\n/g;
     if ($name eq "docs/index.html") {
       for my $block ("RELEASES_HTML", "BLOGS_HTML") {
@@ -243,7 +247,8 @@ pin_email() { unmatched "$EMAIL_OUTSIDE_ALLOWLIST" .github/ci/tests/config-pins.
 # hash, or pointed elsewhere by a GIT_* export or a changed ROOT; an alias of result, unmatched or pin_email, anywhere;
 # a definition made readonly above the original (with no set -e the script carries on with it); a shadowed builtin such
 # as type, declare, grep or command; or an edit to a pinned function's body. Nor can they guard against the PR that
-# edits this file: its callers and CI run the PR's own copy. Arbitrary bash in this file can defeat any check in it;
+# edits this file: on a PR, PR description and markdownlint run the base's copy (#256), but Hook tests and the pre-push
+# hook run the PR's, to test it. Arbitrary bash in this file can defeat any check in it;
 # review is the control.
 readonly EMAIL_OUTSIDE_ALLOWLIST
 readonly -f pin_email
@@ -529,10 +534,10 @@ shebanged() {
       count=$((count + 1))
     fi
   done
-  [[ $count == 10 ]]
+  [[ $count == 11 ]]
 }
 shebanged
-result "the other 10 entry scripts open with #!/usr/bin/env dotnet" $?
+result "the other 11 entry scripts open with #!/usr/bin/env dotnet" $?
 gone GitVersion.yml
 result "no GitVersion.yml: release.yml computes the version from the semver: labels" $?
 [[ -f "$ROOT/docs/.nojekyll" && -f "$ROOT/docs/blogs/README.md" ]]
@@ -634,6 +639,25 @@ grep_failures() {
   ok=0
   [[ "$err" == *"config-pins: git ls-files failed (exit 128)"*README.md*"exit 2, GREP_FAILED $((GREP_FAILED + 1))" ]] || ok=1
   result "unmatched_but_releases fails with exit 2 and counts it when git ls-files exits 128" "$ok"
+  # Its own mktemp and its released call fail the pin too (#218): a mktemp first on PATH that exits 1, and a tracked README.md
+  # deleted from the work tree, which released's perl can't open.
+  shim="$scratch/shim-mktemp"
+  mkdir "$shim"
+  printf '#!%s\nexit 1\n' "$(type -P bash)" > "$shim/mktemp"
+  chmod +x "$shim/mktemp"
+  err="$({ ROOT="$scratch/repo" PATH="$shim:$PATH" unmatched_but_releases Sandcastle > /dev/null; } 2>&1)"
+  code=$? ok=0
+  [[ $code == 2 && "$err" == *"config-pins: mktemp couldn't make the scratch folder"* ]] || ok=1
+  result "unmatched_but_releases fails with exit 2 and names mktemp when mktemp fails" "$ok"
+  if printf 'x\n' > "$scratch/repo/README.md" && git -C "$scratch/repo" add README.md && rm "$scratch/repo/README.md"; then
+    err="$({ ROOT="$scratch/repo" unmatched_but_releases Sandcastle > /dev/null; } 2>&1)"
+    code=$? ok=0
+    [[ $code == 2 && "$err" == *"config-pins: perl could not read README.md"* ]] || ok=1
+  else
+    ok=1
+  fi
+  result "unmatched_but_releases fails with exit 2 and names the file when released can't read it" "$ok"
+  git -C "$scratch/repo" rm -q --cached README.md || result "grep_failures could not untrack README.md" 1
   out="$(PATH="$scratch/shim-128:$PATH" bash "${BASH_SOURCE[0]}" --terms-only "$scratch/repo" 2> "$scratch/err")"
   code=$? ok=0
   # Every pin that ran a grep fails and says so on stderr, and the run exits 2, not 1, the exit for a term hit.
@@ -835,6 +859,16 @@ released_blocks() {
   released_case "$scratch" fail README.md "$r\n## Dev Blog $p\n\xc2\xa0$l\nx\n$le\n$re\n"
   released_case "$scratch" fail README.md "$r\n## Dev Blog $p\n\x1f$l\nx\n$le\n$re\n"
   released_case "$scratch" fail README.md "$r\nx\n$re\n\xc2\xa0Remove $p\n"
+  # A file that isn't UTF-8 is one ReleasePost's ReadText stops on, so no release wrote its blocks and none is exempt (#218).
+  released_case "$scratch" fail README.md "\xff\n$r\n| v1 | Remove $p |\n$re\n"
+  released_case "$scratch" fail docs/index.html "\xff\n$h\n<td>Remove $p</td>\n$he\n"
+  # Perl's utf8::decode takes these, .NET's strict decoder doesn't: a surrogate, a code point past U+10FFFF and a 5-byte sequence.
+  released_case "$scratch" fail README.md "\xed\xa0\x80\n$r\n| v1 | Remove $p |\n$re\n"
+  released_case "$scratch" fail README.md "\xf4\x90\x80\x80\n$r\n| v1 | Remove $p |\n$re\n"
+  released_case "$scratch" fail README.md "\xf8\x88\x80\x80\x80\n$r\n| v1 | Remove $p |\n$re\n"
+  released_case "$scratch" fail docs/index.html "\xed\xa0\x80\n$h\n<td>Remove $p</td>\n$he\n"
+  # A noncharacter is valid UTF-8 to both, so its file's blocks stay exempt.
+  released_case "$scratch" pass README.md "\xef\xbf\xbe\n$r\n| v1 | Remove $p |\n$re\n"
   rm -rf "$scratch"
 }
 released_blocks

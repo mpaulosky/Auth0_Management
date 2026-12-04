@@ -44,10 +44,23 @@ How to decide who handles what.
 
 ## Review Economy (owner decision 6d525bfe, 2026-11-30)
 
-1. **Models.**
-   - Scribe and Fact Checker run on Sonnet, set in `config.json`.
-   - The coordinator passes Sonnet for round-2 local reviews and any triage, and Haiku for status lookups.
-   - Authors, round-1 local reviews and final reviews stay on Opus.
+1. **Models and effort (amended by owner decisions 05e63767, c216ed6c, 1deed528 and 269bb517, 2026-12-04).**
+   - Authors, local reviews (round 1 and round 2) and final reviews run on Fable, the `defaultModel` in `config.json`. The charters
+     of Mal, River, Kaylee, Zoe, Simon, Wash, Rai and Ralph also set `Preferred: fable` (decision 269bb517), which `squad upgrade`
+     writes as `model: fable` into each one's `.claude/agents/<member>.md`.
+   - Scribe and Fact Checker run on Sonnet, set in `agentModelOverrides` in `config.json`. Their charters name no model.
+   - Sonnet for any triage and Haiku for status lookups are the owner's standing directives for those spawns. The coordinator passes
+     them as a per-spawn directive, which outranks `agentModelOverrides`, `defaultModel` and the charter. Every other spawn resolves
+     from `config.json`, where a member's `agentModelOverrides` entry outranks `defaultModel`.
+   - Every spawn of a member runs at medium effort: authors, successors, local and final reviews (decision 1deed528), and Scribe
+     and Fact Checker too (decision 269bb517). Squad sets the effort in each member's file: `squad upgrade` writes
+     `defaultReasoningEffort` from `config.json` as `effort: medium` into every `.claude/agents/<member>.md`. Claude Code's `Agent`
+     tool also takes an `effort` parameter, which would override the member's file for that spawn, so the coordinator passes no
+     `effort` on an `Agent` call unless the owner directs one for that spawn. Run `squad upgrade` again after changing
+     `defaultReasoningEffort`, and commit only what it changes under `.claude/agents/`: it also rewrites and creates
+     `.github/workflows/` files, which this repository keeps as they are, so revert those.
+   - A successor after a rejection is an author, so it runs on Fable at medium effort. That replaces Q36 a's Opus at high effort
+     (decisions 05e63767 and 1deed528). Q36 a's brief, to sweep the whole class of each finding, stands.
 2. **No separate triage.** The local reviewer probes each finding and writes the fix list itself, which goes straight to the author. Mal rules
    only on disputed findings and on scope or owner calls.
 3. **River's final review only when security is in scope:** secrets, workflows or their permissions, auth or scopes, PR-content handling, the

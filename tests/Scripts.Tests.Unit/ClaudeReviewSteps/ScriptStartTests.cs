@@ -12,7 +12,14 @@ namespace Scripts.Tests.Unit.ClaudeReviewSteps;
 [SupportedOSPlatform("linux")]
 public sealed class ScriptStartTests : IDisposable
 {
-	const UnixFileMode Executable = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+	/// <summary>Each checked-in tool, by kind, and whether its file is executable.</summary>
+	static readonly Dictionary<string, bool> Tools = new(StringComparer.Ordinal)
+	{
+		["runs"] = true,
+		["no-interpreter"] = true,
+		["not-executable"] = false,
+		["not-a-program"] = true,
+	};
 
 	readonly DirectoryInfo scratch = Directory.CreateTempSubdirectory("script-start-");
 	int folders;
@@ -20,6 +27,13 @@ public sealed class ScriptStartTests : IDisposable
 	public void Dispose() => scratch.Delete(recursive: true);
 
 	/// <summary>A PATH folder holding a tool of the kind given, by its name in the test: its path.</summary>
+	/// <remarks>
+	/// The tool is a link to the checked-in ScriptStart/{kind} (#280). Writing an executable and running it would race: a process forked for
+	/// a parallel test, in the window before its exec, holds the write handle the File call had open, and starting the file then fails with
+	/// ETXTBSY ("Text file busy", errno 26) instead of the error the test expects. These tests never open a file they run for writing;
+	/// other tests in this assembly still do (#283). The target is checked before linking: a link to a missing file fails with ENOENT,
+	/// the no-interpreter case's own errno, so a lost fixture would pass unnoticed, and a lost execute bit would change the errno.
+	/// </remarks>
 	string Folder(string kind)
 	{
 		var folder = Path.Combine(scratch.FullName, $"{folders++}-{kind}");
@@ -27,32 +41,17 @@ public sealed class ScriptStartTests : IDisposable
 			return folder;
 		if (kind == "file")
 		{
+			// Never run: a PATH entry that is a file, so folder/tool fails with ENOTDIR.
 			File.WriteAllText(folder, "a file\n");
 			return folder;
 		}
-		var tool = Path.Combine(Directory.CreateDirectory(folder).FullName, "tool");
-		switch (kind)
-		{
-			case "runs":
-				// Prints its own folder, so a test can tell which one ran.
-				File.WriteAllText(tool, "#!/bin/sh\nprintf '%s' \"${0%/tool}\"\n");
-				File.SetUnixFileMode(tool, Executable);
-				break;
-			case "no-interpreter":
-				File.WriteAllText(tool, "#!/nonexistent/interpreter\n");
-				File.SetUnixFileMode(tool, Executable);
-				break;
-			case "not-executable":
-				File.WriteAllText(tool, "#!/bin/sh\n");
-				File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-				break;
-			case "not-a-program":
-				File.WriteAllBytes(tool, [0x01, 0x02, 0x03, (byte)'\n']);
-				File.SetUnixFileMode(tool, Executable);
-				break;
-			default:
-				throw new ArgumentException(kind, nameof(kind));
-		}
+		if (!Tools.TryGetValue(kind, out var executable))
+			throw new ArgumentException(kind, nameof(kind));
+		var target = Repo.Path("tests", "Scripts.Tests.Unit", "ClaudeReviewSteps", "ScriptStart", kind);
+		Assert.True(File.Exists(target), $"{target} is missing");
+		Assert.True(executable == File.GetUnixFileMode(target).HasFlag(UnixFileMode.UserExecute),
+				$"{target} should {(executable ? "" : "not ")}be executable");
+		File.CreateSymbolicLink(Path.Combine(Directory.CreateDirectory(folder).FullName, "tool"), target);
 		return folder;
 	}
 

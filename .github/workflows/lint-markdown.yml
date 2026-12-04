@@ -1,7 +1,7 @@
 ---
 name: Lint Markdown
-# Runs markdownlint-cli2 with the rules and ignores in .markdownlint-cli2.jsonc,
-# the same config the pre-commit and pre-push hooks use
+# Runs markdownlint-cli2 with the rules and ignores in the base's .markdownlint-cli2.jsonc
+# (#314). The pre-commit and pre-push hooks read the working tree's copy instead.
 
 "on":
   push:
@@ -23,16 +23,95 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Run markdownlint
-        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
-        with:
-          globs: "**/*.md"
+          fetch-depth: 0
 
       # The release workflow's blog PR is docs-only, so CI skips its build
       # and tests, and config-pins and AdrLinkTests run only in the pre-push
       # hook. This job is a required check on every PR, so a post that names
       # a term the config pins forbid, or links a file it can't reach, fails
       # its own blog PR instead of reaching main.
+      #
+      # It runs the base's copy of check-blog-posts.sh and the
+      # config-pins.test.sh it calls, never the PR's, so a PR can't rewrite the
+      # checker that judges it (#256, Q91 G6). A PR that changes the checker
+      # is judged by main's copy until it merges. On a push to main or a
+      # dispatch from main there is no PR, and the commit checked out is the
+      # base. A dispatch from any other branch fails: that branch could be a
+      # PR's, and its run would report on the PR's head. Any other event
+      # fails, and so does a PR with no base SHA: none falls back to the
+      # commit checked out, which could be the PR's. Written
+      # outside the checkout, with git run by its path; only a commit SHA is
+      # read (an empty one would make git show read the index, the PR's
+      # files). It runs first, before any step that reads the PR's files.
+      #
+      # markdownlint's config is a checker too (#314): the step takes the
+      # base's .markdownlint-cli2.jsonc with the scripts, so a PR that
+      # changes the config is judged by main's until it merges.
+      - name: Take the base's checker
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) BASE_SHA="$PR_BASE_SHA" ;;
+            push | workflow_dispatch)
+              if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+                echo "::error::Only main's commit can judge itself, and this ${GITHUB_EVENT_NAME} run is on ${GITHUB_REF}."
+                exit 1
+              fi
+              BASE_SHA="$GITHUB_SHA"
+              ;;
+            *)
+              echo "::error::This job has no base to read the checker from on a ${GITHUB_EVENT_NAME} event."
+              exit 1
+              ;;
+          esac
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The base commit isn't a commit SHA, so the base's checker can't be read."
+            exit 1
+          fi
+          for file in .github/ci/check-blog-posts.sh .github/ci/tests/config-pins.test.sh .markdownlint-cli2.jsonc; do
+            mkdir -p "$(dirname "$RUNNER_TEMP/base/$file")"
+            if ! /usr/bin/git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
+              echo "::error::Can't read ${file} at the base commit ${BASE_SHA}, so the base's checker can't run."
+              exit 1
+            fi
+          done
+
+      # The PR's tree is the root: its posts, and the files they link to.
       - name: Check the release blog posts
-        run: bash .github/ci/check-blog-posts.sh
+        run: bash "$RUNNER_TEMP/base/.github/ci/check-blog-posts.sh" "$GITHUB_WORKSPACE"
+
+      # markdownlint-cli2 reads every .markdownlint* and .markdownlint-cli2.*
+      # config in the folder it runs in and in each folder it lints, whatever
+      # --config names, and a .cjs or .mjs one, or customRules, runs as
+      # JavaScript. So it lints a copy of the PR's Markdown files alone, with
+      # the base's config at the root of the copy, outside the checkout.
+      # git checkout-index writes the copy from the names git lists, whatever
+      # they hold (a leading dash, a space). A tracked symlink
+      # fails the step: it could point the linter at a file outside the copy.
+      - name: Stage the PR's Markdown
+        run: |
+          mkdir "$RUNNER_TEMP/markdown"
+          cd "$GITHUB_WORKSPACE"
+          /usr/bin/git ls-files -s -z -- '*.md' > "$RUNNER_TEMP/markdown-index"
+          : > "$RUNNER_TEMP/markdown-files"
+          while IFS= read -r -d '' entry; do
+            if [[ "$entry" != 100* ]]; then
+              echo "::error::A tracked Markdown file is a symlink or a submodule, which the copy won't follow. git ls-files -s -- '*.md' lists it."
+              exit 1
+            fi
+            printf '%s\0' "${entry#*$'\t'}" >> "$RUNNER_TEMP/markdown-files"
+          done < "$RUNNER_TEMP/markdown-index"
+          /usr/bin/git checkout-index -z --stdin --prefix="$RUNNER_TEMP/markdown/" < "$RUNNER_TEMP/markdown-files"
+          cp "$RUNNER_TEMP/base/.markdownlint-cli2.jsonc" "$RUNNER_TEMP/markdown/.markdownlint-cli2.jsonc"
+
+      # The image of the markdownlint-cli2 package.json pins, by digest, as the
+      # shellcheck job pins its own. It sees the copy alone, read-only, with no
+      # network and no capabilities, so nothing else the job holds can be read
+      # or changed.
+      - name: Run markdownlint
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+            -v "$RUNNER_TEMP/markdown:/workdir:ro" -w /workdir \
+            davidanson/markdownlint-cli2@sha256:c768e94d8bb161c449bde28f60656929ca1f02c3010a405f65c9cac71563a889 `# v0.24.2` \
+            "**/*.md"

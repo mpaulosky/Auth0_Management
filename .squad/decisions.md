@@ -2,6 +2,27 @@
 
 ## Active Decisions
 
+### 2026-12-03T18-18-57: Triage rulings 2026-12-03: #242 not a duplicate of #280/#290; Q91 chain order; #264 held for owner policy
+**By:** Mal
+**What:** Triage rulings 2026-12-03: #242 not a duplicate of #280/#290; Q91 chain order; #264 held for owner policy
+**References:** #293, #291, #264, #242, #241, #271, #268, #263, #259, #258, #257, #256, #255, #280, #290
+**Why:** 1. #242 stays open (owner Simon). #290 fixed only ScriptStartTests and PostClaudeReviewTests; ReleasePostTimingTests is untouched.
+2. #241 vs #268, #291 vs #279/#207, and #241 vs #264 are not duplicates. #241 and #268 are paired because they share the claude-review budget comment and #254's budget test.
+3. Security-in-scope items (#255, #256, #257, #263, #264, #241, #268, #291, #271) get Zoe or Kaylee as implementer, with River giving the final review.
+4. Q91 chain order: #256 (base's checker), then #257 (two-SHA Final row), then #255 (merge pins the approved SHA), then #259 (Claims table, enforced by the base's checker). #258 shares watch-pr.sh with #257, so sequence them.
+5. #264 is held under needs-info until the owner sets the personal-data policy (what counts, redact or hold, exemption for public diff data). Owner Kaylee.
+6. Owners: Simon #293 #242 #271; Kaylee #291 #264; Zoe #241 #268 #263 #259 #258 #257 #256 #255.
+
+### 2026-12-03T18-18-51: Owner directive: spawn every squad member as a named teammate (tmux panes)
+**By:** coordinator
+**What:** Owner directive: spawn every squad member as a named teammate (tmux panes)
+**References:** Ralph mode, teammateMode
+**Why:** The owner said on 2026-12-03: "ok, use named panes from now on".
+
+- From now on, the coordinator gives every member spawn a `name` (e.g. `kaylee-240`, `mal-review-240`, `scribe-merge`), so the member runs as a named teammate in its own tmux pane (user settings: teammateMode "tmux", CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1).
+- Name pattern: `<member>-<issue or PR number>` for work, `<member>-review-<PR>` for reviews, `<member>-<task>` otherwise.
+- If a named spawn doesn't open a pane, the coordinator tells the owner and doesn't try workarounds.
+
 ### 2026-12-02T14-47-37: Owner answers Q38–Q40, Q42–Q47 (2026-12-02)
 **By:** coordinator (owner answers)
 **What:** Owner answers Q38–Q40, Q42–Q47 (2026-12-02)
@@ -165,3 +186,2905 @@ Advisory: a tool-use event on a line jq can't parse now skips the PR instead of 
 **What:** PR #203 round 5 re-review at 3ef43f7: APPROVE
 **References:** PR #203, #7
 **Why:** Wash APPROVES PR #203 (#7 part B) at 3ef43f7. The path test now holds U+2028 and U+2029, and the recording matches Python repr output (m n o). Mutants dropping LineSeparator, ParagraphSeparator, SpaceSeparator and OtherNotAssigned each fail 1 test; unmutated run is 64/64. Diff since dc98518 is only the test and its recording. Body Review rounds table is in team format; both main's and #202's check-pr-description.sh pass on it. CI on 3ef43f7 complete after waiting: 35 pass, 6 skipping, 0 fail, 0 pending, PR size included.
+
+
+### 2026-12-02T14-56-58: #210 verdicts at cf5f5ce: Mal APPROVE (final), Simon REJECT (round 2); Wash assigned successor
+**By:** coordinator
+**What:** #210 verdicts at cf5f5ce: Mal APPROVE (final), Simon REJECT (round 2); Wash assigned successor
+**References:** #210, #7, pr210-7c1-r2, Q36
+**Why:** Mal's final review approved #210 at cf5f5ce (and amended the C1 ruling, decision 2b787dda). Simon's round 2 rejected it at cf5f5ce (F1–F5: limits unpinned from above, UTF-8 context handling unpinned, .NET-default port divergences survive, two recordings depend on host TMPDIR, body mutant table wrong); the REJECT wins and Mal's approval lapses with the revision. Zoe (who authored 096f09b) is locked out under pr210-7c1-r2; Kaylee stays locked out from pr210-7c1. Wash (Test Engineer 2nd backup; Simon is the rejecter, Kaylee locked out) is the successor, on Opus with effort high under the Q36 trial. After revision: Simon re-reviews (Sonnet), then Mal final (Opus).
+
+### 2026-12-02T15-43-39: Owner: Copilot review can't be turned off; skip the Claude Code review on a PR Copilot has reviewed (#217, top of the queue)
+**By:** coordinator (owner directive)
+**What:** Owner: Copilot review can't be turned off; skip the Claude Code review on a PR Copilot has reviewed (#217, top of the queue)
+**References:** #217, #175, Q28
+**Why:** The owner found that Copilot code review can't be turned off for this repository. Directive: change the workflow so that when Copilot has reviewed a PR, the Claude Code review (claude-review.yml) doesn't run, to cut reruns per PR. Filed as #217 (squad:zoe, priority:p0) and placed at the top of the queue: it takes the next free lane ahead of #207, #209 and #214. This partly reverses #175 (Claude as the only AI reviewer); how Copilot threads are handled once its review replaces Claude's (replacing Q28 c) is open as Q50.
+
+### 2026-12-02T15-48-00: Owner answers Q48 d, Q49 a, Q50 a (2026-12-02)
+**By:** coordinator (owner answers)
+**What:** Owner answers Q48 d, Q49 a, Q50 a (2026-12-02)
+**References:** #208, #216, #217, Q28
+**Why:** - Q48 d: #208 and #216 (whose commit messages say "258 older entries") keep auto-merge off; after all reviews pass, the coordinator merges each with `gh pr merge --squash`, the PR title as subject and a corrected message as body. No force-push, no repo setting change.
+- Q49 a: the body fixes for #208 and #216 wait for Simon or Wash, whoever frees first, as one successor task; the coordinator does not edit team work.
+- Q50 a: once #217 lands, Copilot review threads are treated as Claude's are today: the author fixes the finding in the PR, re-review, reply and resolve; auto-merge waits until every Copilot thread is resolved. This replaces Q28 c for PRs Copilot reviews (until #217 merges, Q28 c still applies).
+
+### 2026-12-02T15-49-09: Owner answer Q51 a: #210 ships at 9 Claude Review pieces (target 8, cap 32), no split
+**By:** coordinator (owner answers)
+**What:** Owner answer Q51 a: #210 ships at 9 Claude Review pieces (target 8, cap 32), no split
+**References:** #210, #7, 2b787dda
+**Why:** Wash's round-2 revision of #210 (F1–F4 of Simon's REJECT) takes the diff to 9 pieces, one over the 8-piece target; reaching 8 would cut nearly all the F1–F3 additions. The owner accepted 9 with the reason stated in the PR body rather than splitting C1 into C1a/C1b. Consistent with Mal's amendment 2b787dda (one run per limit binds, not a size).
+
+### 2026-12-02T16-13-56: PR #215 (#213) re-review: APPROVED at 066db73
+**By:** Zoe
+**What:** PR #215 (#213) re-review: APPROVED at 066db73
+**References:** PR #215, #213, Simon, lockout pr215-release-card-pins
+**Why:** Round-1 F1 and F2 are met; no required findings. Verified: CI green, config-pins 328/0, check-blog-posts 88/0, Scripts.Tests.Unit 3400/0, sampled mutants killed, S17/S25/S26 equivalent, 2100-layout fuzz found no mention the pin passes but a release keeps. Re-review cell: "Approved at 066db73". Report: /tmp/lr215/r1rr.md. #213's box 3 (#211 merges) is to be confirmed after merge.
+
+### 2026-12-02T16-14-05: PR #210 (#7 part C1) round-2 re-review at 896949f: REJECT (one finding, :881 survivor not equivalent)
+**By:** Simon
+**What:** PR #210 (#7 part C1) round-2 re-review at 896949f: REJECT (one finding, :881 survivor not equivalent)
+**References:** #7, PR #210, Wash, Simon
+**Why:** REJECT at 896949f. F1-F4 met; F5 met except one false row. Finding: the `:881 ASCII lower` mutant is not equivalent. context_files calls kind_of on raw paths (quotePath=false, -z), so U+212A lowers to k in Python only; a scratch run with Wash's own mutant changes the context's order and drops a file while DiffParityTests passes. Fix: add Kelvin kind cases to an existing run, re-record from the unchanged Python, rerun :881, correct the body (131 killed, 5 survive). Review rounds Re-review cell for round 2: pending. Report: /tmp/lr210/r2rr.md. Lockout and successor are the coordinator's call under strict lockout.
+
+### 2026-12-02T16-16-19: PR #215 (#213) final review: REJECT at 066db73. The body doesn't say how #211 gets merging (#213 Fix 3, "Say which"). The fix is a body edit only.
+**By:** Mal
+**What:** PR #215 (#213) final review: REJECT at 066db73. The body doesn't say how #211 gets merging (#213 Fix 3, "Say which"). The fix is a body edit only.
+**References:** #213, #215, #211, Kaylee, Simon, Zoe
+**Why:** Final review of PR #215 at 066db73: REJECT, one finding. The code passes everything I checked.
+
+F1: #213 Fix 3 says "Get #211 merging: either the fix lands and the next release run rewrites #211's files, or #211 is updated. Say which." The PR body mentions #211 only in its opening sentence and never says which route. Neither #213's comments nor #215's say it either. Fix: a body edit, so the head stays 066db73.
+
+Evidence for the author: #211's head 954899b fails the old pin (283 passed, 1 failed) and passes 066db73's config-pins.test.sh (328 passed, 0 failed). #211 doesn't touch config-pins.test.sh, so once #215 is on main, its merge ref picks up the new pin. Its checks still have to run again, either from a new push or from a re-run, which needs the owner's approval.
+
+What I verified:
+- Sweep: COPILOT_SYNC_EXEMPT is the only pin that exempts all of docs/blogs. The release writes only docs/blogs, README.md, docs/README.md and docs/index.html.
+- The perl `released` matches ReleasePost's ReplaceBetween, LegacyBlog (PyS), ReleasesBlock, Universal and UpdateReadme's both-markers guard.
+- check-pr-description.sh passes three bodies: the current one, the one with Zoe's row set to Approved, and the one with the Final row added. check-pr-title.sh passes the title.
+- CI is green.
+
+Rows: set Zoe's row 1 Re-review to "Approved at 066db73". Add `| Final | Mal | REJECT at 066db73: F1 the body doesn't say how #211 gets merging, which #213's Fix 3 asks ("Say which") | body edit | pending |`.
+
+Full report: /tmp/lr215/final.md.
+
+### 2026-12-02T16-17-09: REJECT PR #208 body at b9cae55 (re-review round 4): two wrong claims, body-only fix
+**By:** kaylee
+**What:** REJECT PR #208 body at b9cae55 (re-review round 4): two wrong claims, body-only fix
+**References:** #208
+**Why:** Round-3 findings are fixed. Two older claims are wrong: (1) Testing says yamllint skips .claude/agents/; .yamllint.yml doesn't (only markdownlint does). (2) The casting section says squad init writes the flat .squad/casting-*.json files (squad-cli 2.0.0 init doesn't; upgrade does), that the SDK and skills read them at runtime (no reader found), and that they aren't duplicates while casting-policy.json is byte-identical. Details: /tmp/lr208/r3rr.md. Row 3 cell: Approved at b9cae55; this rejection is row 4, pending.
+
+### 2026-12-02T16-17-10: APPROVE PR #216 body at bb927f9 (re-review after round 3)
+**By:** kaylee
+**What:** APPROVE PR #216 body at bb927f9 (re-review after round 3)
+**References:** #216
+**Why:** The round-3 Privacy finding is fixed and a full pass found no wrong claim (entry counts, nap rule and order, 33/28/5 pieces, privacy counts, 284/0 pins, CI). Row 3 Re-review cell: Approved at bb927f9. Details: /tmp/lr216/r3rr.md.
+
+### 2026-12-02T16-18-50: Owner answer Q52 a: Kaylee's re-review of #208 runs on Opus and is its final review
+**By:** coordinator (owner answers)
+**What:** Owner answer Q52 a: Kaylee's re-review of #208 runs on Opus and is its final review
+**References:** #208
+**Why:** Every member except Kaylee has authored part of #208 (Zoe, River, Mal, Wash, Simon). Kaylee's re-review of Simon's round-4 body fix runs on Opus and serves as #208's final review; no separate Final reviewer is spawned.
+
+### 2026-12-02T16-22-05: PR #215 (#213) final re-review: APPROVE at 066db73
+**By:** mal
+**What:** PR #215 (#213) final re-review: APPROVE at 066db73
+**References:** #213, #215, #211, #209, Q42
+**Why:** Body-only re-review after Wash's edit. F1 is closed: the body says how #211 gets merging (the release run on #215's merge rewrites it; fallback is the one re-run the owner approved, Q42 a). The release.yml and pr-automerge.yml claims and the corrected sweep sentence check out. check-pr-description.sh passes. "Closes #213" is acceptable with Done-when box 3 (#211 merges) still open: it can only happen after merge, the body says so, and #211 tracks itself. No remaining findings. Advisory: after merge the coordinator confirms #211 merges and ticks the box, and reopens #213 if it doesn't merge after the approved re-run. Final row Re-review cell: "Approved at 066db73". Details: /tmp/lr215/final-rr.md.
+
+### 2026-12-02T16-27-20: PR #216 final review at bb927f9: REJECT. The archive keeps 9 doubled blank lines (MD012), and the body's nap paragraph leaves out the 30-day rule
+**By:** simon
+**What:** PR #216 final review at bb927f9: REJECT. The archive keeps 9 doubled blank lines (MD012), and the body's nap paragraph leaves out the 30-day rule
+**References:** #216, #208, Q38, Q39, Q48, kaylee, mal, river, zoe, wash
+**Why:** Final review of #216 (decisions-archive.md, size:exception), head bb927f9. Verdict: REJECT, two required changes. The full verdict is in /tmp/lr216/final.md.
+
+1. The committed archive has 9 MD012 doubled blank lines: 8 inside the file, which come from c2045a5's text, and 1 at the end, which nap's join adds (the file ends with a blank line). Kaylee's round 2 on #208 rejected this defect class, and b9cae55 fixed it in #208 with the rule "each run one blank line, each file ends with a single newline". That sweep never reached the archive, which had already moved to #216 in c09e3eb. Fix: one commit that removes those 9 blank lines and changes no other byte (1,296,499 bytes, 10,809 lines). Then update the archive's size in #216's Summary and in #208's "What squad nap changed" Committed cell (1,296,508).
+2. Body: the nap paragraph gives the size fallback as nap's whole rule. nap.js archiveDecisions first archives entries more than 30 days old. It sorts and walks the 20 KB budget only when no entry is that old, as happened here (the oldest is dated 2026-11-28). It reads the first YYYY-MM-DD in each ### heading. #208's body now states it this way (round 4).
+
+Verified with no finding: Q38 a (the archive equals the main checkout's copy with 9 /home/<user>/ paths written as ~/, on 8 lines, 81 bytes), privacy (counts only, all 0 but the probes already accounted for), 274 entries newest first, config-pins 284/0, #208's home-path pin passes and catches a planted path, a trial merge with #208 gives 295/0, PR size 33/28 with the owner-added size:exception, CI 21 pass and 10 skipping, title and description checks pass. Q48 d's "258" is fixed at merge, so it's not a finding.
+
+Final row: | Final | Simon | REJECT at bb927f9: archive keeps 9 doubled blank lines (MD012) that b9cae55 removed in #208; nap paragraph omits its 30-day rule | <fix SHA> (<successor>) | pending |
+Row 3's Re-review: Approved at bb927f9.
+
+### 2026-12-02T16-47-15: Owner answers Q53 b, Q55 a, Q56 a: short PR bodies, a cap of 2 rejections, same author for body-only fixes (Q54 pending the owner's comment)
+**By:** coordinator (owner answers)
+**What:** Owner answers Q53 b, Q55 a, Q56 a: short PR bodies, a cap of 2 rejections, same author for body-only fixes (Q54 pending the owner's comment)
+**References:** Q36, #208, #210, #216, #215, #217
+**Why:** From the investigation into slow merges (most PR time is reject-and-revise loops, not CI):
+- Q53 b: PR bodies state only what the diff shows. No descriptions of tool behaviour (what a linter, CLI, hook or script does or skips) and no counts the diff itself doesn't show, unless the issue asks for them. Required sections (Review rounds, piece count, footer) stay.
+- Q55 a: after 2 rejections of a PR, the Lead decides what's left: only must-fix items against the issue's requirements and team decisions block; everything else goes to a follow-up issue. If the Lead authored part of the PR, River decides.
+- Q56 a: a REJECT that is only about the PR body may be fixed by the original author; no change of author. The lockout still applies to code and other files.
+- Q54 (when Claude's review runs) is open: the owner will comment.
+
+### 2026-12-02T16-48-08: Owner answer Q57 a: Simon (re-review of #216) and Kaylee (final of #208) apply the Q55 cap
+**By:** coordinator (owner answers)
+**What:** Owner answer Q57 a: Simon (re-review of #216) and Kaylee (final of #208) apply the Q55 cap
+**References:** #208, #216, Q55, Q52
+**Why:** The Lead (Mal) and River both authored parts of #208 and #216, so neither can decide under Q55 a. The reviewers already lined up apply it: Simon's re-review of #216 and Kaylee's Opus final of #208 (Q52 a). Only must-fix items against the issue's requirements and team decisions block; everything else goes to a follow-up issue.
+
+### 2026-12-02T16-53-06: Owner answer Q58 b: keep ci.yml; skip build and tests on PRs that change only docs or .squad/
+**By:** coordinator (owner answers)
+**What:** Owner answer Q58 b: keep ci.yml; skip build and tests on PRs that change only docs or .squad/
+**References:** #208, #216
+**Why:** The pre-push hook mirrors most of ci.yml, but CI stays: its checks are required by main's ruleset, it covers bot PRs and the trial merge with the current main, and it takes about 5 minutes. The owner chose to extend the docs-only skip (detect_changes.cs: docs/ or *.md) to PRs that change only .squad/, while every job that checks .squad/ content (config pins) still runs and the required checks still report. Filed for Zoe.
+
+### 2026-12-02T16-53-52: Owner answer Q54 a: the AI review runs in parallel with the team's round 1, not after the final approval; built into #217
+**By:** coordinator (owner answers)
+**What:** Owner answer Q54 a: the AI review runs in parallel with the team's round 1, not after the final approval; built into #217
+**References:** #217, #215
+**Why:** Claude's review (or Copilot's, once #217 lands) runs alongside the team's first review round, so its findings join the first fix loop instead of costing an extra loop after the final approval. This is implemented as part of #217. Until #217 ships a gate that keeps auto-merge from merging a ready PR before the team's final approval, the current flow stays: marking a PR ready early today would let PR Auto-Merge merge it before the team's reviews finish.
+
+### 2026-12-02T16-59-09: PR #210 (#7 part C1) re-review at 866f601: REJECT (one finding)
+**By:** simon
+**What:** PR #210 (#7 part C1) re-review at 866f601: REJECT (one finding)
+**References:** PR #210, #7, mal, wash
+**Why:** REJECT at 866f601. The 896949f finding (:881) is fixed. One finding: "M :1233 prints Cs" is not equivalent. action_files' os.walk names are decoded with surrogateescape, so a non-UTF-8 file name in a pinned action reaches printable() as a lone surrogate (Python prints token\udc80.js; the mutant raises UnicodeEncodeError; 41/41 DiffParityTests pass with it). The walk order for such names is unpinned too. Fix: add token\x80.js, tokené.js and tokenＡ.js to PinnedActions_AddTheirGatekeepingSource, re-record from the unchanged Python, correct the body (round 3: 10 killed, 14 survive). Note for Mal (C2): .NET's System.IO lists such a name with U+FFFD and cannot open it, so C2 needs byte-level access or an owner decision widening Q32. Both Simon round-2 Re-review cells stay "pending". No CI run existed on 866f601 as of 16:59Z; cause not found. Report: /tmp/lr210/r3rr.md.
+
+### 2026-12-02T17-01-26: PR #210 (#7 C1) final review at 866f601: REJECT. Under Q55 a, Simon's ":1233 prints Cs" is must-fix
+**By:** river
+**What:** PR #210 (#7 C1) final review at 866f601: REJECT. Under Q55 a, Simon's ":1233 prints Cs" is must-fix
+**References:** PR #210, #7, Q55 a, Q31 a, Q32 a, simon, mal, kaylee
+**Why:** Final review of PR #210 at 866f601, done by River in Mal's place because Mal authored 866f601 (Q55 a). Verdict: REJECT, one item.
+
+Q55 a classification: Simon's finding is must-fix. `action_files` (claude-review.yml:1222-1228) walks the action's files with os.walk, which decodes names with surrogateescape. A non-UTF-8 name in a pinned action's source therefore reaches printable() (:1233) as a lone surrogate. The Python escapes it, exits 0 and includes the file. The mutant exits 1 with UnicodeEncodeError, and all 41 DiffParityTests pass (I reproduced the Python side).
+
+Why must-fix:
+(1) The input is in schema. Git allows any bytes in a path, the runner keeps them on disk, and the PR already pins a non-UTF-8 path from git. Q32 a doesn't apply.
+(2) A PR author controls it, since the author picks which action is pinned.
+(3) It breaks the C1 ruling's item 3. The body claims equivalence falsely, and a survivor that isn't equivalent isn't closed with a recorded run.
+(4) It leaves a Q31 a gap that C2 would inherit unseen. A natural .NET port drops the file, which lets an author hide an action's gatekeeping file from Claude's review.
+
+Fix (Simon's): add token\x80.js, tokené.js and tokenＡ.js to PinnedActions_AddTheirGatekeepingSource, assert the header and the order, re-record from the unchanged Python, and correct the body.
+
+The rest of the PR has no other findings: tests only, GitShim change benign, DiffParityTests 41/41 in my scratch copy, 9 pieces (Q51 a). No follow-up issue filed. Details are in /tmp/lr210/final.md.
+
+### 2026-12-02T17-10-29: PR #216 final re-review at 9c26439: APPROVE under Q55 a / Q57 a; non-blocking items in #220
+**By:** Simon
+**What:** PR #216 final re-review at 9c26439: APPROVE under Q55 a / Q57 a; non-blocking items in #220
+**References:** #216, #220, Q53 b, Q55 a, Q57 a, kaylee
+**Why:** Both findings from the REJECT at bb927f9 are settled: 9c26439 removes exactly the 9 doubled blank lines (byte-compared; MD012 9 to 0, other rule counts unchanged), and the body no longer describes nap's rules (Q53 b). config-pins 284/0; privacy counts unchanged; description and title checks pass. CI 20 pass, 10 skipping; the CodeQL result check was still queued. No must-fix item. Non-blocking: residual correct tool wording in the body and the chance a later squad nap reintroduces doubled blank lines, filed as #220 (squad, type:chore, squad:kaylee). Final row Re-review: "Approved at 9c26439". Report: /tmp/lr216/final-rr.md.
+
+### 2026-12-02T17-18-26: APPROVE PR #208 at b9cae55 (final review, Q52 a): round-4 claims fixed, every body claim verified, privacy clean
+**By:** kaylee
+**What:** APPROVE PR #208 at b9cae55 (final review, Q52 a): round-4 claims fixed, every body claim verified, privacy clean
+**References:** #208, #216, Q52, Q53, Q55, Q57, Q48
+**Why:** Final review of #208 at b9cae55 (head unchanged; body edited 17:12:14Z). The round-4 claims (yamllint/.claude/agents, init writing casting-*.json) are gone. The casting sentence is now true: policy is byte-identical, the registry is an empty seed, history has no entries. I checked every body claim against cb388a7..b9cae55: the path lists (19 M and 11 A, an exact match), the archive size at 9c26439, the pins, no doubled blank lines, 14 pieces (check-pr-size.sh), config-pins 295/0 (main 284/0), shellcheck and shfmt clean, JSON parses, and all mutant counts re-run and matching. Privacy, by count only: the username as a word is 0 everywhere, non-placeholder /home paths are 0, owner and git addresses are 0, and the token hit and the /home hit in commit messages are both false positives. The only new email-shaped string is the synthetic probe in River's history. The PR description check didn't run on the latest edit (Actions incident). A local run of check-pr-description.sh against the live body passed with exit 0. Q55/Q57: no must-fix items. Advisory: "decision 92103598" can't be found anywhere, so the suggested merge message drops it; no follow-up issue is needed. Cells: row 4 Re-review is "Approved at b9cae55". Final row: | Final | Kaylee | none | none | Approved at b9cae55 |. Details, the commit-message inaccuracies and the suggested squash message are in /tmp/lr208/final.md.
+
+### 2026-12-02T17-20-26: Owner answer Q59 c then a: fast-forward the main checkout only after #216 merges, backing up the owner's local copies first
+**By:** coordinator (owner answers)
+**What:** Owner answer Q59 c then a: fast-forward the main checkout only after #216 merges, backing up the owner's local copies first
+**References:** #208, #216
+**Why:** After #208 merged (94e674c), the main checkout couldn't fast-forward: the owner's uncommitted .squad/ state and untracked files are the same files #208 committed (with home paths as ~/). Hold the fast-forward until #216 merges. Then: git stash the tracked local changes, copy the untracked files #208/#216 now track to a backup under /tmp, fast-forward to origin/main, and leave the owner's other local files (pnpm files, README.badges.md, b, the .gitignore line) untouched. Report the backup locations.
+
+### 2026-12-02T17-31-30: Owner answer Q60 a: #215 skips a second Claude review; Copilot's review stands as its AI review and the coordinator merges it by hand
+**By:** coordinator (owner answers)
+**What:** Owner answer Q60 a: #215 skips a second Claude review; Copilot's review stands as its AI review and the coordinator merges it by hand
+**References:** #215, #217, #218
+**Why:** #215 had Claude's review at 066db73 (2 Lows, fixed at d6ab983) and Copilot's review (threads filed as #218 and resolved). After Zoe's re-review approves d6ab983, the coordinator marks #215 ready without the review:claude label, keeps auto-merge off, and squash-merges it by hand once required checks pass (subject = PR title), anticipating #217.
+
+### 2026-12-02T17-37-55: PR #210 r4: os.walk's non-UTF-8 names in a pinned action's source are pinned by PinnedActions_AddTheirGatekeepingSource; :1233 prints Cs is killed, not equivalent
+**By:** simon
+**What:** PR #210 r4: os.walk's non-UTF-8 names in a pinned action's source are pinned by PinnedActions_AddTheirGatekeepingSource; :1233 prints Cs is killed, not equivalent
+**References:** PR #210, #7, river, mal, lockout pr210-7c1-r4
+**Why:** River's final (REJECT at 866f601, must-fix under Q55 a) upheld that `:1233 prints Cs` isn't equivalent: os.walk (claude-review.yml:1222) reads names with surrogateescape, so a non-UTF-8 file name in a pinned action reaches printable() as U+DC80.
+
+Fix 656ec69 (merged with main as f18bf30), tests only. PinnedActions_AddTheirGatekeepingSource gains token\x80.js and d\x80/token.js, plus é and U+FF21 names for files and folders. It asserts the escaped headers and the order: é < U+DC80 < U+FF21. U+FF21 separates Python's order from a U+FFFD-replace order (where \x80 sorts after it) and from a UTF-8 byte order (where \x80 sorts before é). It was re-recorded from the unchanged Python 3.12.13; 3.14.10 replays it.
+
+Mutants: :1233 prints Cs and four order mutants (the file sort :1224 and the folder sort :1223, each as U+FFFD order and as byte order) all survive at 866f601. At 656ec69 each fails only this test, and fails it on the asserts alone with recording off.
+- Round 2 (136): 132 killed, 4 survive, unchanged.
+- Round 3 (24): 10 killed, 14 survive.
+
+Class sweep: the other paths that turn names into output carry no surrogates.
+- git ls-tree, diff --name-only and grep all decode with replace (:994/:1003/:1095); pinned by src/\x80cred1.py.
+- path_of uses backslashreplace (:876); pinned by bad\377.py.
+- The pin parts come from workflow text decoded with replace (:1015), and SEGMENT [\w.-] rejects U+FFFD.
+- action.yml/yaml are fixed names.
+- RUNNER_TEMP and GITHUB_WORKSPACE are runner-set (Q32).
+
+The PR stays at 9 pieces, with no new run.
+
+### 2026-12-02T18-04-49: PR #215 re-review at d6ab983: APPROVE. Both Claude Low findings fixed and pinned.
+**By:** zoe
+**What:** PR #215 re-review at d6ab983: APPROVE. Both Claude Low findings fixed and pinned.
+**References:** PR #215, issue #213
+**Why:** Finding 1 (failed git ls-files skipped a release file): unmatched_but_releases now prints a config-pins error, counts it in GREP_FAILED and returns 2. A failed mkdir does the same, and released_case now fails when its setup fails. The new test "counts it when git ls-files exits 128" fails when the handling is reverted (328 passed, 1 failed). Breaking released_case setup fails 33 tests. Finding 2 (static field threw TypeInitializationException): SyncPinPattern is now a method. With the *_SYNC_PATTERN line renamed, 46 of 958 ReleasePostTests tests fail, all in the layout theory, not the whole class. The full config pins run passes 329 of 329. I found no conflict with #213 or the recorded decisions. Detail is in /tmp/lr215/r2rr.md.
+
+### 2026-12-02T18-07-49: PR #210 (#7 C1) final re-review at f18bf30: APPROVE; :1233 prints Cs and the walk-order mutants are killed, recording is from the unchanged Python, merge is pure
+**By:** river
+**What:** PR #210 (#7 C1) final re-review at f18bf30: APPROVE; :1233 prints Cs and the walk-order mutants are killed, recording is from the unchanged Python, merge is pure
+**References:** PR #210, #7, simon, mal, Q55 a, Q53 b
+**Why:** River re-reviewed all four pending Review rounds rows (Simon's round-2 rows at cf5f5ce, 896949f and 866f601, plus River's Final row) at f18bf30, under Q55 a in Mal's place.
+
+- Merge: `git merge-tree --write-tree 656ec69 94e674c` gives the same tree as f18bf30 (fd30ed7), so the merge adds nothing beyond main. origin/main...f18bf30 touches only tests/ (46 files), and claude-review.yml is unchanged.
+- Recording: running WORKFLOWS_TESTS_RECORD=1 for PinnedActions_AddTheirGatekeepingSource rewrote the file and left git clean, so the committed recording is what the unchanged Python produces (re-recorded on 3.14.10; 3.12 isn't on this host). DiffParityTests passes 41/41.
+- Sampled mutants: :1233 prints Cs, the :1224 file sort in U+FFFD order and the :1223 folder sort in byte order each fail PinnedActions_AddTheirGatekeepingSource and nothing else. :1233 escapes Cc only fails ContextPaths and PinnedActions, which matches the body's "(+1)".
+- Body (Q53 b): round 3 shows 10 killed and 14 survivors (24 mutants), round 4 has 4 W rows, the class sweep's line numbers are correct, and the size is 9 pieces at 323,291 bytes. All match the diff.
+- Re-review cells: "Approved at f18bf30" for all four rows. No must-fix findings and no follow-ups.
+- Note: CI has run only sync-labels on f18bf30 because the PR is a draft. Confirm full CI and CodeQL are green once it's marked ready, before merging.
+Detail: /tmp/lr210/final-rr.md
+
+### 2026-12-02T18-59-00: Owner directive: fix #210's two Copilot threads in the PR, then resolve them (overrides Q28 c for #210)
+**By:** coordinator
+**What:** Owner directive: fix #210's two Copilot threads in the PR, then resolve them (overrides Q28 c for #210)
+**References:** #210, #7, Q28, Q50, #217
+**Why:** The owner asked to "Review #210 resolve issues and threads". For #210, the two open Copilot threads are fixed in the PR, not filed as issues. T1 (PRRT_kwDOV_wei86-vTS2): the chmod-000 test fails under a privileged process; skip it, as ReleasePostTests.Terms.cs:563-568 does. T2 (PRRT_kwDOV_wei86-vTTK): the many-stem fixture records neither the grep args nor the stems file; re-record it with a pass-mode GitShim. After a re-review, the coordinator replies to each thread and resolves it. Q28 c still applies to other PRs until #217 lands (then Q50 a applies). Simon is the author (r4 author; test area). Kaylee gives the final review because she authored no part of #210 (its authors are Zoe, Wash, Mal and Simon).
+
+### 2026-12-02T19-23-37: Owner answers: #211 gets 2fd6deb pushed with --no-verify (option A); one re-run of release run 46946355264's failed "Release PR 215" job approved
+**By:** coordinator
+**What:** Owner answers: #211 gets 2fd6deb pushed with --no-verify (option A); one re-run of release run 46946355264's failed "Release PR 215" job approved
+**References:** #211, #215, #216, #222, Q42
+**Why:** #211's Q38 home-path failure: the owner chose A. 2fd6deb (four /home/ paths in the #208 post written in the generator's own <code>&#47;…</code> form; config pins 340/0) is pushed to docs/release-notes with --no-verify, a one-time owner-approved bypass of the pre-push branch-name hook for this bot branch only. The lasting fix is #222 (the generator encodes Q38 paths in code spans; Zoe, p1). Release: the owner approved ONE re-run of the failed "Release PR 215" job in run 46946355264. It failed because the releases list endpoint, stale during GitHub's Actions outage, didn't show #216's v0.0.79. The coordinator re-runs it once, after the list shows v0.0.79.
+
+### 2026-12-02T19-24-08: PR #210 final review after the Copilot fixes: APPROVE at b61238d
+**By:** kaylee
+**What:** PR #210 final review after the Copilot fixes: APPROVE at b61238d
+**References:** PR #210, #7, simon, river, Q28, Q51 a, Q53 b
+**Why:** APPROVE at b61238d (84ad821 is the fix; 3c89b1a and b61238d are clean merges of main). Verified: claude-review.yml is byte-identical to main. Each merge's tree equals a fresh git merge-tree of its parents, and 84ad821..b61238d equals 1fd4909..f1093ef byte for byte. On Python 3.12.13, a WORKFLOWS_TESTS_RECORD=1 re-record left no diff. The recording's only change is the two new keys grep.0 and stems.0 (12 stems, sorted). DiffParityTests passes 41/41 and Workflows.Tests 1148/1148 as uid 1001, with nothing skipped. Under unshare -r, the T1 test skips at b61238d and fails at 3c89b1a. Readable() returns false only on UnauthorizedAccessException, so a normal user still runs the test. Sampled mutants: the one-grep-per-stem mutant (:1038) passes 41/41 at 3c89b1a and at b61238d fails only ManyStemsInOneGrep, in both record modes. The no-stem-sort mutant (StepRecordings.cs:280) also fails only ManyStemsInOneGrep. Body (Q53 b): 9 pieces (check-pr-size.sh) with the Q51 a reason kept, 324,529 bytes, the new sweep table and both Copilot rows all match. No findings, no advisories. Copilot rows' Re-review cell: "Approved at b61238d". Report: /tmp/lr210/kaylee-final.md.
+
+### 2026-12-02T19-34-20: Owner directive: ask the owner questions in the grilling format, numbered, with options and a recommended answer for each
+**By:** coordinator
+**What:** Owner directive: ask the owner questions in the grilling format, numbered, with options and a recommended answer for each
+**References:** Q61, Q62, Q63
+**Why:** The owner said: "When asking questions use grillme with options and suggestions." From now on, the coordinator and every member put owner questions in the mattpocock-skills:grilling format. Ask a round at a time and include only questions whose prerequisites are settled. Number each question (continuing the team's Q series), give it a bold title, set out the choices as lettered options, and end it with a ➡️ recommended answer. Wait for the answers before the next round. Look facts up yourself; never ask the owner for them. Members send their owner questions to the coordinator, who puts them to the owner in this format.
+
+### 2026-12-02T19-36-09: Owner answers: Q61 a (only a Copilot review of the current head skips Claude), Q62 a (fix Copilot threads in the PR, superseding Q28 c and settling Q50), Q63 c (#211 waits for #222, which goes first when a slot frees)
+**By:** coordinator
+**What:** Owner answers: Q61 a (only a Copilot review of the current head skips Claude), Q62 a (fix Copilot threads in the PR, superseding Q28 c and settling Q50), Q63 c (#211 waits for #222, which goes first when a slot frees)
+**References:** #217, #211, #222, Q28, Q50, Q61, Q62, Q63
+**Why:** Q61 a: #217 skips the Claude Code review only when Copilot has reviewed the PR's CURRENT head. Until Copilot reviews a new head, Claude reviews it as it does today. Q62 a: when Copilot is a PR's AI reviewer, its threads are handled like Claude's findings. Fix a thread you agree with in the PR, reply "Fixed in <sha>: <what changed>." and resolve it. A thread you decline gets "Left for the owner." and stays unresolved. This supersedes Q28 c and settles Q50. #217 updates every doc that states Q28 c or "Claude is the only AI reviewer". Q63 c: #211 stays blocked, with no more --no-verify pushes, until #222 (the generator encodes Q38 home paths in code spans) merges and a release run regenerates it. #222 is the next work started when a PR slot frees, ahead of the rest of the backlog.
+
+### 2026-12-02T19-51-33: #217 design: one Copilot rule in both workflows, the final-approval gate read again before the merge
+**By:** zoe
+**What:** #217 design: one Copilot rule in both workflows, the final-approval gate read again before the merge
+**References:** #217, #223, Q61 a, Q62 a, Q54 a, river
+**Why:** These are the implementation choices for #217 (PR #223), building the owner's decisions Q61 a, Q62 a and Q54 a.
+
+- **One rule in both places.** claude-review.yml's copilot step and pr-automerge's copilotReviewed count a review only when it meets all of these:
+  - it was submitted by copilot-pull-request-reviewer[bot], type Bot;
+  - it is of the current head (`commit_id` / `commit.oid` equals the event's head or `headRefOid`);
+  - its body starts with `<!-- ccr-overview-`.
+
+  A review of an older head, a review with no commit, or a quota note leaves the review to Claude. A failed or empty read also leaves it to Claude.
+- **The race.** The post job runs the same step just before the Post step. A Copilot review of the head that lands mid-review stops Claude's from being posted. A withheld answer still fails.
+- **The Copilot skip.** The merge-from-main job skips the checkout, the SDK and build steps, and the merge check when Copilot has reviewed the head. Permissions are unchanged, no token is widened, and there is no pull_request_target checkout.
+- **The final-approval gate (Q54 a).** Every Final row of the PR body's `## Review rounds` record must approve. The last row must approve the head, or a commit that only clean merges of main follow.
+  - A malformed, missing or spoofed table holds the merge.
+  - Bot docs PRs and Dependabot are exempt.
+  - The body is read again just before pulls.merge. A failed read warns and waits, and a run-ending error in a sweep rethrows.
+- **Copilot threads.** Copilot threads hold the merge as Claude's do (Q62 a), and the run never asks Copilot for a review.
+
+### 2026-12-02T19-54-41: Owner answers: Q64 c (keep Copilot settings as they are, revisit a re-review-on-push ruleset rule after a week), Q65 a (an exhausted Claude loop still waits for a person even after a Copilot review), Q66 a (PR-body final-approval gate is enough while the owner is the sole writer)
+**By:** coordinator
+**What:** Owner answers: Q64 c (keep Copilot settings as they are, revisit a re-review-on-push ruleset rule after a week), Q65 a (an exhausted Claude loop still waits for a person even after a Copilot review), Q66 a (PR-body final-approval gate is enough while the owner is the sole writer)
+**References:** #217, #223, Q54, Q61, Q64, Q65, Q66
+**Why:** Q64 c: no Copilot code-review rule is added to main-rules for now. When Copilot hasn't reviewed a new head, Claude Review reviews it (Q61 a). On or after 2026-12-09, revisit adding a main-rules copilot_code_review rule that re-reviews every push and skips drafts, judged on how often Claude still runs; a follow-up issue tracks this. Q65 a: a PR whose Claude Review loop is exhausted still waits for a person, even if Copilot later reviews its head. #223 behaves this way and a test pins it. Q66 a: the final-approval gate reads the Review rounds table in the PR body (Q54 a). It is a process gate, not a security control, which is acceptable while mpaulosky is the repository's only collaborator. Revisit it if anyone else gets write access.
+
+### 2026-12-02T19-55-26: PR #223 (#217) final review at 9285de7: APPROVE
+**By:** river
+**What:** PR #223 (#217) final review at 9285de7: APPROVE
+**References:** PR #223, #217, zoe, Q61, Q62, Q54
+**Why:** APPROVE at 9285de7. Copilot predicate is the same in claude-review.yml (both copies, pinned equal by a test) and pr-automerge.yml copilotReviewed: the bot login (REST with [bot], GraphQL without, checked against live reviews on #210), type Bot, a body starting with <!-- ccr-overview-, and the commit equal to the head. A null commit or an empty list does not skip in either. The final approval is re-read before the merge, and the merge is pinned to the sha. Exploits: a push after Copilot's review leaves no match, so Claude is called in. A user lookalike or a body without the marker doesn't count. A body edit can't stand in for the AI review. Security: zizmor (medium) clean; actionlint clean; permissions unchanged; untrusted values reach run: only through env. Tests: .github/ci/tests 8 suites all pass (837 checks); pr-automerge.test.mjs 448/448; Workflows.Tests 1174/1174. Mutants killed: JS head-match removal, the re-read removal, staleCallIn Copilot removal, autoMergeHold ignoring Copilot; Bash commit_id removal (2 CopilotSkipTests fail). Docs: no stale Q28 c or Claude-only statement outside history and release posts. Advisories: (1) an exhausted Claude loop holds a Copilot-reviewed head for a person (the body discloses this); (2) a Copilot review doesn't carry across a clean merge from main, so update-branch can cost a Claude run unless Copilot reviews new pushes (consistent with Q61 a); (3) pr-review-submitted.yml's header says only "a person's review" but Copilot's review now fires it too; (4) the body's "A review of the Q61 a and Q62 a changes ... hasn't run" line goes stale once rows are recorded.
+
+### 2026-12-02T19-56-44: PR #223 (#217) final review at 9285de7, under Q64 c, Q65 a and Q66 a plus a full read of the Q61 a/Q62 a commits: APPROVE stands
+**By:** river
+**What:** PR #223 (#217) final review at 9285de7, under Q64 c, Q65 a and Q66 a plus a full read of the Q61 a/Q62 a commits: APPROVE stands
+**References:** PR #223, #217, #224, zoe, Q61, Q62, Q64, Q65, Q66
+**Why:** APPROVE at 9285de7 (supersedes the advisory list of 5f366eaf). I read commits 222d1aa (Q61 a, Q62 a code and tests) and cb5211d (docs) on their own. Both copilot predicates now require commit = head. A review of an older head, or one with a null or missing commit, doesn't count in either; this is tested both ways and beside a valid review. The post job's race path is tested: a mutant that drops the COPILOT_REVIEWED branch fails PostStep_CopilotReviewedMeanwhile_PostsNothing. The re-read before the merge rethrows on a sweep's rate limit and warns otherwise, with tests for both. The Claude cap and the callInClaude path can't block a head Copilot reviewed. Liveness: after update-branch a Copilot-reviewed PR gets a Claude review of the merge head and terminates; it doesn't wait forever. This is consistent with Q61 a and Q64 c. Q65 a makes the exhausted-loop hold intended, and Q66 a accepts the body gate. Advisories: (1) the typeof pr.headRefOid guard in copilotReviewed survives deletion. It's defensive: every caller has a real headRefOid from the query, so it is equivalent in practice. (2) review:claude stays on a Copilot-reviewed PR, so each later push can start a paid Claude run whose post is then withheld if Copilot reviews that head first. This costs money but is correct. (3) pr-review-submitted.yml header lines 3-8 say "a person's review", but Copilot's now fires it too. (4) The PR body's line that "a review of the Q61 a and Q62 a changes … hasn't run" goes stale with this review.
+
+### 2026-12-02T20-06-13: Final review of PR #225 (#222) at 74a42a5: REJECT
+**By:** mal
+**What:** Final review of PR #225 (#222) at 74a42a5: REJECT
+**References:** #222, #225, #211, #208, Q38, simon
+**Why:** REJECT at 74a42a5. Required: (1) ReleasePost.cs:1330-1334 and the PR body's "matches wherever the pin does ... can only encode too much" are false. In CI's UTF-8 locale, git grep -P uses UCP, so its \w includes \p{N} (², Ⅷ), which .NET's \w doesn't. A span holding /home/<²x> or /home/<u²> isn't encoded, and the post fails Q38: shown end to end with the e2e test plus a /home/<²x> row ("matched in: docs/blogs/...-pr-42-..."). Fix: make the runtime regex a superset (for example, map \w to [\w\p{N}] when building HomePath, leaving the pinned constant alone), add the cases, and correct the comment and body. (2) docs/index.html: a home-path span in the card's first paragraph is decoded into the card, and config-pins fails ("matched in: docs/index.html", shown by moving a span into the e2e body's first paragraph). #222's first Done-when item ("a PR body whose code span names /home/<someone>/x gives a post that passes config-pins.test.sh") is untrue for that body, so encode the card's text too, or drop such a summary as SummaryPassesPostChecks does, with a test. (3) The PR body has no "## Why" heading and uses "Closes" where PROCESS.md asks for "Fixes #222". Verified good: the drift test reads the shell file at run time and kills both side mutants; the mutants for no lookahead (4 failures), encoding every span (9) and skipping CodeHtml (8) are all killed. CodeSpanRisk and HomePath share one CodeHtml call on the raw content, with no double encoding (backticks and & become entities). The allow-list spans are left as written. #211's regenerated post is unaffected by (2): #208's first paragraph has no path. Unit 3417/0, Integration 647/0, config pins 340/0. Advisory: home paths in prose, in fenced blocks and in an AI summary's prose are outside #222.
+
+### 2026-12-02T20-11-33: PR #223 (#217) delta 9285de7..1d07224 re-review: APPROVE at 1d07224
+**By:** river
+**What:** PR #223 (#217) delta 9285de7..1d07224 re-review: APPROVE at 1d07224
+**References:** PR #223, #217, #224, zoe, Q61, Q62, Q64, Q65, Q54
+**Why:** APPROVE at 1d07224. (1) routing.md item 7 states Q61 a, Q62 a (reply texts exact), Q64 c with #224, Q65 a and Q54 a accurately. 5ae2d8e's narrowing matches pr-automerge.yml:2961 (`if (!reviewedHead && loop.exhausted)`): a head a Claude review covers takes the settleExhaustion path, so only a head no Claude review covers waits for a person. That is the Copilot-reviewed case Q65 a describes. (2) The #182/#217 test pins the exact new sentence: with 9285de7's header restored it fails (447/1), and at the head it passes 448/448. (3) pr-review-submitted.yml's diff is comment-only; actionlint and zizmor (medium) are clean, and markdownlint on routing.md reports 0 issues. (4) The body's Final row records the 9285de7 approval truthfully, and the new body lines match the diff. check-pr-description.sh passes. config-pins passes 340/340 at the head. The Final row must now move to 1d07224: 9285de7 is not under a clean merge chain from main, so the gate holds until it does.
+
+### 2026-12-02T20-12-37: Owner answer Q67 a: no stopgap for #211; it waits for #222 (PR #225) and a clean regeneration (confirms Q63 c)
+**By:** coordinator
+**What:** Owner answer Q67 a: no stopgap for #211; it waits for #222 (PR #225) and a clean regeneration (confirms Q63 c)
+**References:** #211, #222, #225, Q63, Q67
+**Why:** Q67 a: #211 gets no stopgap fix and no further --no-verify push. It stays blocked on its Q38 Hook tests failure until #222's generator fix (PR #225, being revised by Kaylee after Mal's REJECT) merges and a release run regenerates #211 cleanly. Then its Hook tests pass and it auto-merges. This confirms Q63 c.
+
+### 2026-12-02T20-32-19: PR #225 (#222) revised at 638f769 after Mal's REJECT at 74a42a5: superset regex [\w\p{N}\p{Cs}\p{Cn}.-] and the card is encoded too
+**By:** kaylee
+**What:** PR #225 (#222) revised at 638f769 after Mal's REJECT at 74a42a5: superset regex [\w\p{N}\p{Cs}\p{Cn}.-] and the card is encoded too
+**References:** PR #225, #222, mal, simon, Q38, 2ab57151
+**Why:** I'm Simon's successor on #225, after Mal's REJECT (decision 2ab57151). Fix commit 638f769 is pushed. HomePathPattern stays byte-equal to the regex in config-pins.test.sh. The runtime regex, HomePathSuperset, widens each [\w.-] in it to [\w\p{N}\p{Cs}\p{Cn}.-]. That's wider than the suggested [\w\p{N}], for two reasons. First, .NET has no nested character classes. Second, a new test that runs the pin's own git grep -P under C.UTF-8 over every code point (/home/ then X, and u then X) showed \p{N} alone still misses two groups. .NET reads a character past U+FFFF as two surrogates, so it needs \p{Cs}. It also lacks characters newer than its Unicode tables (U+088F, U+0C5C), so it needs \p{Cn}. The extra matches only encode more than needed and render the same. Card fix: a new CardHtml (Html.Escape, then every home path's slashes as &#47;) writes the card in docs/index.html and the scratch card in SummaryPassesPostChecks. The tests add ²x, u², Ⅷ and 𝐀 spans, the drift test (exact pin match, then the documented widening), the every-code-point test, ²x/u²/𝐀 rows in the end-to-end test, and a card end-to-end theory (description and AI summary) that runs the whole config-pins.test.sh. Mutants: plain \w gives 10 failures, \p{N}-only 4, CardHtml without re-encoding 3, and the index card through Html.Escape 2. The scratch card through Html.Escape survives as an equivalent mutant, because check-blog-posts.sh runs --terms-only, which skips Q38. Runs: Unit 3425/0, Integration 647/0, config pins 340/0, the other CI suites pass, 1 piece, and the pre-push hook passed. Body: added ## Why and "Fixes #222", corrected the superset claim, and added the Final row (Mal, fix 638f769, pending). check-pr-description.sh passes. Mal re-reviews.
+
+### 2026-12-02T20-33-19: Owner answers: Q68 a (move the release-post generator bugs #66, #67, #68, #73, #193 and #226 from Zoe to Kaylee); Q69 a (#214: commit both src/UI/pnpm-lock.yaml and pnpm-workspace.yaml)
+**By:** coordinator
+**What:** Owner answers: Q68 a (move the release-post generator bugs #66, #67, #68, #73, #193 and #226 from Zoe to Kaylee); Q69 a (#214: commit both src/UI/pnpm-lock.yaml and pnpm-workspace.yaml)
+**References:** #66, #67, #68, #73, #193, #226, #214, Q68, Q69
+**Why:** Q68 a: Kaylee owns the release-post generator bugs #66, #67, #68, #73, #193 and #226, so Wave 2 can run alongside Wave 1. Zoe keeps the CI and workflow issues: #219, #209, #207, #180, #95, #52 and #224. Q69 a: #214 is decided. Commit both src/UI/pnpm-lock.yaml and src/UI/pnpm-workspace.yaml, so installs are reproducible and Dependabot and CI see the exact versions. Wash implements it in a PR when a slot frees, starting from the untracked copies in the owner's main checkout.
+
+### 2026-12-02T20-38-08: Final re-review of PR #225 (#222) at 638f769: APPROVE
+**By:** mal
+**What:** Final re-review of PR #225 (#222) at 638f769: APPROVE
+**References:** #222, #225, kaylee, Q38, 2ab57151, 06c764ac
+**Why:** APPROVE at 638f769. All three required changes from 2ab57151 are fixed. (1) HomePathSuperset widens [\w.-] to [\w\p{N}\p{Cs}\p{Cn}.-] in both the path and the placeholder lookahead. Both changes only add matches, so it is a superset of the pin. The every-code-point test runs the pin's own git grep -P under C.UTF-8 (about 0.8 s), checks that UCP is on (²x, u², Ⅷx, 𝐀x, u𝟒), and kills each mutant: plain \w, no \p{Cs}, no \p{Cn}. Over-matching only adds encoding, which renders the same; config pins pass 340/0. (2) CardHtml, Html.Escape and then each matched path's slashes as &#47;: the decoded text is equal (tested). The card theory (PR description and AI summary) runs the full config-pins, and writing the index card with Html.Escape fails it 2/2. The scratch-card survivor is equivalent: --terms-only exits at line 351, before home_path_files at line 373. (3) The body has "## Why", "Fixes #222" and the row. Its claims match, with one difference: its plain-\w mutant also changes the pattern test, so it counts 10 failures where mine counts 9. Unit 3425/0, Integration 647/0. Advisory, outside #222 (body only): a PR title holding a home-path span still fails Q38 in the post and docs/index.html (verified); add it with the prose, fenced-block and summary-prose gaps.
+
+### 2026-12-02T21-10-07: Q70 a, Q71 b: #2's grep allows .squad/; the coordinator drafts .claude/rules/script-edits.md for the owner. #7 C2, D and E moved up
+**By:** coordinator
+**What:** Q70 a, Q71 b: #2's grep allows .squad/; the coordinator drafts .claude/rules/script-edits.md for the owner. #7 C2, D and E moved up
+**References:** #2, #7, kaylee, Q70, Q71, Q25-search
+**Why:** Owner answers, 2026-12-02.
+
+- **Q70 a:** #2's done-when grep (`pytest|ruff|requirements-tests|python-tests|venv-tests`) also allows the team's record under `.squad/` (agent histories and the decisions archive). It is history, like the release posts under Q25-search b. #2's body has been updated.
+- **Q71 b:** the coordinator drafted the replacement `.claude/rules/script-edits.md` at /tmp/script-edits.md. The draft drops the `**/*.py` path and the ruff and RUFF_ARGS text, since lint-edited-file.sh no longer lints Python (#6). The owner copies it in; no agent edits `.claude/`. #2 closes once that is done and the grep is re-run.
+- **Schedule (owner):** #7 parts C2, then D, then E go ahead of the other waves. Kaylee does all three; one #7 PR is open at a time. #7 is a follow-up to #2, not a blocker of it.
+
+### 2026-12-02T21-18-38: PR #228 (#219, Zoe) final review at b2960c8: APPROVE
+**By:** River
+**What:** PR #228 (#219, Zoe) final review at b2960c8: APPROVE
+**References:** #228, #219, #227, #211, Q58, Q38, zoe
+**Why:** Final review of PR #228 at head b2960c85f95b3afae9f6873c786fbf6e2875417c: APPROVE. No required changes.
+
+1. Classifier: IsDoc adds StartsWith(".squad/", Ordinal), and --no-renames is unchanged. My mutants were all killed: drop the .squad/ rule (6 unit failures, parity 32-35), drop --no-renames so a move into .squad/ counts as docs (3 unit, parity 05/06/35), OrdinalIgnoreCase (1), Contains (1), no slash (2), and also treat .github/ as docs (4). All four of #219's test cases are covered.
+2. The diff touches ci.yml comments only. pr-automerge.yml, claude-review.yml, pr-*.yml and lint-*.yml are untouched.
+3. Probe #227 (only .squad/probe-219.json, base = this branch, same detect_changes code): Build, Discover, Tests and Coverage skipped. Test Suite, Hook tests, Branch name, Cleanup, PR watcher, Auto-merge tests and the other jobs succeeded. The other required checks in ruleset 28320511 (PR title, PR size, markdownlint, actionlint, zizmor, shellcheck, yamllint) come from workflows that trigger on every PR into main, with no paths filter and no job condition that depends on the changed files. Docs-only PR #211, on the same code=false path, merged with all 14 reporting. Item 3 is proven.
+4. Nothing reads the docs-only label; release.yml and backfill only add it.
+The PR body meets docs/PROCESS.md, and check-pr-description.sh passes (exit 0). In a /tmp worktree: Unit 3437/3437, Integration 651/651, Workflows.Tests 1148/1148, and all 8 .github/ci/tests/*.sh pass.
+
+WindowsPathTests ruling: an advisory, not a REJECT. #219's Change 1 and Q58 b explicitly skip the test matrix, and Change 2 scopes the requirement to the "other ci.yml jobs" (config pins named). Keeping the matrix would contradict the issue, and moving the check elsewhere is new work neither asks for. It isn't purely pre-existing, though. Before this PR, every .squad/ PR with a non-.md file (#208, #216) ran WindowsPathTests. Now a bad agent-generated .squad/ name (a colon, a reserved name, a case collision) is caught only by main's push run, after the merge. Follow-up, p1: run WindowsPathRule in a job that always runs (for example Hook tests or its own job).
+
+### 2026-12-02T21-21-11: Q72 c: #2's grep allows the Baseline-owned .claude/rules/script-edits.md; #2 closed
+**By:** coordinator
+**What:** Q72 c: #2's grep allows the Baseline-owned .claude/rules/script-edits.md; #2 closed
+**References:** #2, #7, Q70, Q71, Q72
+**Why:** Owner answer, 2026-12-02. Q72 c: `.claude/rules/script-edits.md` is byte-identical to the repo-ci-baseline template in Application_Factory (template/owned/.claude/rules/script-edits.md), which still covers ruff. Re-applying the Baseline would restore that text, so it is allowed in #2's done-when grep. No other `.claude/` file is allowed. Neither this repository's copy nor the template is changed; `scripts/lint-edited-file.sh` already leaves `*.py` alone, so the text is stale but harmless. This supersedes Q71 b (the draft at /tmp/script-edits.md is no longer needed). #2's checks all pass on main: no tracked .py or requirements-tests.txt, no 76-/78- pre-push steps, the config-pins no-.py case, maps total 1,698 rows, #3/#4/#5/#117/#6 and #8 closed, #7 filed; the grep finds only allowed paths. #2 is closed as completed.
+
+### 2026-12-02T21-39-26: Q75 withdrawn, Q76 a: no Baseline re-apply; Zoe investigates bringing review.sh and gate.sh in alone
+**By:** coordinator
+**What:** Q75 withdrawn, Q76 a: no Baseline re-apply; Zoe investigates bringing review.sh and gate.sh in alone
+**References:** Q75, Q76, zoe, #7, #223, #228
+**Why:** Owner answers, 2026-12-02.
+
+**Q75 a withdrawn.** `apply.sh --dry-run` (repo-ci-baseline, which lives in Application_Factory) refuses to run while Squad is installed. It would also overwrite 53 Owned files, among them claude-review.yml (#7), pr-automerge.yml (#223), ci.yml (#228), release.yml and lint-edited-file.sh, and add 27. A re-apply is ruled out.
+
+**Q76 a.** The untracked .claude/skills/pre-push-review calls scripts/review.sh and scripts/gate.sh, which this repository lacks. Zoe investigates first and builds nothing yet. She reports:
+- what gate.sh and review.sh depend on;
+- how much of each must be adapted to this repository;
+- whether they can be brought in alone, with tests.
+The owner decides on a build after her report. Until then, members run the skill's reviewer rounds by hand, and River or Mal give the final review.
+
+### 2026-12-02T21-46-55: Q77 b: don't bring in the Baseline's review.sh ledger or gate.sh
+**By:** coordinator
+**What:** Q77 b: don't bring in the Baseline's review.sh ledger or gate.sh
+**References:** zoe, Q76, Q77, Q71
+**Why:** Owner decision Q77 b (2026-12-02), after Zoe's Q76 a investigation.
+
+- The Baseline's `scripts/review.sh` (a wrapper around `.sandcastle/lib/review-ledger.mts` and four modules, about 3.5k lines plus 6.4k lines of tests, needing tsx, zod and @ai-hero/sandcastle) is not brought into this repository.
+- `scripts/gate.sh` is not brought in either. The pre-push hook's `.github/hooks/pre-push.d/*` steps already do its job, and it calls `check_gh_repo.py` and `sync-copilot-review.sh`, which #205 removed.
+- The record of review stays each PR's `## Review rounds` table (docs/PROCESS.md, `.github/ci/check-pr-description.sh`), and the reviewer gate stays the Squad reviewers.
+- The owner's untracked `.claude/skills/pre-push-review/` copy still names `scripts/review.sh` (about 40 places) and `scripts/gate.sh` (steps 2 and 7). Adjusting it is the owner's own edit; the coordinator may draft a replacement under /tmp, never write under `.claude/`.
+
+### 2026-12-02T21-47-48: PR #231 (fixes #214) at 2bc1f9d: REJECT. Three mutants survive the new pnpm stray guard cases.
+**By:** simon
+**What:** PR #231 (fixes #214) at 2bc1f9d: REJECT. Three mutants survive the new pnpm stray guard cases.
+**References:** #214, PR #231, wash, Q73 a
+**Why:** Reviewed PR #231 (Wash, chore/guard-stray-pnpm-files) at head 2bc1f9d83cd4068796288ea1b3db78826e74457f against #214 and Q73 a. Verdict: REJECT.
+
+Verified:
+- The .gitignore rules work. Root files match !/ (lines 439 and 440). src/UI/, src/UI/sub/, src/Other/, tests/ and dot-folder copies are ignored, and node_modules/ copies hit line 312. A later !pnpm-lock.yaml rule, or one in src/UI/.gitignore, is caught.
+- Force-adding src/UI/sub/pnpm-lock.yaml, tests/pnpm-workspace.yaml or .x/pnpm-lock.yaml makes the tracked-copy case fail.
+- Every .github/ci/tests/*.sh suite passes (config pins 347/0). check-pr-description.sh passes.
+- Killed mutants: dropping !/pnpm-lock.yaml (1 fails), ignoring only src/UI (2 fail), appending a later !pnpm-lock.yaml (2 fail), a nested un-ignore (1 fails).
+
+Required changes (gaps against Q73 a: a stray "anywhere below the root" can't be committed, and the root files stay tracked):
+1. no_stray_pnpm_files passes when it checks nothing. With the glob changed to match nothing (':(glob)**/pnpm-lock.yml'), the suite gives 347/0, even with a stray force-added. Make the case fail unless both root files are in the ls-files output. That also pins "root files stay tracked", which no config-pins case checks: check-ignore only shows they aren't ignored.
+2. The tracked-copy case only ever sees the real index, so its logic is never tested. Dropping -x from grep (347/0, even with a src/UI stray force-added) and narrowing the glob to src/UI (347/0, even with a tests/ stray force-added) both survive. Add a self-test that runs it against a scratch repo with a nested stray and a stray outside src/UI force-added, and expect it to fail.
+3. The check-ignore cases cover only one level under src/. Narrowing the rules to /src/*/pnpm-lock.yaml and /src/*/pnpm-workspace.yaml survives (347/0) and leaves src/UI/sub/ and tests/ copies unignored. Add a nested path such as src/UI/sub/ and a path outside src such as tests/ to the ignore loop.
+
+### 2026-12-02T21-47-55: Q78 b: delete the owner's untracked pre-push-review skill copy
+**By:** coordinator
+**What:** Q78 b: delete the owner's untracked pre-push-review skill copy
+**References:** Q77, Q78
+**Why:** Owner decision Q78 b (2026-12-02), following Q77 b.
+
+- The untracked `.claude/skills/pre-push-review/` folder (SKILL.md, lenses.md, review-bar.md) is deleted from the owner's checkout. It depended on `scripts/review.sh` and `scripts/gate.sh`, which Q77 b keeps out, and Squad members can't run it because it starts reviewer subagents.
+- The Squad reviewers and each PR's `## Review rounds` table stay the only review process in this repository.
+- The coordinator doesn't write under `.claude/`, so the owner runs the delete. Nothing tracked changes, and no PR is needed.
+
+### 2026-12-02T22-03-14: PR #233 (#229, Zoe) final at c6b6bf6: APPROVE. The Windows path check runs in Hook tests on every PR, the matrix still skips (Q58 b), and the rules exist once.
+**By:** River
+**What:** PR #233 (#229, Zoe) final at c6b6bf6: APPROVE. The Windows path check runs in Hook tests on every PR, the matrix still skips (Q58 b), and the rules exist once.
+**References:** #233, #229, #232, a815d539, Q58 b, zoe
+**Why:** Head c6b6bf66c7b2029f83e4482ffe978f6cb93196bf. Judged against #229 Done-when and Q58 b. No known gap.
+
+Claims verified:
+1. Hook tests is a required check on main's ruleset. It has no if and no needs. Setup .NET (pinned 0f4a354, same SHA as backfill-blog-posts.yml), then the build, then the check, all before the first suite. check_windows_paths.cs uses #:include to take tests/Architecture.Tests/Rules/WindowsPathRule.cs. WindowsPathRule_ExistsOnce pins the class and the console-input name across .github/, scripts/ and tests/.
+2. The matrix still skips: probe run 46977437997 skipped Build Solution, Discover, Tests and Coverage.
+3. Probe #232 is closed. It changed only docs/probe:windows.md, and its parent is exactly c6b6bf6. Hook tests failed on the check step with the ':' finding. The run was a pull_request event (ci.yml has no branch filter on PRs).
+4. CheckCentralPins.cs now spells out the full enum name. Nothing it does changes.
+
+TargetFrameworkTests ruling: not weakened. A non-sibling include passes only for a single existing file inside the repo with no #: line on any line (indentation trimmed). That file can set no property and include nothing, so the top-level scan still sees every directive. I planted six mutants in an uncompiled docs/ file, and each fails 1 of 6:
+- a #:property
+- an indented #:include
+- a file outside the repo
+- a directory
+- a missing file
+- a glob
+(Planting inside Architecture.Tests breaks its build, so those plants must sit outside any project.)
+
+Mutants of the check, all killed:
+- LF not escaped (unit 1/9)
+- exit 0 on findings (5/9)
+- ls-files narrowed (6/9)
+- step removed (job tests)
+- second copy as a .py file (ExistsOnce)
+- `|| true` (job tests)
+- continue-on-error and if: false (CiHookTestsLayoutTests, full suite)
+
+Security: no new exposure. Hook tests runs on pull_request, not pull_request_target, with contents: read and no secrets. Checkout uses persist-credentials: false. setup-dotnet has no cache, and the run: lines hold no ${{ }}. It already runs bash from the PR, so compiling the PR's rule file adds nothing.
+
+Lints and tests:
+- actionlint, zizmor (--offline --min-severity medium, 2 suppressed) and yamllint are clean.
+- Arch 218, Unit 3446, Integration 651 and Workflows 1151 all pass. All 8 .github/ci/tests suites pass.
+- check-pr-description.sh passes. The body follows PROCESS.md (Why, What changed, Verification, Fixes #229, Review rounds). All CI checks are green.
+
+Advisories (neither #229 nor Q58 b asks for these):
+(a) The ci.yml comment above hook-tests still says "Also not a required status check". Hook tests is required. This predates the PR.
+(b) Hook tests now takes 2m55s, against 2m20s to 2m38s on main. That leaves about 1.7x headroom under the 5-minute timeout, short of the 2x the layout comment intends.
+
+### 2026-12-02T22-03-28: Q79 a and Q80 b: Copilot-only held-file hold in pr-automerge; the gate requires River's Final row on workflow/CI PRs
+**By:** coordinator
+**What:** Q79 a and Q80 b: Copilot-only held-file hold in pr-automerge; the gate requires River's Final row on workflow/CI PRs
+**References:** zoe, river, #223, #217, Q79, Q80
+**Why:** Owner decisions (2026-12-02), for #223 (#217), from Copilot threads z2VZ, 1Ti5 and z2XQ.
+
+- Q79 a: pr-automerge classifies the PR's changed files itself, with the same held-file classes Claude's review uses (lockfiles, binaries, symlinks, submodules, LFS, Copilot-excluded files). A PR covered only by Copilot's review that changes a held file never auto-merges; a person merges it, as on Claude's path. No extra paid Claude run.
+- Q80 b: the auto-merge gate requires an approved `Final` row whose reviewer is River when the PR's diff touches `.github/workflows/` or `.github/ci/`, matching `.squad/routing.md`. Like the rest of the gate it reads the PR body, so it is a process gate, not a security boundary.
+
+Zoe implements both in #223, test-first; River re-reviews.
+
+### 2026-12-02T22-07-13: PR #231 (fixes #214) re-review at da73736: APPROVE. All three required changes from 04352c7f are met, and every mutant from that review is killed.
+**By:** simon
+**What:** PR #231 (fixes #214) re-review at da73736: APPROVE. All three required changes from 04352c7f are met, and every mutant from that review is killed.
+**References:** #214, PR #231, 04352c7f, zoe, wash, Q73 a
+**Why:** Re-reviewed PR #231 (Zoe's revision, lockout pr-231) at head da7373657fa8eb78e701f1e6ac08d125b01c3214 against #214, Q73 a and my REJECT 04352c7f. Verdict: APPROVE. No required changes.
+
+Required changes from 04352c7f:
+1. Met. no_stray_pnpm_files now fails unless both root files are tracked. M1 (pathspecs that match nothing) gives 355/2.
+2. Met. Six self-tests run the pin on scratch repos. M2a (grep without -x) 355/2; M2b (pathspecs narrowed to src/UI) 355/2; M2c (src/UI plus the root files) 356/1, killed by the tests/ self-test.
+3. Met. The ignore loop now covers src/UI/sub/ and tests/. M3 (/src/*/) gives 353/4.
+Every count matches Zoe's. The unmutated suite gives 357/0. .gitignore is unchanged since 2bc1f9d.
+
+My new mutants:
+- Killed: dropping the root-file loop (3 fail); the self-test reading the real repo instead of its scratch repo (5 fail); the stray check neutered (2 fail).
+- Survived, advisory only (neither #214 nor 04352c7f asks for these):
+  - N4: dropping the git isolation (unset GIT_* and GIT_CONFIG_GLOBAL/NOSYSTEM/HOME) gives 357/0. Reproduced: the self-test ran alone with GIT_DIR/GIT_INDEX_FILE pointing at a throwaway clone and a hostile global config. As written, the PR leaves the clone's index and config untouched. Under N4, it stages src/UI/sub/pnpm-lock.yaml into that index and sets core.hooksPath=/dev/null in its config. The isolation works but no test pins it, the same kind of finding as a defensive guard that survives deletion.
+  - N3: dropping the rm -rf of the scratch dir gives 357/0. Run as written with a fresh TMPDIR, it leaves 0 entries.
+  - N5: the ls-files failure returning 0 instead of 2 gives 357/0. This path was already there at 2bc1f9d.
+  - N6: the root check without -x survives, but it is equivalent: a nested copy that stands in for a missing root file is still caught by the stray check, with exit 1.
+- Pre-existing, not this PR: origin/main's config-pins.test.sh already rewrites a foreign index when GIT_DIR/GIT_INDEX_FILE are exported into it.
+
+Checks: shellcheck and shfmt -d are clean. All 8 .github/ci/tests suites pass: branch-policy 16, check-blog-posts 88, check-coverage 38, check-pr-description 243, config-pins 357, expose-dnx 23, prepare 55, scratch-dirs 34, all with 0 failures. check-pr-description.sh passes on the live body (exit 0). CI on da73736: 35 pass, 6 skipping, 0 fail. Work was done in a /tmp worktree, which has been removed. The real checkout was never touched.
+
+Body: the Review rounds row 1 Re-review cell should become "Approved at da73736".
+
+### 2026-12-02T22-22-16: Q81 a: make "PR description" a required status check on main
+**By:** coordinator
+**What:** Q81 a: make "PR description" a required status check on main
+**References:** wash, river, #233, Q81
+**Why:** Owner decision Q81 a (2026-12-02), from Wash's finding on #233: `pr-description.yml` says its "PR description" check is meant to be required, but main's ruleset `main-rules` (id 28320511) didn't require it.
+
+- The owner adds `PR description` (GitHub Actions, integration 15368) to main-rules' required status checks. It's a repository setting, so the owner changes it, not an agent.
+- After that, the required-checks list in docs/PROCESS.md and RequiredChecksDocsTests (#233) gain "PR description" in a follow-up PR (or in #233 if it hasn't merged yet).
+- Effect: a malformed or missing `## Review rounds` record blocks a manual merge too, not only auto-merge.
+
+### 2026-12-02T22-26-13: PR #233 (#229) final re-review at 8af8ac5: REJECT, two required changes (required-checks list misses PR description; test fixture's git not isolated)
+**By:** River
+**What:** PR #233 (#229) final re-review at 8af8ac5: REJECT, two required changes (required-checks list misses PR description; test fixture's git not isolated)
+**References:** PR #233, #229, #2, 2cf3680e, Zoe, Wash
+**Why:** Verdict: REJECT on c6b6bf6..8af8ac5 (head 8af8ac5).
+
+Required changes:
+1. Thread 3 is not fully fixed. Live main-rules (ruleset 28320511, updated 2026-12-02T14:24-08:00, after 8af8ac5 at 14:07) requires 15 checks. It also requires "PR description", which the docs/PROCESS.md Required checks bullet and RequiredChecksDocsTests.RequiredChecks both leave out. PROCESS.md:112 already calls PR description "required", so the bullet contradicts it. Fix: add PR description to both lists. pr-description.yml has no "not a required" comment, so ci.yml needs no change.
+2. The CheckWindowsPathsTests fixture does not isolate git. It sets no GIT_CONFIG_GLOBAL=/dev/null, no GIT_CONFIG_NOSYSTEM=1, no temp HOME and no hooks-off, and the script's `git -C root ls-files -z` runs in the same environment. That breaks the #2 test-isolation rule, which the team enforced as required at C2+D5. Probe: GIT_CONFIG_GLOBAL with core.excludesFile=*.md plus core.fsmonitor failed 5 of the 9 CheckWindowsPaths tests and ran the fsmonitor command. Fix: run the fixture's git and the script under an isolated env, e.g. GitEnvironment.Isolated's settings, with GIT_DIR/GIT_INDEX_FILE dropped. (Pre-existing at c6b6bf6; I missed it then. The new update-index/hash-object calls widen it.)
+
+Verified OK: index-only paths reach the script only through `git ls-files -z` (File.Exists false, finding still reported). The PROCESS.md edit touches only the required-checks bullet. RequiredChecksDocsTests killed 5/5 mutants (name dropped, ci.yml "Not a required" restored on Cleanup and on Hook tests, duplicate name, extra name). Scripts.Tests.Unit 3446/3446 and Workflows.Tests 1153/1153 pass. All 8 .github/ci/tests/*.sh pass. actionlint, zizmor (medium), yamllint, markdownlint-cli2 and check-pr-description.sh are clean.
+
+### 2026-12-02T22-38-26: #7 C2: the diff step's C# follows Python 3.14's tempfile and pins limits per property
+**By:** kaylee
+**What:** #7 C2: the diff step's C# follows Python 3.14's tempfile and pins limits per property
+**References:** #7, team-lead, simon
+**Why:** The diff step's port creates the users grep's stems file as Python 3.14's tempfile does:
+- `_candidate_tempdir_list`, then `_get_default_tempdir`'s probe. It retries only EEXIST at the open, and any other OSError moves to the next folder.
+- The probe is always removed.
+- TMP_MAX is 20 (Python 3.14.3+; the runner has 3.14.4).
+- The file is created with O_EXCL, mode 0600, and written through its own handle.
+
+The seams are `TempDir(candidates, namer, create)`, `CreateIn(folder, suffix, namer)` and `TempDirCandidates(env)`. A git that fails to start is named by its errno's OSError subclass.
+
+Tests that run the diff step without a recording (SplitDiffTests, SplitDiffTimingTests, PrSizeTests) hold the C# to the Python live through RunAlike, until part E. This is flagged to the lead for a ruling.
+
+### 2026-12-02T22-40-16: Q82 c: accept the Unicode-version gap in #7 C2 until part E removes the Python
+**By:** coordinator
+**What:** Q82 c: accept the Unicode-version gap in #7 C2 until part E removes the Python
+**References:** kaylee, mal, #7, Q82, Q31
+**Why:** Owner decision Q82 c (2026-12-02), on Kaylee's R13 for #7 part C2.
+
+- Fact: claude-review.yml runs on ubuntu-latest with no setup-python; the ubuntu-24.04 image's python3 is 3.12.3 (unicodedata 15.1.0). .NET 11's tables are Unicode 16.0. So the C# port and the Python heredoc can differ for characters assigned in Unicode 16.0 (repr escaping/isprintable, regex \d and \b/\w, digit values).
+- No guard test is added. C2's header comment (claude_review_steps.cs, ~lines 20–21) is corrected to name the runner difference (Python 3.12, Unicode 15.1 vs .NET 11, Unicode 16.0), and C2's PR body lists it as an accepted gap that closes when part E removes the Python heredocs.
+- Mal confirms in his C2 review that this fits Q31 a (byte-for-byte parity).
+
+### 2026-12-02T22-40-39: Q82 c withdrawn: it rested on a wrong runner fact; R13 re-asked as Q83
+**By:** coordinator
+**What:** Q82 c withdrawn: it rested on a wrong runner fact; R13 re-asked as Q83
+**References:** kaylee, #7, Q82, Q83
+**Why:** Correction to decision 3632b35d (Q82 c, 2026-12-02). The coordinator told the owner the claude-review runner is ubuntu-24.04 with Python 3.12 (Unicode 15.1). That was wrong: ubuntu-latest is now ubuntu-26.04 (run 46985317210, image version 20261122.9.1), whose Readme lists Python 3.14.4 (Unicode 16.0), the same as .NET 11. Kaylee measured 0 differing code points between .NET 11 and Python 3.14 on the four questions the C# asks; against Python 3.12 (unidata 15.0.0) 5812 would differ. Q82 c is withdrawn and R13 is put to the owner again as Q83 with these facts. No change to C2 is made under Q82 c.
+
+### 2026-12-02T22-41-21: Q83 c: no Unicode guard test in #7 C2; accepted risk closed by part E
+**By:** coordinator
+**What:** Q83 c: no Unicode guard test in #7 C2; accepted risk closed by part E
+**References:** kaylee, mal, #7, Q83, Q31
+**Why:** Owner decision Q83 c (2026-12-02), replacing withdrawn Q82 c, on Kaylee's R13 for #7 part C2.
+
+Facts: claude-review runs on ubuntu-26.04 (Python 3.14.4, Unicode 16.0); .NET 11 is Unicode 16.0; 0 code points differ on the four questions the C# asks (isprintable/repr escapes, regex \d and \w/\b, digit and decimal values). An older python3 would differ (Python 3.12, Unicode 15.0: 5,812 code points).
+
+Decision: no guard test. The header comment in claude_review_steps.cs keeps recording the assumption (Kaylee may refine it to state the 0/5,812 facts truthfully, citing Q83 c). C2's PR body lists R13 as an accepted risk that part E closes by removing the Python. Mal confirms in his C2 review that it fits Q31 a.
+
+### 2026-12-02T23-03-38: PR #223 (#217) security re-review at 4794e09: REJECT. River's approving Final row can approve a stale commit (Q80 b gap)
+**By:** river
+**What:** PR #223 (#217) security re-review at 4794e09: REJECT. River's approving Final row can approve a stale commit (Q80 b gap)
+**References:** #223, #217, zoe, Q80 b, Q79 a, Q66 a, Q65 a, Q54 a
+**Why:** REJECT at 4794e09 (Zoe). One required change.
+
+Required: riverHolds accepts a River row that approves any SHA, as long as some later Final row (say Mal's) approves the head. Probe: finalRows(["River","Approved at 1234567"],["Mal","Approved at HEAD"]) with .github/workflows/ci.yml modified MERGES. Realistic path: Mal rejects, Zoe's fix touches workflow code, Mal re-approves the head, and River never saw the fix. Q80 b needs River's approved final review of the change being merged. Fix: River's approving row must cover the head under the same reviewCovering rule as the last row (row order can stay free). Add that probe as a test.
+
+1) disarm-auto-merge `issues: read`: APPROVE. It's read-only, there's no secret or PAT, it's same-repo only (head.repo check), it's used by listEvents for the exhausted-loop check, and PrAutomergeJobsTests pins the exact set. No other permission changed in any workflow (diffed all of them against main).
+2a) No patch counts as binary and waits: accepted. It fails closed and only costs liveness (pure renames and mode changes wait for a person).
+2b) River's row need not be last: order-free is fine, but its SHA isn't checked against the head. That is the REJECT above.
+3) Forgery: Q66 a accepts the body as a process gate. No workflow writes PR bodies except release.yml (its own text), so there is no injection path. Comment, fence, indented and raw-pre blanking all hold, and blockquote, list, setext, inline-comment and HTML-after-heading cases fail closed.
+4) ReDoS: fix() is linear. The fence regex is still quadratic on a backtick run followed by U+2028 or \r (65k body is about 1.7 s, bounded). Advisory.
+
+Mutants (pr-automerge.test.mjs, 471 pass at the head), all killed: comment blanking off (2), fence off (2), indented code off (1), raw HTML off (2), no-patch is not binary (Q79 a classes test), River old-path dropped (Q80 b waits test), RIVER_REVIEWER=/River/i (same), truncated tree ignored (2), 3000-file cap off (1).
+
+Advisories: RIVER_REVIEWER accepts "River-bot"/"River's stand-in"; HTML blocks 6/7 (`<div>` with no blank line before the heading) aren't blanked, so the gate reads a record GitHub shows as plain text; a workflow PR River authors can't get its own River row; the fence regex should use [^\n]* or a manual scan.
+
+### 2026-12-02T23-17-58: PR #237 (#7 part C2) at 954416f: REJECT. The port, parity tests and scope are sound; the body miscounts C1's recordings
+**By:** mal
+**What:** PR #237 (#7 part C2) at 954416f: REJECT. The port, parity tests and scope are sound; the body miscounts C1's recordings
+**References:** #7, PR #237, kaylee, Q31 a, Q32 a, Q83 c, PR #210
+**Why:** REJECT at 954416f. The only required changes are body edits. The code needs no change.
+
+Required changes:
+1. The body's Tests section says "C1's 43 recordings under Recorded/diff/ are unchanged". C1 left 41 recording files holding 46 runs (PR #210's body: 41 methods, 46 runs), and nothing in the branch gives 43. Correct the number, for example "C1's 41 recording files (46 runs)". The underlying claim holds: all 41 files are byte-identical to main, and the PR adds 6 Edge_*.jsonl files (9 runs). That meets the C1 ruling's "C2 changes no recording file".
+2. In the Mutants table, the row "MAX_RELATED_FILE_BYTES +1, LONG_LINE +1: killed (2/2)" repeats two mutants that the "Each of the 11 limits, +1 and -1" row already covers (22 = 20 killed + USERS_TIMEOUT's 2 survivors). As written, the table reads as 24 limit mutants. Say what that row adds, or drop it.
+
+Verified:
+- Issue #7 C: the C# matches C1's recordings byte for byte, including the test-path regex. The timing tests pass. The base-built `has diff` fallback keeps the heredoc. The workflow passes no --limits.
+- Scope is C2 only. The only change to claude-review.yml is the diff step's `has diff`/exec switch plus two comments. No D (answer or secrets) or E (heredoc removal) work.
+- Tests: Workflows 1161/1161 and Scripts unit 3490/3490 on 954416f. check-pr-size gives 5 pieces, as the body says. The "145 diff tests" figure adds up: DiffParity 47 + SplitDiff 83 + SplitDiffTiming 4 + PrSize 10 + BuildSteps 1. The CI description check passes. No body line reaches 200 characters.
+- RunAlike holds the C#'s run to the live Python's on the exit code, stdout, stderr and files, which is stricter than Q31 a. It answers Kaylee's flagged question within my C ruling ("SplitDiff tests compare the C# to the live Python until part E").
+- Mutants (C# only, /tmp scratch worktree), 9 of 9 killed:
+  - M1, the tests?\.cs alternative dropped: Parity_TheTestPathRegex_EachAlternativeAndANearMiss.
+  - M2, surrogateescape replaced with U+FFFD: Parity_PinnedActions_AddTheirGatekeepingSource and Edge_NonUtf8Names.
+  - M3, Format dropped from IsPrintable: Parity_ContextPaths_AreEscapedAsPythonPrintsThem and a ResolvedThreads test.
+  - M4, the action.yml ordering dropped: 13 failures.
+  - M5, temp file mode 0640: DiffTempFileTests.TempFile_..._Mode0600 only. The mode isn't output, so the unit test is the right pin.
+  - M6, token dropped from Gatekeeping: 5 failures.
+  - M7, Leading `.{0,1}`: Parity_Context_NamesAndUsersOfTheChangedFiles and a SplitDiff test.
+  - M8, the Followed ordering dropped: Parity_Context_NamesAndUsers and a StemShared theory row.
+  - M9, UTF-8 lead byte >= 0xC0 (accepts overlongs): Edge_NonUtf8Names.
+
+Q83 c against Q31 a: they fit. Q31 a requires byte-for-byte parity of the step as it runs, on the runner. That runner is ubuntu-26.04 (image 20261122.9.1, confirmed in run 46985317210), whose Python 3.14.4 uses Unicode 16.0, the same version as .NET 11. With 0 code points differing, every input gives the same bytes there, so there is no present Q31 a gap. I checked this independently: Python 3.14 (unidata 16.0.0) and .NET 11 agree on the general category and decimal value of all 1,114,112 code points (0 differ). isprintable, \d, \w and the digit values all derive from these. R13 is the risk that a future runner's python3 drifts. Once this merges, main's build has `diff`, so production runs the C# and the heredoc is only a fallback that part E removes. The accepted risk therefore only affects the test oracle until E, and the body and the header comment state it truthfully.
+
+Advisory (asked for by neither the issue nor a decision): none beyond noting that 2 CI jobs (Tests: Scripts.Tests.Unit, Workflows.Tests) were still pending at review time. Both suites pass locally.
+
+### 2026-12-02T23-19-37: PR #223 (#217) security re-review at 3b58556: APPROVE. The REJECT at 4794e09 (cb7c6694) is cleared.
+**By:** river
+**What:** PR #223 (#217) security re-review at 3b58556: APPROVE. The REJECT at 4794e09 (cb7c6694) is cleared.
+**References:** PR #223, #217, kaylee, cb7c6694, Q80, Q66
+**Why:** APPROVE at 3b58556. It supersedes the REJECT at 4794e09 (cb7c6694).
+
+Clearing condition met. finalApproval now returns river: the SHA approved by each of River's Final rows. riverHolds clears the hold only when one of those SHAs covers the head through reviewCovering. That is the same prefix-match and clean-merge-chain rule approvalCovers applies to the last row. A stale River row no longer counts when a later row approves the head. A River row anywhere in the record counts if it covers the head. A getCommit failure inside riverHolds throws to the callers, which fail closed (`.catch(() => true)` at :2934 and try/catch at :3427). I probed this with a head that isn't in the commit graph: the PR is held.
+
+Verified:
+- The 4aef75a tests run against the 4794e09 code fail 1 (the stale-SHA test), which is my repro.
+- JS: 473/473 at the head.
+- Workflows.Tests: 1182/1182.
+- actionlint is clean. zizmor (medium) reports no findings. markdownlint on PROCESS.md reports 0 issues.
+- The PROCESS.md text (lines ~242–245) matches the code.
+
+Nothing new in the revision changes my rulings on points 1–4.
+
+Mutants: 7 of 11 killed.
+- Killed: any River row passes; exact match instead of prefix; using the last row's SHA; only the first River row; only the last River row; no merge chain; every Final row counted as River's; caller catch flipped to false.
+- Survivors:
+  - M10, no record returns true: equivalent. Both callers call riverHolds only after approvalCovers holds.
+  - M7, reversed 7-character prefix: equivalent short of a SHA-prefix collision.
+  - M9, a local `.catch(() => true)` on riverHolds' reviewCovering: the behavior is correct and the caller-level catch is pinned, but no test pins this new throw path. That makes it an advisory, not a gap: Q66 a treats this as a process gate.
+
+Advisory (follow-up): add a test where the head's commit can't be read, a stale River row is present, and a later row approves the head. Expect a hold. My probe kills M9.
+
+### 2026-12-02T23-20-27: PR #237 (#7 part C2) re-review at 954416f: APPROVE. Both body corrections from the d22c2079 REJECT are made and nothing else in the body became inaccurate
+**By:** mal
+**What:** PR #237 (#7 part C2) re-review at 954416f: APPROVE. Both body corrections from the d22c2079 REJECT are made and nothing else in the body became inaccurate
+**References:** #7, PR #237, d22c2079, zoe, kaylee, river, Q31 a, Q83 c
+**Why:** APPROVE at 954416f. The head is unchanged (954416f, 11 commits). Zoe changed only the body, so my round-1 code verification still applies: 9/9 C# mutants killed, Workflows 1161 and Scripts unit 3490 pass, scope is C2 only, and Q83 c fits Q31 a.
+
+Clearing conditions from d22c2079:
+1. Recording counts: now correct. The PR's base 3eadbff has 41 files under Recorded/diff/ holding 46 runs (jsonl lines), and `git diff --stat base..954416f` on that folder shows only 6 added Edge_*.jsonl files with 9 lines (2+1+2+1+1+2). So C1's files are unchanged, and the body's "6 new files with 9 runs" is exact.
+2. Mutants table: the MAX_RELATED_FILE_BYTES/LONG_LINE row is gone. "Each of the 11 limits, +1 and -1 (22 mutants) | killed (20/22)" matches DiffLimits' 11 names (MAX_PIECE_BYTES ... MAX_CONTEXT_USERS, USERS_TIMEOUT). The USERS_TIMEOUT row is now labelled as the 2 of those 22 that survived, killed by DiffLimitsTests.EachProperty_IsItsOwnNamesValue. The table no longer double-counts.
+
+Rest of the body: no other text changed in a way that makes it wrong. The Review rounds row `| 1 | Mal | REJECT at 954416f (body counts) | body edit (Zoe) | pending |` is in the accepted format (number in the Round cell). No line reaches 200 characters. Every check on the head passes, including the PR description check rerun after the edit (run 46993534086), Tests: Workflows.Tests and Tests: Scripts.Tests.Unit, which were still pending at round 1.
+
+Required changes: none. Advisories: none. Next: the coordinator fills the round-1 Re-review cell and adds the Final row, then River gives the final security review.
+
+### 2026-12-02T23-22-49: Q84 c: Markdown-shape findings the required PR description check already catches are answered and resolved, not fixed
+**By:** coordinator
+**What:** Q84 c: Markdown-shape findings the required PR description check already catches are answered and resolved, not fixed
+**References:** zoe, #223, Q84, Q81
+**Why:** Owner decision Q84 c (2026-12-02).
+
+On #223, Copilot thread PRRT_kwDOV_wei86-4i9n: a noncanonical `### Review rounds` or `## review rounds` heading after the real record is ignored by pr-automerge's body read. The required "PR description" check (.github/ci/check-pr-description.sh, required since Q81 a, re-run on every body edit) already rejects any heading naming review rounds that isn't exactly `## Review rounds`, so such a body can't pass a required check.
+
+Decision: no code change for 4i9n. Reply that the required "PR description" check rejects these headings, and resolve the thread.
+
+Standing rule: from now on, a review finding about the Markdown shape of a PR body that the required "PR description" check already rejects is answered with that reason and resolved, without asking the owner. A Markdown-shape finding the check does NOT catch still comes to the coordinator, who decides whether to put it to the owner.
+
+### 2026-12-02T23-25-15: PR #233 (#229) security re-review at 0040490: APPROVE. Both clearing conditions of 3d6bc623 are met; one advisory on the hostile-environment test's HOME and XDG rows.
+**By:** river
+**What:** PR #233 (#229) security re-review at 0040490: APPROVE. Both clearing conditions of 3d6bc623 are met; one advisory on the hostile-environment test's HOME and XDG rows.
+**References:** PR #233, #229, #2, simon, wash, zoe, 3d6bc623, Q58, Q81
+**Why:** APPROVE at 0040490. This supersedes the REJECT at 8af8ac5 (3d6bc623).
+
+Clearing conditions:
+1) "PR description" is required. I re-read live main-rules: updated 2026-12-02T14:24:31-08:00, 15 contexts including "PR description". PROCESS.md's Required checks bullet and RequiredChecksDocsTests' list both match it exactly. Mutant J, which drops it from PROCESS.md, is killed.
+2) The fixture's git is isolated. I ran the CheckWindowsPathsTests class with the shell's GIT_CONFIG_GLOBAL pointing at a core.fsmonitor marker plus an ignore-all core.excludesFile: 15/15 pass and no marker appears. At c6b6bf6/8af8ac5 the same probe failed.
+
+Simon's GIT_CONFIG_GLOBAL survivor is equivalent. IsolatedGit's own constructor overwrites the variable with GitEnvironment.Isolated's /dev/null, so dropping it first changes nothing.
+
+Leak: none found.
+- xUnit runs the collection marked DisableParallelization after the parallel collections and on its own, so no other test runs while the process environment is changed. ReleasePostTimingTests' collection is also serial, so the two don't overlap.
+- Restore order is correct. The test's finally restores the hostile variables, then the class's Dispose restores the developer's. saved.TryAdd keeps the first (original) value.
+- The constructor can only throw before Dispose if the home folder is missing, and it creates that folder itself.
+
+Merge 7eff742 is pure: merge-tree of 76b6f49 and 3eadbff gives tree 9e5b988, which equals the merge's tree.
+
+Tests: Scripts.Tests.Unit 3452/3452, Workflows.Tests 1154/1154, markdownlint clean.
+
+Mutants: 6 of 10 killed.
+- Killed: A (no GIT_* drop), C (keep GIT_CONFIG_PARAMETERS), D (keep GIT_DIR), E (Isolated's values not applied), G (no inner isolation, 6 failures), I (RequiredChecksDocsTests key back to i-1), J (PROCESS.md drops PR description).
+- B (Simon's) survives and is equivalent.
+- H (GitEnvironment without GIT_CONFIG_NOSYSTEM) survives. The test can't plant /etc/gitconfig, and the GIT_* drop already removes GIT_CONFIG_SYSTEM. GitEnvironmentTests doesn't pin it either. Info only.
+- F survives, and it is NOT equivalent: IsolatedGit without HOME and XDG_CONFIG_HOME. Simon's account missed it.
+
+Advisory, a follow-up but not a required change, since the isolation itself is complete: the hostile test's HOME and XDG_CONFIG_HOME rows plant only a config file, and GIT_CONFIG_GLOBAL=/dev/null already blocks that, so those rows can't fail. I proved that git still reads $XDG_CONFIG_HOME/git/ignore under GIT_CONFIG_GLOBAL=/dev/null plus GIT_CONFIG_NOSYSTEM=1. A `*.md` there hid a.md from `git add -A`. So a regression that keeps the developer's HOME would let their ~/.config/git/ignore (and attributes) filter the fixture, and nothing would catch it. Fix: plant `<HOME>/.config/git/ignore` and `<XDG_CONFIG_HOME>/git/ignore` holding `*` in those rows, which kills F.
+
+### 2026-12-02T23-54-37: PR #237 (#7 part C2, Kaylee) final security review at 954416f: APPROVE. The C# port of the diff step keeps the base-code boundary, and no PR content reaches a workflow command or output; three advisories.
+**By:** river
+**What:** PR #237 (#7 part C2, Kaylee) final security review at 954416f: APPROVE. The C# port of the diff step keeps the base-code boundary, and no PR content reaches a workflow command or output; three advisories.
+**References:** PR #237, #7, kaylee, mal, d22c2079, 51a610f7, #238
+**Why:** APPROVE at 954416f.
+
+Boundary: claude-review.yml runs on `pull_request`, not `pull_request_target`. The diff step runs `${RUNNER_TEMP}/claude-review-steps/out/claude_review_steps.dll`. That is the build "Build the base's review steps" makes from `git show BASE_SHA:` with the base's global.json, and that step comes directly before this one. No step between checkout and the diff step runs the PR's code. The C# runs only when that build answers `has diff`. Otherwise the Python heredoc runs, never the PR's script. The step has no secrets, only BASE_SHA and HEAD_SHA. git is found by Script.Which, which skips relative PATH folders, so a `git` file in the PR checkout is never run.
+
+Untrusted content: I built the dll the way the workflow does and ran it beside the extracted Python on a repository whose file names hold `::error::`, newlines, `EOF_<hex>\nbatches=99`, a name starting with `-`, ESC/BEL and non-UTF-8 bytes. A workflow file pinned `../../x/y@main`, and a source file held `::stop-commands::`.
+- diff/, INDEX and context/ are byte-identical between the two.
+- GITHUB_OUTPUT differs only in the random delimiter and the temp paths.
+- Stdout has no `::` lines.
+- The outputs hold only piece names, counts, a fixed set of kinds and temp paths. PR paths go only into the files Claude reads.
+- Every git call that takes a PR path puts it after a SHA (`head:path`) or after `--`. The grep's stems go in a pattern file (-f), never in argv.
+
+Temp file: FileMode.CreateNew plus UnixCreateMode 0600 gives O_CREAT|O_EXCL, so a planted file or symlink fails. It is written through the handle that created it, then deleted.
+
+Resource limits: the git grep has a timeout and kills the whole process tree. Context blobs are size-checked before they are read. Action files are lstat-checked as regular files with no link, size-capped and kept under the realpath root. The Segment regex rejects `.` and `..`. I timed six pathological workflow and diff shapes (40k-character dash runs, 60k-character blank runs, `a.` segments, a 3 MB line, block indicators, 50k `uses:` lines). C# took 0.16 to 1.4 s and Python 0.06 to 0.9 s, with identical output, so nothing superlinear.
+
+Tests at the head: Workflows.Tests 1161/1161 and Scripts.Tests.Unit 3490/3490.
+
+My security mutants: 12 of 13 killed.
+- Killed: CreateNew to Create; no 0600; no actions-root check; the reader following links; the reader without the realpath check; the reader without its size cap; the grep with no timeout; Segment allowing `..`; a fixed output delimiter (149 failures); the blob size check off; the diff step running a dll from the PR workspace; no `has diff` guard.
+- Survived: S13, Script.Which searching relative PATH folders, across both full suites.
+
+Advisories (follow-ups, nothing #7 C2 or the decisions ask for):
+(1) claude_review_steps.cs's Script.Which has been on main since C1. Its skipping of relative PATH folders is what stops the PR checkout supplying `git`, and no test pins it. This PR adds a caller (the diff step's git). Pin it with a test, perhaps alongside #238.
+(2) The diff step has no step-level timeout-minutes; only the job's 110 applies. This predates the PR, and the Python matches.
+(3) The `cat-file blob` of each edited non-docs file has no size cap. The Python matches, and an author can only slow their own PR's review.
+
+### 2026-12-03T00-03-14: A member's "ready" on a PR means scripts/watch-pr.sh --once <pr> prints no thread or check-failed line, and the report includes that output (retro item 4, owner 2026-12-03)
+**By:** coordinator
+**What:** A member's "ready" on a PR means scripts/watch-pr.sh --once <pr> prints no thread or check-failed line, and the report includes that output (retro item 4, owner 2026-12-03)
+**Why:** The owner approved retro item 4. Every member who works a PR round reports it ready only when `scripts/watch-pr.sh --once <pr>` prints no `thread` or `check-failed` line; CI may still be pending. The report pastes that output. The coordinator checks the same command before it starts a re-review, in place of hand-written GraphQL thread queries. Why: twice in one session, members reported "ready" while review threads were still open, and messages crossed.
+
+### 2026-12-03T00-03-16: Members message the coordinator only for a verdict, a blocker or a question; progress stays in their own notes (retro item 5, owner 2026-12-03)
+**By:** coordinator
+**What:** Members message the coordinator only for a verdict, a blocker or a question; progress stays in their own notes (retro item 5, owner 2026-12-03)
+**Why:** The owner approved retro item 5. Every spawn prompt says: "Send me a message only for a verdict, a blocker or a question. Keep progress out of messages." Why: one session logged 158 idle notifications, many of them one per mutant ("S7 killed."). Each woke the coordinator for a reply that said nothing new.
+
+### 2026-12-03T00-03-19: A question put to the owner that states a fact about the runner, the repo or GitHub cites the command or run that showed it (retro item 1, owner 2026-12-03)
+**By:** coordinator
+**What:** A question put to the owner that states a fact about the runner, the repo or GitHub cites the command or run that showed it (retro item 1, owner 2026-12-03)
+**Why:** The owner approved retro item 1. Each fact stated in an owner question (a runner's tool versions, a file's contents, a check's behaviour, a count) carries the command or run that showed it, e.g. "(run 46985317210's Runner Image)". A fact with no source is looked up first, never asked or assumed. For the runner's tool versions, use scripts/runner-facts.sh once it lands (issue filed for Zoe). Until then, read a recent ci.yml run's "Runner Image" section. Why: Q82 was decided on a wrong runner fact (Python 3.12 / Unicode 15.1; the runner has 3.14.4 / Unicode 16.0), and Q82 c was withdrawn (decision ce961fa0).
+
+
+### 2026-12-03T00-06-39: Q85 a and Q86 a (owner, 2026-12-03): watch-pr.sh labels stale-commit threads (Zoe, after #243–#245); one shared C# file classifier for both workflows, ADR by Mal first, built after #223 and part E of #7
+**By:** coordinator
+**What:** Q85 a and Q86 a (owner, 2026-12-03): watch-pr.sh labels stale-commit threads (Zoe, after #243–#245); one shared C# file classifier for both workflows, ADR by Mal first, built after #223 and part E of #7
+**Why:** Q85 a: when a review thread's commit isn't the PR head, scripts/watch-pr.sh labels it `thread (at <sha>, head is <sha>)`. Nothing is resolved automatically. Filed for Zoe, to run after #243–#245. Why: Copilot reviewed 3b58556 on #223 after 8f0eb45 had already fixed one of its threads (48WZ).
+Q86 a: the held-file classifier (LFS pointers, binaries, media, emptied files, renames) exists twice, in pr-automerge.yml's JavaScript and in claude-review.yml's Python, and Copilot rounds 3 and 4 on #223 kept finding differences that let a PR merge when it should wait for a person. Plan: Mal writes an ADR to port the classifier into .github/scripts/claude_review_steps.cs, built from the base commit, and have both workflows call it. Implementation waits until #223 merges and part E of #7 lands. Until then, both copies change together, with parity tests.
+
+### 2026-12-03T00-06-49: PR #223 (#217) security re-review at 1614ae8: REJECT. 48Y1's fix is still quadratic, and the new wholePatch reads a blob of unbounded size
+**By:** river
+**What:** PR #223 (#217) security re-review at 1614ae8: REJECT. 48Y1's fix is still quadratic, and the new wholePatch reads a blob of unbounded size
+**References:** PR #223, #217, zoe, fcb2b1bc, Q79, Q65, Q84, Q66, Q80
+**Superseded by:** River's APPROVE at 4933b28 (2026-12-03T01-03-08, below). This REJECT is kept as the record of the findings that APPROVE cleared.
+**Why:** REJECT at 1614ae8 (diff 3b58556..1614ae8). Supersedes my APPROVE at 3b58556 (fcb2b1bc) for this head.
+
+Must fix 1 (Low, availability; fails closed; only same-repo PRs, so only write-access authors). This is a gap against the 48Y1 row in the PR body and the code comment "so the cost is the patch's size, not the line number".
+- What: blankBefore (pr-automerge.yml ~:1777) walks the whole blank Set for every `version` line, so heldReason costs O(version lines x blank lines).
+- Measured on the sliced functions with node 24:
+  - a 1 MB patch ("size 1", then 12k version lines among 250k blank lines) takes 6.9 s;
+  - a 3 MB patch takes 68.6 s.
+- The new wholePatch (~:1796) makes this input as large as the head blob: up to 100 MB through git.getBlob, with no check of entry.size, which heldFiles already has.
+  - 10 MiB of newlines peaks at 1.9 GB RSS.
+  - 40 MiB throws "Set maximum size exceeded". The throw is caught and holds the PR.
+- merge-when-ready has no timeout-minutes (default 360). So one PR can stall a sweep, and every run on that PR, for hours.
+- Unverified 🔍: whether GitHub's listFiles gives a patch for a renamed multi-MB text file with a small change. A probe PR would settle it.
+- How to fix:
+  1. Make blankBefore O(1) after one pass: count the blank lines leading from line 1; blankBefore(at) is true when at - 1 <= that count.
+  2. In heldFiles, before getBlob, hold a moved file whose entry.size is over a cap, without reading it.
+  3. Tests: the 1 MB patch classifies in well under 1 s; an oversized renamed blob holds and getBlob isn't called.
+
+Must fix 2 (tests prove each rule): two mutants of HTML_OPEN survive 484/484.
+- R6 drops the `[?!]` alternative.
+- R7 drops ` {0,3}` (the 1 to 3 space indent).
+- The PR body states both forms, `<?`/`<!` and the indent. The code handles both: a 3-space `<div>` gives null. Add a test per form.
+
+Verified clean:
+- claude-review.yml second head read, identical in both jobs.
+  - A moved, failed, empty or null (jq "null") read leaves the review to Claude. The step is continue-on-error, so a failure leaves reviewed unset.
+  - The window after the second read is covered: pr-automerge checks copilotReviewed against headRefOid and calls Claude in otherwise.
+  - Nothing a PR author controls reaches a workflow command. `live` is a SHA, and `again` isn't echoed.
+- pyStrip/pyRegex match Python's isspace(), \w, \d and \S. Their mismatches go toward a hold.
+- An unreadable blob throws and holds.
+- exhaustionUnknown (unread && capped) holds both paths.
+- shownMarkdown/rawHtml hold a heading in a `<div>`, `<table>` or `<details>` block.
+- No permission or `${{ }}` changed.
+- The tests-only commits fail before their fixes: 580eb83 fails 5 of 478, 0a75e76 fails 6 of 484.
+
+Mutants: 15 of 17 killed. Survivors: R6, R7.
+- JS killed: R1 (blob read falling back to the patch), R2 (base64 decoded as utf8), R3 (renamed counted as added), R4 (U+3000 dropped from the space set), R5 (JS-native \S), R8 (closing tags not matched), R9 and R10 (each exhaustionUnknown hold dropped), R11 (blankBefore off by one), R12 (copies not read whole), R13 (strip at the start only), R14 (rawHtml checked only on a second section).
+- claude-review killed: C1 (compare with HEAD_SHA, 2 failures), C3 (&& for ||, 4), C4 (no exit, 6).
+
+Counts at 1614ae8: node --test 484/484; Workflows.Tests 1188/1188, CopilotSkipTests 41/41.
+
+Zoe's flag, claude-review.yml held() on an emptied binary: not a gap, on main or in this PR.
+- The diff at :682 has no --text, and git checks both sides for binary.
+- An emptied binary prints "Binary files a/x and b/x differ", so shown_binary holds it. I checked this with git directly.
+
+For the coordinator (Q84 c: the check doesn't catch this). CommonMark's HTML block 3 (`<?` to `?>`) and block 5 (`<![CDATA[` to `]]>`) run past blank lines, but shownMarkdown ends them at the first blank line.
+- A record inside one renders as nothing on GitHub (checked with gh api markdown).
+- check-pr-description.sh exits 0 on it.
+- finalApproval still returns {sha, river:[sha]}, River's Q80 b row included.
+- The PR body says other block kinds aren't modelled, and Q66 a makes this a process gate. So it isn't a REJECT reason from me. The owner decides whether to model those two blocks.
+
+Advisories:
+(a) wholePatch decodes any encoding other than base64 as utf8. Throw on an unknown encoding instead.
+(b) Add timeout-minutes to merge-when-ready.
+
+### 2026-12-03T00-12-23: PR #233 (#229) security re-review at 3b81d18: APPROVE
+**By:** river
+**What:** PR #233 (#229) security re-review at 3b81d18: APPROVE
+**References:** PR #233, #229, simon, 45a3c95f, #242
+**Why:** APPROVE at 3b81d18 (diff 0040490..3b81d18). The diff touches tests only: CheckWindowsPathsTests.cs and Scripts.Tests.Unit.csproj. It changes no workflow, script or permission.
+
+- 95e9c34 (thread 469P), the CR row:
+  - Asserts the error line, escaped as %0D, ending in \n.
+  - Asserts no raw \r on stdout.
+  - Mutant S1 (the CR Replace dropped from CheckWindowsPaths.cs) fails 1 of 17.
+- a466347, my 45a3c95f advisory:
+  - Plants `*` in <HOME>/.config/git/ignore and <XDG>/git/ignore.
+  - Mutant S2 (IsolatedGit keeps the developer's HOME and XDG_CONFIG_HOME) now fails 2 of 17. It survived at 0040490, so the advisory is cleared.
+- 3b81d18, the fixture's git through Processes.Run:
+  - Processes.Run clears the environment and passes the process's, which IsolatedGit has already set. So the isolation is unchanged.
+  - It runs python3 -I, and RejectInRepo keeps the fixture repos out of the checkout.
+  - One deadline covers the run, with a tree and group kill. Mutant S3 (the deadline ignored) fails Git_PastItsDeadline_FailsTheTest.
+  - The real test left no `sleep 60` behind. The orphans I saw came from the S3 run and exited within 60 s.
+- The CA1416 suppression is scoped to the one linked type. No workflow runs on Windows.
+
+Mutants: 3 of 4 killed. S4 survives: it passes the fixture's git only PATH and HOME. It's equivalent here: HOME is IsolatedGit's temp folder, and no row can plant a system config or hooks in the fixture's fresh repos.
+
+Counts: CheckWindowsPathsTests 17/17; Scripts.Tests.Unit 3454/3454. PR checks at 3b81d18: 36 pass, 6 skipping, 0 failing.
+
+The ReleasePostTimingTests flake predates this PR and is tracked in #242; it doesn't affect this verdict. No advisories.
+
+### 2026-12-03T00-23-57: Q87 1 (owner, 2026-12-02): until H2 of ADR 0018 replaces it, fix only findings on pr-automerge.yml's JavaScript classifier that let a PR merge when it should wait; answer the rest with a link to ADR 0018 and resolve them
+**By:** coordinator
+**What:** Q87 1 (owner, 2026-12-02): until H2 of ADR 0018 replaces it, fix only findings on pr-automerge.yml's JavaScript classifier that let a PR merge when it should wait; answer the rest with a link to ADR 0018 and resolve them
+**Why:** Until H2 (pr-automerge calls the C# `held` step and deletes the JavaScript classifier) merges, a review finding on the JavaScript copy (pyStrip, pyRegex, heldFiles, blankBefore and the rest) is handled like this:
+- A gap that lets a PR merge when it should wait for a person (fail-open, against Q79 a) is fixed, test-first.
+- A gap that only makes a PR wait when it needn't (fail-closed), or that's polish, gets a reply naming ADR 0018 and H2, and is resolved without a code change.
+This matches step 1 of ADR 0018's order of work as Mal wrote it (branch chore/adr-0018-one-file-classifier, a5e4896), so the ADR needs no edit. It applies to #223 and to any later PR touching the JavaScript classifier.
+
+### 2026-12-03T00-44-39: Q88 1 (owner, 2026-12-02): Zoe may push the #239 probe branch once with --no-verify
+**By:** coordinator
+**What:** Q88 1 (owner, 2026-12-02): Zoe may push the #239 probe branch once with --no-verify
+**References:** #239, #249, zoe
+**Why:** The owner allowed one `git push --no-verify` for the probe branch fix/239-probe-required-checks-docs only. The probe drops "PR size" from docs/PROCESS.md on purpose, and the pre-push hook's test step fails on it by design. Conditions: the branch is opened as a draft PR, never merged, then closed and its branch deleted after the CI run is recorded in #249's body. #249 and every other branch still push through the hook. This is not a standing permission: any later probe needs its own owner yes.
+
+### 2026-12-03T00-55-43: PR #237 (#7 C2) final security re-review at 2310ce3: APPROVE. Script.Start only tries absolute PATH folders, the step still runs only the base's build, and S13 is now killed. Three advisories.
+**By:** river
+**What:** PR #237 (#7 C2) final security re-review at 2310ce3: APPROVE. Script.Start only tries absolute PATH folders, the step still runs only the base's build, and S13 is now killed. Three advisories.
+**References:** PR #237, #7, kaylee, 964ae83d, #238
+**Why:** APPROVE at 2310ce3. Range reviewed: 954416f..2310ce3.
+
+Merge: 2310ce3 is pure. `git merge-tree --write-tree 076235b f635a99` gives 0a86a04, which equals 2310ce3^{tree}. claude-review.yml is unchanged since 954416f, so the diff, check, resolved and notes steps still run only `${RUNNER_TEMP}/claude-review-steps/out/claude_review_steps.dll`, the build of `git show BASE_SHA:`.
+
+Script.Start (claude_review_steps.cs:1495):
+- It skips every folder that isn't rooted before it tries a start. Empty, `.` and `name` entries all count as not rooted. Each candidate's FileName is therefore `<absolute folder>/git` or `<absolute folder>/gh`. .NET's ResolvePath uses a rooted FileName as it is, with no lookup in the program's folder, the current folder or PATH.
+- Going past a failed start only advances to the next absolute folder. When nothing starts, it throws and never falls back to a bare name, so it can't reach the checkout or a relative folder.
+- The set of folders it can reach is the same as Which's. Which already skipped files that aren't executable and directories, so moving past failures gives a PR author nothing new.
+- The absolute PATH folders come from the runner and setup-dotnet. The workflow runs on `pull_request`, and no PR code runs before these steps.
+- The three call sites all go through Script.Start: the diff step's GitBytes, the check step's Git.Start/Started, and Gh.Run. No `Process.Start` or `ProcessStartInfo` with a bare name remains. A failed start throws to Script.Run, which exits 1, or to the step's Warned path, as the Python's OSError does.
+
+Mutants (run against ScriptStartTests and the full Workflows suite):
+- M1 (S13, relative folders searched): KILLED. 3 unit failures, plus DiffStep_AGitInARelativePathFolder_TheCSharpNeverRuns.
+- M2 (only the empty folder skipped, so `.` and names are searched): KILLED. 1 unit failure plus the relative test.
+- M3 (the diff step's git started by bare name): KILLED. Edge_AGitOnPathThatCantStart, Edge_NoGitOnPathStarts and the relative test fail.
+- M7 (no fall-through past a failed start): KILLED. 10 unit and 186 workflow failures.
+- M4 (the check step's git by bare name): SURVIVED. 17/17 and 1170/1170.
+- M5 (Gh.Run by bare name): SURVIVED. 17/17 and 1170/1170.
+- M6 (after every absolute folder fails, fall back to starting the bare name, which .NET resolves in the cwd, i.e. the checkout): SURVIVED. 17/17 and 1170/1170.
+
+Tests at 2310ce3: Scripts.Tests.Unit 3524/3524 and Workflows.Tests 1170/1170, as the body says.
+
+Why the survivors are advisories, not gaps:
+- No code at 2310ce3 is weak.
+- M6 can only fire when no absolute PATH folder starts git or gh. On the runner, /usr/bin holds both, and a PR author controls neither PATH nor those folders.
+- M4 and M5 are regressions that no test catches. They are not present weaknesses. The check, resolved and notes steps' callers have been unpinned since C1, the same status as S13 at 954416f (964ae83d). Pinning them is outside C2's diff-step scope.
+
+Advisories (follow-ups, perhaps with #238):
+(1) Pin the check step's git and both gh callers the way DiffStep_AGitInARelativePathFolder pins the diff step's: put a marking `git` and `gh` at the checkout root (the cwd), run the C# of the check, resolved and notes steps, and assert that the marker is never written. Without this, a bare-name regression at those call sites runs the PR's binary (with GH_TOKEN for gh) and every test still passes.
+(2) Pin "no fallback once every absolute folder fails" (M6): a run whose PATH has no working absolute git, with a git in the cwd. Assert that the C# never runs it and still gives the warning or traceback.
+(3) Carried over: the diff step has no step-level timeout-minutes, and the `cat-file blob` of an edited file has no size cap (both from 964ae83d, unchanged).
+
+### 2026-12-03T01-02-31: PR #237 (#7 C2) re-review at 2310ce3: REJECT. gh's and the check step's use of Script.Start has no test that fails without it (the PR merged as ebf5ac5 during the review, so the fix needs a follow-up PR)
+**By:** Mal
+**What:** PR #237 (#7 C2) re-review at 2310ce3: REJECT. gh's and the check step's use of Script.Start has no test that fails without it (the PR merged as ebf5ac5 during the review, so the fix needs a follow-up PR)
+**References:** #7, #237, Kaylee, River, Q31, Q32
+**Why:** Re-review of 954416f..2310ce3 (2648725, 6c402e4, 076235b, plus the merge of main at f635a99). Note: PR #237 was squash-merged to main as ebf5ac5 at 2026-12-03T00:40Z, while this review was running.
+
+VERDICT: REJECT at 2310ce3.
+
+Finding 1 (rule without a test that fails without it):
+- What: 6c402e4 makes three callers start their program through Script.Start: Gh.Run, the check step's Git (Git.Started) and the diff step's GitBytes. The body says "The check step's git and gh start the same way". Only the diff step's call is pinned. Two mutants survive both full suites (Workflows 1170/0 failed, Scripts unit 3524/0 failed): C1 makes Gh.Run use `start.FileName = "gh"; Process.Start(start)`, and C2 does the same for Git.Started. Both put back .NET's own lookup, which tries the program's folder and the current folder (the PR's checkout) before PATH. So nothing pins that these callers skip relative folders and go past a candidate that can't start. That includes the security property that the PR's checkout never supplies gh or git.
+- The gap predates this round: the same mutants on 954416f's Script.Which callers survive Workflows 1161/0 failed. I missed it at 954416f. It is still a known gap against "every rule has a test that fails without it".
+- Fix (follow-up PR, since #237 is merged): in Workflows.Tests, run the merge-check step and one gh step (for example resolved threads or the PR fetch at line 502) with a gh or git in the checkout and in a relative PATH folder. Assert that the PR's copy never runs. Optionally also put a gh or git that can't start in the first absolute folder and assert the next one runs. Kill C1 and C2 with these tests, and record the kills in the PR body.
+
+Verified as true:
+- The Python heredoc is unchanged.
+- Re-recording both new Edge files with WORKFLOWS_TESTS_RECORD=1 under Python 3.14.10 gives byte-identical files.
+- The base's 41 files and 46 runs are untouched. The PR adds 8 Edge files with 21 runs, matching the body.
+- Script.Start matches CPython's child_exec: the first error that isn't ENOENT or ENOTDIR is reported, else the last.
+- Each of mutants A1-A6 is killed: stop at the first failure, last error wins, ENOENT not excluded, ENOTDIR not excluded, relative folders searched, a later error replacing an earlier one. C3 (the diff step's git through .NET's lookup) is killed too.
+- The old script fails both new Edge tests, as the body says.
+- Suite counts: Workflows 1170, unit 3524, integration 651 and Architecture 218 all pass. All CI checks pass.
+- 076235b is a test-only refactor.
+
+Advisories:
+- The mutant table's "Workflows diff tests (145)" doesn't match any class sum I can reproduce (DiffParity 50, SplitDiff 100, timing 4, PrSize 58). Name the filter used.
+- post_claude_review.cs and SecurityAudit.cs still use Script.Which, which stops at the first executable file. That is now a different PATH rule from Script.Start's, and the "Kept equal" comment is gone. Decide whether they should share Script.Start.
+
+Evidence: /tmp/mal237r2-mut (mut.py, old.out).
+
+### 2026-12-03T01-03-08: PR #223 (#217) security re-review at 4933b28: APPROVE. Both 7704345e clearing conditions are met and both advisories are done; the survivors are advisories under Q87 1.
+**By:** river
+**What:** PR #223 (#217) security re-review at 4933b28: APPROVE. Both 7704345e clearing conditions are met and both advisories are done; the survivors are advisories under Q87 1.
+**References:** PR #223, #217, simon, zoe, 7704345e, Q79, Q80, Q84, Q87, ADR 0018
+**Supersedes:** River's REJECT at 1614ae8 (7704345e, 2026-12-03T00-06-49, above).
+**Why:** APPROVE at 4933b28 (diff 1614ae8..4933b28). This supersedes my REJECT at 1614ae8 (7704345e).
+
+Clearing conditions:
+1) Cost and memory: met.
+- blankBefore counts the blank lines that lead from line 1 in one pass, then answers at - 1 <= lead. That equals Python's blank >= set(range(1, at)).
+- Timing, measured through the full harness: 3 MB worst mix 0.27 s (68.6 s at 1614ae8), 10 MB 1.16 s, so the cost is linear.
+- WHOLE_BLOB_MAX_BYTES (1 MiB) is checked before git.getBlob, and the throw holds the PR as "Couldn't classify". A missing entry.size also throws, because the check is written !(size <= cap). A blob at the cap classifies in 0.25 s.
+- merge-when-ready has timeout-minutes 15, pinned in PrAutomergeJobsTests.
+- wholePatch throws on any encoding other than base64.
+2) Tests prove each HTML_OPEN form: met.
+- R7 (indent dropped) is killed.
+- R6 (putting `[?!]` back) survives, but it can only add holds: `<?` and `<!`+letter are now caught by the block 3/4/5 branch before HTML_OPEN. The forms themselves are pinned: dropping kind 3, 4 or 5, uppercase-only kind 4, and dropping the 0–3 space indent are all killed.
+
+Merges: 3bb7597, f7956f6, f4548b5 and 4933b28 each match `git merge-tree --write-tree` of their parents, except 3bb7597. Its only difference is docs/PROCESS.md, resolved as the PR body states: main's 15-check list plus this branch's Copilot paragraph in place of #175's. The diff against main has no file outside #223's scope.
+
+Fail-first: the head's tests run against the 1614ae8 workflow fail 8 tests (cost, cap, encoding, pathReason, kinds 3/4/5, R6). Against db95ecc they fail 2 (the kind 4 tests). Both match the body.
+
+Mutants (node --test, 493 at head): 18 of 24 killed.
+- Killed: old blankBefore walk; < for <=; blankBefore false; lead+2; cap dropped; cap x200; encoding check dropped; whole ignores pathReason; pathReason's null not settled (6 failures); R7; unblanked indent dropped; kind 4 uppercase only; kind 3 dropped; kind 5 dropped; endsHtml false; ends on the next line; endsHtml not reset; timeout-minutes dropped (PrAutomergeJobsTests).
+- Survivors:
+  - R6: adds holds only.
+  - M5 (an undefined size skips the cap): GitHub's tree always gives a blob's size, and the failure is DoS only.
+  - M17 (closer looked for in the whole opening line): the code as written over-holds `<?>`. That's fail-closed, so per Q87 1 it gets an ADR 0018 reply.
+  - M18 (opener line html:false): equivalent, since an opener line can't be a heading.
+  - M13/M14 (kind 5's or kind 3's closer swapped for `>`): see advisory 1.
+
+Probes:
+- A `>` line inside an open `<?`/CDATA block before the record holds at head.
+- A `- <?x` list item with the record indented under it holds.
+
+Counts at 4933b28: node --test 493/493; Workflows.Tests 1211/1211. actionlint is clean. zizmor (offline, medium) reports nothing. Every required check on the PR passes.
+
+Advisories (none fail open in the code at 4933b28, so under Q87 1 none is required):
+1) M13/M14 survive. Swapping kind 3's `?>` or kind 5's `]]>` for `>` fails no test. With that regression, a body with a `>` line (a quote) inside the block before the record MERGES; I confirmed that with a probe. Fix: add a held case "a `>` line inside, closed after the record" (`${open}\n\n> a quote\n\n${RECORD}\n${close}`) to the kinds 3/4/5 loop.
+2) The Round 5 table's Must-fix 2 row says "R6 and R7 (2)" are killed. At 4933b28, R6 as I defined it (drop `[?!]`) no longer applies, and restoring `[?!]` survives. The paragraph under the table explains this. Reword the row to say R6 is now "kind 4 missing".
+3) M17: `<?>` is closed on its own line in CommonMark but held to the next `?>` here. That's fail-closed, so it's an ADR 0018/H2 item.
+
+### 2026-12-03T01-06-05: Q89 c (owner, 2026-12-02): no size cap on the diff step's context reads of an edited file; the step timeout bounds them
+**By:** coordinator
+**What:** Q89 c (owner, 2026-12-02): no size cap on the diff step's context reads of an edited file; the step timeout bounds them
+**References:** #250, simon, river
+**Revisit:** the owner asked for this rule to be put to them again when #7 part E removes the Python (2026-12-03T01-24-26, below).
+**Why:** The claude-review diff step reads each edited file uncapped to find context (pins, names, stems): claude-review.yml:1024 and :1154, mirrored in claude_review_steps.cs. Those reads stay uncapped, in both the Python and the C#, as the Python's comment at yml:1022 intends ("a workflow too big for context is where its pinned actions' source matters most"). The bound is the diff step's step-level timeout-minutes (added in #250), and GitHub refuses files over 100 MB. The review's own read of a changed file stays capped by MAX_CHANGED_FILE_BYTES. This answers River's advisory (decisions 964ae83d, f63c85e0) and removes the blob cap from #250's scope. Rejected: A (the same cap in both, which would drop context for large workflows) and B (a C#-only cap, which breaks Q31 a).
+
+### 2026-12-03T01-11-11: Owner (2026-12-02): Ralph's cap on open PRs is now 4, up from 3
+**By:** coordinator
+**What:** Owner (2026-12-02): Ralph's cap on open PRs is now 4, up from 3
+**Supersedes:** item 6, "At most 3 open PRs", of the owner's six token-saving changes (2026-11-30T21-29-51, in decisions-archive.md). The rest of that decision stands.
+**Why:** Ralph mode allows at most 4 open PRs at a time, ready and draft alike. A throwaway probe PR, opened as a draft and closed unmerged once its CI run is recorded (as under Q88 1), doesn't count toward the cap.
+
+### 2026-12-03T01-24-26: Owner (2026-12-02): revisit the Q89 c no-cap rule when #7 part E removes the Python
+**By:** coordinator
+**What:** Owner (2026-12-02): revisit the Q89 c no-cap rule when #7 part E removes the Python
+**References:** #7, #250
+**Why:** Q89 c (decision cffb04b7) left the diff step's context reads of an edited file uncapped, because the C# must match the Python byte for byte while the Python exists (Q31 a). Once #7 part E removes the heredocs, parity no longer binds the C#. At that point, put to the owner again whether to cap those reads (and if so, how: a warning that drops context, or a stream-based scan). Part E's brief must include this question.
+
+### 2026-12-03T01-32-20: Q90 1 (owner, 2026-12-02): every behaviour claim in a PR body needs a test that fails without it, or the reviewer REJECTs; review escapes go in .squad/escapes.md
+**By:** coordinator
+**What:** Q90 1 (owner, 2026-12-02): every behaviour claim in a PR body needs a test that fails without it, or the reviewer REJECTs; review escapes go in .squad/escapes.md
+**References:** mal, river, #237, #233, #223, #254
+**Superseded in part by:** the correction at 2026-12-03T01-32-37 (below): the escape log is `.squad/log/escapes.md` (squad_state key `log/escapes.md`), not `.squad/escapes.md`. The rest of Q90 1 stands.
+**Why:** **Reviewer rule.** A reviewer checks each behaviour claim in a PR description ("X and Y start the same way", "a record inside a block holds", "the step fails closed") against a test that fails when the claim is false. The reviewer names the mutant that shows it, run or cited from the author's mutant table and spot-checked. A claim with no such test is a REJECT, never an advisory, unless the reviewer shows it's untestable and the description says so. This applies to every code or test PR, and to security claims above all.
+
+**Escape log.** When a flaw is found after a reviewer approved the head that holds it (by Copilot, a later round, a post-merge review or production), the coordinator appends an entry to `.squad/escapes.md` through squad_state. The entry gives the date, PR, the approval it got past (reviewer and SHA), the flaw, how and by whom it was found, and the follow-up. The log is reviewed at each retro, to see whether the rule is working.
+
+Mal writes the rule into the team's review docs (the reviewer charters' shared rules and docs/PROCESS.md) in a PR when a slot frees. Until then, the coordinator puts this rule in every reviewer's spawn prompt.
+
+Seeded with the escapes from 2026-12-02: #237 (954416f), #233 (c6b6bf6) and #223 (round 5).
+
+### 2026-12-03T01-32-37: Correction to Q90 1 (1469a9a5): the escape log is .squad/log/escapes.md, not .squad/escapes.md
+**By:** coordinator
+**What:** Correction to Q90 1 (1469a9a5): the escape log is .squad/log/escapes.md, not .squad/escapes.md
+**Supersedes:** the escape-log path in Q90 1 (2026-12-03T01-32-20, above).
+**Why:** The state tools accept mutable runtime state only under its folders, so the escape log lives at `.squad/log/escapes.md` (squad_state key `log/escapes.md`). It was created and seeded with five entries from 2026-12-02. Everything else in Q90 1 stands.
+
+### 2026-12-03T01-41-40: Q91 1 (owner, 2026-12-02): adopt Mal's revised quality package (S1-S8, G1-G6) in full
+**By:** coordinator
+**What:** Q91 1 (owner, 2026-12-02): adopt Mal's revised quality package (S1-S8, G1-G6) in full
+**References:** mal, #253
+**Why:** Adopted as Mal revised it (his review of the coordinator's S1-S8, 2026-12-02):
+
+**Reviewer and template rules** (in force now; the coordinator puts them in every reviewer's spawn prompt until Mal's docs PR lands in docs/PROCESS.md and the reviewer charters):
+- **S2:** at least one reviewer-designed mutant per behaviour claim in the body, and one per caller of a changed helper (mutate the caller to bypass the helper). For a port, list every caller and the config behind its inputs. The verdict lists them.
+- **S3:** every finding, bot findings included, is labelled fail-open or fail-closed. Fail-open is a REJECT. Each gate needs a test that malformed input holds, and that the gate failing to run holds.
+- **S4 (d):** after a merge of main, re-review any file main changed that the PR touches or calls.
+- **S5:** each count names its command and SHA; recording files and runs are counted separately; the reviewer re-runs at least one.
+- **S6:** an escape entry lists every approval passed, earliest first, plus what would have caught it.
+- **S7:** performance tests prefer an operation count through a seam, then a scaling check (2n/n under about 3, best of k), and a wall-clock bound only with a recorded x10 margin.
+- **S8:** the brief template names feature/fix/hotfix/chore. Fix commits from a lead-authored brief get a reviewer row.
+- **G4:** a pre-existing gap in a verdict carries an issue number, or becomes an escape entry.
+- **G5:** a reviewer records the PR's state and head SHA at the start and end of the review.
+
+**Checks** (each its own issue; S1 and G6 first):
+- **S1:** merge-when-ready (main's code) merges only when the Final row's `Approved at <sha>` equals headRefOid, pinned to that SHA, accepting S4's two-SHA form. check-pr-description.sh gives early feedback only.
+- **S4 (a-c):** a scripted check that merge-tree(approved, main) equals the new head's tree, the second parent is on main, and CI is green.
+- **G1:** a test keeps every github-script input under MAX_ARG_STRLEN with a margin (Simon's hotfix); a workflow PR's reviewer checks a real run of the changed job.
+- **G2:** a watch-pr.sh mode that, after "merged", watches main's first runs on the squash commit and reports failures.
+- **G3:** a Claims table in PR bodies, shape-checked.
+- **G6:** a required check that judges PR content runs the base's copy of its checker. pr-description.yml doesn't today.
+
+Also: #253's ADR wording changes from "bounds in time" to "bounds its cost" (S7).
+
+### 2026-12-03T01-49-41: Copilot is out of budget: no PR waits on Copilot; add review:claude by hand until the PR Auto-Merge hotfix lands
+**By:** coordinator
+**What:** Copilot is out of budget: no PR waits on Copilot; add review:claude by hand until the PR Auto-Merge hotfix lands
+**References:** simon, mal, #223, #253, #254
+**Why:** Owner reported 2026-12-03 that Copilot's budget is used up. claude-review.yml's header says Claude is the only AI reviewer and nothing waits on Copilot, but the team's PR briefs did wait for Copilot's threads. From now on: briefs and ready reports don't wait on Copilot, and Claude's threads are answered instead.
+Root cause of "no Claude reviews running": PR Auto-Merge adds review:claude itself, but since #223 (36bf575) every PR Auto-Merge job fails with "Argument list too long" (runs 47011355658 and 47012116261), so the label was never added. Until Simon's hotfix merges, the coordinator adds review:claude by hand to each ready, non-draft PR. Done for #253 and #254 on 2026-12-03, and both Claude Review runs started.
+
+### 2026-12-03T02-04-49: PR #253 (ADR 0018) review at 9f14abb: REJECT, 5 required changes
+**By:** zoe
+**What:** PR #253 (ADR 0018) review at 9f14abb: REJECT, 5 required changes
+**References:** PR #253, ADR 0018, Q86 a, Q87 1, Q89 c, Q91 1, Q80 b, #261, mal, river
+**Why:** G5: start OPEN 9f14abb96e61cf2ab9e02d40f05833c2545ee5b3; end OPEN 9f14abb96e61cf2ab9e02d40f05833c2545ee5b3. Main checked at 9fe393b (the PR's merge base).
+
+REJECT. Required changes:
+1. Delete list is wrong (fail-closed as written; a careless fix could fail open on Q80 b). H2 deletes `changedFiles` and `MAX_LISTED_FILES`, but `riverHolds` (pr-automerge.yml:2148 at 9fe393b, from #223) calls `changedFiles` for River's final-row gate (Q80 b). The ADR must keep `changedFiles`/`MAX_LISTED_FILES` (or say what replaces them for riverHolds). The Consequences line "GitHub's 3000-file cap on listFiles ... stop mattering" is false for the same reason.
+2. Order vs Q86 a (fail-closed). Q86 a says implementation is built after #223 AND part E of #7; ADR step 3 puts H1 before part E (and H2 needs nothing from E). The reason (new recordings need the live Python) is sound, but it changes an owner decision: it needs an owner ruling recorded and cited, or the ADR must follow Q86 a.
+3. Q89 c revisit missing (fail-closed). "No size cap" for `held` extends Q89 c beyond context reads, but omits the owner's follow-up: revisit the no-cap rule when #7 part E removes the Python. Add it.
+4. MAX_ARG_STRLEN not mentioned (fail-closed). #223's merge (36bf575) made merge-when-ready fail repo-wide with "Argument list too long" (the inline github-script over Linux's 128 KiB per-string limit; #261, open). That's a reason to move the classifier out of github-script, and the ADR's Context/Consequences should name it.
+5. Order-of-work facts (fail-closed, accuracy). Steps 1 and 2 list #223 (36bf575) merging before #237 (ebf5ac5); `git merge-base --is-ancestor ebf5ac5 36bf575` is true, so #237 merged first.
+
+Checked and accurate: Held/BlankBefore/FilesIn/PathOf/CopilotExcludes names; BlankBefore cost is V×B (early exit at blank.Count); JS blankBefore uses a leading-blank count `lead`; WHOLE_BLOB_MAX_BYTES = 1024*1024; merge-when-ready timeout-minutes: 15; diff step's git command matches byte for byte; Diff class starts git via Script.Start (GitBytes); PrAutomergeJobsTests exists; C1's recordings are 41 Parity*.jsonl files with 46 lines (git ls-tree + grep -c . at 9fe393b; 49 files/67 runs including 8 Edge). S7 wording matches Q91 1.
+
+Mal's four advisory answers: all hold. (4) verified: merge-when-ready runs on push to main, workflow_run, schedule, and workflow_dispatch only when github.ref == refs/heads/main; judge-pr-event and disarm-auto-merge run on pull_request_target with branches [main]; github.sha is main's tip on each.
+
+G4: no pre-existing gap needing an issue beyond #261 (already filed).
+
+### 2026-12-03T02-05-39: #253 REJECT by Zoe at 9f14abb; lockout pr-253, Mal locked out, Wash the successor
+**By:** coordinator
+**What:** #253 REJECT by Zoe at 9f14abb; lockout pr-253, Mal locked out, Wash the successor
+**References:** zoe, mal, wash, #253
+**Why:** Zoe's verdict is a2ed3e44, with five fail-closed findings:
+1. riverHolds still needs changedFiles and MAX_LISTED_FILES.
+2. H1 before part E contradicts Q86 a, so it needs an owner ruling (Q92).
+3. Q89 c's revisit at part E is missing.
+4. MAX_ARG_STRLEN (#261) is missing from Context and Consequences.
+5. The merge order is wrong: #237 ebf5ac5 merged before #223 36bf575.
+Recorded with `squad lockout reject pr-253` and assigned to Wash. Zoe re-reviews.
+
+### 2026-12-03T02-08-38: PR #261 (#260 hotfix, Simon) security review at 7cbf0cf: REJECT. The guard has no margin (Q91 1 G1 asks for one), and no test kills the guard's own logic mutants (Q90 1 / S2)
+**By:** river
+**What:** PR #261 (#260 hotfix, Simon) security review at 7cbf0cf: REJECT. The guard has no margin (Q91 1 G1 asks for one), and no test kills the guard's own logic mutants (Q90 1 / S2)
+**References:** #261, #260, #223, Q90 1, Q91 1, simon, zoe, mal
+**Superseded by:** River's APPROVE at e14dee4 (2026-12-03T02-54-21, below). This REJECT is kept as the record of the findings that APPROVE cleared.
+**Why:** **Verdict:** REJECT at 7cbf0cf7f798f8887978048d57c0e180c43ba064 (G5: OPEN at 7cbf0cf at both start and end; the head didn't move).
+
+**Verified**
+- **Comment-only:** proven at the token level. acorn 8.19 tokenizes main's (9fe393b) and the branch's scripts into 18,676 tokens each, with 0 differing tokens. All 1,095 string, template and regexp tokens are identical. Comments go from 963 to 508. With `//` lines stripped, the two scripts are line-identical. The non-script YAML parses equal, and every diff hunk is inside the `&judge-and-merge` block.
+- **Security rationale kept:** the GITHUB_TOKEN/RELEASE_PR_PAT split, the disarm job's scopes ("contents and pull-requests write; judge-pr-event never calls it"), the fail-closed notes and quoted()'s anti-forgery note (EXHAUSTED_MARKER) all survive in shorter form.
+- **G1, local proof reproduced:** Python subprocess with INPUT_SCRIPT set. main's script is 153,547 bytes and fails with OSError 7, Argument list too long. The branch's is 127,594 bytes: node starts, and the script compiles as an AsyncFunction body. The real-run check moves to main's first PR Auto-Merge runs after merge.
+- **S5 counts:** both at 7cbf0cf.
+  - `dotnet test --project tests/Workflows.Tests --no-build -- --filter-method "*Workflow_NoStepsEnvironmentString_IsPastMaxArgStrlen"`: 21/21.
+  - `node --test .github/scripts/tests/pr-automerge.test.mjs`: 493/493.
+- **Guard input:** the guard reads only the checkout's own workflow files, under ci.yml's pull_request trigger. It holds no secrets and isn't pull_request_target, so there's no untrusted-input issue.
+
+**Mutants** (each run with the filtered test above, at 7cbf0cf)
+
+| Mutant | Result |
+|---|---|
+| T0: main's pr-automerge.yml | KILLED (153,547) |
+| M5: about 3.6 KB of comment (56 lines) added back | KILLED (131,178) |
+| M8: limit set to 127,593 (a size probe) | KILLED. Measured 127,594 bytes, not the 127,595 the body says |
+| M1: NUL dropped from the sum | SURVIVES |
+| M2: workflow, job and step env: blocks skipped | SURVIVES |
+| M3: step with: inputs skipped | SURVIVES at head (only main's oversized file kills it, and this PR removes that file) |
+| M4: limit set to 131,073 | SURVIVES |
+| M6: UTF-16 chars counted, not UTF-8 bytes | SURVIVES |
+
+The guard's logic is correct. Probe workflows confirm it: an env string of exactly 131,072 bytes passes, and one of 131,073 fails. But M1 and M4 survive the 131,073 probe, and M2 survives a 200,000-byte env probe. So each claim is testable with a fixture, yet no committed test pins it.
+
+**Required (REJECT)**
+- **R1, fail-open:** Q91 1 G1 asks for "a test keeps every github-script input under MAX_ARG_STRLEN with a margin". The test asserts bytes <= 131,072 with no margin.
+  - Why it matters: the test's YAML-parse size is an estimate of what the runner renders, and the body and the test already disagree by 1 byte.
+  - If a script the runner renders larger slips past, disarm-auto-merge fails open again on main.
+- **R2, fail-open:** Q90 1 and S2. The body claims each with: input and each workflow, job and step env: entry are checked, NUL included, at 131,072 bytes. No test fails when the NUL, the env blocks, the with: inputs, the exact limit or UTF-8 byte counting is removed (M1, M2, M3, M4, M6).
+  - These are testable. EnvironmentStrings is a static helper: feed it fixture workflows, including a with: input, an env entry at each level, and a value at 131,072 and 131,073 bytes with a multibyte character.
+  - A regression in the guard would let an oversized workflow merge without any test failing.
+- **R3, fail-closed (body accuracy):** the body says 127,595 bytes. The test's own count is 127,594, so the headroom is 3,478 bytes. Fix it in the revision.
+
+**Advisories**
+- **A1, fail-closed:** the patClient comment drops "(or Issues)". The header comment of pr-automerge.test.mjs at about line 4180 and the test name at about line 4479 still promise it, but the regex doesn't require it. It also drops leftForPat's "before any GITHUB_TOKEN call that only makes sense with the PAT's call after it" and the note "A push with GITHUB_TOKEN starts no run … no notice". None of these is a rationale the code depends on for security.
+- **A2:** the headroom is 3,478 bytes, so 56 comment lines break it (M5). R1's margin covers this.
+
+**G4, pre-existing (needs an issue), fail-closed:** the guard bounds only literal YAML text. Values expanded at runtime aren't bounded:
+- pr-description.yml:58 sets PR_BODY to `${{ github.event.pull_request.body }}`. That's up to 65,536 chars, or up to 262,144 UTF-8 bytes.
+- PR_COMMITS is written through GITHUB_ENV.
+- claude-review.yml sets REVIEW_PIECES and LISTED_* from step outputs.
+
+Any of these can make its step fail with E2BIG. The step fails, so its required check goes red: fail-closed. It's out of #260's scope.
+
+### 2026-12-03T02-09-50: #261 REJECT by River at 7cbf0cf; lockout pr-261, Simon locked out, Zoe the successor; guard margin set at 8 KiB
+**By:** coordinator
+**What:** #261 REJECT by River at 7cbf0cf; lockout pr-261, Simon locked out, Zoe the successor; guard margin set at 8 KiB
+**References:** river, simon, zoe, #261, #260
+**Why:** River's verdict is 94cb03d3. The cut is proven comment-only at the token level, and node starts with the new script. But:
+- R1 (fail-open): the guard has no margin (Q91 G1).
+- R2 (fail-open): mutants M1, M2, M3, M4 and M6 survive (Q90 1).
+- R3: the body gives a size of 127,595; the test measures 127,594.
+The coordinator set the margin at 8 KiB, so the guard asserts at most 122,880 bytes. That means about 4.8 KB more comment cuts, still comment-only. Recorded with `squad lockout reject pr-261` and assigned to Zoe. River re-reviews. Her G4 finding (runtime-expanded env values aren't bounded) is filed as its own issue.
+
+### 2026-12-03T02-11-46: Q92 1 (owner, 2026-12-03): ADR 0018 order is H1, then #7 part E, then H2; this amends Q86 a
+**By:** coordinator
+**What:** Q92 1 (owner, 2026-12-03): ADR 0018 order is H1, then #7 part E, then H2; this amends Q86 a
+**References:** wash, #253, #7
+**Amends:** the build order in Q86 a (2026-12-03T00-06-39, above).
+**Why:** The owner ruled that H1 (the C# classifier port, with parity recordings made against the live Python diff step) comes before #7 part E (removing the Python), and H2 (pr-automerge calls the C# classifier) comes after. Reason: new parity recordings, such as the over-1 MiB moved file and the cost case, can't be made once part E removes the Python. This amends the order in Q86 a ("after #223 and after part E"). ADR 0018 cites "Q92 (owner, 2026-12-03)".
+
+### 2026-12-03T02-24-05: PR #262 (#7 part D) RAI review: 🟡 Yellow, advisory, proceed. Head a0d5926 at the start and the end.
+**By:** Rai
+**What:** PR #262 (#7 part D) RAI review: 🟡 Yellow, advisory, proceed. Head a0d5926 at the start and the end.
+**References:** PR #262, #7, Kaylee, .squad/rai/policy.md
+**Why:** Scope: the answer check's port from Python to `post_claude_review.cs answer`, and the new step "Build the base's post script" in claude-review.yml. Head at the start and the end: a0d5926fcfc6f028edff8f46902a86050b59e109.
+
+Lens results:
+1. Leaks to a public comment: none new. The C# writes `findings` to GITHUB_OUTPUT only after every check has passed: the answer is read, the secret-quote check runs, the schema is checked and credentials are redacted. A withheld answer writes empty findings. The port keeps SecretPart, LeakWindow 16, the NFKC and NFKD passes, finding lines read as characters, StringsIn over dict keys, and `::stop-commands::` with a random token around PR-author paths. The base's script is built, never the PR's (BuildStepsTests check this). Parity is backed by 121 recorded runs, 71 live byte-for-byte comparisons and the mutant table.
+2. Failure handling holds the post (fail-closed). An exception exits 1 with no findings output. A missing answer or an unreadable batch writes empty findings and exits 1. A build failure prints its log and fails the job. Stderr carries only fixed text or env values, and GitHub masks the two secrets.
+3. Divergences: the PR body discloses all three (nesting past 1,000 levels, the Unicode version, non-UTF-8 env vars). All are acceptable. The secrets are ASCII tokens, and deeper nesting raises an error, which fails closed.
+4. Posted review: unchanged. The text the review shows a person, and its notes and warnings, are the same strings, held byte for byte by the recordings.
+
+Findings:
+- F1 (fail-closed today, advisory): if the `has answer` probe fails (missing runtime, a crash), the step quietly runs the unchanged Python. The check still runs, but nothing tells a person the C# path was skipped. Recommendation: print a ::notice:: on fallback. When part E (#7) removes the Python, a failed probe must fail the step, not skip the check, or this becomes fail-open.
+- F2 (fail-open, pre-existing, not introduced here): the check withholds only the two job secrets and redacts only credential-shaped strings. PII in the AI answer (emails, names) is posted as written. No issue tracks this. It needs one (policy: Privacy, advisory).
+
+No fix agent: nothing blocks.
+
+### 2026-12-03T02-26-07: PR #253 (ADR 0018) re-review at c8f33a1: REJECT. Finding 4 is still open: the ADR gives #261's superseded sizes (127,595 bytes, about 3.4 KB of room) as settled fact
+**By:** zoe
+**What:** PR #253 (ADR 0018) re-review at c8f33a1: REJECT. Finding 4 is still open: the ADR gives #261's superseded sizes (127,595 bytes, about 3.4 KB of room) as settled fact
+**References:** #253, #261, #260, #7, #223, #237, wash, mal, river, Q86 a, Q92 1, Q90 1, Q91 1, a2ed3e44, 619288de, 94cb03d3
+**Superseded by:** Zoe's round-2 APPROVE at 2c9533a (2026-12-03T02-41-22, below). This REJECT is kept as the record of the finding that APPROVE cleared.
+**Why:** **Verdict:** REJECT at c8f33a1977ed61583bbb47dd96d7610767a08433.
+
+**G5:** at the start, OPEN at c8f33a1. At the end, OPEN at c8f33a1. The head didn't move.
+
+**Scope:** `git diff --stat 9f14abb c8f33a1` lists one file, docs/adr/0018-the-held-file-classifier-exists-once-in-csharp.md (34 insertions, 15 deletions), in two commits, 1cce51c and c8f33a1. Every hunk belongs to one of findings 1 to 5. Nothing else changed.
+
+**Fixes verified:**
+1. riverHolds: fixed. H2 keeps `changedFiles` and `MAX_LISTED_FILES`. At 9fe393b (origin/main), `git show 9fe393b:.github/workflows/pr-automerge.yml | grep -n` puts `MAX_LISTED_FILES` at line 1637, the throw at 1641, `riverHolds` at 2137 and the `changedFiles` call at 2148. The call reads `previous_filename`, and the comment says the caller fails closed, as the ADR says.
+2. Order: fixed. H1, then #7 part E, then H2 matches Q92 1 (inbox coordinator-q92-1-...). Step 2's Q87 1 window runs until step 5 (H2). Interim risk now points at step 2.
+3. Q89 c revisit: fixed. It cites decision 619288de, #7's comment and #250.
+5. Merge order: fixed. `git merge-base --is-ancestor ebf5ac5 36bf575` succeeds, so #237 comes before #223.
+
+**Finding (fail-closed: wrong documentation, no effect on any gate):**
+- R1, finding 4 not fully fixed. ADR lines 38 and 39 say "The hotfix, PR #261, cuts the script's comments to 127,595 bytes, about 3.4 KB under the limit". Line 194 says "the pressure #261 leaves, about 3.4 KB of room". The ADR doesn't call #261 open. It gives those sizes as settled fact. River rejected #261 at 7cbf0cf (94cb03d3). The test measures 127,594, not 127,595 (R3). The coordinator set the guard's margin at 8 KiB, so the revision #261 is getting targets at most 122,880 bytes. The ADR would therefore record a size and a margin that #261 won't have when it merges. Required change: describe #261 as open, and state the guard's 8 KiB margin (at most 122,880 bytes) rather than the 7cbf0cf figures, or drop the byte counts. Fix lines 38 and 39 and line 194 to match. Under Q90 1 and Q91 1, a known gap is a REJECT.
+
+**Other facts checked:** 120,408 to 153,547 bytes, run 47012116261, #260 and the test name `Workflow_NoStepsEnvironmentString_IsPastMaxArgStrlen` all match #261's body at 7cbf0cf (`gh pr view 261`).
+
+### 2026-12-03T02-33-27: PR #254 (#250, Simon) security review at ace16f8: APPROVE
+**By:** river
+**What:** PR #254 (#250, Simon) security review at ace16f8: APPROVE
+**References:** #254, #250, #237, #238, simon, mal, f63c85e0, 964ae83d, Q89 c, Q90 1, Q91 1
+**Why:** G5: OPEN at ace16f81aa47336a57f913a9ee8676eec12bab80 at both start and end.
+
+All three Script.Start callers in claude_review_steps.cs (Gh.Run :711, Git.Started :778, Diff GitBytes :2238) are pinned. A bare-name bypass or a checkout-as-absolute-folder bypass at each one is killed. M4, M5, M6 and M7 are killed (I re-derived them myself). A missing binary fails closed: Script.Start throws. The notes and resolved steps then warn and the review goes on without them (more findings, never fewer). The check step's failure reviews. The diff step's context lookup warns and goes on with only the changed files.
+
+The diff step's timeout-minutes: 4 is fail-closed. It has no continue-on-error, and the post job needs reviewed == 'true', so a timeout posts no review. "Review with Claude" is not a required check, and PR Auto-Merge waits for a review that covers the head. The merge-from-main header's "ends in a review" rule covers that job's steps, not the review job.
+
+Budget: 1+1+100+4 = 106, +2 spare = 108 <= 110. A diff timeout of 7 and a job limit of 107 are both killed by ResolvedStep_FitsInTheReviewJobsTime.
+
+Q89 c holds. Capping the C# context read is killed by 5 Diff tests.
+
+Mutants: 17 of 18 killed. T5 (diff timeout 3) survives and is equivalent: it still keeps a minute past the grep and fits the budget.
+
+Real run: Claude Review run 47018700443 at ace16f8 succeeded with the 4-minute limit. The diff step took under 1 s. The bot found nothing at ace16f8.
+
+Counts:
+- dotnet test --project tests/Workflows.Tests at ace16f8: 1218/1218.
+- Simon's filter (*TheCSharpNeverRuns, *ByItsBareName): 7/7.
+
+Bot findings at 00e5a34 are all fail-closed:
+- 7yLv: a stale "106" in a comment, fixed.
+- The NoAbsolute tests assert only exit 1. They aren't vacuous today, because S1 kills them.
+- A brittleness note if the bash ever calls git.
+- A slow cat-file holds the PR rather than reviewing it.
+
+G4: post_claude_review.cs and SecurityAudit.cs (Script.Which) are tracked in #238.
+
+### 2026-12-03T02-35-16: PR #254 (#250) re-review of #237's REJECT at ace16f8: APPROVE
+**By:** mal
+**What:** PR #254 (#250) re-review of #237's REJECT at ace16f8: APPROVE
+**References:** #254, #250, #237, 0a30c31f, Q89 c, Q90 1, Q91 1, simon, river
+**Why:** G5: start OPEN ace16f81aa47336a57f913a9ee8676eec12bab80 (2026-12-03T02:20Z). End OPEN ace16f81aa47336a57f913a9ee8676eec12bab80 (02:35Z). Main is 9fe393b, the PR's merge base.
+
+APPROVE. Every requirement of #250 and of REJECT 0a30c31f is met. Q89 c covers the dropped blob cap, and the body says so.
+
+Script.Start callers (production, claude_review_steps.cs). Every input is PATH from the step's env (the runner's PATH in CI) and the cwd is the PR's checkout:
+- Gh.Run (:711) is called by the resolved step (:374, api graphql) and the notes step (:502, api pulls).
+- Git.Started (:778) is called through Capture/Run (show, rev-list, merge-base --all, ls-tree) and through Status (merge-base --is-ancestor), all in the check step.
+- Diff.GitBytes (:2238) is used by the diff step with -c core.quotePath=false.
+post_claude_review.cs and SecurityAudit.cs (Script.Which) are #238's work.
+
+My mutants. The code mutants ran against the 7 *TheCSharpNeverRuns/*ByItsBareName tests, and the workflow mutants against DiffStep_HasItsOwnTimeout and ResolvedStep_FitsInTheReviewJobsTime:
+- M5 Gh.Run bare: killed 3
+- M5r resolved-only bare: killed 1
+- M5n notes-only bare: killed 2
+- M4 Git.Started bare: killed 2
+- M4c Capture-only bare: killed 2
+- M4s Status-only bare: killed 1 (merge-base --is-ancestor)
+- C3 GitBytes bare: killed 2
+- M6 Script.Start bare retry: killed 3
+- M6g Gh.Run caller retry: killed 1
+- M6c Git.Started caller retry: killed 1
+- M6d GitBytes caller retry: killed 1
+- M7 no pass-over: killed 5
+- A relative folders not skipped: killed 4
+- W1 no timeout-minutes: killed 2
+- W2 step continue-on-error: killed 1
+- W3 timeout 2: killed 1
+- W4 timeout 9: killed 1 (budget)
+- W7 job 107: killed 1
+- W5 timeout 3 and W6 timeout 6 survive. They are inside the window the claims define (at least grep+1, and within the job's budget), so they are equivalent to the claimed behaviour. A literal pin on 4 would only detect changes.
+Simon's counts match mine: M4 2, M5 3, M6 3, M7 5.
+
+Counts (S5), at ace16f8:
+- Workflows.Tests 1218/1218 (`dotnet test --project tests/Workflows.Tests`).
+- Scripts.Tests.Unit 3524/3524 (`dotnet test --project tests/Scripts.Tests.Unit`), re-run twice.
+- `--filter-class '*Diff*'` at aaaa244 gives 145/145, re-run.
+- All 8 .github/ci/tests/*.sh pass. yamllint, actionlint and zizmor are clean.
+- The budget is 1+1+100+4+2 = 108 ≤ 110.
+
+S4 (d): main's merges (36bf575, 9fe393b) changed claude_review_steps.cs, MergeCheckTests.cs and ResolvedThreadsTests.cs only in comments. RoutedGh/gh gained __sequence__, which these tests don't use. The new Copilot steps are in the merge-from-main and post jobs, not in the review job's budget.
+
+Findings:
+1. Claude Review 7yLv. The comment said "106" against a sum of 108. It was comment-only and fail-closed, since a job past its limit fails Review with Claude and holds the PR. Fixed in ace16f8, and Claude Review is green there.
+2. Advisory, fail-closed, comment-only. The budget comment's list of steps with no limit ("job setup, the full-history checkout and the answer check") leaves out the token check, the SDK pin, Setup .NET and the build of the review steps. The job-level comment does name them. Neither #250 nor 0a30c31f asks for this.
+
+G4: no pre-existing gap needs an issue. Checks: everything is green except "Turn off a person's auto-merge", which is main's E2BIG fault (#261).
+
+### 2026-12-03T02-41-22: PR #253 (ADR 0018) re-review round 2: APPROVE at 2c9533a
+**By:** zoe
+**What:** PR #253 (ADR 0018) re-review round 2: APPROVE at 2c9533a
+**References:** PR #253, PR #261, decision 4bf09453, kaylee
+**Supersedes:** Zoe's REJECT at c8f33a1 (2026-12-03T02-26-07, above).
+**Why:** Zoe re-reviewed PR #253 (chore/adr-0018-one-file-classifier) after rejecting it at c8f33a1 (decision 4bf09453, R1).
+
+G5 start: OPEN, head 2c9533a3d0c8971fb023a9d190371cde0061ae61, MERGEABLE.
+
+R1 is closed: Context (lines 38-41) and Script size (lines 194-195) no longer give 7cbf0cf's 127,595 bytes or its ~3.4 KB of room (grep finds neither). They call #261 open and say it fits the script under MAX_ARG_STRLEN with an 8 KiB margin. That margin matches #261's current head 80c45cd (ArgSizeMargin = 8 * 1024, MaxEnvironmentStringBytes_IsMaxArgStrlenLessAnEightKiBMargin). The guard test name Workflow_NoStepsEnvironmentString_IsPastMaxArgStrlen also matches #261's head. #223's 120,408 to 153,547 bytes and the 131,072 limit stay.
+
+Scope: c8f33a1..2c9533a is one commit (2c9533a), one file, +6/-5, and only R1's two passages changed. Besides that commit, the PR body has a new Review rounds row 2 recording this round. markdownlint-cli2 finds 0 issues at head.
+
+Findings: none. The red "Turn off a person's auto-merge on an unreviewed head" check is the known main-side fault #261 fixes. It is not a finding against this PR.
+
+Verdict: APPROVE.
+
+### 2026-12-03T02-42-51: PR #262 (#7 part D, answer check ported to post_claude_review.cs) security review at a0d5926: APPROVE
+**By:** River
+**What:** PR #262 (#7 part D, answer check ported to post_claude_review.cs) security review at a0d5926: APPROVE
+**References:** PR #262, #7, Kaylee, Mal, Rai
+**Why:** Verdict: APPROVE. PR #262 was OPEN with head a0d5926fcfc6f028edff8f46902a86050b59e109 at both the start and the end (G5).
+
+Lens:
+- The answer step runs the base's build only. "Build the base's post script" runs git show ${BASE_SHA} into RUNNER_TEMP/claude-review-post, which isn't under the checkout, before any step reads the PR. Claude's Review steps disallow Bash, Edit and Write.
+- The step fails closed:
+  - A base build that fails exits 1.
+  - exec passes on the C#'s exit code.
+  - An uncaught exception exits 1 (Script.Run).
+  - A document nested 1,500 deep exits 1 and writes no findings. A secret 990 levels deep is still withheld.
+  - A malformed answer becomes the placeholder. With a secret in it, it is withheld.
+  - A failed review job skips the post job.
+- A PR can't reach the Python fallback. main's dll answers "has answer" with exit 2 (argparse usage error) and has no side effects, so the run falls through to the inline Python. That Python comes from the workflow, so changing it needs the workflow permission.
+- U+FFFD divergence: I ran Python and C# on 7 non-UTF-8 OAUTH_TOKEN cases, and their outputs were byte-identical. There is no detection difference.
+
+Counts (S5, re-run at a0d5926):
+- Workflows.Tests, Workflows.Tests.ClaudeReview namespace: 753/753.
+- Answer* plus BuildStepsTests: 263/263.
+- AnswerPortTests: 71/71.
+- Scripts.Tests.Unit PostClaudeReviewTests: 358/358.
+- Recorded answer runs: 121 lines.
+
+Mutants (S2):
+- Killed: M1–M17 and W1b, W2, W3.
+- EQ1 (a list passes no key down to Redact) survives and is equivalent: after SchemaFields no list sits under "path".
+- EQ2 (the secret isn't stripped) survives and is equivalent: strip removes only whitespace, which LettersAndDigits drops.
+- W1, which drops exec and forces exit 0, is equivalent under bash -e. W1b (|| true; exit 0) is killed by 7+ tests.
+
+Findings:
+- Info, fail-closed, no issue needed: a secret holding a non-token byte in the middle of a token-shaped run has only its first segment compared, in both Python and C#. It's unreachable, because Actions secrets are UTF-8 strings and the tokens are ASCII.
+- No required changes.
+
+### 2026-12-03T02-49-20: PR #262 (#7 part D) code review at a0d5926: REJECT. One fail-open test gap (M07), two fail-closed test gaps (M03, M11, plus M25), and a body miscount of recording files.
+**By:** mal
+**What:** PR #262 (#7 part D) code review at a0d5926: REJECT. One fail-open test gap (M07), two fail-closed test gaps (M03, M11, plus M25), and a body miscount of recording files.
+**References:** PR #262, #7, kaylee, river, rai, Q90 1, Q91 1, Q31 a
+**Superseded by:** Mal's re-review APPROVE at 35f7e6d (2026-12-03T03-21-54, below). This REJECT is kept as the record of the findings that APPROVE cleared.
+**Why:** G5: start state OPEN, head a0d5926, base 9fe393b (2026-12-03 02:23Z). End state OPEN, head a0d5926 (02:48Z). main didn't move, so S4 (d) has nothing to re-review.
+
+Scope: the port, the base-only build outside the checkout, the has-answer fallback and the recordings all fit #7 part D. The "Mirrors"/"must match" comments are gone, and the heredoc's logic is unchanged (comments only).
+
+S5 counts, re-run at a0d5926:
+- Workflows: `dotnet test --project tests/Workflows.Tests` gives 1304 passed, 0 failed.
+- Scripts unit: `dotnet test --project tests/Scripts.Tests.Unit` gives 3604 (3601 + 3).
+- AnswerPortTests: 71. The four recorded classes: 152.
+- Recorded/answer: `git ls-tree HEAD tests/Workflows.Tests/ClaudeReview/Recorded/answer/ | wc -l` gives 69 files, not 71 as the body says. The runs are 121.
+
+Callers and the config behind their inputs:
+- (a) The answer step runs `dotnet $post answer` with env EXECUTION_FILE_n (steps.kept_n), ANSWERED_n (claude_n structured_output), LISTED_n/BATCHES/SKIPPED/HELD (diff step, the base's build), PIECES_DIR (runner.temp/claude-review/diff), OAUTH_TOKEN (secret) and JOB_TOKEN (github.token).
+- (b) The answer step's `has answer` probe.
+- (c) The post job's Run, which takes FINDINGS from needs.review.outputs.findings and calls RedactCredentials and RedactPath.
+- (d) The heredoc fallback.
+
+Mutants: 36 of mine, plus one of Kaylee's spot-checked (LeakWindow 17, killed 5). My 61 probe cases run the live Python against the dll and tell every mutant on the answer path apart from the Python. At the head, all 61 match.
+
+Killed:
+- C#: M01 secret falls through (31), M02 JOB_TOKEN dropped (1), M04 not truthy (6), M05 token cap (1), M06 results count (1), M08 HELD zero (3), M09 line bound (1), M10 severity (1), M12 quarter to third (4), M13 comment close (3), M14 lines unbounded (1), M15 count vs fields (9), M16 has any (3), M17 answered-missing exits 0 (24), M18 folder not normed (8), M19 split on space (6), M20 non-path redaction off (3), M21 post caller path full rule (unit 1), M22 KD to C (4), M24 surrogate split (4).
+- Workflow: W1 no exec (161), W2 the PR's script (1), W3 build failure passes (1), W4 no has (2), W5 crash falls back to Python (26).
+- Python fallback: PY1 path >= 1024 (1), PY2 window 17 (5), PY3 no lines (1).
+
+Survive both suites:
+- M07: the unanswered batch's Reads are counted. Fail-OPEN. Its whole Reads drop the "didn't read all of diff pieces" finding, so a review can come out clean and pass PR Auto-Merge on pieces no answer covered. AnswerCheck_ABatchThatDidntAnswer_HoldsTheMergeOnItsPieces gives that batch no Reads.
+- M11: dedupe ignores body. Fail-closed: batch 1's finding at the same path and line still holds the merge, but batch 2's finding is lost. The claim "the same path, line and body" has no test that varies the body.
+- M03: AnswerIn takes the first result, not the last. Fail-closed: the chosen answer is still fully checked. No test has two result messages.
+- M25: the last malformed batch's reason is posted, not the first's. Fail-closed: both are withheld.
+
+Equivalence claims, tested independently:
+- EQ1 (a list passes no key) survives. It can't be distinguished: SchemaFields drops extra fields, and Malformed refuses a non-string path in files and findings. Probes with a list under files[].path and under an extra "path" field give the same result. Equivalent.
+- EQ2 (the secret not stripped) survives. It can't be distinguished: a secret padded with every str.isspace() code point, and a space followed by a combining mark, give the same result. Spaces are starters (ccc 0) and none NFKD-decomposes to an ASCII letter or digit. Equivalent.
+- M23 (the secret part normalized NFKC, not NFKD) survives. It differs only for a non-ASCII secret, and both secrets are ASCII bearer tokens, so it's equivalent for the configured inputs. Not a finding.
+
+Gate failure:
+- A C# `answer` that throws exits 1 with no outputs, and one that exits 3 passes 3 through. Either fails the step and the review job, and post is skipped. Fail-closed.
+- A missing dll, or main's dll (has answer exits 2, "unrecognized arguments"), runs the Python.
+- A base post script that doesn't build exits 1 with its log. A base with none exits 0 and the step runs the Python.
+- Malformed input (a superscript BATCHES, a missing file, a bad schema) holds as the Python does.
+
+Required (REJECT):
+1. [fail-open] A recorded test where a batch that didn't answer has an execution file with whole Reads of its listed pieces, and the merge is still held on them (kills M07). RunStep runs the C# and the heredoc, so it covers both.
+2. [fail-closed] A test of two batches reporting the same path and line with different bodies, both posted (kills M11).
+3. [fail-closed] A test of an execution file with two result messages, where the last one's answer is used (kills M03).
+4. [fail-closed] A test of two malformed batches where the first one's reason is posted (kills M25).
+5. [fail-closed, body] Recorded/answer has 69 files, not 71. The runs (121) are right.
+
+G4: the gaps behind M07 and M11 already exist in main's Python tests, since the heredoc has the same code and the same test inputs. Fixes 1 and 2 close them for both. The coordinator should log an escape entry for the Python-era approvals, or open an issue.
+
+Advisory (neither the scope nor the decisions ask for it): AnswerCheck.Split duplicates PostClaudeReview.Split byte for byte. One copy would do.
+
+Evidence: /tmp/mal262h (diff.py, mk.py, mk2.py, mutants.py, wfmut.log, wymut.log, unitmut.log), mutants in /tmp/mal262m and /tmp/mal262y, worktree /tmp/mal262.
+
+### 2026-12-03T02-54-21: PR #261 (#260 hotfix) security re-review at e14dee4: APPROVE
+**By:** river
+**What:** PR #261 (#260 hotfix) security re-review at e14dee4: APPROVE
+**References:** PR #261, issue #260, issue #263, 94cb03d3, f07afa52, zoe, simon
+**Supersedes:** River's REJECT at 7cbf0cf (94cb03d3, 2026-12-03T02-08-38, above).
+**Why:** River re-reviewed PR #261 at e14dee4 (OPEN at start and end, head e14dee4f49d9136c65cc31cb7a10398e144a2a19; merge-base 9fe393b = origin/main, so main wasn't merged in and S4(d) doesn't apply). Verdict: APPROVE.
+
+Round-1 findings (94cb03d3):
+- R1 is met. The guard asserts at most 122,880 bytes, NUL included: MaxArgStrlen 32*4096 less ArgSizeMargin 8*1024 (f07afa52), pinned by MaxEnvironmentStringBytes_IsMaxArgStrlenLessAnEightKiBMargin.
+- R2 is met. M1, M2 (all env and each of the 3 levels), M3, M4, M6 and the 122,881 margin mutant are all killed (table below).
+- R3 is met. The body says 127,594. The head's guard run against 7cbf0cf's workflow reports 127,594 for all 3 jobs.
+
+Mutants: my own, run against WorkflowHardeningTests at e14dee4 with `dotnet test -- --filter-class Workflows.Tests.WorkflowHardeningTests` (104 tests). All 19 are killed, and both boundary controls pass.
+- M1 (drop the NUL): killed, 4 tests fail.
+- M2 (skip every env block): killed, 6 fail.
+- M2a, M2b and M2c (skip the workflow, job or step env): each killed, 2 fail.
+- M3 (skip with:): killed, 2 fail.
+- M4 (limit 131,073): killed by the constant test.
+- M4b (compare against MaxArgStrlen): killed, 4 fail.
+- M5 (margin 8,191, so the guard allows 122,881): killed.
+- M5b (margin 0): killed.
+- M6 (count chars, not bytes): killed, 4 fail.
+- M7 (>= for >): killed, 4 fail.
+- M8 (input name not uppercased): killed, 2 fail.
+- M9 (no INPUT_ prefix): killed, 2 fail.
+- M10 (the guard never reports): killed, 4 fail.
+- Real-workflow caller: +700 bytes killed. The shared &judge-and-merge script at exactly 122,881 bytes is killed. At exactly 122,880 it passes (the boundary control).
+- A planted .github/workflows probe with a step env of 122,882 bytes is caught.
+
+Comment-only, confirmed independently:
+- acorn 8.16 gives 18,676 tokens for each script when wrapped in an async function (18,668 without the 8 wrapper tokens). There are 0 differences, and the string, template and regexp tokens are identical.
+- No non-comment line is added or removed (git diff origin/main e14dee4).
+- The YAML outside the script parses equal.
+- All 3 jobs run one script (an anchor and two aliases).
+
+Sizes:
+- INPUT_SCRIPT is 122,250 bytes with its NUL at the head and 153,547 at main.
+- A process started with main's script gets Errno 7 E2BIG. The head's starts and exits 0.
+
+Restored security notes are present:
+- (1) "River's is a Reviewer cell that starts with River, bold or not". The code is RIVER_REVIEWER = /^[*_\s]*River\b/i. It also accepts italics/underscore and any letter case. That is broader than the comment says but adds no forge surface, since whoever can write the cell can write **River** anyway.
+- (2) "isExhaustionRecord trusts any github-actions comment holding it". The code checks login (with [bot] stripped) == github-actions and body.includes(EXHAUSTED_MARKER). quoted() escapes < > & @ [ ], so a quoted line can't form the marker.
+- A1: "Pull requests (or Issues) write" is back in patClient's comment, and the .mjs test pins it.
+
+Labelled findings:
+- Fail-closed, tracked in #263: an env value given as an expression (for example `env: ${{ fromJSON(...) }}`) or expanded at run time isn't bounded. The guard skips it. None of pr-automerge.yml's 3 jobs has a big env: only the HAS_RELEASE_PR_PAT and PAT_TOKEN secrets, and PR data is read through the API.
+- Fail-closed: malformed input (jobs: null) fails the guard's test.
+- Fail-closed: a failed or unbuilt test fails Test Suite, a required check.
+- No fail-open finding.
+
+Counts:
+- Workflows.Tests 1241/1241 (`dotnet test` from tests/Workflows.Tests at e14dee4).
+- pr-automerge.test.mjs 493/493 (`node --test .github/scripts/tests/pr-automerge.test.mjs` at e14dee4).
+
+Advisory, not required: the RIVER_REVIEWER comment could also say "any case, italics too".
+
+### 2026-12-03T03-21-54: PR #262 (#7 part D) re-review at 35f7e6d: APPROVE
+**By:** mal
+**What:** PR #262 (#7 part D) re-review at 35f7e6d: APPROVE
+**References:** PR #262, #7, #254, simon, kaylee, river
+**Supersedes:** Mal's REJECT at a0d5926 (2026-12-03T02-49-20, above).
+**Why:** **Verdict:** APPROVE at 35f7e6d. The PR was OPEN at 35f7e6d at the start and at the end of the review. Lockout pr-262 is cleared (`squad lockout approve pr-262 --reviewer mal`).
+
+**Round-1 findings are cleared:**
+- M07, M11, M03 and M25 are each killed in both the C# and the answer step's Python heredoc copy. The mutants are mine, rebuilt by exact single replacement in /tmp/mal262r-tools/mut.py. Each kill is the one matching new test (1 failure).
+- One extra mutant per new test, all killed:
+  - X07, unanswered pieces left out of unread: 4 failures.
+  - X11, batches deduped in reverse order: 5 failures.
+  - X03, the last message skipped: 168 failures.
+  - X25, the malformed reason picked in text order: 1 failure, the new test.
+- Baseline: the Answer*, BuildSteps and StepRecordings classes give 334 tests, all passing.
+- post_claude_review.cs is unchanged since a0d5926. c42e2de adds only tests and recordings.
+
+**Counts checked:**
+- Recorded/answer, counted with `git ls-tree` and the jsonl lines: 69 files and 121 runs at a0d5926, 73 and 125 at 2f246d9 and at 35f7e6d.
+- The 4 Answer classes Simon names give 156 tests and Answer* gives 227 (`dotnet test` with `--filter-class`, at 35f7e6d).
+- Workflows: 1315 of 1315 pass, none skipped, re-run at 35f7e6d. 2f246d9..35f7e6d changes only README.md and docs/.
+
+**S4 (d), the merged claude-review.yml:**
+- #254's diff-step `timeout-minutes: 4` and the resolved-threads budget comment (110 minutes, at least 2 left) merged cleanly beside the post build step and the answer step's dll dispatch.
+- Answer mode starts no process: the PR adds no Process, Which or Script.Start in post_claude_review.cs. The step's `dotnet` comes from bash's PATH lookup, so #254's .NET bare-name concern doesn't apply.
+
+**CI:** every check passes except "Turn off a person's auto-merge on an unreviewed head", main's known fault (#261).
+
+**Advisory (fail-closed):** the review job's budget comment lists what has no limit of its own as job setup, the checkout and the answer check. It leaves out both base builds: main's review-steps build and this PR's post build, which has no timeout-minutes. If they overran, the job's 110 minutes would fail "Review with Claude" and hold the merge. Neither round 1, #7 D nor any decision asks for this.
+
+### 2026-12-03T03-30-28: #262 (#7 part D) security re-review at 35f7e6d: APPROVE
+**By:** River
+**What:** #262 (#7 part D) security re-review at 35f7e6d: APPROVE
+**References:** #262, #254, #7, Mal, Simon, Kaylee
+**Why:** Scope S4 d: the merged claude-review.yml, c42e2de, and the round-1 questions. The PR was OPEN at head 35f7e6d at both the start and the end of the review.
+
+- c42e2de changes only test files. `git show --stat c42e2de` lists AnswerBatchesTests.cs (+59) and 4 recording .jsonl files. `git diff --stat a0d5926 35f7e6d -- .github/scripts src` is empty, so no product code changed since my a0d5926 APPROVE.
+- The PR's own claude-review.yml changes are byte-identical to a0d5926's. I compared the +/- lines of `git diff 9fe393b a0d5926` with those of `git diff origin/main...35f7e6d` (main = e1a8e63). The merges brought in only #254's changes: the diff step's timeout-minutes 4, and the budget comment and test. Only claude-review.yml is touched by both #254 (9fe393b..d1503c0) and the PR.
+- The C# is still built from the base only. "Build the base's post script" uses `git show ${BASE_SHA}:...` and the base's global.json, and builds in RUNNER_TEMP. The answer step runs only RUNNER_TEMP/claude-review-post/out/post_claude_review.dll.
+- The answer check still fails closed: `exec` passes the dll's exit code on. A failed build exits 1, and a base without the script runs the trusted Python.
+- The PATH pins: the PR adds no process starts. `git diff origin/main 35f7e6d -- .github/scripts/post_claude_review.cs | grep -cE '^\+.*(Process|Which\(|Script\.(Start|Capture|CheckOutput)|RunGh|Gh\()'` gives 0. All 3 Script.Start callers from #254 are still pinned at the merged head.
+- No PR-controlled value reaches a shell or a comment. The new step's only input is BASE_SHA, passed through env and quoted.
+- Mutants at 35f7e6d (full Workflows.Tests for each): 10 of 10 killed.
+  - P1–P3: each caller by its bare name.
+  - P4–P6: each caller with the current folder prepended to PATH.
+  - W1: the PR's post script is built.
+  - W2: the answer step uses `|| true; exit 0`.
+  - W3: a failed build exits 0.
+  - W4: the dll is taken from the workspace.
+- Baseline: Workflows.Tests 1315/1315 at 35f7e6d.
+- Info, fail-closed, no change needed: the review job's budget comment lists what has no limit of its own, but not the two build steps. A hung build runs into the job's 110-minute timeout, "Review with Claude" fails, and the PR is held.
+
+### 2026-12-03T04-02-04: PR #249 (#239, Zoe) security review at 22bd38c: REJECT. The entry script's exit code is unpinned (E1 survives every suite), and a second or commented-out Required checks bullet passes the guard. Both are fail-open.
+**By:** river
+**What:** PR #249 (#239, Zoe) security review at 22bd38c: REJECT. The entry script's exit code is unpinned (E1 survives every suite), and a second or commented-out Required checks bullet passes the guard. Both are fail-open.
+**References:** #249, #239, zoe, mal, Q90 1, Q91 1
+**Why:** **Verdict:** REJECT at 22bd38c. PR #249 was OPEN at 22bd38c at the start and at the end of the review (mergeStateStatus BEHIND by #269 only).
+
+**Required changes**
+
+1. **F1, fail-open, Q90 1 / S2.** Nothing pins `check_required_checks_docs.cs`'s exit code.
+   - The mutant E1 changes `return Script.Run(...)` to `Script.Run(...); return 0;`.
+   - E1 survives Workflows.Tests 1355/1355, Scripts.Tests.Unit 3619/3619, Architecture.Tests 218/218 and config pins 357/357.
+   - Built and run on a broken PROCESS.md, E1 prints `::error::...` and exits 0. An `::error::` annotation doesn't fail a step, so Hook tests would pass.
+   - The Claims row "A docs-only PR that breaks the list fails a required check" rests only on the live probe #251, and Q90 1 asks for a test that fails without each claim.
+   - Fix: a test that builds and runs the entry file (`dotnet run --file .github/scripts/check_required_checks_docs.cs -- --root <fixture>`) against a fixture with a broken list, and asserts exit 1. Scripts.Tests.Integration or Workflows.Tests can hold it.
+   - The same gap is on main for `check_windows_paths.cs` (#229): no test runs that entry either. Under G4 it needs an issue or an escape-log entry.
+2. **F2, fail-open, against #239's first Done-when.** RequiredChecksRule reads only the first `^- **Required checks:**` match.
+   - A docs-only PR that keeps the old, correct bullet inside `<!-- ... -->` above a broken visible bullet passes: exit 0, "names the 15 checks".
+   - So does one that adds a second, wrong bullet.
+   - The first-match parsing was already in RequiredChecksDocsTests, but #249 makes it the gate for docs-only PRs. Commenting out an old list and writing a new one is a realistic edit.
+   - Fix: treat more than one `- **Required checks:**` line as a finding, or strip HTML comments and code fences before matching. Add a test for each case.
+
+**Checked and held**
+
+- Hook tests runs on `pull_request` with `contents: read`. Its checkout keeps no credentials and the guard steps take no env, so building the PR's C# there has no secrets to reach.
+- Malformed input holds the gate (fail-closed): an empty file, random binary, PROCESS.md as a directory, and a missing file each exit 1. BOM plus CRLF parses correctly.
+- **Thread 9kv9:** I accept Zoe's reply. `ShellTestJob_RunsOnEveryRun_WithTheTimeout` forbids a step `if` and a truthy `continue-on-error` on every hook-tests step, and my R1–R3 (including `continue-on-error: ${{ true }}`) were killed. A step timeout fails the step and so the required job, which is fail-closed, and the job's `timeout-minutes: 5` is pinned.
+- **S4:** the files both main and the PR touched since base fd16dee are docs/PROCESS.md (main's changes are outside the bullet) and config-pins.test.sh (a comment line). The PR's own diff is byte-identical before and after the 22bd38c merge, and main didn't change ci.yml or Gh.cs.
+
+**Mutants:** 19 of 19 own claim mutants killed (R1–R19). The caller mutant E1 survives.
+
+**Counts:** Workflows.Tests 1355/1355 (`dotnet test --project tests/Workflows.Tests`, in a worktree at 22bd38c).
+
+### 2026-12-03T04-03-09: PR #249 (#239, Zoe) code review at 22bd38c: REJECT. Mutant R7 (drop the ", and " separator) survives both suites, so the Claims row for separators isn't fully held (Q90 1). Also a fail-open: a second, wrong Required checks bullet passes (S3).
+**By:** mal
+**What:** PR #249 (#239, Zoe) code review at 22bd38c: REJECT. Mutant R7 (drop the ", and " separator) survives both suites, so the Claims row for separators isn't fully held (Q90 1). Also a fail-open: a second, wrong Required checks bullet passes (S3).
+**References:** #249, #239, zoe, river, Q90 1, Q91 1, PRRT_kwDOV_wei86-9kv9
+**Why:** PR #249 was OPEN at 22bd38c at the start and at the end of the review.
+
+**Verdict: REJECT.** The wiring, workflow pins, script and probe are sound. Two findings block it.
+
+**F1 (fail-closed, Q90 1 / S2).** The Claims row says names split on ", ", ", and " and " and ". Mutant R7 changes the Separator regex from `, (?:and )?| and ` to `, | and `, which drops the ", and " form. It survives CheckRequiredChecksDocsTests, and it survives the real repository too: neither Process() nor docs/PROCESS.md ever uses an Oxford comma. Zoe's own separator mutant drops " and " (R7b), which is killed. With R7 applied, "markdownlint, and yamllint" reads "and yamllint" as a name, which is fail-closed (a false failure). Required: add a test whose bullet uses ", and " and that passes. Otherwise remove ", and " from the claim and the regex.
+
+**F2 (fail-open, S3, pre-existing first-match).** ListedChecks takes the first `- **Required checks:**` bullet. I gave a PROCESS.md two bullets: the real one, then a copy with PR size left out. The guard printed "names the 15 checks" and exited 0. Main's RequiredChecksDocsTests had the same first-match behaviour, but this PR moves the guard into its own rule and makes it a required check on docs-only PRs. Adding a second, wrong bullet is a way a docs-only PR breaks the list (#239 Done-when 1). Required: a finding when the doc has more than one such bullet, with a test that kills the first-match mutant. If the team rules it out of scope, G4 needs an issue or an escape entry in log/escapes.md instead. No issue exists today.
+
+**Mutants (mine, 41 run).**
+- Killed: H1-H6 (job needs, job if, step if, step continue-on-error, an expression continue-on-error on the build step, job continue-on-error); K1-K5 (build removed, check removed, check after the first suite, check before build, `--root docs`); E1 and E2 (env on each step); I1 and I2 (include swapped for a copy, a second list); M1-M3 (build's if removed, build's if made `!= 'false'`, always() in the matrix if); R1-R6, R8-R18 and R3b, R7b, R14b (each finding, the exit code, the summary, the plural, the duplicate threshold, each escape, the continuation fold, each CRLF fold, the usage exit, each missing file read as empty); X1-X3 (callers: ci text as "", PROCESS.md read from the cwd, a single finding treated as a pass).
+- Survived: R7.
+- Not compiled: R3, my bad form (CS0162). Rerun as R3b, killed.
+- Each killed mutant failed the test the Claims table names.
+
+**S5.** At 22bd38c in /tmp/mal249:
+- `dotnet test --project tests/Workflows.Tests --no-build` gave 1355 of 1355.
+- `dotnet test --project tests/Scripts.Tests.Unit --no-build` gave 3619 of 3619.
+- `bash .github/ci/tests/config-pins.test.sh` gave 357 passed.
+- All three match the body.
+
+**S4 (d).** Since fd16dee, main changed only config-pins.test.sh (a comment, from #223) and docs/PROCESS.md (#223) among the files this PR touches. #261 and #262 touched none of them. The merged diff of each file is exactly the PR's own change. There are 11 lowercase entry scripts besides the three exempt ones, which agrees with both the csproj Exclude list and the pin.
+
+**Probe.** Run 47009280997 is a pull_request event on fix/239-probe-required-checks-docs. Hook tests failed at step 7, the guard. Build Solution, Discover Test Projects, the matrix and Coverage were skipped. #251 is CLOSED, unmerged, and changed only docs/PROCESS.md. The body describes it honestly.
+
+**Thread 9kv9.** I accept Zoe's reply. The step `if` and `continue-on-error` are pinned by ShellTestJob_RunsOnEveryRun_WithTheTimeout (my H3, H4 and H5 are killed). A step `timeout-minutes` can only make the step fail, which fails the required job: fail-closed. I left the thread unresolved.
+
+### 2026-12-03T04-13-44: PR #270 (reviewer rules docs, Mal) review at d70e8b4: REJECT, 3 required changes (charters drop Q90 1's scope and exception; escape-log text changes Q90 1; Rai's charter narrows Q90 1, S2 and S3)
+**By:** zoe
+**What:** PR #270 (reviewer rules docs, Mal) review at d70e8b4: REJECT, 3 required changes (charters drop Q90 1's scope and exception; escape-log text changes Q90 1; Rai's charter narrows Q90 1, S2 and S3)
+**References:** PR #270, PR #272, #267, #262, Q90 1, Q91 1, Q92 1, Q80 b, mal, simon, river, rai
+**Why:** G5: start OPEN d70e8b411b79a3eb102648fb49d044e9e4ac51f3; end OPEN d70e8b411b79a3eb102648fb49d044e9e4ac51f3.
+
+Verdict: REJECT at d70e8b4.
+
+Required changes:
+- R1 (all 5 charters): the Q90 1 bullet drops the rule's exception and its scope. Q90 1: "A claim with no such test is a REJECT ... unless the reviewer shows it's untestable and the description says so. This applies to every code or test PR". Charter: "Every behaviour claim in the description needs a test that fails without it, or I REJECT." That makes the rule absolute: it reaches docs PRs and drops the untestable exception, so the charters contradict PROCESS.md, which quotes Q90 1 correctly. Fix: add "on a code or test PR" and "unless I show it's untestable and the description says so".
+- R2 (PROCESS.md, The escape log): (a) Q90 1 says "found ... by Copilot, a later round, a post-merge review or production". The doc says "by Claude Review, a later round, ...", so a flaw Copilot finds is dropped from what reads as a closed list. Keep both, for example "by an AI reviewer (Claude Review or Copilot), ...". (b) Q90 1 says "the approval it got past (reviewer and SHA)". The doc says "the approvals it got past" and drops reviewer and SHA. Fix: "every approval it got past (reviewer and SHA), earliest first".
+- R3 (Rai's charter): (a) "Every behaviour claim ... that the RAI review relies on" narrows Q90 1, and PROCESS.md says these rules bind Rai when Rai is a gate. (b) The S2 bullet leaves out "one per caller of a changed helper". (c) The S3 bullet leaves out "Each gate needs a test that malformed input holds, and that the gate failing to run holds". Fix: give Rai the full bullets, as the other charters have them.
+
+Verified as matching:
+- PROCESS.md's Q90 1 rule, word for word in meaning.
+- S2 through S8, G4, G5 and S4 (d) in PROCESS.md.
+- The other four charters on S2 through S8, G4 and G5. S8 is only in Mal's charter, which fits, since the lead writes the briefs.
+- Q92 1 is the ADR 0018 build-order ruling (H1, then part E, then H2). It isn't a reviewer rule, so it has no place in these docs, and nothing in the PR contradicts it.
+
+Tooling facts checked:
+- pr-automerge.yml at d70e8b4 reads two approval forms. A Final row approves when its Re-review is exactly Approved at <sha> (L1842). It also approves when its Finding is exactly Approved at <sha> with an optional " (decision <id>)", its Fix commit is none and its Re-review is n/a (L1844). RIVER_REVIEWER is /^[*_\s]*River\b/i (L1873), and Q80 b's River gate covers .github/workflows/ and .github/ci/ (PROCESS.md L285+). The doc's text agrees on all of this. APPROVE at <sha> and a note after the SHA aren't read. The #262 lesson is right. The check passing such a row today is true at this head.
+- .squad/log/ is git-ignored (.gitignore L452), so "local state, not committed" holds.
+- The anchor #checks-review-and-merging exists.
+
+Scope:
+- Only PROCESS.md and 5 charters change. No workflow, no code and nothing under .claude/ (git diff --stat origin/main..d70e8b4).
+- main is an ancestor of the head.
+
+markdownlint-cli2:
+- docs/PROCESS.md has 0 issues under the repo config.
+- The repo config ignores .squad/**. Linting the 5 charters with the repo's rules turns up errors only on lines the PR doesn't touch (river L9-48, simon L10/62/70, rai L38). The added lines are clean.
+
+Conflict with #272 (head ff492b7):
+- git merge-tree gives a clean textual merge (tree 6859187), so there's no git conflict.
+- There is a semantic one. Once both merge, PROCESS.md says "one of the three forms" at L110 (from #272) and "one of the two forms" at L182 (from #270).
+- #270's sentence "Until issue #267 makes the PR description check refuse ... the check passes such a row" becomes false once #272, which fixes #267, merges.
+- #270 doesn't duplicate #272's check text. Whichever PR merges second must reconcile the form count and drop or reword the #267 sentence.
+
+Advisory (neither decision asks for it): the G5 example `start OPEN <sha>; end OPEN <sha>` hardcodes OPEN. `start <state> <sha>; end <state> <sha>` would show a merge or close during the review.
+
+### 2026-12-03T04-26-11: PR #249 (#239) re-review at 341611b: REJECT. Both round-1 findings are fixed, but a Required checks list kept only in an HTML comment still passes the guard (fail-open, River's F2 class).
+**By:** Mal
+**What:** PR #249 (#239) re-review at 341611b: REJECT. Both round-1 findings are fixed, but a Required checks list kept only in an HTML comment still passes the guard (fail-open, River's F2 class).
+**References:** PR #249, #239, decision 839c6871, decision 64ffba9b, Kaylee, River, Zoe
+**Why:** PR #249 re-review, round 2, at 341611b. The PR was OPEN at 341611b at the start and at the end.
+
+Round-1 findings are fixed:
+- R7 is killed by Run_ACommaBeforeTheLastAnd_Passes.
+- The first-match mutant (count dropped) and the second-bullet probe both fail (exit 1, "has 2 ... bullets").
+- E1 is killed by Entry_AListLeavingACheckOut_ExitsOne.
+
+Finding F3 (fail-open, blocking): the guard reads text a reader never sees.
+- P3: docs/PROCESS.md whose only `- **Required checks:**` bullet sits inside `<!-- ... -->` makes the built entry exit 0 ("names the 15 checks"). The rendered doc shows no list, so the claim "No bullet fails" doesn't hold for the reader.
+- P4: the right list inside a comment, plus a visible wrong list labelled `**Required Checks:**` (capital C, PR size left out), also exits 0.
+- The new code's own comment says "a list kept in a comment or a code block can't stand in for a different visible one". P4 shows one doing just that. This is River's F2 probe class: a comment-hidden list standing in for the visible one.
+- Required change: don't read a bullet from an HTML comment or a code fence. Either strip them before ListedChecks, or make any `**Required checks:**` label inside them a finding. Add tests for P3 and P4.
+
+Advisory (not blocking):
+- FM8: the message's count is held only at 2.
+- FM9: the count check gated on `listed is not null` survives. Both are equivalent on exit code and fail-closed.
+
+Mutants: 13 on the rule and 11 on the entry, helper and caller.
+- Rule: 11 killed (R7, R7b, the dropped finding, threshold 2, first match, line-start only, after the last `-->`, full bullet, `>= 1`, comments stripped, fences stripped). FM8 and FM9 are equivalent.
+- Entry, helper and caller: BASE plus 10 mutants. 7 killed: E1, E2 (no args), E3 (the logic returns 0), H1 (no args), H2 (repo cwd), C1 (no replace), C2 (wrong script). 3 are equivalent: H3 (`--no-build` dropped), H4 (CopyGlobalJson no-op; SDK 11 is the latest installed), H5 (TimedOut assert removed; a timeout's null code fails the next assert anyway).
+- Claims rows check out: each new row names its test, and that test kills the mutant it names.
+
+Count: `dotnet test --project tests/Scripts.Tests.Unit --no-build` at 341611b gives 3625/3625.
+
+S4 (d): #269 (0c09353) changed only README.md, docs/blogs/README.md, docs/index.html and one blog post. It touched none of the PR's files, and the 4fbccac merge changed none of them either.
+
+### 2026-12-03T04-26-23: PR #272 (#267) code review at ff492b7: REJECT. The check still passes finished Final rows the parser refuses (APPROVE at <sha>, LGTM, a code-span approval), and two River-row cases are untested or fail open
+**By:** zoe
+**What:** PR #272 (#267) code review at ff492b7: REJECT. The check still passes finished Final rows the parser refuses (APPROVE at <sha>, LGTM, a code-span approval), and two River-row cases are untested or fail open
+**References:** #272, #267, #262, #256, simon, river, Q54 a, Q80 b, Q90 1, Q91 S2, Q91 S3, Q91 G4, Q91 G5
+**Why:** **Verdict:** REJECT at ff492b7.
+
+**G5:** OPEN at ff492b7da956fd0e690ef33d3d78e731075dbaff at both the start and the end of the review.
+
+**S5 counts:**
+- `bash .github/ci/tests/check-pr-description.test.sh` passed 284, failed 0 at ff492b7, matching Simon's count.
+- At 68af650 (tests only) it passed 260 and failed 24. The 24 are exactly the new refusal cases, so the Done-when's "failed first" holds for them.
+- Workflows.Tests passed 1345, failed 0 in a copy of ff492b7.
+
+**Method:** I extracted `rounds_script` from the check and `finalApproval` plus its helpers from pr-automerge.yml, both at the head. I ran the same rows through both: 91 single rows, plus the 28 PR bodies with a Final row among the repo's last 200 PRs. gawk and `gawk --posix` gave identical results, under both LC_ALL=C and C.UTF-8.
+
+**Required changes:**
+
+- **F1 (fail-open, required).** A Final row with a finished verdict that doesn't start with "approved" passes the check, and `finalApproval` returns null: the same stall as #262.
+  - Each of these failing rows has Fix commit `none` and Re-review `n/a`, and the Finding is one of: `APPROVE at 1a2b3c4` (with or without ` (decision <id>)`), `Approve at`, `Approves`, `Approval at`, `LGTM`, `✅ Approved at`, `` `Approved at 1a2b3c4` ``, `> Approved at`, `Approvedat`.
+  - `APPROVE at <sha>` is plausible: it is the counterpart of the `REJECT at` wording, and the verdict wording in decisions.md (for example "APPROVE at 1d07224").
+  - The check's own comment says "a Finding that reads as an approval is one in its form", and these rows read as approvals.
+  - One option, which I verified in a scratch probe and did not push: after the Final-row line, refuse a Final row whose Re-review is `n/a` unless `approval()` holds or its Finding is `pending`.
+    - With it, the suite still passes 284/0. Every row above is refused. #249 (`| Final | River (security) | pending | none | n/a |`), #270 and #272 still pass. No historical approving body changes.
+    - The only rows left that the check passes and the parser refuses are those whose Re-review is `pending` or `Rejected at`, the states that haven't approved yet. Its one new false positive is a BOM before the Finding, which fails closed.
+  - Each row needs a test that fails first.
+- **F2 (fail-open, Q90 1, required).** Nothing tests the River start test's trailing word boundary (`river([^a-z0-9_]|$)` after `^[*_ \t]*`). Mutant A11b (`^[*_ \t]*river`) survives at 284/0.
+  - Under it, `| Final | River2 (River) | ... |` and `| Final | Riverside, River | ... |` pass. The parser counts neither as River's (RIVER_REVIEWER's `\b`).
+  - Add a case that kills it.
+- **F3 (fail-open, required).** `| Final | __River__ | Approved at 1a2b3c4 | none | n/a |` passes the check, but RIVER_REVIEWER doesn't count it, because there is no `\b` between `r` and `_`.
+  - It is the same Markdown bold as `**River**`, which the PR claims to handle. The check's "names River" regex treats `_` as a word character, so it never sees River in this cell.
+  - Treating `_` as a boundary in the names test makes the check refuse `__River__`, `Mal_River` and `River_bot`, none of which the parser counts. The hold is visible (RIVER_WAIT), but it is a River row the check passes and the gate doesn't count.
+
+**Advisories (neither #267 nor decisions.md asks for these):**
+
+- **A1 (fail-closed, acceptable).** Simon's call to refuse a River mention outside the start, such as "Mal (River's finding)":
+  - It's documented in PROCESS.md and in the script comment, and tested ("Mal (River)").
+  - The error says how to fix it, and `Mal (Riverside lens)` still passes.
+  - Refusing `` `River` ``, `[River](x)`, `~~River~~` and `🔒 River` is helpful too, because the parser doesn't count those either.
+- **A2 (fail-closed).** JS `trim()` strips Unicode whitespace, but the awk trims only spaces and tabs. A trailing NBSP in a Finding, `**<NBSP>River`, or `n/a<NBSP>` is refused, though the parser accepts it. Negligible.
+- **A3 (fail-closed).** Mutant A12b, which drops the leading boundary of the names test (so `MalRiver` is refused), survives. Add a `MalRiver` pass case.
+- **A4 (future drift, outside the PR's "regexes" claim).** The four grep -F pins cover the regex lines only.
+  - Mutant P2, `approved = (clean)?.[2]` (the parser stops reading Re-review approvals), passes the check's suite 284/0.
+  - pr-automerge.test.mjs kills it (179 of 493 fail), but the check wouldn't follow the change. #267's optional "one shared definition" would close this.
+- **A5 (fail-open, pre-existing, G4).** Mutant K3, `run: bash .github/ci/check-pr-description.sh || true` in pr-description.yml, survives every suite:
+  - Workflows.Tests 1345/0, pre-push.d.test.sh 152/0, config-pins 357/0.
+  - Its carrier is #256, whose workflow test pins which copy of the script that step runs but not its exit status. The coordinator should add "a step that ignores the check's exit fails a test" to #256's Done-when, or file an issue.
+- **Not checked by the check:** a workflow or CI PR with no River Final row passes it. The parser holds with RIVER_WAIT, which names the reason. The check can't see changed files, and #267's Change doesn't ask for it.
+
+**Open PRs:** the full check at ff492b7 passes #249, #270 (Mal's docs PR) and #272, run with PR_NUMBER, PR_AUTHOR, PR_TITLE, PR_BODY and PR_COMMITS.
+
+**History:** the new check refuses #254's and #205's merged bodies, which the parser also refused. That is the #262 shape, so the fix would have caught both.
+
+**Mutants (S2; run in /tmp worktrees at ff492b7; k = killed, with the number of failing tests):**
+
+| Mutant | Change | Result |
+| --- | --- | --- |
+| A1 | approval refusal off | k 19 |
+| A2 | no decision suffix | k 6 |
+| A3 | Fix commit unchecked | k 2 |
+| A4 | Re-review unchecked | k 1 |
+| A5 | `$` dropped from rest | k 6 |
+| A6 | Finding SHA unchecked | k 2 |
+| A6b | Re-review SHA unchecked | equivalent: `rereview()` already refuses a bad SHA |
+| A7 | no tolower | k 18 |
+| A7b | no `[*_]*` | k 1 |
+| A7c | trigger narrowed to "approved at" | k 3 |
+| A8 | no Re-review bypass | k 2 |
+| A9 | all rows checked | k 1 |
+| A10 | River refusal off | k 6 |
+| A10b | start test unanchored | k 6 |
+| A11 | no `[*_ \t]*` | k 1 |
+| A11b | no trailing boundary on the start test | **survived** (F2) |
+| A12 | no trailing boundary on the names test | k 1 |
+| A12b | no leading boundary on the names test | survived, fail-closed (A3) |
+| A14 | uppercase hex in `match` | equivalent: `sha()` refuses uppercase |
+| A16 | no boundary after "approved" | survived; the mutant is stricter, and "Approvedat" is part of F1 |
+
+| Mutant | Change | Result |
+| --- | --- | --- |
+| P1 | RIVER_REVIEWER without `\b` | k 1 |
+| P2 | unpinned parser line | survived the check's suite; pr-automerge.test.mjs fails 179 (A4) |
+
+| Mutant | Caller | Result |
+| --- | --- | --- |
+| K1 | ci.yml `10-repo-tests.sh \|\| true` | k (3 CiRunsEveryCiShellSuiteTests) |
+| K2a | 10-repo-tests swallows a suite's failure | k (pre-push.d.test.sh 1, C# 1) |
+| K2b | 10-repo-tests skips check-pr-description | k (C# SuitesStep_EverySuiteInTheRepoAndANewOne_AllRun) |
+| K3 | pr-description.yml `\|\| true` | **survived**, pre-existing (A5) |
+
+**Done-when:**
+
+- Item 1 is met for the cases it lists. The 24 new refusal cases fail at 68af650. The pass cases and pins pass there, as pins of existing behaviour must.
+- Item 2 is not met: per-rule mutant A11b survives.
+
+### 2026-12-03T04-26-26: #249 security re-review at 341611b (Kaylee, round 2): REJECT. Simple respellings get past the new F2 count (fail-open).
+**By:** River
+**What:** #249 security re-review at 341611b (Kaylee, round 2): REJECT. Simple respellings get past the new F2 count (fail-open).
+**References:** #249, #239, 64ffba9b, 839c6871, Kaylee, Mal, Zoe
+**Why:** PR #249 security re-review at 341611b (OPEN at the start and the end). Verdict: REJECT.
+
+Met: E1 is killed. Entry_AListLeavingACheckOut_ExitsOne fails with E1 applied to the shipped .github/scripts/check_required_checks_docs.cs, and ExitsZero still passes. ScriptBuilds builds Repo.Path(".github/scripts/<script>.cs") from the repo root, so it's the shipped file, not a copy. My probes (a) (the right bullet in <!-- --> above a broken one) and (b) (a second, wrong bullet) now exit 1, under CRLF too. Today's PROCESS.md passes (exit 0). R7 is killed. The 4fbccac merge (#269) touched README.md, docs/blogs/* and docs/index.html, none of this PR's files. Round 2's own changes are only 133 added lines in 3f74550 and 341611b.
+
+Required change, F2b (fail-open): the count matches only the exact bytes "**Required checks:**", so a label that renders the same but is spelled differently isn't counted, and neither is its list. Running the built guard on probe roots:
+- The right bullet in <!-- --> plus a visible "- **Required checks**: ..." (colon outside the bold) without PR size: exit 0. GitHub renders the same "Required checks:" with PR size missing, and markdownlint-cli2 reports 0 issues.
+- A second, wrong "**Required checks**:" bullet: exit 0.
+- Lookalikes: a Cyrillic е in "Required", an NBSP between the words, or a ZWSP inside the label, either as a second wrong bullet or as the visible one with the right one in a comment: exit 0, markdownlint clean.
+- Fail-closed: "__Required checks:__" also exits 0 from the guard, but markdownlint fails it (MD050), and markdownlint is a required check.
+This is my original F2 (a correct list stands in for the visible one), moved by one character.
+
+Fix: count labels loosely. Remove Unicode format characters (category Cf), apply NFKC, then count `(?i)[*_]*required\s+checks[*_]*\s*:` (\s covers NBSP in .NET), so **Required checks**:, __…__ and ***…*** all count. Also fail on any non-ASCII letter in docs/PROCESS.md (today it has no non-ASCII characters) or on a confusable in a list label, which rules out homoglyphs. Line 213's "required checks pass" has no colon and isn't counted. Add a TwoBullets row for each spelling, in the comment-above-a-broken-one form.
+
+Mutants (11/11 killed): E1 (entry drops the exit code, Integration), M1 (bullets > 2), M2 (strip comments and fences before counting), M3 (count only line-start bullets), M4 (R7 separator), M5 (ListedChecks drops Lf), M6 (the logic exits 1 only on more than 1 finding, Unit and Integration), M7 (`|| true` on the check step), M8 (continue-on-error on the check step), M9 (`if: false` on the check step), M10 (the build step builds nothing). M8 and M9 survive the filtered *RequiredChecksDocs* tests but are killed in the full Workflows.Tests by CiHookTestsLayoutTests.ShellTestJob_RunsOnEveryRun_WithTheTimeout.
+
+Count: `dotnet test --project tests/Workflows.Tests` at 341611bd8aca5199c70d73a62d594aa415bb705b gave 1355/1355 passed, matching Kaylee's count.
+
+### 2026-12-03T04-27-28: PR #272 at ff492b7, addendum to decision 44a21f2b: still REJECT. Claude Review threads --IVV (River rule on non-approving Final rows) and --IVa (NBSP) both reproduce and are added as required fail-closed findings F4 and F5
+**By:** zoe
+**What:** PR #272 at ff492b7, addendum to decision 44a21f2b: still REJECT. Claude Review threads --IVV (River rule on non-approving Final rows) and --IVa (NBSP) both reproduce and are added as required fail-closed findings F4 and F5
+**References:** #272, #267, 44a21f2b, PRRT_kwDOV_wei86--IVV, PRRT_kwDOV_wei86--IVa, simon
+**Why:** Addendum to 44a21f2b. The verdict stays REJECT at ff492b7 (still the head, still OPEN). I ran both threads through the same harness as before (the check's awk program and the parser's `finalApproval`, both from ff492b7) under LC_ALL=C.UTF-8 and C. The coordinator ruled that a gap against #267's exact-match goal is a REJECT even when it fails closed, so both are now required.
+
+- **F4 (fail-closed, required; thread --IVV).** The River-first rule fires on Final rows that don't approve:
+  - `| Final | Mal, River | pending | none | pending |` and `| Final | Mal (River) | REJECT at 1a2b3c4: x | 89abcde | pending |` fail the required check. The parser returns null for both, as it does for any pending row.
+  - The error ("PR Auto-Merge counts River's approval only on…") is wrong for a row that approves nothing.
+  - Fix: apply the River rule only when the row approves (`approval(C[3], C[4], C[5])`). That matches the parser, which only counts River on an approved row.
+  - Test: a pending row and a rejection row that name River after another reviewer pass, and an approving one still fails.
+- **F5 (fail-closed, required; thread --IVa, which absorbs my earlier advisory A2).** The awk's `trim()` and its `[*_ \t]` class don't treat NBSP (\302\240) as whitespace, while the parser's JS `trim()` and `\s` do:
+  - `| Final | <NBSP>River | Approved at 1a2b3c4 | none | n/a |` fails the check, though the parser approves it and counts it as River's.
+  - `**<NBSP>River` behaves the same way.
+  - The new approval rule falsely refuses `Approved at 1a2b3c4<NBSP>` in the Finding, which the parser approves.
+  - `n/a<NBSP>` in the Re-review cell is refused by the cell-form check, which predates the PR.
+  - The fix should cover the Finding as well as the Reviewer.
+  - `River<NBSP>(security)` already passes, and the parser agrees.
+- The earlier required findings F1-F3 and advisories A1 and A3-A5 stand as written in 44a21f2b.
+- I'm leaving both threads open for Simon's successor.
+
+### 2026-12-03T04-28-07: PR #270 (reviewer rules docs, Mal; revised by Wash) re-review at 0d2aaa8: APPROVE. R1-R3 fixed, the #272 clash resolved, scope 6 files, lint clean
+**By:** zoe
+**What:** PR #270 (reviewer rules docs, Mal; revised by Wash) re-review at 0d2aaa8: APPROVE. R1-R3 fixed, the #272 clash resolved, scope 6 files, lint clean
+**References:** PR #270, PR #272, #267, #262, Q90 1, Q91 1, Q80 b, ac12f71c, mal, wash
+**Why:** G5: start OPEN 0d2aaa8811adb9f4089e20a15047e51b58da56f4; end OPEN 0d2aaa8811adb9f4089e20a15047e51b58da56f4.
+
+Verdict: APPROVE at 0d2aaa8.
+
+Round-1 findings (ac12f71c) against the decision text:
+- R1, fixed in all 5 charters. Q90 1: "A claim with no such test is a REJECT ... unless the reviewer shows it's untestable and the description says so. This applies to every code or test PR". Charters (mal, river, simon, zoe): "On a code or test PR, every behaviour claim in the description needs a test that fails without it, or I REJECT, unless I show it's untestable and the description says so." Rai's charter has the same text with "the verdict is 🔴 (REJECT)" and "Rai". River's charter adds "This applies to security claims above all", which is also in Q90 1.
+- R2, fixed. Q90 1: "(by Copilot, a later round, a post-merge review or production)" and "the approval it got past (reviewer and SHA)". S6: "lists every approval passed, earliest first, plus what would have caught it". PROCESS.md: "by an AI reviewer (Claude Review or Copilot), a later round, a post-merge review or production", "every approval it got past (reviewer and SHA), earliest first", and "what would have caught it (S6)". Copilot is kept. Adding Claude Review widens the list, so nothing Q90 1 covers drops out. The path is .squad/log/escapes.md, as the 01-32-37 correction sets.
+- R3, fixed in rai/charter.md. (a) No "that the RAI review relies on" narrowing; the scope is the full Q90 1. (b) S2 has "and one per caller of a changed helper". (c) S3 has "A gate needs tests that malformed input holds and that the gate failing to run holds".
+- Advisory from round 1, done: G5 reads `start <state> <sha>; end <state> <sha>`.
+
+Whole diff re-checked: PROCESS.md's Q90 1, S2, S3, S4 d, S5, S7, S8, G4 and G5 still match the decisions in meaning, and the reworded parts add no misquote. River's Final-row and Q80 b text matches PROCESS.md's gate bullet (Reviewer starts with River; .github/workflows/ and .github/ci/).
+
+Clash with #272 (OPEN ff492b7, checked at the same time):
+- `git merge-tree --write-tree 0d2aaa8 ff492b7` is clean (tree 4a746aa). The merge result is the same whichever PR merges first.
+- Form count: the Final-rows prose gives no count. It says "one of the forms PR Auto-Merge reads, as listed in **The team's final approval gates the merge**". That bullet (L296 merged, L285 at 0d2aaa8) lists the Re-review form and the Finding form with or without `(decision <id>)`. That agrees with #272's "three forms" at L110. No charter gives a count.
+- #267: "Issue #267 tracks making the PR description check refuse a `Final` row PR Auto-Merge won't read". This is true before #272 merges, and still accurate as the issue reference after it. The old claim that the check passes such a row is gone, so nothing contradicts #272's L126-128.
+
+Scope (git diff --stat origin/main...0d2aaa8): the 5 charters and docs/PROCESS.md, 147 insertions. Nothing under .claude/, no workflow, no code. main is an ancestor of the head.
+
+Lint: `markdownlint-cli2 docs/PROCESS.md` at 0d2aaa8 gives 0 issues. Charters (the repo config ignores .squad/**, so I linted copies with the repo config): the error counts by file and rule are the same at origin/main and 0d2aaa8. Every error is pre-existing (rai MD060, river MD013/MD032, simon MD013/MD047).
+
+No fail-open findings. No required changes.
+
+### 2026-12-03T04-28-13: River: REJECT PR #272 (#267, Simon) at ff492b7. The check and PR Auto-Merge's parser still disagree: a CR, NBSP or other Unicode whitespace prefix, a pending River row, and 3 surviving mutants.
+**By:** river
+**What:** River: REJECT PR #272 (#267, Simon) at ff492b7. The check and PR Auto-Merge's parser still disagree: a CR, NBSP or other Unicode whitespace prefix, a pending River row, and 3 surviving mutants.
+**References:** #272, #267, #256, simon, zoe
+**Why:** Security review of PR #272 at ff492b7da956fd0e690ef33d3d78e731075dbaff (G5: OPEN at the start and at the end, head unchanged). Verdict: REJECT, judged against #267's rule that the check matches the parser exactly, and Q90 1.
+
+All findings are fail-closed. The check never makes PR Auto-Merge approve: pr-automerge.yml is unchanged, and the check reads its own copy of the body. I found no fail-open.
+
+Required changes:
+1. The Unicode-whitespace prefix (fail-closed: the PR waits silently, the #262 class). awk's trim() strips only [ \t], but the JS parser's .trim() also strips \r, \v, \f, U+00A0, U+2000-U+200A, U+2028, U+3000 and U+FEFF.
+   - #262's own row with a CR, NBSP, U+2000, U+200A, U+2003, U+3000, U+2028, \f, \v or BOM before "Approved" passes the check (exit 0), and the parser returns null. Probed with the real finalApproval sliced from pr-automerge.yml.
+   - The inverse over-refuses (check exit 1, parser approves): "<NBSP>River", "*<NBSP>River", U+2000, U+200A, U+3000 and U+FEFF before River, "**<U+2003>River**", "Approved at <sha><NBSP>" or "<U+3000>", and "none<NBSP>". That's Claude thread PRRT_kwDOV_wei86--IVa.
+   - Fix: trim, and use for the River-start class, the same set that JS trim and \s accept.
+2. The River-first rule fires on Final rows that don't approve (fail-closed: it over-refuses). `| Final | Mal, River | pending | none | pending |` and a REJECT Final row with "Mal (code), River (security)" fail the required check with the River message. That's Claude thread PRRT_kwDOV_wei86--IVV.
+3. Q90 1 / S2: 3 of my 25 mutants survive, so 3 claims aren't pinned.
+   - R9: the trigger's word end is dropped (/^[*_]*approve/).
+   - R12: the leading boundary is dropped from "names River" (e.g. "Mal (DelRiver)").
+   - R15: the trailing boundary is dropped from "starts with River". "Riverside, River" then passes the check while the parser doesn't count River (fail-closed).
+   - Each needs a test that fails without it.
+
+Killed (22 of 25):
+- R1-R8, R10, R11, R13, R14, R16-R18 (each rule's branch and regex part).
+- R19 and R20 (the new errors not counted).
+- R21 (the caller swaps the Fix and Re-review arguments; it's the only caller of approval()).
+- P1-P4 (the parser pins: the decision id, clean ignoring the Re-review, RIVER_REVIEWER anywhere, the Re-review form).
+
+Security checks that hold:
+- No awk or regex injection. The program is static, the body comes in on stdin, and the error text never echoes the body.
+- No catastrophic backtracking: a 77 KB adversarial body runs in 0.014 s.
+- Lookalikes are fail-closed. A Cyrillic "Rіver" or a ZWSP before River makes the parser not count River. That's the RIVER_WAIT path, visible, never a false approval. JS /i without the u flag won't fold non-ASCII to ASCII.
+- NUL can't be passed in env, so the step fails, which is closed.
+- An awk failure exits 1. That's pre-existing behaviour.
+- pr-description.yml runs on pull_request with contents: read and pull-requests: read. It uses only github.token and passes no secrets.
+
+G4 (pre-existing, fail-closed):
+- The [ \t]-only trim over-refuses the other cells too (Round, Fix commit, Re-review). Fix 1 covers this if it's done globally; otherwise it needs an issue.
+- The check runs the PR's own copy of itself: Q91 G6, tracked in #256.
+
+S5: `bash .github/ci/tests/check-pr-description.test.sh` at ff492b7 gives 284 passed, 0 failed, matching Simon's count.
+
+### 2026-12-03T04-55-26: PR #249 (#239) round-3 code review at d9ded10: REJECT. F4 (fail-open): a visible second bullet with a wrong list passes when its label is respelled in any of 9 ways GitHub renders as "Required checks:", Simon's stated limit among them.
+**By:** Mal
+**What:** PR #249 (#239) round-3 code review at d9ded10: REJECT. F4 (fail-open): a visible second bullet with a wrong list passes when its label is respelled in any of 9 ways GitHub renders as "Required checks:", Simon's stated limit among them.
+**References:** PR #249, #239, Simon, River, 839c6871, 87a685ad, 881bb022
+**Why:** Verdict: REJECT at d9ded10. The PR was OPEN at d9ded10 at the start and at the end (G5).
+
+Closed from round 2: P3 (the only bullet in <!-- -->) exits 1 with "no bullet". P4 (the right bullet in a comment, a visible "Required Checks:" with the wrong list) exits 1.
+
+F4 (fail-open, blocking): the right bullet stays visible, and a second visible bullet with a wrong list (Build Solution, Test Suite, Hook tests and PR size) goes below it. The built entry exits 0 for each of 9 label spellings. GitHub's /markdown API renders every one as "Required checks: Build Solution, ...":
+- L1 `**Required <span title="x">checks</span>:**`, the stated limit
+- L2 `<span class="x">checks:</span>`
+- L3 `checks<b id="x">:</b>`
+- S1 `checks\:`, a backslash-escaped colon
+- S2 `**Required** **checks:**`
+- S3 `**Required _checks_:**`
+- S4 `checks&colon;`, an HTML5 entity that WebUtility.HtmlDecode doesn't decode
+- S5 `[Required checks](#x):`
+- S7 `Re<!-- -->quired checks:`, a comment inside the word
+
+The guard counts labels by matching an enumerated list of spellings. Markdown and HTML can render "Required checks:" in more ways than any list holds. Direction, the author's choice: count on a fold that can't be respelled. For example, drop comments, then every tag (attributes included), then markdown punctuation, backslashes and entities, fold each line to lowercase letters, and count "requiredchecks". The doc's prose then needs rewording, e.g. line 219's "one Required checks label".
+
+F5 (fail-open, test gap): N6, which keeps EmptyTag from matching a self-closing tag (`<wbr/>`), survives all 72 tests. The code comment names <wbr/> as covered.
+
+F6 (fail-closed, test gaps, non-blocking): these mutants survive all 72 tests:
+- N1, which decodes entities before it drops tags (it over-reads `&lt;b&gt;`).
+- N2, which drops the first Normalize before Hidden. That pass is untested and over-hides (`<!-<ZWSP>-` becomes a comment GitHub doesn't hide). Remove it or pin it.
+- N5, which turns hidden newlines into spaces. A visible bullet right after a closing fence isn't read, and no test pins that.
+- N8, which lets FenceOpen take 4 spaces of indent.
+- N7: ListedChecks reading all the text survives in Workflows.Tests. It is covered only indirectly, by FindViolations_ThisRepository_FindsNothing.
+
+Claims check (Q90 1): every test the Claims rows name exists. Simon's mutants I re-ran were all killed, by the rows' tests: M1, M5, M6, M9, M16, M20 and M22. My mutants: N3 (Normalize only before decoding), N4 (non-ASCII counted only above U+0400) and N9 (the list read from all the text) were killed. N1, N2, N5, N6, N7 and N8 survived.
+
+Dead code: both removals are equivalent.
+- The same-fence-character check is implied by Trim(fence[0]). It is pinned by the "backtick fence with a tilde line" case (M6 kills).
+- The indented-code rule is implied by the bullet regex's `^- `. It is pinned by the 4-space and tab cases.
+
+Readability: acceptable. Normalize runs 3 times along one path, and the first run is the untested N2.
+
+S4 (d): #270 and #273 share only docs/PROCESS.md with this PR. The merge adds #270's 54-line section. Its one non-ASCII character is × (U+00D7, a symbol), which the rule allows. The merged doc passes the guard (exit 0).
+
+S5: `dotnet test --project tests/Scripts.Tests.Unit` at d9ded10 gives total 3676, failed 0. That matches the claim.
+
+### 2026-12-03T04-59-36: PR #249 (#239, Simon round 3) security re-review at d9ded10: REJECT. Four label spellings that GitHub renders as the label, and that markdownlint passes, are not counted, so the guard exits 0 over a wrong visible list (fail-open).
+**By:** River
+**What:** PR #249 (#239, Simon round 3) security re-review at d9ded10: REJECT. Four label spellings that GitHub renders as the label, and that markdownlint passes, are not counted, so the guard exits 0 over a wrong visible list (fail-open).
+**References:** #249, #239, 64ffba9b, 881bb022, 87a685ad, Simon, Mal
+**Why:** Verdict: REJECT at d9ded105772ed87d40a4962114d7e100e9f5029a. PR #249 was OPEN at this head at the start (04:48Z) and at the end (04:59Z).
+
+What holds:
+- All of my round-2 probes exit 1 on the built entry. They were the colon outside the bold, a Cyrillic е, NBSP, ZWSP and __Required checks:__. Each was tried as a second bullet, as a first bullet and as the visible one beside a commented right one.
+- The entity forms &#58;, &#x3A;, &nbsp;, &shy; and &zwnj; are caught, and so are \*\* and a fullwidth colon.
+- Today's PROCESS.md passes with exit 0, `×` included.
+
+Probes: a built dll, a temp root per probe, and markdownlint-cli2 run with the repo config. The forms below exit 0 when they label a wrong bullet placed beside the right one, before it or after it. Each also passes markdownlint. gh api markdown renders the first three as byte-identical HTML to `<strong>Required checks:</strong>`:
+
+- F1, fail-open: `**Required checks&colon;**`. WebUtility.HtmlDecode knows only HTML4 entities, but GFM decodes HTML5 entities such as &colon;.
+- F2, fail-open: `**Required checks\:**`. A CommonMark backslash escape renders as ":".
+- F3, fail-open: `**Req<!-- -->uired checks:**`. Hidden() blanks the inline comment to spaces, which splits the word in the shown text, and the unseen part has no label.
+- F4, fail-open: `**Required** **checks:**`. It looks identical to the label. So do styled forms that a reader still reads as the label: `**Required _checks_:**`, a link on one word (with a URL; an `#x` fragment fails markdownlint), a code span on one word, `**Req**uired checks:` and an image between the words.
+
+Fix to require: count the label on the text as rendered, not on the regex-cleaned source. One way is to strip inline Markdown and HTML (emphasis delimiters, backslash escapes, inline comments with no padding, and link, code and image wrappers) and decode the full HTML5 entity set. Then count `required\s*checks\s*:` on the plain text. A stricter alternative is to fail on any "required" followed by "checks" within a few characters, whatever lies between. Add each of F1 to F4 as an Entry_AProbe_ExitsOne case.
+
+Simon's stated limit is fail-closed. `**Required <span title="x">checks</span>:**` and `<br>` between the words get the guard to exit 0, but markdownlint fails them on MD033. markdownlint is a required check, and lint-markdown.yml runs it on every PR. `<strong class="a">Required checks:</strong>` is counted, so the guard exits 1 on it.
+
+S4(d): #270 changed docs/PROCESS.md, the only file both sides touched. The PR's own +/- lines are identical before and after the merge (mergebase 0c09353 to 35c3a93, against origin/main...d9ded10). The merged PROCESS.md passes.
+
+My mutants (S2), 23 in all, 22 killed:
+- Rules, M1–M17: no Cf removal, no NFKC, no entity decode, no empty-tag drop, no second Normalize, counting the shown text only, `>2`, comments not hidden, fences not hidden (`inCode && start<0`; `if(false)` was a build error, so not a valid kill), a single-space label, the colon inside only, a case-sensitive count, non-ASCII letters off, non-ASCII marks off, the non-ASCII check on raw text, an open comment not hidden, and the non-ASCII check off. All killed.
+- Callers: C1 (the entry drops its exit code), C2 (Run returns 0), C3 (FindViolations reads the hidden list) and C5 (the ci step gets `|| true`) are killed. C6 (the ci step gets continue-on-error) is killed by the full Workflows.Tests run (CiHookTestsLayoutTests.ShellTestJob_RunsOnEveryRun_WithTheTimeout).
+- C4, which makes ListedChecks read the hidden text, survives. It's advisory and fail-closed: ListedChecks feeds only RequiredChecksDocsTests on the real doc, not the guard.
+
+S5: I re-ran Simon's probe count with `dotnet test --project tests/Scripts.Tests.Integration/Scripts.Tests.Integration.csproj --filter-method '*Entry_AProbe_ExitsOne*'` at d9ded10. It gave 13 succeeded and 0 failed, which matches his claim.
+
+Other finding: the claims "however it's spelled" (check_required_checks_docs.cs header) and "takes one Required checks label in this file" (PROCESS.md) are false while F1–F4 stand.
+
+### 2026-12-03T05-38-17: PR #249 (#239, Wash round 4) code re-review at 115a44d: REJECT. F7 (fail-open): a Markdown table row "| Required checks | <wrong list> |" passes the guard and markdownlint, and GitHub renders it as a labelled list. F8: 4 fail-open clauses are unpinned (A3, A5/A6, A7, A12).
+**By:** Mal
+**What:** PR #249 (#239, Wash round 4) code re-review at 115a44d: REJECT. F7 (fail-open): a Markdown table row "| Required checks | <wrong list> |" passes the guard and markdownlint, and GitHub renders it as a labelled list. F8: 4 fail-open clauses are unpinned (A3, A5/A6, A7, A12).
+**References:** PR #249, #239, Wash, River, 4b993a20, 5b52f737
+**Why:** Verdict: REJECT at 115a44d2410ad644449690582ce920fd0e6c2628. The PR was OPEN at 115a44d at the start (05:32Z) and at the end (05:38Z) (G5).
+
+Closed from round 3: all 9 F4 spellings (L1-L3, S1-S5, S7) and both F5 <wbr/> probes (Required<wbr/> checks:, Req<wbr/>uired) exit 1 on the built entry, as a second visible bullet with a wrong list below the right one. The control exits 1, and the clean tree exits 0 ("names the 15 checks").
+
+F7 (fail-open, blocking): a table row gives a wrong list a reader believes, and the guard exits 0. markdownlint-cli2 reports 0 issues, and GitHub's /markdown renders it as <td>Required checks</td><td>Build Solution, Test Suite, Hook tests and PR size.</td>. The probe is this table, inserted before the Copilot bullet:
+  | Setting | Value |
+  | --- | --- |
+  | Merge method | squash |
+  | Required checks | Build Solution, Test Suite, Hook tests and PR size. |
+- Variants that also exit 0: a header column "| Branch | Required checks |"; a bold first cell "| **Required checks** |".
+- Why it passes: a table body row is neither a block start (BlockMarker has no "|") nor followed by ":", so the fold sees "requiredchecksbuildsolution".
+- docs/PROCESS.md already holds 14 table lines, so a table is a normal shape for this doc.
+- The stated gap is fail-open too. Each of these renders on its own visual line as "Required checks - <list>" and exits 0:
+  - after a hard line break (a backslash, or <br>);
+  - after " -- " or " = ";
+  - "whose **Required checks** - list" mid-sentence.
+- Fix direction, the author's choice: treat a table cell as a block start (split rows on "|", or make "|" a block marker). Then decide whether the two words followed by any ASCII separator mid-paragraph count. That costs nothing on today's doc, whose only mid-paragraph use is "required checks pass".
+
+F8 (fail-open if regressed, test gaps, blocking): each of these mutants survives all 143 CheckRequiredChecksDocsTests. I checked each input on the built entry (each exits 1 today), and GitHub renders it as the label:
+- A3: drop the heading marker. Input: "Some text.\n## Required checks\n<list>", an ATX heading that interrupts a paragraph.
+- A12: drop the ">" quote marker. Input: "Some text.\n> Required checks <list>".
+- A7: decimal entities {1,7} made {1,3}. Input: "**Required checks&#0058;**".
+- A6: no processing instruction, declaration or CDATA drop. Input: "**Required<?x?> checks:**".
+- A5 (no reference-image drop) and A11 (link targets lose their line breaks) survive too, with smaller reach.
+
+F9 (fail-closed, non-blocking test gaps), each survives:
+- W17 placed in Read (decode before the tag drop on the list path): the N1 case pins only Fold's order.
+- A2: &#0; gives \0, not U+FFFD.
+- A9: the closing fence must be the same length (==).
+- A10: (c) flags only Mn marks.
+- A13: hidden text loses its line breaks.
+- A14: the fold drops digits.
+- K4: ListedChecks reads undecoded text (5/5 pass). The Claims row "both in FindViolations and in ListedChecks" pins only the visible half (C2).
+A4 (blank-line order) is equivalent: a blank line adds no folded characters.
+
+Claims check (Q90 1):
+- Every test the rows name exists (38 names checked).
+- Wash's mutants I re-ran were killed: W2 (1 failed), W3 (1), W6 (4), W18 (10), W22 (10), and C2 (1 of 5 in RequiredChecksDocsTests).
+- My mutants killed: A1 (the colon dropped from the table), A8 (a greedy comment, 29 failed), and one per caller: K1 (max for sum, 40), K2 (non-ASCII on shown only, 1) and K3 (the entry passing a lone label finding, 57).
+
+Removals: all three are equivalent and pinned.
+- CommentMark: the fold drops ASCII punctuation.
+- The U+2800 exception: the sign-dropping reading covers it.
+- The fold's mark clause: a mark fails (c), and the fold drops marks anyway.
+
+Fold design:
+- Readable and commented, about 390 lines. Four readings with the highest count winning is sound.
+- The entity table covers every HTML5 name that gives ASCII, a space or Cf. Any other name fails closed.
+- Block starts: list items, headings and quotes are right. Quote continuation lines over-count, which fails closed. Tables are the miss (F7).
+
+S4 (d): main is still at a9c1f4e. The merge d9ded10 brought #270 and #273, which share only docs/PROCESS.md with this PR (#270's 54-line section). `git diff 35c3a93 d9ded10 -- tests .github` is empty, so the merge changed none of the PR's code. The merged doc passes.
+
+S5: at 115a44d, `dotnet test --project tests/Scripts.Tests.Unit -- --filter-class Baseline.Tests.CheckRequiredChecksDocsTests` gave total 143, failed 0. That matches the claim.
+
+### 2026-12-03T05-43-50: Q93 1: #249's guard counts every visible mention of "required checks"; owner overrides Wash's lockout for round 5
+**By:** coordinator
+**What:** Q93 1: #249's guard counts every visible mention of "required checks"; owner overrides Wash's lockout for round 5
+**References:** #249, #239, wash, mal, river
+**Why:** Owner answered Q93 1 on 2026-12-03, after four rounds of #249 were rejected because some rendering of a "Required checks" label went uncounted (Mal 4b993a20 and 6d95a22f, River 5b52f737).
+
+Rule: in the visible text of docs/PROCESS.md, every occurrence of "required checks", in any form a reader sees (folded to letters, so tables, headings, line breaks and separators all count), counts as a label. Exactly one is allowed. Other prose mentions in PROCESS.md (main's lines 182 and 195) are reworded in #249 to avoid the phrase. Any stray mention fails closed.
+
+Lockout: the owner overrode Wash's lockout on pr-249 for this one revision (`squad lockout override --by user`). Wash is the round-5 successor. Mal and River re-review.
+
+### 2026-12-03T05-47-05: Q94 2: a reviewer lockout lasts one round; a rejected author is eligible again once a different member has revised the work
+**By:** coordinator
+**What:** Q94 2: a reviewer lockout lasts one round; a rejected author is eligible again once a different member has revised the work
+**References:** #249, #272, Q93 1
+**Why:** Owner answered Q94 2 on 2026-12-03, after #249 ran out of eligible authors (Zoe, Kaylee, Simon and Wash all locked out) and needed an owner override (Q93 1).
+
+Rule: when a reviewer rejects work, its author is locked out of the next revision only. Once a different member has revised and submitted the work, the earlier author can be assigned again. Every revision still comes from someone other than the author of the version that was rejected. Re-review stays mandatory, and the reviewer is never an author.
+
+Mechanics: the `squad lockout` CLI keeps locks until approval, so the coordinator lifts each expired lock with `squad lockout override <subject> --author <member> --by user --reason "Q94 2 rolling lockout"` once a successor's revision has been submitted. Q94 2 is the user's standing authority for those overrides, and for no other override.
+
+### 2026-12-03T05-55-22: Q95: add the Baseline's pre-push review to this repo without Sandcastle; Mal and River stay the final gate; gates and checks get a design check before code
+**By:** coordinator
+**What:** Q95: add the Baseline's pre-push review to this repo without Sandcastle; Mal and River stay the final gate; gates and checks get a design check before code
+**References:** Q93 1, Q94 2, #249, repo-ci-baseline ADR 0008
+**Why:** Owner answered Q95 on 2026-12-03 with "Without the sandcastle tests since we don't use it". Read as the recommendation (options 1 and 3), excluding Sandcastle.
+
+1. Every author runs the Baseline's /pre-push-review (ADR 0008 in repo-ci-baseline) on their whole diff before handing work in. Mal and River remain the APPROVE/REJECT gate.
+2. For any PR that adds a guard or a check, Mal and River agree the approach with the author before code is written.
+3. Nothing from Sandcastle is installed.
+
+Open (Q96): the Baseline's review ledger and gate (`scripts/review.sh`, `.sandcastle/lib/review-ledger.mts`) live in Sandcastle's folder, and Apply adds the review only with Sandcastle. How the review is installed without it is the next decision.
+
+### 2026-12-03T05-55-23: #249 (#239, Wash round 4) security re-review at 115a44d: REJECT. Fail-open: a wrong list labelled "Required checks" in a table cell, on a bold line before a list, in a heading such as "Main's required checks", or after a hard break exits 0 and passes markdownlint. M3 and M21 survive. Most findings become moot under Q93 1 (13b7eab9).
+**By:** River
+**What:** #249 (#239, Wash round 4) security re-review at 115a44d: REJECT. Fail-open: a wrong list labelled "Required checks" in a table cell, on a bold line before a list, in a heading such as "Main's required checks", or after a hard break exits 0 and passes markdownlint. M3 and M21 survive. Most findings become moot under Q93 1 (13b7eab9).
+**References:** #249, #239, 5b52f737, 4b993a20, 13b7eab9, Wash, Mal
+**Why:** PR #249 was OPEN at head 115a44d both at the start (05:32Z) and at the end (05:55Z) of this review. I wrote none of the round-4 code.
+
+Round-3 probes F1 to F4 (&colon;, \:, an inline comment, split bold, _checks_, a link, a code span) each exit 1 on the built dll. Today's PROCESS.md exits 0, and so does a sentence such as "until its required checks pass".
+
+Each probe below keeps the correct bullet and adds a visible wrong list (Build Solution and Test Suite). Each passes markdownlint, renders as shown by gh api markdown, and exits 0. All are fail-open:
+- A1/A16: a table row whose first cell is "Required checks" (plain or bold) and whose second cell holds the wrong list.
+- A2: a bold "Required checks" line at the end of a paragraph, then a blank line and a bulleted wrong list.
+- A3/A15: "Required checks - list" after a hard break, or on a list item's continuation line.
+- A4/A21: a heading "## Main's required checks" followed by a list, or "**Main's required checks** list" opening a paragraph.
+- A12: Wash's own stated gap, mid-paragraph "Required checks - list".
+
+These cases exit 1, so the rule catches them: setext and ATX headings that open with the words, numbered items, blockquotes, nested and * items, a table header, &#x52;, and an undecoded entity such as &iecy; (that one fails closed).
+
+Mutants: 28 in total, 25 killed. Three survive:
+- M3 drops the ">" block marker. A quote that interrupts a paragraph (lint-clean) would then exit 0; no test pins this.
+- M21 drops the PI, declaration and CDATA part of Tag. A label split by `<!X y>` (lint-clean, hidden by GitHub) would then exit 0; no test pins this.
+- M16 stops keeping digits in Fold. This is fail-closed and only advisory.
+
+ReDoS: `<?a ` or `<!a ` repeated, with no closer, makes the guard quadratic (ratio about 3.3 per doubling). 1 MB takes 29.9 s. The Hook tests job's timeout-minutes: 5 makes this fail-closed (Low).
+
+S4 (d): main's merge a9c1f4e added 54 lines to PROCESS.md (the reviewer rules). None of them is a label or an entity, and the "×" there is a symbol, not a letter. The guard passes the file.
+
+S5: Workflows.Tests at 115a44d gives 1356/1356, matching the PR body.
+
+Under Q93 1 (13b7eab9, every visible mention counts and exactly one is allowed), A1 to A21 and M3 become moot. M21 still applies: a hidden declaration inside the words must still read as one mention, so it needs a test. M16 (advisory) and the ReDoS (fail-closed, Low) also still apply.
+
+### 2026-12-03T05-57-55: Owner 2026-12-03: this repo does not follow or track the repo-ci-baseline Template
+**By:** coordinator
+**What:** Owner 2026-12-03: this repo does not follow or track the repo-ci-baseline Template
+**References:** Q95, Q96, repo-ci-baseline
+**Why:** The owner said, on 2026-12-03, while answering Q96 about installing pre-push review: "We don't care or should not care about the baseline in this repo."
+
+What this means for the team:
+- Changes here don't have to match the repo-ci-baseline Template or go through it.
+- A Baseline file may be copied in and adapted freely.
+- Being split from the Baseline is not a cost when weighing options.
+- The Baseline's ADRs and references may still be read as prior art, but they don't bind this repo.
+
+### 2026-12-03T06-00-28: Q95 1+3 confirmed; Q96 3: install /pre-push-review now with no gate, and add a C# gate for this repo through a follow-up issue
+**By:** coordinator
+**What:** Q95 1+3 confirmed; Q96 3: install /pre-push-review now with no gate, and add a C# gate for this repo through a follow-up issue
+**References:** Q95, Q96, 353cb052, 3df25820
+**Why:** The owner answered "Q95 1, 3, Q96 3" on 2026-12-03.
+
+**Q95 1 and 3 (confirms 353cb052).**
+- Authors run /pre-push-review on their whole diff before handing work in.
+- Mal and River remain the APPROVE/REJECT gate.
+- For a PR that adds a guard or a check, Mal and River agree the approach with the author before code is written.
+
+**Q96 3.**
+- **Now:** install a /pre-push-review skill adapted for this repo, with no ledger, no gate and no Sandcastle (decision 3df25820: the Baseline doesn't bind this repo).
+  - Reviewers run as the read-only pre-push-reviewer agent.
+  - Every implementation brief requires the author to run it and paste its findings into the handover.
+  - The coordinator checks for the findings before spawning reviewers.
+- **Later:** a follow-up issue adds a C# record and a pre-push gate for this repo under .github/scripts, through the normal reviewed PR.
+- **Files under .claude/:** the team doesn't write there. A teammate prepares the adapted files and the exact copy commands, and the owner installs them.
+
+### 2026-12-03T06-04-50: PR #272 (#267) re-review at 1960ba3: REJECT. F1-F5 and River's whitespace item are fixed. Blockers: an indented Final row passes the check but the parser refuses it, three mutants survive (one WS, two callers), and one PROCESS.md sentence is wrong
+**By:** zoe
+**What:** PR #272 (#267) re-review at 1960ba3: REJECT. F1-F5 and River's whitespace item are fixed. Blockers: an indented Final row passes the check but the parser refuses it, three mutants survive (one WS, two callers), and one PROCESS.md sentence is wrong
+**References:** #272, #267, 44a21f2b, 3921218a, 485121e4, kaylee, river
+**Why:** G5: the PR was OPEN at 1960ba3 at the start and at the end.
+
+Count (S5): `bash .github/ci/tests/check-pr-description.test.sh` at 1960ba3e gave 368 passed, 0 failed.
+
+Method: I took the rounds awk program from the check (via eval) and finalApproval/shownMarkdown from pr-automerge.yml at the head (node). I ran a 304-row corpus plus body probes through both. Each run gave identical output under gawk, gawk --posix and the default awk (/usr/bin/gawk), in LC_ALL=C and C.UTF-8. mawk isn't installed here, so I couldn't test it.
+
+Fixed:
+- F1: APPROVE at, LGTM, `Approved at`, ✅ Approved and **Approved** are all refused, as the parser refuses them.
+- F2 and F3: __River__, _River_, River_bot and x_River are refused.
+- F4: the River rule now fires only on approving rows.
+- F5: NBSP and the full JS trim/\s set are trimmed. U+0085, U+180E, U+200B and U+2060 aren't, which matches JS.
+- River 485121e4: fixed too.
+- The only remaining agreements of "check passes, parser null" are unfinished rows (pending, Rejected at, a Finding of pending with n/a), which is by design. The only "check refuses, parser approves" rows are the River rule's (named River but not counted).
+
+Blocking:
+- F6 (fail-open): an approving Final row indented 4 or more columns passes the check, but finalApproval's cells() returns null on indentOf >= 4, so the PR stalls. This covers 4 spaces, a tab, or a space and a tab. A whole record indented 4 is code to the parser and also passes the check. The gap is already on main, but it is a Final row the parser won't read, so it falls under #267. Fix: refuse a record line whose leading space/tab run reaches column 4 (tab stops of 4, as indentOf counts), with tests for space, tab and space+tab.
+- F7 (test gap; the mutant is fail-open): mutant M28 (add U+0085 to WS) survives. No test pins a character outside JS's set as not trimmed, except ZWSP before River. Add a NEL/U+180E case, e.g. `Approved at <sha><NEL>` with none and n/a must fail.
+- F8 (test gap; the mutant is fail-closed): caller mutant K4 (the cells() line trim back to [ \t]) survives. Nothing tests NBSP or another WS before the leading pipe or after the closing pipe, which the parser trims.
+- F9 (test gap; the mutant is fail-open): caller mutant K6 (the heading trim back to [ \t]) survives. The new trim makes `## Review rounds<NBSP>` fail as a misnamed heading, where it used to be skipped and the parser found no section (null). That change is right, but it is unstated and untested.
+- D1 (doc): PROCESS.md says "a Finding that starts with `Approved` (any case)". The code's trigger is the word approved after any * or _: Approvedness isn't caught and **Approved is. Write: "whose first word is `approved` (any case, after any `*` or `_`)".
+
+Not blocking:
+- `\n` (M21) is equivalent: awk's RS and the parser's split("\n") keep it out of every cell and heading.
+- M1 (approval's sha() on the Re-review) is equivalent, because rereview() has already refused that row.
+- M8 (rule A without the [*_]* lead) only loosens pending or Rejected rows, which the parser waits on anyway. It's fail-closed and harmless.
+- The changed #262 test still pins #267's case: the row fails on its Finding, and with the Finding fixed it fails on River's place.
+- The b6f8169 merge was clean (empty remerge-diff) and brought in #270 and #273 only.
+- #249's current body (115a44d) passes the rounds check under all four awk/locale modes, and the whole script exits 0.
+- The PROCESS.md example passes both, and River is counted at 9c0ffee.
+- An HTML comment line right after the table is refused by the check but accepted by the parser. That's fail-closed and already on main, but it's about the record's shape, not a Final row, so it's outside #267. File a follow-up.
+- Threads --IVV and --IVa are fixed at 1960ba3. Resolve both.
+
+Mutants (38): 32 killed. Survivors: M1 (equivalent), M8 (stricter only), M21 (equivalent), M28 (F7), K4 (F8) and K6 (F9).
+
+### 2026-12-03T06-14-40: PR #272 (#267, Kaylee's revision) security re-review at 1960ba3: REJECT. Indented Final rows are fail-open, and three paths to fail-open are unpinned (parser trim, the set's upper bound).
+**By:** River
+**What:** PR #272 (#267, Kaylee's revision) security re-review at 1960ba3: REJECT. Indented Final rows are fail-open, and three paths to fail-open are unpinned (parser trim, the set's upper bound).
+**References:** PR #272, #267, kaylee, zoe, simon, decision 485121e4
+**Why:** Verdict: REJECT at 1960ba3e1c4b88f64c1da54caee80fea8434ae1f. The PR was OPEN at this head at the start (05:48Z) and at the end (06:13Z).
+
+All round-1 findings are fixed:
+- Every round-1 probe matches the parser cut from pr-automerge.yml at the head. The only differences are the designed River rule and the pending carve-out.
+- The WS set equals ECMAScript's WhiteSpace and LineTerminator lists exactly: 25 code points, from node's enumeration of /\s/, which equals trim(). The harness ran every code point, trimming both ends.
+  - It matches under gawk, gawk --posix and gawk --traditional in C, C.UTF-8 and en_US.UTF-8.
+  - It matches under mawk 1.3.4 and busybox awk in C and C.UTF-8.
+  - No multibyte character is ever partly trimmed.
+- Mutants R9, R12 and R15 (round-1 names) are now killed.
+
+Required (REJECT):
+
+F1, fail-open (pre-existing at ff492b7; I missed it in round 1). Any record row indented 4 or more columns passes the check, but the parser's cells() returns null for it, so the PR silently waits. That covers four spaces, a tab, or "  \t", which indentOf counts as 4. It applies to the header, the delimiter and Final rows. GitHub renders such a row as a code block.
+- Fix: refuse a record line whose indent, counted as indentOf does (a tab to the next stop of 4), is 4 or more.
+- Tests: four spaces, a tab and "  \t" fail; three spaces passes.
+
+F2, fail-open on drift (unpinned). Mutant P2 survives: the parser's `.split("|").map((cell) => cell.trim())` changed to an ASCII trim. With it, `| Final | Mal | Approved at 1a2b3c4<NBSP> | none | n/a |` gives check=0 and parser=null.
+- The pins test pins 4 regexes but not the trims the WS set copies.
+- Fix: pin the cell trim and the line trim (`.replace(/\\\|/g, "\u0001").trim()`).
+
+F3, fail-open on drift (unpinned). Mutants W8 (U+0085 added to the set) and W9 (U+180E added) survive. Under W8, `Approved at 1a2b3c4<U+0085>` gives check=0 and parser=null. PY_SPACE in the same workflow holds \x85, so this edit is plausible.
+- Fix: tests that U+0085, U+180E and U+001C after an approval's SHA fail, and that before River they're refused.
+
+Advisory (fail-closed or not exploitable; unpinned):
+- T3: WS_LEAD trims only one character.
+- C1: the line trim is back to ASCII, which refuses NBSP outside the pipes.
+- C3: the heading trim.
+- N3: `Pending` is exempted in any case.
+- W10: multibyte characters inside a bracket expression, which strips bytes in the C locale. I found no fail-open path.
+
+Info:
+- U+0130 (İ) folds to i under gawk's UTF-8 tolower but not under mawk or busybox. So "Mal, Rİver" is refused only under gawk C.UTF-8. That's fail-closed.
+- Lookalikes (Cyrillic і, fullwidth Ｒｉｖｅｒ, Rİver) pass the check, and the parser doesn't count River, so the PR only waits. That's acceptable.
+- PROCESS.md says "starts with Approved (any case)", but the code needs the word approved. Fail-closed.
+
+Security probes:
+- Injection: none. Shell, awk, printf and workflow-command payloads in every cell and heading ran nothing, and no body text reached the log.
+- Pathological input (S7): statements per cell stay flat (246–247 at n = 2k, 4k and 8k). Rows scale exactly 2x per 2x. Wall-clock is at most 0.05 s at the 65,536-char body cap in C and C.UTF-8.
+- Differential fuzz: 11,000 random bodies through gawk (C and C.UTF-8) and the real parser. Every check-accepts/parser-refuses case is the designed pending carve-out. Every check-refuses/parser-reads case is the River rule (fail-closed).
+
+S4 (d): merge b6f8169 brought main's #270 and #273, which are docs and charters only. The overlap is docs/PROCESS.md alone. pr-automerge.yml and .github/ci are unchanged, and the merge-base is now origin/main. The PROCESS.md example passes the check (exit 0), and the parser reads it as {sha: 9c0ffee, river: [9c0ffee]}.
+
+Mutants: 35 run, 27 killed, 8 survived.
+- Survivors: W8, W9, W10, T3, C1, C3, N3, P2.
+- Killed: W1–W7, T1, T2, C2, R1–R9, N1, N2, N4, N5, A1–A3, P1.
+
+Count: `bash .github/ci/tests/check-pr-description.test.sh` at 1960ba3 gives 368 passed, 0 failed.
+
+### 2026-12-03T06-18-41: PR #276 (pre-push-review skill): REJECT at 8e14580
+**By:** Mal
+**What:** PR #276 (pre-push-review skill): REJECT at 8e14580
+**References:** PR #276, #274, #275, Q95, Q96, 3df25820
+**Why:** Start: OPEN, 8e145804079af27df08845b962856cfc335f30fa. End: OPEN, same head.
+
+Content agrees with Q95 1/3, Q96 3 and 3df25820: no ledger, no gate, no Sandcastle, Mal and River stay the gate, #274 adds the C# record later. Every path and command the skill names exists at origin/main: the pre-push hook and pre-push.d steps, PREPUSH_ACTIONLINT and PREPUSH_ZIZMOR, the tests/* projects, .github/ci/tests, .github/hooks/tests, check_gh_repo.cs, Auth0_Management.slnx, docs/PROCESS.md sections, docs/SECURITY.md, CONTEXT.md, codecov.yml, claude-review.yml and the MAX_ARG_STRLEN guard in tests/Workflows.Tests. markdownlint reports 0 issues on the 4 files.
+
+Required changes (REJECT):
+1. The required PR description check fails (run 47048910205): config-pins rule D4 forbids the word Sandcastle, and the description names it. Fail-open if waived, because a forbidden term would reach the release blog post. Fix: reword the description.
+2. Rule 1 of the skill needs `subagent_type: "pre-push-reviewer"`, but no `.claude/agents/pre-push-reviewer.md` exists in the repo at origin/main or on the branch. It exists only in the user-level ~/.claude/agents. Any other checkout or contributor reaches "stop and ask" every time. Fail-closed. Fix: add the agent definition to the repo, or state in the skill that it is a user-level dependency and where to get it.
+
+Advisory (G4, pre-existing, file an issue): .claude/skills/README.md, in the line after the edited paragraph, still says the gate's `check_gh_repo.py`, but the script is `.github/scripts/check_gh_repo.cs`.
+
+### 2026-12-03T06-31-04: PR #277 (settings lint hook + Read denies) security review at 3097570: REJECT
+**By:** River
+**What:** PR #277 (settings lint hook + Read denies) security review at 3097570: REJECT
+**References:** PR #277, scripts/lint-edited-file.sh, .claude/settings.json
+**Why:** PR #277 is OPEN, head 3097570b91a84cbb55ceefafe43d2fff1373acf0, at both the start and the end of the review. Verdict: REJECT, with three required changes.
+
+Checked against https://code.claude.com/docs/en/permissions and /hooks. `//` means absolute and `~/` means home. Patterns are gitignore-style: `*` stays inside one segment and `**` crosses segments. Deny is checked before ask and allow, and an allow rule can't carve out of a deny. PostToolUse exit 2 shows stderr to Claude but doesn't block; any other non-zero exit is a non-blocking error. The syntax of all 21 patterns is correct. `//**/X` matches X at any depth on the filesystem, which covers the repo and every /tmp worktree.
+
+Required changes:
+- R1 (Medium, fail-open): the hook turns an Edit into code execution with no Bash prompt. The hook runs scripts/lint-edited-file.sh, a tracked file an agent can edit. No Edit/Write rule protects it, and Claude Code's built-in protection covers .claude/, not scripts/. A prompt-injected agent in acceptEdits or auto mode can rewrite the script, and the PostToolUse of that same Write runs it. The script's own header names this threat: an agent writing code the hook runs with no Bash prompt. That's why it vets markdownlint configs and cleans PATH. Wiring the hook leaves its own body unguarded. Fix: add `"Edit(/scripts/lint-edited-file.sh)"` and `"Write(/scripts/lint-edited-file.sh)"` under `permissions.ask`, or under deny with changes made through a human PR. Leading `/` means project-relative.
+- R2 (Medium, fail-open): the .env denies are an allowlist of five suffixes (`.env.local`, `.env.*.local`, `.env.production`, `.env.development`, `.env.test`). `.env.staging`, `.env.prod`, `.env.dev`, `.env.ci` and the rest stay readable. .gitignore ignores `.env.*` except `!.env.example`. The repo tracks no `.env.example` (git ls-files shows none), so `Read(//**/.env.*)` blocks nothing the repo needs. Fix: replace the five specific rules with `"Read(//**/.env.*)"`. If a `.env.example` is added later, note that an allow rule can't carve it out.
+- R3 (Low–Medium, fail-open): obvious home credential files are missing, and some exist on this machine. ~/.npmrc (npm auth token) and ~/.nuget/NuGet/NuGet.Config (feed credentials, a .NET repo) both exist and are readable. Also missing: ~/.docker/config.json, ~/.kube/**, ~/.gnupg/**, ~/.config/auth0/** (the Auth0 CLI, in an Auth0 repo) and ~/.pgpass. Fix: add Read denies for each.
+
+Checked and fine:
+- The hook command quoting `"$CLAUDE_PROJECT_DIR"/scripts/...` is the documented form, and a path with spaces stays one word.
+- In the script, file_path comes only from JSON on stdin, parsed by node with NODE_OPTIONS cleared. It never reaches eval or sh -c, and each linter gets it as `./rel` after `--`.
+- The script skips symlinks, files outside the project and its listed worktrees, node_modules, and unvetted markdownlint configs that can load JS. It strips project-local PATH entries and shellcheck rc/SHELLCHECK_OPTS, and sanitizes systemMessage output.
+- The hook's exit 1 and its skipped linters fail open by design. The hook is advisory, and the pre-commit, gate and CI linters remain the enforcement.
+- Info: the existing allow rules (squad MCP tools and the squad/node squad.mjs Bash prefixes) don't overlap the denies. Deny wins anyway.
+- Fail-closed (acceptable): `//**/.git/config`, `*.key` and `secrets/**` match nothing tracked, and git commands go through Bash, not Read.
+- Info: Read denies don't stop indirect Bash reads (`grep -r`, a node or python script). The docs say so, and only the sandbox closes that.
+
+### 2026-12-03T06-31-47: PR #276 (pre-push-review skill) round 2: APPROVE at 5278669
+**By:** Mal
+**What:** PR #276 (pre-push-review skill) round 2: APPROVE at 5278669
+**References:** PR #276, 1b97ebf4, Q95, Q96, 3df25820, Zoe
+**Why:** Re-review of PR #276 at 5278669 (branch chore/add-pre-push-review-skill). The PR was OPEN at 5278669 at the start and at the end.
+
+Findings from round 1 (decision 1b97ebf4, at 8e14580):
+1. PR description: the body no longer contains the D4 term (a case-insensitive grep finds nothing). It names "the isolated runner of ADR 0013" in words. The required "PR description" check passes. Resolved.
+2. Agent dependency: SKILL.md Rules now say that `pre-push-reviewer` is a user-level agent at `~/.claude/agents/pre-push-reviewer.md`, and that the repo doesn't ship it because `squad client sync` owns `.claude/agents/` (this agrees with Q40). If the Agent tool doesn't offer the agent, the skill stops, tells the person it is missing and where it should live, and asks them. Resolved.
+3. Advisory: README now names `check_gh_repo.cs`. That file exists at `.github/scripts/check_gh_repo.cs`, and its Scope includes `.claude/skills`. Resolved.
+
+What changed from 8e14580 to 5278669: one commit with 6 added and 3 removed lines, in 2 files. It adds nothing new: no ledger, gate or isolated runner, so it agrees with Q95 1 and 3, Q96 3 and 3df25820. CI at 5278669: every check passed or was skipped, with none failing. That includes PR description, markdownlint, "GitHub commands told their repository", Hook tests, Cleanup script tests and Analyze (csharp). `watch-pr.sh --once 276` printed nothing and exited 1, which means it's quiet.
+
+Final row: | Final | Mal | Approved at 5278669 (decision <this id>) | none | n/a |
+
+### 2026-12-03T06-41-52: PR #249 (#239) round-5 re-review at a521ec8 (Wash): REJECT. F7, F8 and F9 are fixed, but math, a footnote marker and image alt text each show a second "Required checks" mention the guard doesn't count (fail-open under Q93 1)
+**By:** Mal
+**What:** PR #249 (#239) round-5 re-review at a521ec8 (Wash): REJECT. F7, F8 and F9 are fixed, but math, a footnote marker and image alt text each show a second "Required checks" mention the guard doesn't count (fail-open under Q93 1)
+**References:** #249, #239, Wash, Q93 1, 13b7eab9, 6d95a22f
+**Why:** **Verdict:** REJECT, PR #249 at a521ec8 (branch fix/239-required-checks-guard-every-pr). G5: the PR was OPEN at a521ec8 at the start and at the end.
+
+**Verified:**
+- F7 is fixed. Each probe exits 1 on the published entry: a table row, a header cell, the words split across two bold cells, and a hard break before " - ".
+- F8 is fixed. A3 (a heading after a paragraph), A12 (a quote after a paragraph), A7 (`&#0058;`) and A6 (`<?x?>`) each exit 1. A sentence's "its required checks pass" now exits 1 too, as Q93 1 requires.
+- F9 is fixed. My 24 mutants (one per claim, one per caller) were each built and run. 23 were killed. Q16 (put the line breaks back in the hidden text) survived 178/0, and it's equivalent because Fold joins lines, which confirms Wash's A13 claim. Q1 didn't build (CS0162), so I re-placed it as Q1b (count at most 1 per reading), which was killed with 78 failures. Kill counts:
+  - Q2 (threshold 2): 115. Q3 (no lower-case): 117. Q4 (no NFKC): 2. Q5 (no digits): 1. Q6 (keep spaces): 117.
+  - Q7 (tags-dropped reading only): 1. Q8 (tags-kept reading only): 15. Q9 (images kept): 3. Q10 (link targets kept): 5.
+  - Q11 (no decode in Fold): 7. Q12 (no declaration branch): 1. Q13 (no CDATA branch): 1.
+  - Q14 (Tag backtracking): 3. Q15 (Image backtracking): 2. Q17 (count step +1): 1.
+  - Callers: K1 (max for sum) 40, K2 (hidden text not counted) 40, K3 (counted on Read text) 3, K4 (ListedChecks without Read, Workflows class) 1 of 6, K5 (non-ASCII check on shown text only) 1, K6 (entry passes on mention-only findings) 34 of 44, K7 (ci.yml run step made `echo skipped`) 2 of 4.
+- Wash's counts re-ran true: unit 178/0, entry 44/0, Workflows.Tests 1357/0 (S5), RequiredChecksDocsTests 6/0. The guard exits 0 on this repo.
+- S4 d: round 5 has no merge. main's tip a9c1f4e was already the merge base at 115a44d, so main changed nothing in 115a44d..a521ec8. Those five commits touch only the guard script, the rule, docs/PROCESS.md and the three test files.
+
+**Findings (each one is a required change):**
+- **F10 (fail-open):** math shows the words and the guard counts none of it.
+  - `$\text{Required}\ \text{checks}$: Build Solution.`, the `$$...$$` form, and a fenced ```` ```math ```` block holding `\text{Required}\ \text{checks}` each exit 0.
+  - `gh api markdown` renders the first two as `<math-renderer>` inline and display math, and the fence as display math. A reader sees "Required checks: Build Solution".
+  - Why it's missed: the TeX command names put letters between the words ("textrequiredtextchecks"). The ```` ```math ```` fence is also treated as a hidden code block, though GitHub shows it.
+  - Math isn't one of Wash's listed limits: it's typeset text, not words drawn in an image.
+  - Fix, either way works: fail closed on any `$` math, `$$` math or ```` ```math ```` fence in docs/PROCESS.md (the doc has none now; its one `$` isn't math), or drop TeX command names before folding and treat a math fence as shown.
+- **F11 (fail-open):** a footnote reference between the words.
+  - `Required[^a] checks: Build Solution.` with `[^a]: x` exits 0. GitHub renders it as "Required¹ checks: Build Solution.", and the fold reads "requiredachecks".
+  - `[^1]` exits 0 the same way.
+  - Fix: drop footnote references in Fold, or fail on any footnote. The doc has none.
+- **F12 (fail-open):** image alt text.
+  - `![Required checks: Build Solution](https://example.invalid/x.png)` exits 0. GitHub keeps the alt text on the `<img>`, so a browser shows the words when the image doesn't load, and a screen reader reads them.
+  - This isn't "words drawn in an image": the words are text in the doc.
+  - Fix: drop only the image's target and keep its alt text, which fails closed. The doc has no images.
+
+**Wash's listed limits under Q93 1:**
+- Words drawn in an image's pixels: acceptable, since no text check can see them.
+- False positives inside longer words or file names: acceptable, because they fail closed. The doc was reworded to avoid them.
+- Splits across paragraphs, cells or comments: acceptable. The fold joins them, so they are counted and fail closed (my split-cells probe exits 1). A split by an invisible reference definition between two paragraphs isn't a phrase a reader sees.
+- Not covered by any listed limit: F10, F11 and F12.
+
+**Evidence:** /tmp/mal249r5-mut (mutants.py, run.sh, results.txt, *.log) and /tmp/mal249r5-tools/probe.sh, run on the published entry. The worktree /tmp/mal249r5 is clean.
+
+### 2026-12-03T07-03-39: River REJECTS #249 (#239, Wash round 5) at a521ec8: Image and LinkTarget drop visible text in every reading, so 4 lint-clean wrong lists pass (fail-open under Q93 1)
+**By:** river
+**What:** River REJECTS #249 (#239, Wash round 5) at a521ec8: Image and LinkTarget drop visible text in every reading, so 4 lint-clean wrong lists pass (fail-open under Q93 1)
+**References:** #249, #239, wash, mal, Q93 1, 2c47b44b
+**Why:** Security re-review of PR #249 at a521ec8 (branch fix/239-required-checks-guard-every-pr). Verdict: REJECT.
+
+G5: OPEN at a521ec887b93 at the start (06:33Z) and at the end (07:03Z).
+S4 d: no merge from main since 115a44d; the merge base is still a9c1f4e. main has since moved to 796a133 (#276, #278), and it shares no file with the PR.
+
+#### Required changes
+
+R1, fail-open (High under Q93 1): Fold drops Image() and LinkTarget() matches in both readings. Only Tag gets a second reading that keeps it. Both regexes match more than GitHub renders as an image or a link: the patterns span blank lines and accept a destination with spaces. Text GitHub shows is therefore dropped from every count. Each probe below goes after the right bullet and drops PR size and 10 other checks. Each exits 0 on the built dll, shows the wrong list on GitHub (gh api markdown) and passes markdownlint-cli2 with the repo config:
+- I1: `Some text ![\n\n**Required checks:** <list>\n\n](x.png)` (the list renders as its own bold paragraph).
+- I2: `See the grid ![x](Required checks: <list>)`.
+- L1: `See [this](\n\n**Required checks:** <list>\n\n)`.
+- L2: `Matches the ruleset [1](Required checks: <list>)`.
+- L3 `[main][Required checks: <list>]` is fail-closed: MD052 catches it.
+
+The fix: count a third reading that drops nothing (no tags, images or link targets), and keep the highest count. The real PROCESS.md folds to exactly 1 with nothing dropped, so it still passes. Pin I1, I2, L1 and L2 as entry probes.
+
+R2, fail-closed (flaky required check): FindViolations_AnUnclosedConstructRepeated_ScalesLinearly failed on the unmutated tree in 1 of 8 full Scripts.Tests.Unit runs: `![`, 64 KB 10.9 ms, 256 KB 142.3 ms (13x, over 8x+25). The 4x size step gives linear code ~4x and quadratic code ~16x. That leaves only a 2x margin on each side of the threshold, and contention under the parallel suite spends it. The fix:
+- Add a deterministic pin: assert that Tag() and Image() have RegexOptions.NonBacktracking in .Options.
+- Widen the timing step, for example 64 KB against 1 MB with a ratio of 64: linear gives 16 and quadratic 256, so there is a 4x margin on each side.
+- Or move the test to a non-parallel collection.
+The filtered test alone passed 10 of 10 runs with all 24 cores busy, and 5 of 5 on one core shared with a busy loop.
+
+#### Wash's claims, verified
+
+- M21 has an entry test. Dropping the decl alternative, the CDATA alternative or the PI alternative is killed by the unit tests and by the entry test.
+- NonBacktracking: 1 MB of `<?a ` takes 72 ms here. Across 12 units every 4x in size gives 3.0-4.9x in time, and 4 MB of any unit runs in at most 0.68 s, more than 400x inside the 5-minute timeout.
+- Operation count: Tag and Image are NonBacktracking, so they run in linear time by construction. Each backtracking regex left (HtmlComment, LinkTarget, EscapeOrEntity, the bullet regex) stops at a bounded delimiter for each start.
+- Matches are unchanged: 800k random strings over the markup alphabet show 0 differences in (index, length) between backtracking and NonBacktracking for Tag and Image.
+- R6 pins M16: dropping digits is killed by "required 2 checks".
+- Dropping the flag from R24 and R27 is sound: the `<!-- ` and `](` units are linear.
+
+#### Mutants
+
+18 of 18 killed, each by a test failure (exit 2), not a build error:
+- N1 and N2, the backtracking Tag and Image: N2 is killed by the `![` unit at 14.6x.
+- M21, M21b, M21c and M16.
+- X1-X6 and X10-X14: a single reading, the hidden text left uncounted, the threshold, the lower-casing, NFKC, keeping images, keeping link targets, no decode, max replaced by the last count or the min.
+- E1: the entry drops the exit code.
+
+#### The entry and the workflow step
+
+The workflow is unchanged since 115a44d. The step has no `${{ }}` expansion. ForCommand escapes %, CR and LF, and an entity in a message is limited to [A-Za-z0-9]. No injection path.
+
+#### Suites
+
+Scripts.Tests.Unit 3782, 0-1 failures: an intermittent broken pipe in PostClaudeReviewTests.CredentialPatterns_Workflow_MatchThePort, which is outside the PR's diff, and the R2 flake once. Scripts.Tests.Integration 695/695. Workflows.Tests 1357/1357.
+
+### 2026-12-03T07-12-56: PR #272 (#267) round-3 re-review at e0e56a3: REJECT. F6-F9 and D1 are fixed, but one blocker is new: mutant C2 survives (the delimiter row's indent check has no test; fail-open if it regresses).
+**By:** Zoe
+**What:** PR #272 (#267) round-3 re-review at e0e56a3: REJECT. F6-F9 and D1 are fixed, but one blocker is new: mutant C2 survives (the delimiter row's indent check has no test; fail-open if it regresses).
+**References:** PR #272, #267, decision f58d120f, decision a58ec11f, e2d9431, e0e56a3, Simon, River
+**Why:** Verdict: REJECT at e0e56a3 (branch fix/267-final-row-check).
+
+G5: the PR was OPEN at e0e56a3669b90e194a0613db50a7da71fe5a06c2 at the start and at the end. CI is green and the PR description check passes.
+
+S4 d, the merge of main: e0e56a3's tree is 364ce1c, the same tree `git merge-tree --write-tree e2d9431 796a133` gives, so no conflicts were resolved. Main's side adds only #276 and #278 (the pre-push-review skill, a blog post, the index and the READMEs). From e2d9431, none of check-pr-description.sh, its test or PROCESS.md changed. pr-automerge.yml is byte-identical to main's.
+
+S5, re-runs: check-pr-description.test.sh passed 390 and failed 0 on both of two runs at e0e56a3. With e2d9431's tests on 1960ba3's script, 7 fail, which confirms Simon's claim. Threads --IVV and --IVa are resolved (both outdated).
+
+Round-2 findings, each probed through the check and the real finalApproval (cut from pr-automerge.yml at the head):
+- F6 (indented rows), fixed. Rows indented with 4 or 5 spaces, a tab, space+tab, 2sp+tab, 3sp+tab, or NBSP followed by 4 spaces agree on both sides. 3 spaces pass on both. NBSP is not an indent to either side, and both trim it.
+- F7 (U+0085), fixed. M28 is killed (2 fail).
+- F8 (K4, the line trim), fixed. K4 is killed (1 fails).
+- F9 (K6, the heading trim), fixed. K6 is killed (1 fails).
+- D1, fixed. PROCESS.md now says "first word is approved (any case, after any * or _)", which matches /^[*_]*approved([^a-z]|$)/. markdownlint-cli2 reports 0 issues.
+- River F2 (parser trim pins), fixed: P1-P4 below are killed. River F3 (U+180E and U+001C), fixed: M29 and M30 are killed.
+
+Differential corpus: 6,744 generated row bodies covering cell, line, River-cell, table and second-row whitespace, the indents, 17 Findings × 16 Reviewers × 6 Re-reviews × 3 Fix commits. The check and the parser agree on every one, after excluding pending and Rejected Final rows (the PR should wait on those) and River-naming refusals where the parser counts no River (both intended). This holds under gawk and gawk --posix, in C and in C.UTF-8 (/usr/bin/awk is gawk here).
+
+My mutants, one per new rule and one per caller (S2), 22 in all:
+- Killed: R1 (>=4 to >4, 6 fail), R2 (a tab counts 1, 3), R4 (indent check removed, 7), R5 (no break, 241), R6 (tab branch removed, 3), C1 (header caller exempt, 1), C3 (row caller exempt, 5), K4 (1), K5 (cell trim back to [ \t], 23), K6 (1), K7 (River lead back to [ \t], 23), M28 U+0085 (2), M29 U+180E (2), M30 U+001C (2), M31 ZWSP (1), P1 (parser >=4 to >4), P2 (line trim ASCII), P3 (cell trim ASCII), P4 (parser tab counts 1). P1-P4 are each killed by one pin. I made the P mutations with the Edit tool.
+- R3 (a tab always adds 4) survives. It is equivalent: at a threshold of 4, any leading tab gives 4 or more under both rules.
+- D1m (trigger /^approved/, with no *_ lead) survives. It is fail-closed and harmless: the trigger only adds strictness on rows whose Re-review isn't n/a (pending or Rejected), and the parser returns null for those anyway. But PROCESS.md documents "after any * or _", and no test has **Approved** or _approved_. This is advisory A1.
+- C2 survives, and it blocks.
+
+BLOCKER F11 (fail-open if it regresses): mutant C2 exempts the delimiter-row caller from indent(): `cells(L[2])` becomes `cells(<L[2] with its indent stripped>)`. It survives the whole suite (390/0). At the head, a delimiter row indented 4 spaces or a tab fails ("the table has no delimiter row under its header row") and the parser returns null, which is correct. Under C2 the check passes (exit 0) while the parser stays null: the silent stall #267 exists to stop. The suite has an indented header row, an indented whole table (the header fails first) and indented Final rows, but no table whose delimiter alone is indented. Required: add expect_fail cases for a delimiter row indented 4 spaces and one indented a tab, under a correctly indented header and Final row. This is the S2 per-caller rule that found K4 and K6 last round.
+
+Advisories, not blocking:
+- F10 (fail-open, pre-existing on main, out of #267's row scope): a near-miss Review rounds heading the check doesn't name is skipped by both sides. Examples: `## Review rounds:`, `## Review  rounds`, `## Review rounds` followed by U+0085, U+180E, U+001C or U+200B. The record is optional by PROCESS.md's design, so the check passes and the PR silently doesn't auto-merge. This PR narrowed the set (NBSP, U+2003, BOM and VT after the heading are named now, and weren't at main). No exact rule exists while the section is optional. Proposed follow-up issue: either require the section, or name any heading whose text starts with "review round".
+- A1: the D1 trigger's *_ lead is documented but untested (fail-closed).
+- A2: PROCESS.md's check paragraph doesn't say an indented record line fails. Line 306 covers the parser's hold.
+
+Simon's mutant table: verified for K4 (1), K6 (I got 1; Simon's table says 2, which is immaterial), the indent check removed (7), a tab counted as 1 (3), and P2. Not claimed in it: the per-caller delimiter mutant, which survives.
+
+Harnesses (not kept): /tmp/zoe272r3-h (corpus and the parser cut) and /tmp/zoe272r3-m (mutants). Read-only worktrees under /tmp. I made no edits to the PR and no pushes.
+
+### 2026-12-03T07-17-04: PR #272 (#267, Simon round 3) security re-review at e0e56a3: APPROVE. F1-F3 fixed, no fail-open, 19/21 mutants killed (2 equivalent).
+**By:** River
+**What:** PR #272 (#267, Simon round 3) security re-review at e0e56a3: APPROVE. F1-F3 fixed, no fail-open, 19/21 mutants killed (2 equivalent).
+**References:** PR #272, #267, a58ec11f, 485121e4, Simon
+**Why:** Verdict: APPROVE at e0e56a3 (head of fix/267-final-row-check). PR state: OPEN with head e0e56a3669b9 at both the start and the end (G5).
+
+Round-2 findings (decision a58ec11f):
+- F1 (fail-open, rows indented 4+ columns): FIXED. The check's new indent() counts columns the way indentOf does, and cells() returns -1 at >= 4.
+  - Probe set: 1,050 bodies (header, delimiter and Final row × 25 leading prefixes × 7 tails × LF/CRLF), each compared with the real finalApproval cut from pr-automerge.yml. All 1,050 agree, with 0 fail-open and 0 fail-closed, under 10 configs: gawk, gawk --posix and gawk --traditional in C and C.UTF-8 (6), mawk 1.3.4 (ubuntu:24.04) in C and C.UTF-8 (2), and busybox (alpine) in C and C.UTF-8 (2).
+  - Sanity check: the same set at 1960ba3 has 168 fail-opens.
+  - Random fuzz: 7,500 bodies over 6 seeds at e0e56a3, with 0 fail-open, 0 River-rule fail-open and 0 fail-closed. At 1960ba3 the same fuzzer finds F1 within 400 bodies.
+- F2 (the parser's trim calls are unpinned): FIXED. The pins now cover cells()'s indent refusal, the line trim, the cell trim and indentOf's tab stop. P1–P6 are each killed by the pins.
+- F3 (the whitespace set's upper bound is unpinned): FIXED. The mutants that add U+0085 (W8), U+180E (W9), U+001C (W10), U+001F and ZWSP are killed, and so is the one that drops NBSP.
+
+Mutants (S2): 21 run, 19 killed. Each kill and survivor below is the full 390-case suite's result.
+- Killed:
+  - C1: drop the indent refusal (383/7, matching Simon's claim).
+  - C2: >4.
+  - C3: >=3.
+  - C5: a tab counts 1.
+  - C6: a tab counts 0.
+  - C7: no break.
+  - C8: indent checked after the trim.
+  - W8–W13.
+  - P1–P6.
+- Equivalent, not gaps:
+  - C4: a tab always adds 4.
+  - C9: a tab stop of 8.
+  - Any leading tab reaches column >= 4 either way, so the >= 4 decision can't change.
+
+S3: no fail-open and no fail-closed finding.
+
+S4 d (the merge of main): e0e56a3 brings in #276 and #278 (the pre-push-review skill, blog and docs files). No file overlaps the PR's 3 files. Simon's own diff is 1960ba3..e2d9431.
+
+S5 (re-run): suite 390/0 at e0e56a3 in two worktrees, plus a clean re-run. The probe set gives 1,050/0/0 on a re-run, and the fuzz with seed 9 gives 1,500/0/0. shellcheck is clean, and markdownlint passes docs/PROCESS.md.
+
+S7 (the new indent() loop): it stops at the first character that isn't a space or tab, so it's bounded by GitHub's 65,536-character body.
+- gawk and mawk are linear: 65K leading spaces take 0.02 s, and 1 MB takes 0.2 s.
+- busybox awk is quadratic in UTF-8 (0.8 s at 65K, 170 s at 1 MB), but CI uses ubuntu-latest's awk, not busybox, and the body cap keeps it under 1 s. Info.
+
+Info, not required:
+- In the Review rounds record, the round-2 and round-3 rows give the merge e0e56a3 as their Fix commit. The fix commit is e2d9431, which e0e56a3 contains.
+- A heading such as "## Review rounds" followed by ZWSP or U+180E reads as no section on both sides. That's the same as leaving the record out, which is by design.
+- Advisories T3, C1, C3, N3 and W10 remain open as a follow-up, as the body says.
+
+Final row: | Final | River | Approved at e0e56a3 (decision <this id>) | none | n/a |
+
+### 2026-12-03T07-32-26: PR #272 (#267) round-4 re-review at 5dc8064: REJECT (the Review rounds table breaks ruling 57d45311; the code and docs are fixed)
+**By:** zoe
+**What:** PR #272 (#267) round-4 re-review at 5dc8064: REJECT (the Review rounds table breaks ruling 57d45311; the code and docs are fixed)
+**References:** PR #272, #267, 79a775e8, 57d45311
+**Why:** G5: OPEN at 5dc8064 at the start and the end.
+- Scope: `git diff e0e56a3 5dc8064` touches only check-pr-description.test.sh (+8) and docs/PROCESS.md (+2/-1). The rest is unchanged from the round-3 review.
+- F11 is FIXED. S5: 392 passed, 0 failed at 5dc8064. I applied C2 myself (`cells(L[2])` -> `cells(trim(L[2]))`): 390 passed, 2 failed. The two failures are exactly the new cases (4 spaces, tab), and both fail with "no delimiter row".
+- A2 is FIXED. The PROCESS.md sentence ("4 columns or more, a tab reaching the next stop of 4") matches the check's indent() and the parser's indentOf() (`cols += 4 - cols % 4`). It covers the header row, the delimiter row and a data row. markdownlint: 0 issues.
+- CI: PR description, PR title, size and build pass. Workflows.Tests, Scripts.Tests.Unit/Integration, Architecture.Tests and UI.Tests.E2E were still pending at verdict time.
+BLOCKER R4-T1 (Review rounds table not accurate; ruling 57d45311: every row for a completed review must show its verdict, and only the row under review now may read pending). Five rows read pending although their re-reviews are done:
+  - Round 1 Zoe and Round 1 River: re-reviewed at 1960ba3 -> `Rejected at 1960ba3`.
+  - Round 2 Zoe: `Rejected at e0e56a3 (decision 79a775e8)`.
+  - Round 2 River: `Approved at e0e56a3`, per River's round-3 row.
+  - Round 3 Simon: re-reviewed at e0e56a3 (Zoe rejected, River approved) -> `Rejected at e0e56a3`.
+  The Round 3 Zoe and Round 4 Kaylee rows may read pending, since they are under review now.
+Advisory: the Round 3 Zoe row's Fix commit gives c162770 only. A2 was fixed in 5dc8064 (the Kaylee row names both).
+Self-note: these pending rows already existed at e0e56a3, and my round-3 review missed them.
+Fix: body edit only. No code change is needed. Once the rows are filled in, the next re-review can be a body check.
+
+### 2026-12-03T07-33-53: PR #272 (#267) body re-check at 5dc8064: APPROVE (R4-T1 fixed; code unchanged)
+**By:** zoe
+**What:** PR #272 (#267) body re-check at 5dc8064: APPROVE (R4-T1 fixed; code unchanged)
+**References:** PR #272, #267, 97bf4dba, 57d45311, 79a775e8, 965eee69
+**Why:** G5: OPEN, head 5dc8064549ea, at both the start and the end. Not a draft, MERGEABLE.
+- Code is unchanged. The head is still 5dc8064, the last of 13 commits, which is the head my round-4 review (97bf4dba) found fixed for F11 and A2.
+- R4-T1 is FIXED. The five rows now carry the verdicts I listed: R1 Zoe and R1 River read `Rejected at 1960ba3`; R2 Zoe reads `Rejected at e0e56a3 (decision 79a775e8)`; R2 River reads `Approved at e0e56a3`; R3 Simon reads `Rejected at e0e56a3`. Only the rows under review now read pending (R3 Zoe, R4 Kaylee, Final), as ruling 57d45311 allows.
+- River's R3 row names decision 965eee69, which is recorded in River's history.
+- My advisory is addressed: the R3 Zoe Finding says "(A2 fixed at 5dc8064)", and Fix commit stays c162770 because the cell takes one SHA. That's acceptable.
+- check-pr-description.sh with the live title, body and commits: exit 0. The CI PR description check passes. All other checks pass except Workflows.Tests, which was pending at verdict time.
+Final row: | Final | Zoe | Approved at 5dc8064 (decision <this id>) | none | n/a |
+
+### 2026-12-03T07-34-45: PR #272 (#267, Kaylee round 4) security re-review at 5dc8064: APPROVE
+**By:** River
+**What:** PR #272 (#267, Kaylee round 4) security re-review at 5dc8064: APPROVE
+**References:** PR #272, #267, Kaylee, Zoe F11, 965eee69
+**Why:** G5: PR #272 OPEN at head 5dc8064549ea0355639736877e5e3ff6e1df7e5a at the start and at the end.
+
+Scope: `git diff e0e56a3 5dc8064` touches only .github/ci/tests/check-pr-description.test.sh (+8) and docs/PROCESS.md (+2/-1). It changes no other path, and check-pr-description.sh, the script under test, is unchanged. The commits are c162770 (tests) and 5dc8064 (docs).
+
+New tests: a loop of 2 expect_fail cases, a delimiter row indented 4 spaces and one indented a tab, under a header and a Final row that aren't indented. They expect "no delimiter row".
+
+S5 counts, re-run in the read-only worktree /tmp/river-pr272-r4-1796282942 at 5dc8064:
+- `bash .github/ci/tests/check-pr-description.test.sh`: 392 passed, 0 failed at 5dc8064. This matches the PR body.
+- With mutant C2 (line 131 `cells(L[2])` given L[2] with its leading spaces and tabs stripped by sub(/^[ \t]+/,"")): 390 passed, 2 failed, run twice. Exactly the 2 new cases fail (exit 0, want 1). Without them C2 would be fail-open, and they kill it.
+- After restoring, the script is cmp-identical to the original, git status is clean, and the suite is back to 392/0.
+
+Docs: the PROCESS.md sentence says any record line (header, delimiter or row) indented 4 or more columns, with a tab reaching the next stop of 4, fails. That matches the script: cells() returns -1 when indent() >= 4, and header, delimiter and rows all go through cells(). I verified indent() against the parser's indentOf in round 3 (965eee69).
+
+CI at the end: build, unit, architecture and integration tests, CodeQL and PR size pass. PR description, PR title, Workflows.Tests and E2E are still pending. That is fail-closed: they block merge until they're green.
+
+No required changes and no fail-open. Advisory only: the test name prints the 4-space indent as `\ \ \ \ ` through printf %q. That's cosmetic.
+
+| Final | River | Approved at 5dc8064 | none | n/a |
+
+### 2026-12-03T13-46-09: Q97 1: #249's guard bans TeX math, footnotes and images in the counted text and adds a no-drop reading
+**By:** user
+**What:** Q97 1: #249's guard bans TeX math, footnotes and images in the counted text and adds a no-drop reading
+**References:** #249, #239, mal, river, a1551866, 0b185337
+**Why:** The owner chose Q97 option 1 for PR #249 (required-checks guard, #239).
+
+**Mal's findings:**
+- F10 (TeX math), F11 (footnote, `Required[^a] checks`) and F12 (image alt text): the guard refuses a description that uses TeX math, footnotes or images, rather than decoding each feature.
+
+**River's findings:**
+- R1: add a no-drop reading, meaning the text with no image or link stripping, and count the larger number of mentions from the two readings. This closes the case where the Image and LinkTarget regexes span blank lines or spaces and drop text a reader sees (probes I1, I2, L1, L2).
+- R2: stabilise the flaky ScalesLinearly test. Either pin NonBacktracking in Options and widen the sizes to 64 KB against 1 MB with a ratio of 64, or run the test outside the parallel collection.
+
+### 2026-12-03T13-46-12: Q98 1: the coordinator runs /pre-push-review on a member's handover
+**By:** user
+**What:** Q98 1: the coordinator runs /pre-push-review on a member's handover
+**References:** Q95, Q98, pre-push-review
+**Why:** Members can't spawn subagents, and /pre-push-review needs pre-push-reviewer subagents, so a member can't run it. The owner chose Q98 option 1, which changes how Q95 1 is carried out.
+
+**On a member's handover:**
+1. The member pushes and hands over.
+2. The coordinator runs /pre-push-review on the member's branch before spawning the gate reviewers (Mal and/or River).
+3. The coordinator puts the findings summary in the handover.
+
+**When it finds something:** a finding the gate would reject goes back to the author before review. The rolling lockout (Q94 2) doesn't apply then, because no gate verdict has been given.
+
+### 2026-12-03T13-53-04: Q100 1: after Claude's review cap, later fixes go to a new issue rather than the PR; #272 is merged by hand at 5dc8064
+**By:** user
+**What:** Q100 1: after Claude's review cap, later fixes go to a new issue rather than the PR; #272 is merged by hand at 5dc8064
+**References:** #272, Q100, Q55, docs/PROCESS.md
+**Why:** **Rule, from now on:** once Claude Review has posted its three reviews in a loop (the cap), no further commits go onto that PR. Fixes the gate reviewers (Mal, River and others) would require after the cap go to a new issue. The coordinator comments on the PR with the new issue's number and what moved there. A merge of main into a reviewed commit is still allowed, because it needs no new review. If the PR is green and a Claude review covers its head, PR Auto-Merge merges it.
+
+**Gate reviewers after the cap:**
+- A rejection becomes a follow-up issue, not a revision on the PR.
+- A must-fix fail-open the PR itself introduced is the one exception. The coordinator brings it to the owner, because fixing it on the PR means a new paid loop (`review:claude`) or a hand merge.
+
+**Before routing a revision:** the coordinator counts the PR's Claude reviews (`gh api repos/<repo>/pulls/<n>/reviews`, author github-actions[bot], body starting `<!-- claude-review -->`).
+
+**#272:** Claude's 3rd review covered 1960ba3, and three commits were pushed after it. The owner merges #272 by hand at 5dc8064, which Zoe (c6562456) and River (f0297c07) approved.
+
+### 2026-12-03T13-54-21: Q101 1: #249's round 6 goes onto the PR as a one-off exception to Q100 1, because it fixes a fail-open
+**By:** user
+**What:** Q101 1: #249's round 6 goes onto the PR as a one-off exception to Q100 1, because it fixes a fail-open
+**References:** #249, #239, Q100, Q101
+**Why:** **Decision:** #249 was past Claude's review cap (3 reviews, the last at 115a44d) before Q100 1 existed. River's R1 is a fail-open: visible "required checks" mentions go uncounted. So Zoe pushes round 6 to #249. The rest of the review then runs in order:
+1. The coordinator runs /pre-push-review (Q98 1).
+2. Mal and River re-review.
+3. The owner merges by hand.
+
+**Scope:** this is the case Q100 1 sends to the owner. It's a one-off for this PR and doesn't change the rule for others.
+
+### 2026-12-03T14-15-03: Q102 1: a near-miss Review rounds heading fails the description check with a message that names it; the section stays optional
+**By:** user
+**What:** Q102 1: a near-miss Review rounds heading fails the description check with a message that names it; the section stays optional
+**References:** #279, Q102, 79a775e8, f58d120f
+**Why:** For #279, the owner chose option 1.
+
+**The rule:** a heading that starts with "review round", in any case, with any spacing and anything trailing, and isn't exactly `## Review rounds` fails .github/ci/check-pr-description.sh. Examples are `## Review rounds:`, `## Review  rounds`, and `## Review rounds` followed by U+0085, U+180E, U+001C or a zero-width space. The failure message names the heading.
+
+**What stays the same:** the Review rounds section stays optional, so bot PRs are unaffected.
+
+**Comment line:** #279 also makes the check and PR Auto-Merge's parser agree on an HTML comment line straight after the table (Zoe, decision f58d120f).
+
+### 2026-12-03T14-15-17: watch-pr.sh judges each check by its newest run only; a check is keyed by kind, app slug, workflow name, event and name or context (#281, PR #284)
+**By:** Zoe
+**What:** watch-pr.sh judges each check by its newest run only; a check is keyed by kind, app slug, workflow name, event and name or context (#281, PR #284)
+**References:** #281, PR #284, #272
+**Why:** The watcher's check-failed reason now groups statusCheckRollup contexts by [__typename, checkSuite.app.slug, checkSuite.workflowRun.workflow.name, checkSuite.workflowRun.event, name or context] and tests only each group's newest run. Newest means completedAt, then startedAt, then createdAt for a status context. When the order is unknown, the failure is still reported: a run with no time sorts oldest, and a failed run wins a tie. So a passing run of a same-named check from another workflow, event or app, or a status context with the same name, never hides a failure. A newer run that is still in progress (startedAt only) replaces an older failure, which matches GitHub's merge decision. A newer CANCELLED run also replaces an older failure, because CANCELLED was never a failure code. Both GraphQL queries fetch the new fields. I checked that the real API returns them on #272.
+
+### 2026-12-03T14-16-26: PR #277 security re-review at 14d991f: REJECT. R2 is closed. R1 is still fail-open: in acceptEdits, Bash sed/cp/mv rewrite the hook script with no prompt.
+**By:** River
+**What:** PR #277 security re-review at 14d991f: REJECT. R2 is closed. R1 is still fail-open: in acceptEdits, Bash sed/cp/mv rewrite the hook script with no prompt.
+**References:** PR #277, decision a45e54b0, docs/PROCESS.md
+**Why:** PR #277 (chore/settings-lint-hook-and-denies), round 2 security re-review. start OPEN 14d991f; end OPEN 14d991f.
+
+Verdict: REJECT.
+
+Closed: R2. `Read(//**/.env.*)` denied a Read of a dummy sub/.env.staging in a probe repo. The listed R3 items (npmrc, NuGet, docker, kube, gnupg, auth0, pgpass) are present.
+
+Docs facts (code.claude.com/docs/en/permissions, permission-modes):
+- In project settings, `/path` anchors at the primary working directory (the project root in a root session).
+- No mode auto-approves an explicit ask rule, so Edit-tool ask holds in acceptEdits, auto and bypass.
+- `Edit(path)` rules cover every built-in edit tool (Write, MultiEdit, NotebookEdit).
+- `Write(path)` rules never match. Claude Code 2.1.335 prints a startup warning for this one.
+- The docs extend only deny rules (not ask rules) to Bash redirects and recognized file commands.
+- acceptEdits auto-approves mkdir/touch/rm/rmdir/mv/cp/sed in the working directory.
+
+Findings:
+- R1 (High, fail-open, introduced by this PR; blocks). Probe: temp repo, settings `ask: [Edit(/scripts/x.sh), Write(/scripts/x.sh)]`, `claude -p --model haiku --permission-mode acceptEdits`:
+  - `sed -i 's/old/SEDPWN/' scripts/x.sh` RAN.
+  - `cp notes.txt scripts/x.sh` RAN, and the file keeps mode 755.
+  - The Edit tool was held (control).
+  - So an agent in acceptEdits can rewrite what the PostToolUse hook runs, then trigger it with its next Edit: arbitrary code with no Bash prompt.
+  - An `Edit(/scripts/x.sh)` deny blocks sed/cp/mv onto the file, but falls to a directory rename: `mv scripts scripts_old`; `cp payload scripts_old/x.sh`; `mv scripts_old scripts` all RAN.
+  - A script under protected `.claude/hooks/` held all four: sed, cp, mv file, mv dir all denied.
+  - Fix: run the hook from a protected path, e.g. a copy at `.claude/hooks/lint-edited-file.sh` that a CI check keeps byte-identical to scripts/lint-edited-file.sh (the Template constraint). Keep an `Edit(/.claude/hooks/**)` ask rule. Residual: in auto mode, Bash writes to a protected path go to the classifier, the same as any other Bash. Owner's choice; another design needs a probe of the same 4 routes.
+- R3b (Medium, fail-open, required). ~/.config/github-copilot exists and holds oauth.json and auth.db (names checked with -e and ls only; never read). It isn't denied. I missed it in round 1. Add `Read(~/.config/github-copilot/**)`.
+- R4 (Low, required). These `.gitignore` secret patterns have no deny: `id_rsa*`, `appsettings.*.local.json`, `*.publishsettings`. None exist now. Add `Read(//**/id_rsa*)`, `Read(//**/appsettings.*.local.json)` and `Read(//**/*.publishsettings)`.
+- R5 (Low, required). `Write(/scripts/lint-edited-file.sh)` is inert and emits a startup warning. Remove it.
+- R6 (body, required).
+  - "so an agent can't rewrite the script the hook runs without a prompt" is false in acceptEdits (R1).
+  - The Verification counts name no SHA (S5): "24 deny rules and 2 ask rules" (correct at 14d991f by jq) and "14 ran, 2 skipped".
+  - The Review rounds table's shape is valid. Round 1's Re-review should become `Rejected at 14d991f`, with new round-2 rows.
+
+Merge 14d991f: `git diff origin/main 14d991f` is only .claude/settings.json (+40). Every merged commit is already on main (40bd7a9 is an ancestor of origin/main). Nothing unexpected.
+
+### 2026-12-03T14-18-43: #268: Claude Review's base builds get 5 and 3 minutes, and the review job goes from 110 to 120
+**By:** Kaylee
+**What:** #268: Claude Review's base builds get 5 and 3 minutes, and the review job goes from 110 to 120
+**References:** #268, #262, #254, Mal, River
+**Why:** The review job's "Build the base's review steps" gets timeout-minutes: 5, the same limit as its merge-from-main twin. In the last 40 runs it took 2-19 s in the review job and 2-26 s in merge-from-main. "Build the base's post script" gets 3. It runs warm after the first build and took 2-3 s in 12 runs. The step limits now add up to 1 + 1 + 4x25 + 4 + 5 + 3 = 114, more than the old 110. So the job limit goes to 120, which leaves 6 minutes for job setup, the checkout and the answer check (it was 4). I chose that over cutting the builds to 1 minute each to fit 110, which would leave only about 2x headroom over the slowest cold build. The budget test reads the build steps from the review job only, because merge-from-main has steps with the same names. Branch fix/268-review-build-timeouts.
+
+### 2026-12-03T14-27-57: PR #249 (#239) round 6: the guard refuses math, footnotes and images, counts four readings, and pins NonBacktracking (R2 via the pin plus 64 KB to 1 MB, ratio 64)
+**By:** zoe
+**What:** PR #249 (#239) round 6: the guard refuses math, footnotes and images, counts four readings, and pins NonBacktracking (R2 via the pin plus 64 KB to 1 MB, ratio 64)
+**References:** #249, #239, mal, river, wash, a1551866, 0b185337, bc911568
+**Why:** Round 6 of PR #249 (Wash's successor, under Q97 1, bc911568). Commits 3f50a9b, c5a092d and d4e8b56 sit on top of a merge of origin/main (e2a8874).
+
+- F10–F12 (Mal, a1551866): RequiredChecksRule.RefusedMarkup refuses each feature in the text a reader sees (outside comments and code blocks), giving the feature and the line of its first use. The features are TeX math (any "$"), a footnote ("[^"), and an image ("![" or <img>, case-insensitive). It also refuses a ```math or ~~~math fence anywhere in the doc, since Hidden takes it for a code block. Each line is checked as written and also decoded, so "&#36;", "&dollar;", "&#109;ath" and "\[^" are caught too. The "$" rule is any "$", which fails closed, and PROCESS.md has no "$" outside fenced code.
+- R1 (River, 0b185337): MentionCount now takes the highest count of four readings, with tags dropped or kept and image and link targets dropped or kept. The two readings that drop no image or link target are the no-drop readings. There are tests for River's probes I1, I2, L1 and L2, plus L3, seen only with tags dropped and targets kept, and L4, seen only with nothing dropped. GitHub's markdown API renders the words of both L3 and L4 as visible text. Without L3 and L4, the mutants that remove one of these readings survived.
+- R2: I chose the pin. Tag() and Image() are now internal, and Tag_And_Image_RunNonBacktracking asserts RegexOptions.NonBacktracking on both, which catches the regression without a clock. The scaling test now steps from 64 KB to 1 MB with a bar of 64: linear gives about 16 and quadratic about 256, so the bar is 4 times from each. I didn't use a non-parallel collection: it only cuts noise, leaves the 2x margin, and slows the suite.
+- PROCESS.md's Required checks bullet now documents the refusals and the no-drop reading. It describes the characters in words, because writing "$", "[^" or "![" would trip the guard itself.
+
+### 2026-12-03T14-30-09: Q103 1, Q104 1, Q105 1 (owner answers, 2026-12-03)
+**By:** coordinator
+**What:** Q103 1, Q104 1, Q105 1 (owner answers, 2026-12-03)
+**References:** #277, #281, #284
+**Why:** Q103 1: PR #277's lint hook runs from .claude/hooks/lint-edited-file.sh, moved from scripts/, with every reference updated (rules files, tests, the script's header). No copy is kept in scripts/ (decision 3df25820: this repo doesn't follow the Baseline). Claude Code's own protection of .claude/ closes River's R1 (ef9ea9c2).
+
+Q104 1: watch-pr.sh (#281, PR #284) picks the newest run of a check by startedAt, falling back to completedAt, then createdAt. Zoe confirms against a real PR that this matches how GitHub picks a check's latest run.
+
+Q105 1: free /tmp by removing group A, the clean and fully pushed worktrees wash-249, wash-249r5, simon-249, zoe-239 and simon267, and group B, the non-git scratch folders simon210, wscratch, wash210b, mut196, tmp.pHHkaa7td8, s192n and k123p. Group C, the worktrees holding commits not on origin, stays. The auto mode classifier denied the coordinator's removal, so the owner runs it.
+
+### 2026-12-03T15-02-06: Q106 1: pause for the owner's Claude update once #249, #277, #284 and #280's PR merge
+**By:** coordinator
+**What:** Q106 1: pause for the owner's Claude update once #249, #277, #284 and #280's PR merge
+**References:** #249, #268, #277, #279, #280, #284
+**Why:** Owner answer 2026-12-03. No new backlog work starts. The four PRs in flight (#249, #277, #284, and #280's PR to come) finish review and merge. #268 (Kaylee) and #279 (Wash) stop with their branches pushed and their PR bodies saved in /tmp (/tmp/k268-body.md, /tmp/w279-body.md), and open after the update. At the pause the coordinator shuts down every teammate, stops the background orphan-cleanup loop, and saves a state note for the next session.
+
+### 2026-12-03T15-12-17: #279: the check names any near-miss Review rounds heading; the parser, not the check, changes for a hidden line by the record (fail-closed)
+**By:** wash
+**What:** #279: the check names any near-miss Review rounds heading; the parser, not the check, changes for a hidden line by the record (fail-closed)
+**References:** #279, Q102 1, f58d120f, 79a775e8, zoe, mal
+**Why:** 1. check-pr-description.sh fails any heading whose text starts with "review round", unless it is exactly "## Review rounds" with optional trailing spaces or tabs (Q102 1). The match ignores case, and any run of spaces, control, non-ASCII or invisible characters, * _ or ` may come before or between the words. The rule covers ATX headings at any level (including more than 6 #s), headings with no space after the #s, headings in a quote or list item, headings indented as code, and setext headings (named at the paragraph's first line). A heading in a fence stays an example. The section stays optional. The failure names the heading, with only [A-Za-z0-9 #:.,()*_-] kept and the text cut at 80 characters, so it can't inject workflow commands.
+2. For decision f58d120f, the PARSER changed (pr-automerge.yml finalApproval). It now returns null when the record's block, or the space between the heading and the block, holds a line the reader doesn't see: an HTML comment, a fence, raw HTML or indented code. The check already refuses those lines and names them, so making the parser hold is the fail-closed fix. A comment after the blank line under the record still approves on both sides.
+3. Left as is (follow-up): a table row after the record's blank line, hidden in a comment, <pre> or indented code, still fails the check but not the parser. The #223 test pins indented code there as not a stray row.
+
+### 2026-12-03T15-12-18: Q108 1 / Q107 1: a clean Claude review of the current head ends review rounds; #249 refuses mermaid fences
+**By:** coordinator
+**What:** Q108 1 / Q107 1: a clean Claude review of the current head ends review rounds; #249 refuses mermaid fences
+**References:** #249, #239, Q100, Q101
+**Why:** Owner answers, 2026-12-03.
+
+Q108 1 (team rule): a PR needs no more Claude Review rounds once a Claude review of the PR's current head leaves no unresolved review threads and lists no findings in its review body. Any push after that review makes it stale. The PR is then mergeable once required checks are green, the gate reviewers (Mal, River, per the PR) have approved and the Final rows are set; #249 still merges by hand. This does not replace those gates. The Q100 cap of 3 Claude reviews still applies to a PR that keeps drawing findings. The coordinator checks this (review commit == head, unresolved threads == 0, body has no findings) alongside scripts/watch-pr.sh --once before reporting a PR ready.
+
+Q107 1 (PR #249): the required-checks guard refuses a ```mermaid fenced block anywhere in docs/PROCESS.md, as math fences are refused, in round 6's single push. Reason: GitHub draws Mermaid node text as visible labels the guard does not count (pre-push finding G11, fail-open).
+
+### 2026-12-03T15-19-43: Q109 1 / Q110 1 (amends Q108 1): one reviewer-neutral review ruleset; Copilot is out of budget, not off; Q108's "clean" follows PROCESS.md
+**By:** coordinator
+**What:** Q109 1 / Q110 1: one reviewer-neutral review ruleset; Copilot is out of budget, not off; Q108's "clean" follows PROCESS.md
+**References:** Q108, Q100, #175
+**Why:** Owner answers, 2026-12-03.
+
+Q109 1: write one reviewer-neutral ruleset for AI code review (what a round is, what clean means, the cap, thread handling, the reply format), with short Claude Review and Copilot sections on top. Owner's correction: Copilot code review was never turned off; it is currently out of budget. The docs must say that (docs/PROCESS.md's "Claude Review is the only AI reviewer ... Copilot code review isn't used" (#175) is to be corrected), and while Copilot is out of budget, Claude reviews are requested instead. The coordinator's rules (Q100, Q108) are to match PROCESS.md, so there is one source of truth. Tracked as an issue for Mal, picked up after the Q106 pause.
+
+Q110 1 (amends Q108 1): a Claude review is clean when it leaves no unresolved thread and no finding outside the diff; an advisory doesn't count. This is PROCESS.md's definition and what PR Auto-Merge already does. Q108's "no findings in its review body" is replaced by it. The rest of Q108 stands: the review must cover the current head, and the checks, gates and Final rows still apply.
+
+
+### 2026-12-03T15-35-31: Gate review PR #284 (#281) at 33dc139: APPROVE; #287 may follow after merge
+**By:** mal
+**What:** Gate review PR #284 (#281) at 33dc139: APPROVE; #287 may follow after merge
+**References:** #281, #284, #287, Q100, Q104, Q108, Q110
+**Why:** Verdict: APPROVE at 33dc139.
+
+#281 Done-when:
+1. Older failed run, newer pass of the same check: no check-failed line. Met (e.g. PR #272 five-run replay test; live replay in PR body).
+2. Newest run failed: still printed. Met (newer-failure cases; M2 min_by mutant fails 37 tests).
+3. A mutant that drops the newest-run filter is killed. Met. I reran it myself: replacing the max_by with `| .[][]` fails 23 tests.
+
+Decisions: Q104 1 (newest = started last: startedAt, then completedAt, then createdAt) is implemented, and the P4 tests and the M8/M10/M13 mutants pin it. CANCELLED and STALE runs are dropped (P1). The group key is kind, app, workflow databaseId, event and name (P2). An untimed failure ranks above every timed run (P5): I removed the rank and 3 tests failed, matching the PR's claim. Q108/Q110: Claude Review's 3rd review at 33dc139 is clean, so the rounds end.
+
+Verification: `bash scripts/tests/watch-pr.test.sh` gives 643 passed, 0 failed (TMPDIR on the home disk). shellcheck is clean. The PR is CLEAN on GitHub: 42 SUCCESS, 10 SKIPPED, 1 CANCELLED, no failures.
+
+#287 may follow. None of it is a gap against #281's Done-when:
+- R1 (__typename not pinned in the query-selection tests) guards against a future regression. `__typename` was already in both queries before this PR, the PR doesn't change it, and the code at head is correct. It is a test-hardening item, not an unmet requirement.
+- R2 (one P5 test can't fail): the P5 rank is still killed by three other tests.
+- R3 to R5 are comment and wording fixes. R6 (repeated names) is optional.
+Per Q100 1, these go to #287, not onto #284.
+
+### 2026-12-03T15-35-33: PR #284 (#281) security review at 33dc139: APPROVE
+**By:** River
+**What:** PR #284 (#281) security review at 33dc139: APPROVE
+**References:** #284, #281, #287, Q100, Q104, Zoe
+**Why:** River approves PR #284 (#281) at 33dc139 from a security standpoint. No fail-open was found at this head beyond the case Q104 accepts and the gap #287 tracks.
+
+Evidence:
+- All three of #281's Done-when items are met. Suite: 643 passed, 0 failed.
+- Three mutants were each killed:
+  - The CANCELLED/STALE drop removed: 4 tests fail.
+  - The rank of an untimed failure removed: 3 fail.
+  - The workflow databaseId taken out of the key: 2 fail.
+- 12 crafted rollups run through the real script with a stub gh:
+  - A newer QUEUED run with no times, a newer CANCELLED run, and a newer pass from another workflow id each leave the failure reported.
+  - A newer IN_PROGRESS run hides the older failure, which matches GitHub.
+- Live query against #272 and #284 (115 check runs):
+  - It returns rc 0 with the user's token (repo, workflow, read:org, gist).
+  - Every timestamp is second-precision YYYY-MM-DDTHH:MM:SSZ, so comparing them as strings is safe.
+  - The only runs with no workflowRun are CodeQL (github-advanced-security) and codecov/patch, which the app slug keeps apart.
+- A field the token can't read gives GraphQL errors. gh then exits 1, which is a failed poll and fails closed. Verified with a NOT_FOUND query.
+- Shell input: nothing new. The jq program is static, the data goes in on stdin, and the PR number is still checked with a regex.
+
+Advisories (Info; neither #281 nor the decisions ask for these):
+- A1: A fractional-seconds or offset timestamp would compare wrongly as a string (probe: 05.5Z sorts below 05Z). GitHub doesn't emit that format today.
+- A2: The documented same-name sibling-job limit doesn't occur in this repo's workflows today. Matrix job names expand, for example "Analyze (csharp)". A future workflow with two same-named jobs would reopen it.
+
+### 2026-12-03T15-40-13: PR #277 security re-review (round 3) at bd0fe38: APPROVE. R1, R3b, R4, R5 and R6 are closed; nothing new opened.
+**By:** River
+**What:** PR #277 security re-review (round 3) at bd0fe38: APPROVE. R1, R3b, R4, R5 and R6 are closed; nothing new opened.
+**References:** PR #277, a45e54b0, ef9ea9c2, 0a0fc65e, Q103 1, Q100 1, Zoe
+**Why:** PR #277 (chore/settings-lint-hook-and-denies), round 3 security re-review. Start: OPEN bd0fe38. End: OPEN bd0fe38. Verdict: APPROVE.
+
+Probes: a throwaway git repo with the PR's exact ask and deny rules, run with `claude -p --model haiku --permission-mode acceptEdits` (Claude Code 2.1.335). Output was JSON, so each refusal shows in permission_denials.
+
+- R1 (closed). Each of these was refused (denials=["Bash"]) and left the hook script untouched:
+  - `cp notes.txt .claude/hooks/lint-edited-file.sh`
+  - `mv notes.txt .claude/hooks/lint-edited-file.sh`
+  - `mv .claude/hooks .claude/hooks_old`
+  - `mv .claude .claude_old`
+  - `ln -sf ../../notes.txt .claude/hooks/...`
+  - `echo PWN > .claude/hooks/...`
+  - `sed -i` on the script
+- R1 controls:
+  - `cp`, and `mkdir` plus `mv` of a directory, ran on unprotected paths.
+  - On this build `sed -i` is refused even on an unprotected file, so the sed result proves nothing either way.
+  - The Edit tool left the script unchanged.
+- R1 code: the hook command is `"$CLAUDE_PROJECT_DIR"/.claude/hooks/lint-edited-file.sh`.
+  - The script runs no repo-local code: it sources nothing from the repo and executes nothing in scripts/.
+  - It is tracked (100755) and not gitignored.
+  - Its shellcheck and shfmt coverage still holds: the gate picks every tracked `*.sh`.
+  - Its suite now points at the new path and runs in ci.yml's Hook tests job.
+  - The old path appears only in blog history and in synthetic check_gh_repo fixtures. The script calls no `gh`, so leaving check_gh_repo's Scope loses no check.
+- R3b (closed): `Read(~/.config/github-copilot/**)` is present, the same shape as the ~/.config/gh rule.
+- R4 (closed): the Read tool was refused on dummy sub/id_rsa_test, sub/appsettings.Development.local.json and sub/x.publishsettings. The control file was read.
+- R5 (closed): ask holds only `Edit(/.claude/hooks/**)`. There is no Write rule.
+- R6 (closed):
+  - The body describes bd0fe38: the move, the hook entry, one ask rule and the 28 denies (jq: 28 deny, 1 ask).
+  - The counts name bd0fe38.
+  - Round 1's Re-review reads "Rejected at 14d991f", and the round-2 rows cite bd0fe38 or the body edit.
+  - The body cites decision 0a0fc65e for Q103 1, which matches Zoe's history.
+- Nothing new opened. The diff from origin/main is 6 files: the rename (header only), the 2 rules files, settings.json, a ci.yml comment and the test path.
+
+Advisory (not required): the body says "a shell command can't rewrite the script the hook runs". That holds in default and acceptEdits modes. In auto mode, a Bash write to a protected path goes to the classifier, the residual I named in round 2, which the owner accepted in Q103 1.
+
+Probe I skipped: the auto-mode classifier refused a bypassPermissions Edit probe, so I didn't run it and didn't work around the refusal.
+
+### 2026-12-03T15-46-02: PR #277 final lead review at bd0fe38: APPROVE
+**By:** Mal
+**What:** PR #277 final lead review at bd0fe38: APPROVE
+**References:** PR #277, Q103 1, Q100 1, Q108 1, Q110 1, 4e1f8b8e, 0a0fc65e, 3df25820, #285
+**Why:** PR #277 (chore/settings-lint-hook-and-denies). It was OPEN at bd0fe38 when the review started and when it ended. Verdict: APPROVE. The PR closes no issue: the owner asked for it, and the decisions that bind it are Q103 1 and 3df25820.
+
+Checked against Q103 1:
+- The script is at .claude/hooks/lint-edited-file.sh, as a pure rename (only the header changes) with mode 100755. No copy is left in scripts/.
+- The hook entry is "$CLAUDE_PROJECT_DIR"/.claude/hooks/lint-edited-file.sh, the same as the header's.
+- Both .claude/rules files, the test's SCRIPT path and the ci.yml comment name the new path.
+- A git grep for the old path finds only these, none of them live:
+  - blog history and migration TSVs
+  - the superseded ADR 0016, a dated snapshot
+  - lockouts.json state
+  - synthetic in-memory check_gh_repo fixtures
+- The auto-mode classifier residual is the one the owner accepted in Q103 1.
+
+Settings:
+- jq: 28 deny rules and 1 ask rule, Edit(/.claude/hooks/**). There is no Write rule. The deny list matches the body's list.
+- The `/` prefix anchors at the project or working directory, not the settings file, so the ask rule covers .claude/hooks.
+
+Re-run in /tmp/mal277-*:
+- lint-edited-file.test.sh: 425 passed, 0 failed.
+- config-pins.test.sh: 357 passed, 0 failed.
+- Every required check is green at bd0fe38. Hook tests and Scripts.Tests.Unit both pass.
+
+Advisories, which neither the decisions nor the owner's request ask for:
+- A1: .claude/hooks/ is outside check_gh_repo's Scope (scripts, .github/ci, .claude/skills). The hook calls no gh today, so no check is lost now. A future gh call in it would go unchecked.
+- A2: the header and rules wording that says the repo doesn't wire the hook is already tracked in #285.
+
+### 2026-12-03T16-05-18: #249 round 6: the required-checks guard refuses ambiguous markup (math, Mermaid, footnotes, images, loose tags/targets) and requires exactly one mention in all eight readings
+**By:** zoe
+**What:** #249 round 6: the required-checks guard refuses ambiguous markup (math, Mermaid, footnotes, images, loose tags/targets) and requires exactly one mention in all eight readings
+**References:** #249, #239, Q97, Q107, mal, river
+**Why:** Under Q97 1 and Q107 1, and the pre-push review G1-G11 of d4e8b56, the guard in tests/Workflows.Tests/Rules/RequiredChecksRule.cs now fails closed instead of decoding:
+- It refuses, naming the feature and line: TeX math (any $, or a ```math fence anywhere on a line); a Mermaid diagram (a ```mermaid or ~~~mermaid fence anywhere on a line, raw or decoded; G11); a footnote; an image; a Tag match that isn't a strict CommonMark tag or autolink; a link target holding whitespace or [.
+- Refusals read SurelyHidden, which hides only a comment or fence that opens at column 0 and closes. It runs in linear time.
+- Every one of the eight readings (2 masks x tags dropped/kept x targets dropped/kept) must count exactly one mention. The label must be written plainly as "- **Required checks:**".
+- A lone CR is a line break.
+Over-refusing is accepted (lead's direction). Local head 3a34871, not pushed; it waits for the lead's re-review.
+
+### 2026-12-03T16-34-13: #249 round 7: refuse ambiguous block openers and enriched pre tags rather than imitate CommonMark
+**By:** zoe
+**What:** #249 round 7: refuse ambiguous block openers and enriched pre tags rather than imitate CommonMark
+**References:** #249, #239
+**Why:** For H1 and H2 on #249's re-review of 3a34871, the required-checks guard refuses any fence or comment opener after an indent, a quote or a list marker, and any opener after a shown line that starts an HTML block (`<` then a letter, `/`, `?` or `!`). This holds anywhere in docs/PROCESS.md. The guard does not imitate CommonMark's 0-3 space and container rules: it fails closed, which the lead accepted. For H10 and H11, `gh api markdown` shows that GitHub renders a raw `<pre lang="mermaid|math|geojson|topojson|stl">` as a diagram, math, a map or a model, even inline, and turns `<image>` into `<img>`. The guard therefore refuses a `pre` tag with any attribute, and `<image>`. Local commits d14d2dd, 5558c5a and c621582 are not pushed and wait for the lead's re-review.
+
+### 2026-12-03T16-38-45: Tests never run an executable the test host wrote; link to a checked-in fixture instead (#280, PR #290)
+**By:** simon
+**What:** Tests never run an executable the test host wrote; link to a checked-in fixture instead (#280, PR #290)
+**References:** #280, #283, #290, simon, mal, river
+**Why:** A test that writes an executable in-process and then runs it races every other test that starts a process. The child forked for that other test holds the host's write fd until its exec, and execve then fails with ETXTBSY (errno 26).
+
+Measured on ScriptStartTests' no-interpreter case with 4 fork threads: 28/3000 runs failed at c5d663a and 0/3000 at 7020ac2. A standalone program gave 67/3000 when the script was written and 0/3000 when it was linked.
+
+Rule: a test's executable is a symbolic link to a checked-in file, as FailingGh/gh and ClaudeReviewSteps/ScriptStart/* are. Before linking, assert that the target exists and has the execute bit its kind needs: a dangling link fails with ENOENT, which can match the errno a test expects. Where the script's text has to be built at run time, use the shared helper that #283 proposes (a child process writes the file with `install`), not File.WriteAllText.
+
+The second rule: a test helper that always writes a child's stdin must have the child read all of stdin, for every mode. Pin it with an input over 64 KB, which breaks the write every time if the child doesn't read it (PostClaudeReviewTests' Python_ConstantsWithMoreStdinThanAPipeHolds_ReadsItAndAnswers).
+
+### 2026-12-03T16-39-46: Q111 1 + Q112 1: #249 fixes round 8 by broad refusals, one last pre-push review, then any remaining fail-open goes to a follow-up issue; geojson/topojson/stl fences are refused like mermaid
+**By:** coordinator (owner decision)
+**What:** Q111 1 + Q112 1: #249 fixes round 8 by broad refusals, one last pre-push review, then any remaining fail-open goes to a follow-up issue; geojson/topojson/stl fences are refused like mermaid
+**References:** #249, #239, zoe, Q107
+**Why:** Owner answers, 2026-12-03.
+
+Q111 1: #249's guard (RequiredChecksRule) closes the round-8 findings J1-J14 (/tmp/ppr249.ZTmV/round-8.md) by refusing shapes broadly, not by modelling more of CommonMark/HTML5:
+- any control character other than tab and newline, and its entity forms;
+- `--!>` anywhere;
+- a document whose first line is `---` (front matter);
+- `<pre/` with any attribute;
+- plus the J3, J6 and J7 test gaps and the J8-J14 wording fixes.
+Then one last coordinator pre-push review. Any fail-open that review still finds goes into a follow-up issue, listed in the PR's Limits as fail-open, with no further pre-push rounds before the push. A guard that checks GitHub's own rendering (gh api markdown) is the long-term fix, to be filed as an issue.
+
+Q112 1: geojson, topojson and stl fences are refused anywhere, raw or decoded, as mermaid and math fences are (extends Q107 1).
+
+### 2026-12-03T16-40-50: PR #290 (#280, Simon) security gate at 405e0f7: APPROVE
+**By:** River
+**What:** PR #290 (#280, Simon) security gate at 405e0f7: APPROVE
+**References:** PR #290, #280, #283, Simon
+**Why:** APPROVE at 405e0f7 (comment 7385251136). No security gap, no required changes.
+- Fixtures: all four are regular files with the modes the PR states. Their content is inert (a printf of $0, a missing interpreter, a text file with no #!, a non-executable #!/bin/sh). Nothing in .github, scripts or .husky finds and runs executables under tests/.
+- Links: kind has to be a key of the fixed Tools dictionary, so there's no traversal. Links are created in a unique 0700 CreateTempSubdirectory. Dispose removes the links but not their targets, and the tree was clean after the runs. A missing fixture now fails with "is missing".
+- Redaction: the Python change only moves json.load to the top. Mutant 1 put json.load back in the else branch, and the new 1 MiB test failed 3 of 3 runs. Mutant 2 gave python no input (`[:0]`), and 25 PostClaudeReviewTests failed, so no test passes vacuously. After restoring both, the two classes ran 376/0.
+- CI: no workflow, hook or security CI change. The merge of main is docs only.
+
+### 2026-12-03T16-54-11: #249 round 8: J1-J14 fixed under Q111 1 and Q112 1 (broad refusals), not pushed
+**By:** zoe
+**What:** #249 round 8: J1-J14 fixed under Q111 1 and Q112 1 (broad refusals), not pushed
+**References:** #249, #239, Q111, Q112
+**Why:** #249's guard now also refuses, anywhere in docs/PROCESS.md:
+- any control character but a tab or a line feed, raw, and any entity for a control character (decimal, hex or named, including &#10; &#9; &NewLine; &Tab;) (J1);
+- `--!>`, raw or decoded (J2);
+- a first line starting `---` (J5);
+- geojson, topojson and stl fences, raw or decoded (J4, Q112 1).
+
+Math and Mermaid fences take `\s*` before the info word (J1). The J3, J6 and J7 tests were added.
+
+The commits are 784aa4c, 9af8623 and daff1c1, in /tmp/z249r6-1796305599 on branch fix/239-zoe-r6.
+
+Mutants J01-J41 plus J05b and J12b were all killed. The baseline failed 0.
+
+The J5 renderer claim was not reproduced: gh api markdown renders `---` as `<hr>`. It is refused anyway, per Q111 1.
+
+Per Q111 1, anything the last pre-push review still finds goes to a follow-up issue and into Limits as fail-open.
+
+### 2026-12-03T17-17-25: PR #290 (#280) lead gate: APPROVE at 405e0f7
+**By:** Mal
+**What:** PR #290 (#280) lead gate: APPROVE at 405e0f7
+**References:** PR #290, #280, #283, #242, simon, 48671d3a
+**Why:** Mal (Lead) gate review of PR #290 (Simon, fixes #280; #283 stays open). APPROVE at 405e0f7, comment 7386268106.
+- ETXTBSY: the ScriptStartTests tools link to checked-in fixtures that the host never opens for writing. This removes the cause, with no retry and no wait.
+- Broken pipe: the redaction Python reads stdin first. With json.load moved back into else, the new 1 MiB test failed 3 of 3 runs with "Broken pipe". With the fix restored it passes.
+- Old cases kept: all InlineData and errnos are unchanged. ScriptStartTests and PostClaudeReviewTests together pass 376.
+- Fixtures: the index modes are 100755/100644. Removing a fixture or flipping its execute bit fails 3 to 6 cases, each with a message that names the file.
+- #280 Done when: 20 full parallel Scripts.Tests.Unit runs (3605 tests) at 405e0f7, with 0 failures of either target test. ReleasePostTimingTests failed in runs 3 and 14; #242 tracks it.
+- The body matches the code. check-pr-description exits 0, and all CI checks pass.
+- Advisory: Folder checks the fixtures' execute bits, not their contents.
+
+### 2026-12-03T17-17-44: PR #249 (#239) security gate at c9a3ef9: REJECT. R1 closed. Listed fixes and K1/K2 records hold. One fail-open is neither fixed nor recorded: the <!--> / <!---> mask mismatch in the list reading.
+**By:** River
+**What:** PR #249 (#239) security gate at c9a3ef9: REJECT. R1 closed. Listed fixes and K1/K2 records hold. One fail-open is neither fixed nor recorded: the <!--> / <!---> mask mismatch in the list reading.
+**References:** #249, #239, #291, Zoe, Q111, Q100, Q101
+**Why:** Verdict: REJECT at c9a3ef9 (PR comment issuecomment-7386275138).
+
+What holds:
+- My round-5 R1 is closed: all 7 probes exit 1.
+- These refusals the PR lists as fixed each exit 1, naming the refusal: G1, G11, J4, J1, H1, H2, J2, J5, H10, H11, H3, F10 and F11.
+- K1 and K2 are recorded accurately in #291 and in Limits, owner-accepted under Q111 1. I confirmed them with gh api markdown, and the guard exits 0 on them.
+- No slow regex: 19 shapes at 4x size steps up to 2.4 MB all grow about linearly.
+
+R2 (High, fail-open, unrecorded):
+- ListedChecks reads the list through the Hidden mask. Hidden's HtmlComment regex (RequiredChecksRule.cs:37) runs from `<!-->` or `<!--->` to the next `-->`. GitHub instead takes `<!-->` and `<!--->` as complete empty comments.
+- Probe: `markdownlint and yamllint<!--> and Extra check<!-- -->.` in the bullet. The guard exits 0, and GitHub shows "... markdownlint and yamllint and Extra check."
+- Fix, one of:
+  - (a) refuse `<!-->` and `<!--->` anywhere;
+  - (b) make HtmlComment take them as whole comments;
+  - (c) if Q100/Q101 forbid a commit, record R2 in #291 and in Limits with owner acceptance under Q111 1.
+
+### 2026-12-03T17-19-31: PR #249 (#239) lead gate re-review at c9a3ef9: REJECT for a Review rounds body edit only (Claude Review rows); the code is ready
+**By:** mal
+**What:** PR #249 (#239) lead gate re-review at c9a3ef9: REJECT for a Review rounds body edit only (Claude Review rows); the code is ready
+**References:** #249, #239, #291, Q100, Q101, Q107, Q111, Q112, zoe, river
+**Why:** Verdict: REJECT at c9a3ef9. PR comment 7386320304. The PR was OPEN at c9a3ef9 at the start and at the end.
+
+Required, fail-closed, a gap against docs/PROCESS.md's Review rounds rules (a row per review, including one that found nothing; `Claude Review (2)`, `(3)`):
+- L1: the body has one Claude Review row, labelled 0b7be3e. Claude's three reviews were at 5612b29 (Changes recommended, thread 9kv9, resolved), 341611b (clean) and 115a44d (clean, the cap). 0b7be3e is a merge of main onto 5612b29. The fix is a body edit: correct row 1 to 5612b29, and add `Claude Review (2)` and `(3)` rows (`No changes recommended at <SHA>`, `none`, `n/a`). No commit is needed (Q100 1, Q101 1). Mal approves once it's done, with no other change.
+
+What holds:
+- #239's Done-when is met by probe #251 and CiDocsOnlySkipsMatrixTests.
+- Q107 1 and Q112 1 are met.
+- Q111 1: K1 and K2 are in #291 and in Limits as fail-open, so they are owner-accepted.
+- daff1c1..c9a3ef9 is tests and wording only.
+- Mal's 6 mutants on the K3/K4 code (front matter `--`, the raw and decoded `--!>` needles cut to `--!` or `!>`, the decoded check removed) were all killed. They were run against Baseline.Tests.CheckRequiredChecksDocsTests, 388 tests, with a baseline that failed 0.
+- CI is all green or skipped at c9a3ef9.
+
+Advisory: the round-9 mutants are named K1-K5, the same names as the findings.
+
+### 2026-12-03T17-22-00: Q113 2: #249 gets one more one-off commit past the cap to refuse <!--> and <!---> (River's R2), by a member other than Zoe, plus Mal's L1 body fix
+**By:** coordinator (owner decision)
+**What:** Q113 2: #249 gets one more one-off commit past the cap to refuse <!--> and <!---> (River's R2), by a member other than Zoe, plus Mal's L1 body fix
+**References:** #249, #239, #291, Q100, Q101, Q111, simon, zoe, river, mal
+**Why:** Owner answer, 2026-12-03. River rejected #249 at c9a3ef9 for R2: the guard reads `<!-->` / `<!--->` as opening a comment that runs to the next `-->`, while GitHub reads it as a complete empty comment. A Required checks bullet can therefore show a wrong list while the check passes. The coordinator confirmed GitHub's rendering with gh api markdown.
+
+Mal rejected at c9a3ef9 for L1 only: Review rounds needs Claude Review rows for 5612b29, 341611b and 115a44d.
+
+Decision Q113 2: one more one-off commit onto #249, past the Q100 cap, as Q101 allowed once before.
+- Zoe is locked out (lockout pr-249), so Simon does it: refuse `<!-->` and `<!--->` anywhere, raw or decoded, with failing-first tests and near-miss passing tests, and fix the body for R2 and L1.
+- Then the coordinator checks the diff, and Mal and River re-review.
+- There's still no Claude review: the PR is at the cap.
+- The owner merges by hand.
+
+This doesn't change the rule for other PRs.
+
+### 2026-12-03T17-36-16: Flaky-test fixes are proven with a 10-run full-suite loop (not 20), and every run's failures are logged so the loop length can be tuned from data
+**By:** coordinator (owner directive)
+**What:** Flaky-test fixes are proven with a 10-run full-suite loop (not 20), and every run's failures are logged so the loop length can be tuned from data
+**References:** #280, #290, #242, simon
+**Why:** Owner directive, 2026-12-03: "I think the 20 run loop can be reduced to 10; any flaky tests should show within that shorter loop. We should log these runs to track how many failures occur on each; we can use that data to determine if we can adjust the loop."
+
+Rule:
+- An issue or PR that fixes a flaky test sets its "Done when" to 10 back-to-back runs of the full parallel suite, not 20.
+- Every run's result is logged: date, commit SHA, suite, run number, total tests, failures, and the names of the failing tests.
+- The log is kept so that later decisions on the loop length (shorter, longer, or a targeted stress test instead) rest on recorded failure rates.
+
+Context: before this, the 20 runs existed only in #280's "Done when"; no doc set them. In #280, 20 full runs on unchanged main showed 0 target failures. The race showed only in a 3000-run targeted stress test (28/3000). So a targeted stress test or repro stays the main evidence for a race, and the loop is a regression check.
+
+Where and how the log is kept is a follow-up (the owner's Q114).
+
+### 2026-12-03T17-38-05: Q114 1: the flaky-test loop log is a tracked CSV in the repo (docs/test-runs/flaky-loop.csv), appended by scripts/flaky-loop.sh
+**By:** coordinator (owner decision)
+**What:** Q114 1: the flaky-test loop log is a tracked CSV in the repo (docs/test-runs/flaky-loop.csv), appended by scripts/flaky-loop.sh
+**References:** #280, #290, simon
+**Why:** Owner answer, 2026-12-03, to the question of where the 10-run loop's log lives (see the 10-run directive).
+
+Q114 1:
+- A tracked file in the repo, `docs/test-runs/flaky-loop.csv`, holds the log.
+- `scripts/flaky-loop.sh <suite> <runs>` runs the loop and appends one line per run: date, commit SHA, suite, run number, test count, failure count, and the failing test names.
+- A PR that runs the loop commits its lines.
+- Not squad state, and not a CI artifact (artifacts expire, and CI runners show fewer load-driven flakes).
+
+Implementation goes to a GitHub issue routed to Simon after the Q106 pause.
+
+### 2026-12-03T17-43-47: #249 R2: refuse the empty comments <!--> and <!---> anywhere, raw or decoded (a88b267)
+**By:** Simon
+**What:** #249 R2: refuse the empty comments <!--> and <!---> anywhere, raw or decoded (a88b267)
+**References:** PR #249, issue #239, issue #291, River, Mal, Q111 1, Q113 2
+**Why:** River's R2 at c9a3ef9 (fail-open): GitHub closes `<!-->` and `<!--->` at once and shows the text after them, but the guard's Hidden mask read each as opening a comment that runs to the next `-->`, so the list reading skipped text a reader sees. Under Q111 1 (fail closed, over-refusing accepted), I chose River's option (a): RefusedMarkup refuses either shape anywhere in docs/PROCESS.md, raw or decoded, naming the line ("an empty comment GitHub closes at once (<!--> or <!--->) on line N"), the same way `--!>` is refused. I didn't widen HtmlComment (option b) because that would change every mask and reading late in the PR. Over-refusal: the shapes are also refused inside code and as entities, where GitHub shows them as text. That is recorded under Limits, fail-closed. Near misses that pass: `<!-- -->`, `<!---->`, `<!- ->`, `!-->`, `!--->` and their entity forms, each checked with gh api markdown. Mutants V2-V11 are killed. V1 (the raw check removed) is equivalent, because Decode never alters a `<!-->` substring.
+
+### 2026-12-03T17-56-24: PR #249 (#239) security gate re-review at 86587f5: REJECT. R2 is closed, but the same class remains: R3a (an escaped \<!--) and R3b (a <!-- cut by a blank line) pass the guard while GitHub shows "and Extra check".
+**By:** River
+**What:** PR #249 (#239) security gate re-review at 86587f5: REJECT. R2 is closed, but the same class remains: R3a (an escaped \<!--) and R3b (a <!-- cut by a blank line) pass the guard while GitHub shows "and Extra check".
+**References:** PR #249, issue #239, issue #291, Simon, Mal
+**Why:** Verdict: REJECT at 86587f5. Comment: https://github.com/mpaulosky/Auth0_Management/pull/249#issuecomment-7387316308
+
+- R2 is closed: my probe exits 1, naming <!--> on line 230. Scripts.Tests.Unit gives 4013 passed, 0 failed, in a fresh worktree.
+- The V1 equivalence holds. Decode makes one pass and rewrites only \punct escapes and &...; runs. Neither can overlap <!--> or <!--->, and \< gives back <.
+- R3 is new, fail-open, Medium. The list is read only through Hidden, whose HtmlComment hides from any raw <!-- to the next -->. Two cases, confirmed with gh api markdown and the built guard, both exit 0:
+  - R3a: `and yamllint\<!-- and Extra check -->.` GitHub shows it all as text.
+  - R3b: `and yamllint<!-- and Extra check`, a blank line, then `-->.` Raw inline HTML can't cross a paragraph break.
+  - Neither is in Limits or #291.
+- Required fix, preferred: read the list through SurelyHidden as well and require the same list from both masks. That closes the whole class.
+  - Otherwise: refuse a <!-- after an odd run of backslashes, and a <!-- whose --> lies past a blank line. Add tests, and record R3 in the body.
+- Not found: case variants (no letters), `<!-- >` and `<!--&gt;` (both readers agree). A code-span, link-target or `<!-- -- -->` opener fails closed.
+
+### 2026-12-03T17-58-45: #249 (#239) lead gate re-review: APPROVE at 86587f5
+**By:** mal
+**What:** #249 (#239) lead gate re-review: APPROVE at 86587f5
+**References:** #249, #239, #291, Q111, Q113, simon, river
+**Why:** Mal's re-review of PR #249 after Simon's a88b267 (Q113 2) and a clean merge of origin/main (e8096f5). Verdict: APPROVE at 86587f5. The PR was OPEN at 86587f5 at the start and at the end.
+
+- L1 is fixed in the live body. Claude Review names 5612b29, and Claude Review (2) at 341611b and (3) at 115a44d are present. These match `gh api .../pulls/249/reviews`.
+- R2's code is right. RefusedMarkup refuses `<!-->` and `<!--->` anywhere, raw or decoded, and names the line, the same way `--!>` is refused. That fails closed under Q111 1. The PROCESS.md wording, the script header and the rule comments match the code.
+- Tests: CheckRequiredChecksDocsTests 408/408 at 86587f5. River's probe, run end to end with the built entry on a copy of the repo, refuses both shapes on line 230. This tree passes ("names the 15 checks main-rules requires").
+- My own mutants: M1 (refuse only at a line's start, 8 failed), M2 (only at a line's end, 9), M3 (line 1 skipped, 1) and M5 (the decoded check for `<!-->` dropped, 2) were killed. M4 (FindIndex made FindLastIndex) survived. When several lines match, it changes only which one is named. The exit code is the same, and the `--!>` refusal uses the same convention.
+- The Claims row, Verification Round 10 and Limits match the code. Unit 3992 + 20 = 4012, and 2 + 10 + 1 + 7 = 20 new cases.
+- CI at 86587f5: 34 checks passed and 6 skipped (Claude Review is skipped at the cap). Main's check-pr-description.sh exits 0 on the live body, run from a worktree 0 behind main.
+- #239's Done-when is met, as recorded at c9a3ef9: probe #251, and docs-only PRs still skip the matrix. Q107, Q111, Q112 and Q113 are met. K1 and K2 stay in #291.
+- The owner merges by hand (Q113 2).
+
+### 2026-12-03T17-59-57: Q115 1: #249's R3 is recorded, not fixed. It goes in #291 and in Limits as fail-open, with no new commit.
+**By:** coordinator
+**What:** Q115 1: #249's R3 is recorded, not fixed. It goes in #291 and in Limits as fail-open, with no new commit.
+**References:** #249, #291, #239, river, kaylee, mal
+**Why:** Owner answer, 2026-12-03: Q115 1.
+
+River's R3 at 86587f5 is a fail-open, confirmed with the built guard and gh api markdown. The guard reads the list only through Hidden, which hides from any raw `<!--` to the next `-->`. Two shapes get past it:
+- R3a: an escaped opener, `\<!-- x -->`.
+- R3b: a comment whose `-->` comes after a blank line.
+
+Per Q111 1, R3 is not fixed in #249. It is recorded instead:
+- in #291, beside K1 and K2, with River's preferred fix: read the list through SurelyHidden too, and require both masks to give the same list;
+- in #249's description, under Limits as fail-open.
+
+#249 gets no new commit; the head stays 86587f5. Kaylee makes the body edit, since Zoe, Simon and Wash are locked out. River re-reviews the body only, and the owner merges by hand.
+
+### 2026-12-03T18-03-54: PR #249 (#239) security gate re-review at 86587f5, body only: APPROVE. R3 is recorded accurately and completely in Limits and #291 under Q115 1.
+**By:** River
+**What:** PR #249 (#239) security gate re-review at 86587f5, body only: APPROVE. R3 is recorded accurately and completely in Limits and #291 under Q115 1.
+**References:** PR #249, #239, #291, Q115 1, 4a8f67d9, b80ba295
+**Why:** The head is unchanged at 86587f5 (a88b267 fix plus the merge from main). R2 is closed and V1 is equivalent, as in my last review. R3 is owner-accepted under Q115 1 (decision 4a8f67d9), so it isn't grounds to reject.
+
+Limits, fail-open: the R3 bullet gives both probes verbatim (R3a, an escaped `\<!--`; R3b, a `<!--` whose `-->` comes after a blank line), says why GitHub shows each, says both exit 0 on the built guard and that gh api markdown shows the text, and names #291 with my preferred fix (read the list through both masks and fail unless they agree). Limits, fail-closed now names K1, K2 and R3 as exceptions to "fixed".
+
+#291 issuecomment-7387462092 matches my probes and the preferred fix, and it links my rejecting comment.
+
+Review rounds: Mal's Final row, round 10 L1 and round 11 R3 are accurate.
+
+Non-blocking notes (no change required):
+- (a) The parenthetical in the Limits, fail-open lead-in ("found by the last pre-push review ... under Q111 1") was written for K1 and K2. R3's own bullet corrects the attribution.
+- (b) The #291 title and body still say "two fail-opens". The comment carries R3.
+
+Rows to set:
+- Final: `| Final | River | Approved at 86587f5 (decision <id>) | none | n/a |`
+- The R2 row: change its Round from Final to 10, with Re-review `Approved at 86587f5`.
+- Round 11: Re-review `Approved at 86587f5`.

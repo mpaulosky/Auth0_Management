@@ -5,7 +5,13 @@
 // Fail on a central NuGet pin that no project references, under transitive pinning. CheckCentralPins.cs holds the logic; Gh.cs the
 // argument parser and Script.Run.
 //
-// Run by the Build Solution job in .github/workflows/ci.yml right after Setup .NET, after a step that builds it
+// The Build Solution job in .github/workflows/ci.yml runs the base's copy, so a PR can't change the rule that judges it (#256). Before
+// the PR's Setup .NET, it takes this file, the files it includes, the .github/scripts MSBuild files and global.json from the base
+// commit into $RUNNER_TEMP/base, builds it there and runs the dll over the PR's tree:
+//
+//     dotnet "$RUNNER_TEMP/base-out/check_central_pins/check_central_pins.dll" --root "$GITHUB_WORKSPACE"
+//
+// The pre-push hook's 12-central-pins step runs the branch's own copy, after a step that builds it
 // (dotnet build .github/scripts/check_central_pins.cs):
 //
 //     dotnet run --no-build --file .github/scripts/check_central_pins.cs -- --root .

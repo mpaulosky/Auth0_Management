@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# A linter that finds a fault (#314): it prints "the linter failed" and exits 1, whatever it is asked, so a step that goes on past it is found.
+echo "the linter failed"
+exit 1

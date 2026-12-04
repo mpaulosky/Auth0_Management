@@ -12,15 +12,16 @@ namespace Workflows.Tests;
 // CiHookTestsLayoutTests), also runs .github/scripts/check_windows_paths.cs.
 //
 // The contract:
-// - Hook tests sets up the SDK global.json pins with a full-SHA-pinned actions/setup-dotnet, builds the check in a step of its own and
-//   runs it over the checkout with --no-build, before the first test suite, so a slow suite that hits the job's timeout can't hide it.
+// - Hook tests sets up the SDK the base's global.json pins with a full-SHA-pinned actions/setup-dotnet, builds the check in a step of its
+//   own and runs it over the checkout, before the first test suite, so a slow suite that hits the job's timeout can't hide it. The
+//   steps build and run main's copy, never the PR's (#256); BaseCheckerTests pins their commands and runs them.
 // - The rules exist once, in tests/Architecture.Tests/Rules/WindowsPathRule.cs: check_windows_paths.cs takes that file with #:include,
 //   and no other file under .github/ or tests/ declares a WindowsPathRule.
 public partial class WindowsPathCheckJobTests
 {
 	const string RulesFile = "tests/Architecture.Tests/Rules/WindowsPathRule.cs";
-	const string Build = "dotnet build .github/scripts/check_windows_paths.cs";
-	const string Check = "dotnet run --no-build --file .github/scripts/check_windows_paths.cs -- --root .";
+	const string Build = "Build the Windows path check";
+	const string Check = "Check every tracked path can be checked out on Windows";
 
 	[GeneratedRegex(@"\Aactions/setup-dotnet@[0-9a-f]{40}\z")]
 	private static partial Regex PinnedSetupDotnet();
@@ -43,12 +44,12 @@ public partial class WindowsPathCheckJobTests
 		var steps = HookTestsSteps();
 
 		var setup = IndexOf(steps, step => WorkflowFiles.Text(step["uses"]).StartsWith("actions/setup-dotnet@", StringComparison.Ordinal), "sets up .NET");
-		var build = IndexOf(steps, step => Run(step) == Build, $"runs `{Build}`");
-		var check = IndexOf(steps, step => Run(step) == Check, $"runs `{Check}`");
+		var build = IndexOf(steps, step => WorkflowFiles.Text(step["name"]) == Build, $"is named \"{Build}\"");
+		var check = IndexOf(steps, step => WorkflowFiles.Text(step["name"]) == Check, $"is named \"{Check}\"");
 		var firstSuite = IndexOf(steps, step => Run(step).StartsWith("bash ", StringComparison.Ordinal), "runs a test suite");
 
 		Assert.Matches(PinnedSetupDotnet(), WorkflowFiles.Text(steps[setup]["uses"]));
-		Assert.Equal("global.json", WorkflowFiles.Text(steps[setup]["with"]?["global-json-file"]));
+		Assert.Equal("${{ runner.temp }}/base/global.json", WorkflowFiles.Text(steps[setup]["with"]?["global-json-file"]));
 		Assert.True(setup < build && build < check, $"setup {setup}, build {build}, check {check}: the SDK, then the build, then the check");
 		Assert.True(check < firstSuite, $"the check is step {check}, after the first suite at {firstSuite}, so the job's timeout can hide it");
 	}

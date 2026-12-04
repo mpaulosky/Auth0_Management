@@ -4,6 +4,27 @@ This directory contains concise release-review posts for merged PR releases.
 
 | Date | Title | Tags |
 | ---- | ----- | ---- |
+| 2026-12-04 | [fix(ci): Run the lint checks with the base's config, not the PR's](2026-12-04-pr-369-fix-ci-run-the-lint-checks-with-the-base-s-config-not-the-pr-s.md) | release,automation |
+| 2026-12-04 | [chore(squad): Make Fable the team's default model](2026-12-04-pr-361-chore-squad-make-fable-the-team-s-default-model.md) | release,automation |
+| 2026-12-04 | [fix(ci): Run main's copy of the change classifier and test discovery](2026-12-04-pr-352-fix-ci-run-main-s-copy-of-the-change-classifier-and-test-discovery.md) | release,automation |
+| 2026-12-04 | [test(ci): Fail when a required check runs the PR's copy of a repo script](2026-12-04-pr-356-test-ci-fail-when-a-required-check-runs-the-pr-s-copy-of-a-repo-script.md) | release,automation |
+| 2026-12-04 | [fix(ci): Stop check_gh_repo reading gh followed by a bracket as a gh command](2026-12-04-pr-345-fix-ci-stop-check-gh-repo-reading-gh-followed-by-a-bracket-as-a-gh-command.md) | release,automation |
+| 2026-12-04 | [fix(tests): Stop tests writing an executable in the test host and then running it](2026-12-04-pr-309-fix-tests-stop-tests-writing-an-executable-in-the-test-host-and-then-running-it.md) | release,automation |
+| 2026-12-04 | [fix(ci): Exempt no release block in a file that isn't UTF-8](2026-12-04-pr-348-fix-ci-exempt-no-release-block-in-a-file-that-isn-t-utf-8.md) | release,automation |
+| 2026-12-04 | [fix(tests): Bound ReleasePost scans by CPU time, not the wall clock](2026-12-04-pr-318-fix-tests-bound-releasepost-scans-by-cpu-time-not-the-wall-clock.md) | release,automation |
+| 2026-12-04 | [fix(tests): Copy the repo for the full-pin tests without GNU tar](2026-12-04-pr-344-fix-tests-copy-the-repo-for-the-full-pin-tests-without-gnu-tar.md) | release,automation |
+| 2026-12-04 | [fix(ci): Use the neutral title in the release tables for a forbidden title](2026-12-04-pr-346-fix-ci-use-the-neutral-title-in-the-release-tables-for-a-forbidden-title.md) | release,automation |
+| 2026-12-04 | [fix(ci): Fail a second Review rounds section straight after a table](2026-12-04-pr-343-fix-ci-fail-a-second-review-rounds-section-straight-after-a-table.md) | release,automation |
+| 2026-12-04 | [test(ci): Pin check_windows_paths.cs's exit code from the built entry](2026-12-04-pr-335-test-ci-pin-check-windows-paths-cs-s-exit-code-from-the-built-entry.md) | release,automation |
+| 2026-12-04 | [fix(ci): Run the base's copy of each checker that judges PR content](2026-12-04-pr-313-fix-ci-run-the-base-s-copy-of-each-checker-that-judges-pr-content.md) | release,automation |
+| 2026-12-03 | [fix(scripts): Give the scripts' process runner a deadline](2026-12-03-pr-303-fix-scripts-give-the-scripts-process-runner-a-deadline.md) | release,automation |
+| 2026-12-03 | [fix(scripts): Let cleanup.sh run when main has untracked files only](2026-12-03-pr-312-fix-scripts-let-cleanup-sh-run-when-main-has-untracked-files-only.md) | release,automation |
+| 2026-12-03 | [chore(squad): Commit the team's local state](2026-12-03-pr-299-chore-squad-commit-the-team-s-local-state.md) | release,automation |
+| 2026-12-03 | [docs(claude): Say the repo now wires the lint hook](2026-12-03-pr-295-docs-claude-say-the-repo-now-wires-the-lint-hook.md) | release,automation |
+| 2026-12-03 | [fix(ci): Run the required-checks docs guard on every PR, docs-only included](2026-12-03-pr-249-fix-ci-run-the-required-checks-docs-guard-on-every-pr-docs-only-included.md) | release,automation |
+| 2026-12-03 | [fix(tests): Stop two Scripts.Tests.Unit tests failing now and then (#280)](2026-12-03-pr-290-fix-tests-stop-two-scripts-tests-unit-tests-failing-now-and-then-280.md) | release,automation |
+| 2026-12-03 | [chore(claude): Lint edited files and deny reads of credential files](2026-12-03-pr-277-chore-claude-lint-edited-files-and-deny-reads-of-credential-files.md) | release,automation |
+| 2026-12-03 | [fix(ci): Report only the newest run of each check in watch-pr.sh (#281)](2026-12-03-pr-284-fix-ci-report-only-the-newest-run-of-each-check-in-watch-pr-sh-281.md) | release,automation |
 | 2026-12-03 | [fix(ci): Make the description check refuse a Final row PR Auto-Merge won't read](2026-12-03-pr-272-fix-ci-make-the-description-check-refuse-a-final-row-pr-auto-merge-won-t-read.md) | release,automation |
 | 2026-12-03 | [chore(skills): Add the pre-push-review skill adapted to this repo](2026-12-03-pr-276-chore-skills-add-the-pre-push-review-skill-adapted-to-this-repo.md) | release,automation |
 | 2026-12-03 | [docs: Write the owner's reviewer rules into PROCESS.md and the reviewer charters](2026-12-03-pr-270-docs-write-the-owner-s-reviewer-rules-into-process-md-and-the-reviewer-charters.md) | release,automation |

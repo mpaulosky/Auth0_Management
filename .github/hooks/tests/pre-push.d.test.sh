@@ -17,7 +17,7 @@
 # The step contract (.github/hooks/pre-push.d/README.md and the team's design):
 #   10-repo-tests  runs each .github/ci/tests/*.test.sh, with bash
 #   12-central-pins  dotnet build .github/scripts/check_central_pins.cs, then dotnet run --no-build --file
-#                  .github/scripts/check_central_pins.cs -- --root ., as CI's build job does
+#                  .github/scripts/check_central_pins.cs -- --root ., the branch's own copy (CI's build job runs the base's)
 #   20-prepare     bash .github/ci/prepare.sh build (before the build: pnpm's verifyDepsBeforeRun)
 #   30-format      dotnet format <the one *.slnx> --verify-no-changes; exit 1 unless there is exactly one .slnx
 #   40-build       dotnet build <slnx> --configuration Release -warnaserror
@@ -504,8 +504,8 @@ expect_status "10-repo-tests fails when a repo test fails" nonzero && check "its
 # ── 12-central-pins ────────────────────────────────────────────────────────
 run_steps 12
 if expect_status "12-central-pins passes when every central pin is used" 0; then
-  check "12-central-pins builds check_central_pins.cs, as CI does" has_call dotnet 2 build .github/scripts/check_central_pins.cs
-  check "12-central-pins runs it with --root ., as CI does" \
+  check "12-central-pins builds the branch's check_central_pins.cs" has_call dotnet 2 build .github/scripts/check_central_pins.cs
+  check "12-central-pins runs it with --root ." \
     test "$(calls dotnet | grep -c $'^run\t--no-build\t--file\t.github/scripts/check_central_pins.cs\t--\t--root\t.$')" -eq 1
 fi
 

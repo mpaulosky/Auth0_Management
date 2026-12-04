@@ -54,8 +54,8 @@ I review tests and the claims they back. When I review a PR, I follow
 
 ## Model
 
-- **Preferred:** auto
-- **Rationale:** Coordinator selects the best model based on task type — cost first unless writing code
+- **Preferred:** fable
+- **Rationale:** Owner decision 269bb517 (2026-12-04): this member runs on Fable
 - **Fallback:** Standard chain — the coordinator handles fallback automatically
 
 ## Collaboration

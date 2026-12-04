@@ -4,7 +4,7 @@
 # that they hold no repo-relative ADR link, and that any other relative ADR link resolves from docs/blogs/. A post that
 # fails those checks fails its blog PR, or main's AdrLinkTests, after the PR has merged, when its text can't be fixed in
 # review (#51).
-# The PR Description workflow's "PR description" job runs this on every PR. A PR that gets no post passes with a notice,
+# The PR Description workflow's "PR description" job runs the base's copy of this on every PR (#256). A PR that gets no post passes with a notice,
 # matched by the Dependabot and title-marker rules of ReleaseQueue.Owed: one by dependabot[bot] (PR_AUTHOR, the exact
 # login), or one whose title holds [skip-release] (case-sensitive). Every other PR is checked, a PR from this repo's
 # docs/release-notes branch too, which Owed also leaves out. The description's Review rounds section, if it has one, is
@@ -226,8 +226,10 @@ rounds_script='
   para != "" && cur ~ /^ ? ? ?(=+|-+)[ \t]*$/ { if (nearmiss(para)) named(para_at, para); para = "" }
   /^ ? ? ?#+([ \t]|$)/ && match($0, /#+/) && RLENGTH <= 6 {
     para = ""
+    # Kept before check(), whose match() calls set RSTART and RLENGTH again (#207).
+    after_hashes = RSTART + RLENGTH
     if (in_section) { check(); in_section = 0 }
-    if (!nearmiss(substr($0, RSTART + RLENGTH))) next
+    if (!nearmiss(substr($0, after_hashes))) next
     if ($0 != "## Review rounds" && $0 !~ /^## Review rounds[ \t]+$/) {
       named(NR, $0)
       next

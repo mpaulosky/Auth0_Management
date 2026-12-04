@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# An actionlint that reports the config it would read (#314), as actionlint picks it: the file -config-file names, else the repo's
+# .github/actionlint.yaml or .github/actionlint.yml. It prints "actionlint config: <path> (<bytes> bytes)", or "actionlint config:
+# none", and passes. A -config-file naming no file fails, as actionlint does.
+set -euo pipefail
+config=""
+while (($#)); do
+	case "$1" in
+		-config-file | --config-file) config="$2"; shift 2 ;;
+		-config-file=* | --config-file=*) config="${1#*=}"; shift ;;
+		*) shift ;;
+	esac
+done
+if [[ -n "$config" ]]; then
+	[[ -f "$config" ]] || { echo "actionlint: no config file at $config" >&2; exit 1; }
+else
+	for file in .github/actionlint.yaml .github/actionlint.yml; do
+		if [[ -f "$file" ]]; then
+			config="$PWD/$file"
+			break
+		fi
+	done
+fi
+if [[ -z "$config" ]]; then
+	echo "actionlint config: none"
+else
+	echo "actionlint config: $config ($(wc -c <"$config" | tr -d ' ') bytes)"
+fi

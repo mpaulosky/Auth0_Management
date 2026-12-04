@@ -67,7 +67,8 @@ jobs:
   # so moving code into docs/ or .squad/ still builds. Pushes and manual runs
   # always run it. Every job that doesn't need this one runs on every PR,
   # docs-only or not: Hook tests runs the config pins, which check .squad/
-  # files too, and the Windows path check over every tracked path (#229).
+  # files too, the Windows path check over every tracked path (#229) and the
+  # required-checks docs guard over docs/PROCESS.md (#239).
   changes:
     name: Detect Changes
     runs-on: ubuntu-latest
@@ -77,24 +78,53 @@ jobs:
       skip_reason: ${{ steps.diff.outputs.skip_reason }}
     steps:
       - name: Checkout code
-        if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      # detect_changes.cs is a C# file-based app, so every PR, a docs-only one too, installs the SDK that global.json
-      # pins and builds the script (about 12 s on a fresh runner). The next step builds it, and the step after runs it
-      # with --no-build, so that step's log holds only what the script prints.
-      - name: Setup .NET
-        if: github.event_name == 'pull_request'
+      # Main's copy of the classifier, never the PR's (#322, as #256 does for the checkers): its code=false skips Build
+      # Solution and Test Suite, and a skipped required check counts as passing, so a PR that rewrote it to say "docs only"
+      # would skip both while it changes code. Read as the branch-name job reads its checker: the event's base commit on a PR
+      # into main, main's tip on anything else. Its files, the empty Directory.* files beside them that stop MSBuild looking
+      # further up, and the base's global.json are written outside the checkout with git run by its path, before any step runs
+      # the PR's code. A push or a dispatch takes and builds it too, though the classify step then says code=true unread.
+      - name: Take the base's checker
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          if [[ "$BASE_REF" != "main" ]] &&
+            ! BASE_SHA=$(/usr/bin/git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}'); then
+            echo "::error::Can't read main's tip, so main's checker can't be read."
+            exit 1
+          fi
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The base commit isn't a commit SHA, so the base's checker can't be read."
+            exit 1
+          fi
+          for file in .github/scripts/detect_changes.cs .github/scripts/Gh.cs .github/scripts/DetectChanges.cs \
+            .github/scripts/Directory.Build.props .github/scripts/Directory.Build.targets \
+            .github/scripts/Directory.Packages.props global.json; do
+            mkdir -p "$(dirname "$RUNNER_TEMP/base/$file")"
+            if ! /usr/bin/git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
+              echo "::error::Can't read ${file} at the base commit ${BASE_SHA}, so the base's checker can't run."
+              exit 1
+            fi
+          done
+
+      - name: Set up .NET for the base's checker
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          global-json-file: global.json
+          global-json-file: ${{ runner.temp }}/base/global.json
 
+      # Built in RUNNER_TEMP from the base's files alone, so none of the PR's MSBuild files take part, with a package folder
+      # of its own (about 12 s on a fresh runner). The classify step runs the dll.
       - name: Build the change detection
-        if: github.event_name == 'pull_request'
-        run: dotnet build .github/scripts/detect_changes.cs
+        run: |
+          cd "$RUNNER_TEMP/base"
+          NUGET_PACKAGES="$RUNNER_TEMP/base-nuget" MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 \
+            dotnet build .github/scripts/detect_changes.cs -o "$RUNNER_TEMP/base-out/detect_changes" -p:UseSharedCompilation=false
 
       - name: Classify changed files
         id: diff
@@ -110,9 +140,10 @@ jobs:
           fi
 
           # detect_changes.cs (tested by tests/Scripts.Tests.Unit and tests/Scripts.Tests.Integration) lists the
-          # changed files against the base and appends code=true|false.
+          # changed files against the base and appends code=true|false. It runs git in its working folder, the PR's tree.
           # A Dependabot GitHub Actions bump skips them too (see the script).
-          dotnet run --no-build --file .github/scripts/detect_changes.cs -- --base "$BASE_SHA" --output "$GITHUB_OUTPUT" \
+          cd "$GITHUB_WORKSPACE"
+          dotnet "$RUNNER_TEMP/base-out/detect_changes/detect_changes.dll" --base "$BASE_SHA" --output "$GITHUB_OUTPUT" \
             --author "$AUTHOR" --head-ref "$HEAD_REF"
 
   # Mirrors Detect Changes' result as the docs-only label, so docs PRs, and
@@ -171,12 +202,45 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      # Main's copy of check-branch-name.sh, never the PR's, so a PR can't
+      # rewrite the checker that judges it (#256, Q91 G6). A PR that changes
+      # the checker is judged by main's copy until it merges. On a PR into
+      # main that's the event's base commit. On a PR into another branch
+      # it's main's tip as the checkout fetched it, never that branch's
+      # copy (the job runs on PRs alone): this workflow runs on PRs
+      # into any branch and not again when a PR is retargeted, so a pass a
+      # weaker copy gave would stay on the head. Written outside the checkout,
+      # with git run by its path; only a commit SHA is read (an empty one would
+      # make git show read the index, the PR's files).
+      - name: Take the base's checker
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          if [[ "$BASE_REF" != "main" ]] &&
+            ! BASE_SHA=$(/usr/bin/git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}'); then
+            echo "::error::Can't read main's tip, so main's checker can't be read."
+            exit 1
+          fi
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The base commit isn't a commit SHA, so the base's checker can't be read."
+            exit 1
+          fi
+          for file in scripts/check-branch-name.sh; do
+            mkdir -p "$(dirname "$RUNNER_TEMP/base/$file")"
+            if ! /usr/bin/git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
+              echo "::error::Can't read ${file} at the base commit ${BASE_SHA}, so the base's checker can't run."
+              exit 1
+            fi
+          done
 
       - name: Check the branch name
         env:
           HEAD_REF: ${{ github.head_ref }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: bash scripts/check-branch-name.sh --pr --author "$PR_AUTHOR" "$HEAD_REF"
+        run: bash "$RUNNER_TEMP/base/scripts/check-branch-name.sh" --pr --author "$PR_AUTHOR" "$HEAD_REF"
 
   # The "gh commands are told their repository" check, judged by the base
   # branch's copy of the checker (.github/scripts/check_gh_repo.cs, a C#
@@ -302,21 +366,60 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # A central pin no project references holds its package back under transitive pinning, and Dependabot's bumps
+      # don't raise it, so restore would fail with NU1109 (.github/scripts/check_central_pins.cs says why and what to do).
+      # Main's copy of the check, never the PR's, so a PR can't rewrite the checker that judges it (#256, Q91 G6), read as
+      # the branch-name job reads its checker: the event's base commit on a PR into main, main's tip on
+      # anything else. Its files, the empty Directory.* files beside them that stop MSBuild looking further up, and the
+      # base's global.json are written outside the checkout with git run by its path, before any step runs the PR's code.
+      - name: Take the base's checker
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          if [[ "$BASE_REF" != "main" ]] &&
+            ! BASE_SHA=$(/usr/bin/git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}'); then
+            echo "::error::Can't read main's tip, so main's checker can't be read."
+            exit 1
+          fi
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The base commit isn't a commit SHA, so the base's checker can't be read."
+            exit 1
+          fi
+          for file in .github/scripts/check_central_pins.cs .github/scripts/Gh.cs .github/scripts/CheckCentralPins.cs \
+            .github/scripts/Directory.Build.props .github/scripts/Directory.Build.targets \
+            .github/scripts/Directory.Packages.props global.json; do
+            mkdir -p "$(dirname "$RUNNER_TEMP/base/$file")"
+            if ! /usr/bin/git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
+              echo "::error::Can't read ${file} at the base commit ${BASE_SHA}, so the base's checker can't run."
+              exit 1
+            fi
+          done
+
+      - name: Set up .NET for the base's checker
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: ${{ runner.temp }}/base/global.json
+
+      # Built in RUNNER_TEMP from the base's files alone, so none of the PR's MSBuild files take part, with a package folder
+      # of its own. Run as a dll from there over the PR's tree. Running from there rather than the checkout is defence in
+      # depth: .NET looks for a bare program name in the cwd, and the checker already starts programs by absolute path
+      # (Gh.cs's Which skips the cwd).
+      - name: Build the central package pins check
+        run: |
+          cd "$RUNNER_TEMP/base"
+          NUGET_PACKAGES="$RUNNER_TEMP/base-nuget" MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 \
+            dotnet build .github/scripts/check_central_pins.cs -o "$RUNNER_TEMP/base-out/check_central_pins" -p:UseSharedCompilation=false
+
+      - name: Check central package pins
+        run: |
+          cd "$RUNNER_TEMP/base"
+          dotnet "$RUNNER_TEMP/base-out/check_central_pins/check_central_pins.dll" --root "$GITHUB_WORKSPACE"
+
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-
-      # A central pin no project references holds its package back under transitive pinning, and Dependabot's bumps
-      # don't raise it, so restore would fail with NU1109 (.github/scripts/check_central_pins.cs says why and what to do).
-      # A C# file-based app, so it runs once the SDK is set up, before the restore: the
-      # PR's own copy, which runs nothing this job doesn't build and run anyway. Built in a step of its own, then run with
-      # --no-build, so the check's log holds only what it prints.
-      - name: Build the central package pins check
-        run: dotnet build .github/scripts/check_central_pins.cs
-
-      - name: Check central package pins
-        run: dotnet run --no-build --file .github/scripts/check_central_pins.cs -- --root .
 
       - name: Cache NuGet packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -363,7 +466,7 @@ jobs:
   # and step runner) with fake steps, for the steps in .github/hooks/pre-push.d/
   # with stubbed tools (the suite needs jq, which ubuntu-latest has), for
   # every .github/ci script with a .github/ci/tests suite, and for scripts/check-branch-name.sh, check-pr-title.sh,
-  # work-issue.sh, lint-edited-file.sh and check-git-hooks.sh. A required status check on main-rules.
+  # work-issue.sh, check-git-hooks.sh and .claude/hooks/lint-edited-file.sh. A required status check on main-rules.
   # cleanup.sh's and watch-pr.sh's suites, the slowest, run in their own jobs below, in parallel with this one: in a row
   # they took this job to about 4 minutes of its 5, and a slow runner cancelled it with no test failing (#45). Each of the
   # three now has about twice its slowest run as headroom, and tests/Workflows.Tests/CiHookTestsLayoutTests.cs pins the layout.
@@ -377,22 +480,79 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
-      # The Windows path check (#229), first, so a slow suite that hits the job's timeout can't hide it. The test matrix runs
+      # The Windows path check (#229) runs main's copy, never the PR's, so a PR can't rewrite the checker that judges it
+      # (#256, Q91 G6), read as the branch-name job reads its checker: the event's base commit on a PR into main, main's tip
+      # on anything else. It's a C# file-based app; its files (with the rules it includes from Architecture.Tests), the empty
+      # Directory.* files beside them that stop MSBuild looking further up, and the base's global.json are written outside
+      # the checkout with git run by its path, before any step runs the PR's code. The required-checks docs guard (#239)
+      # runs the PR's own copy, by Mal's ruling on #313: see its step. The suites below run the PR's own scripts against its own
+      # tests, on purpose.
+      - name: Take the base's checker
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          if [[ "$BASE_REF" != "main" ]] &&
+            ! BASE_SHA=$(/usr/bin/git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}'); then
+            echo "::error::Can't read main's tip, so main's checker can't be read."
+            exit 1
+          fi
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The base commit isn't a commit SHA, so the base's checker can't be read."
+            exit 1
+          fi
+          for file in .github/scripts/check_windows_paths.cs .github/scripts/Gh.cs .github/scripts/CheckWindowsPaths.cs \
+            tests/Architecture.Tests/Rules/WindowsPathRule.cs .github/scripts/Directory.Build.props .github/scripts/Directory.Build.targets \
+            .github/scripts/Directory.Packages.props global.json; do
+            mkdir -p "$(dirname "$RUNNER_TEMP/base/$file")"
+            if ! /usr/bin/git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
+              echo "::error::Can't read ${file} at the base commit ${BASE_SHA}, so the base's checker can't run."
+              exit 1
+            fi
+          done
+
+      - name: Set up .NET for the base's checker
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: ${{ runner.temp }}/base/global.json
+
+      # The Windows path check, first, so a slow suite that hits the job's timeout can't hide it. The test matrix runs
       # WindowsPathTests too, but a PR that changes only docs or .squad/ skips the matrix (Q58 b), and those PRs add the most
-      # new names. A C# file-based app that takes its rules from tests/Architecture.Tests/Rules/WindowsPathRule.cs, the only
-      # copy of them: the PR's own copy, which runs nothing the test matrix doesn't run anyway. Built in a step of its own, then
-      # run with --no-build, so the check's log holds only what it prints.
+      # new names. It takes its rules from tests/Architecture.Tests/Rules/WindowsPathRule.cs, the only copy of them. Built
+      # in RUNNER_TEMP from the base's files alone, so none of the PR's MSBuild files take part, with a package folder of its
+      # own, and run as a dll from there over the PR's tree. Running from there rather than the checkout is defence in depth:
+      # .NET looks for a bare program name in the cwd, and the checkers already start programs by absolute path (Gh.cs's
+      # Which skips the cwd).
+      - name: Build the Windows path check
+        run: |
+          cd "$RUNNER_TEMP/base"
+          NUGET_PACKAGES="$RUNNER_TEMP/base-nuget" MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 \
+            dotnet build .github/scripts/check_windows_paths.cs -o "$RUNNER_TEMP/base-out/check_windows_paths" -p:UseSharedCompilation=false
+
+      - name: Check every tracked path can be checked out on Windows
+        run: |
+          cd "$RUNNER_TEMP/base"
+          dotnet "$RUNNER_TEMP/base-out/check_windows_paths/check_windows_paths.dll" --root "$GITHUB_WORKSPACE"
+
+      # The docs guard, before the suites for the same reason. The test matrix runs RequiredChecksDocsTests, but a docs-only
+      # PR skips it (Q58 b), and a docs-only PR that edits docs/PROCESS.md is the one most likely to change its Required
+      # checks list. It takes the list from tests/Workflows.Tests/Rules/RequiredChecksRule.cs, the only copy of it, and reads
+      # the PR's docs/PROCESS.md and this file. It runs the PR's own copy, by Mal's ruling on #313: it checks docs against a
+      # list the ruleset mirrors and calls no API, so a PR that guts its own copy can only let its docs misstate the list,
+      # and main-rules enforces the ruleset either way, while the base's copy would fail every PR that changes the list.
+      # So it's built in the checkout with the SDK the PR's global.json pins, after the base's Windows path check has run.
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
-      - name: Build the Windows path check
-        run: dotnet build .github/scripts/check_windows_paths.cs
+      - name: Build the required-checks docs guard
+        run: dotnet build .github/scripts/check_required_checks_docs.cs
 
-      - name: Check every tracked path can be checked out on Windows
-        run: dotnet run --no-build --file .github/scripts/check_windows_paths.cs -- --root .
+      - name: Check docs/PROCESS.md names the checks main-rules requires
+        run: dotnet run --no-build --file .github/scripts/check_required_checks_docs.cs -- --root .
 
       # lint-edited-file.test.sh's real-linter block needs shfmt v3.14 or a later v3: the gh-repo job's pinned and checked release.
       - name: Install shfmt
@@ -513,24 +673,54 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
-      # discover_tests.cs is a C# file-based app: built in a step of its own and then run with
-      # --no-build, so the run's log holds only what the script prints.
-      - name: Setup .NET
+      # Main's copy of the discovery, never the PR's (#322): its matrix is what Test Suite runs, so a PR that rewrote it to drop a
+      # test project would pass Test Suite without running it. Taken, built and run as Detect Changes takes its classifier.
+      - name: Take the base's checker
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          if [[ "$BASE_REF" != "main" ]] &&
+            ! BASE_SHA=$(/usr/bin/git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}'); then
+            echo "::error::Can't read main's tip, so main's checker can't be read."
+            exit 1
+          fi
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The base commit isn't a commit SHA, so the base's checker can't be read."
+            exit 1
+          fi
+          for file in .github/scripts/discover_tests.cs .github/scripts/Gh.cs .github/scripts/DiscoverTests.cs \
+            .github/scripts/Directory.Build.props .github/scripts/Directory.Build.targets \
+            .github/scripts/Directory.Packages.props global.json; do
+            mkdir -p "$(dirname "$RUNNER_TEMP/base/$file")"
+            if ! /usr/bin/git show "${BASE_SHA}:${file}" > "$RUNNER_TEMP/base/$file"; then
+              echo "::error::Can't read ${file} at the base commit ${BASE_SHA}, so the base's checker can't run."
+              exit 1
+            fi
+          done
+
+      - name: Set up .NET for the base's checker
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          global-json-file: global.json
+          global-json-file: ${{ runner.temp }}/base/global.json
 
       - name: Build the test discovery
-        run: dotnet build .github/scripts/discover_tests.cs
+        run: |
+          cd "$RUNNER_TEMP/base"
+          NUGET_PACKAGES="$RUNNER_TEMP/base-nuget" MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 \
+            dotnet build .github/scripts/discover_tests.cs -o "$RUNNER_TEMP/base-out/discover_tests" -p:UseSharedCompilation=false
 
       - name: Discover test projects
         id: discover
         # discover_tests.cs (tested by tests/Scripts.Tests.Unit and
-        # tests/Scripts.Tests.Integration) resolves IsTestProject for each project under tests/ and
+        # tests/Scripts.Tests.Integration) resolves IsTestProject for each project under the PR's tests/ and
         # appends the matrix and has_tests. It fails when projects exist but
         # none is a test project, since a skipped matrix would pass "Test Suite".
-        run: dotnet run --no-build --file .github/scripts/discover_tests.cs -- --output "$GITHUB_OUTPUT"
+        run: |
+          cd "$RUNNER_TEMP/base"
+          dotnet "$RUNNER_TEMP/base-out/discover_tests/discover_tests.dll" --root "$GITHUB_WORKSPACE" --output "$GITHUB_OUTPUT"
 
   # Each matrix job restores and builds its own test project. Sharing the
   # build job's output (with --no-build) saves nothing, because packing and
