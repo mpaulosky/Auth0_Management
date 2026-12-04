@@ -229,6 +229,12 @@
             </thead>
             <tbody>
               <tr>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.108">v0.0.108</a></td>
+                <td>2026-12-04</td>
+                <td>fix(tests): Bound ReleasePost scans by CPU time, not the wall clock</td>
+                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-318-fix-tests-bound-releasepost-scans-by-cpu-time-not-the-wall-clock.md">Post</a></td>
+              </tr>
+              <tr>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.107">v0.0.107</a></td>
                 <td>2026-12-04</td>
                 <td>fix(tests): Copy the repo for the full-pin tests without GNU tar</td>
@@ -282,12 +288,6 @@
                 <td>docs(claude): Say the repo now wires the lint hook</td>
                 <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-295-docs-claude-say-the-repo-now-wires-the-lint-hook.md">Post</a></td>
               </tr>
-              <tr>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.98">v0.0.98</a></td>
-                <td>2026-12-03</td>
-                <td>fix(ci): Run the required-checks docs guard on every PR, docs-only included</td>
-                <td><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-249-fix-ci-run-the-required-checks-docs-guard-on-every-pr-docs-only-included.md">Post</a></td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -298,6 +298,14 @@
         <h2>Blog posts</h2>
         <!-- BLOGS_HTML_START -->
         <ul class="post-grid">
+          <li class="post-card">
+            <article>
+              <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.108</span></p>
+              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-318-fix-tests-bound-releasepost-scans-by-cpu-time-not-the-wall-clock.md">fix(tests): Bound ReleasePost scans by CPU time, not the wall clock</a></h3>
+              <p class="post-excerpt">The ReleasePost timing tests no longer fail on busy machines. They used to compare wall-clock times, which also count the time a thread spends waiting for a core, so a loaded CI box could make a…</p>
+              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/318">PR #318</a></p>
+            </article>
+          </li>
           <li class="post-card">
             <article>
               <p class="post-meta"><time datetime="2026-12-04">4 Dec 2026</time><span class="post-tag">v0.0.107</span></p>
@@ -368,14 +376,6 @@
               <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-295-docs-claude-say-the-repo-now-wires-the-lint-hook.md">docs(claude): Say the repo now wires the lint hook</a></h3>
               <p class="post-excerpt">This documentation-only change corrects stale comments about the repository&#x27;s lint hook for Claude Code sessions. The header of .claude/hooks/lint-edited-file.sh and the two rules files…</p>
               <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/295">PR #295</a></p>
-            </article>
-          </li>
-          <li class="post-card">
-            <article>
-              <p class="post-meta"><time datetime="2026-12-03">3 Dec 2026</time><span class="post-tag">v0.0.98</span></p>
-              <h3 class="post-title"><a href="https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-249-fix-ci-run-the-required-checks-docs-guard-on-every-pr-docs-only-included.md">fix(ci): Run the required-checks docs guard on every PR, docs-only included</a></h3>
-              <p class="post-excerpt">Docs-only pull requests used to skip the test matrix, which meant an edit to the Required checks list in docs/PROCESS.md could merge without ever being compared against the checks the main-rules…</p>
-              <p class="post-source"><a href="https://github.com/mpaulosky/Auth0_Management/pull/249">PR #249</a></p>
             </article>
           </li>
         </ul>
