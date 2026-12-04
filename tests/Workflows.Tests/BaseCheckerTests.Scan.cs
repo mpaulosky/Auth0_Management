@@ -199,13 +199,18 @@ public sealed partial class BaseCheckerTests
 		Assert.Equal(RequiredJobs, JobsOfRequiredChecks(Workflows()).Select(job => $"{job.Workflow}:{job.Job}"));
 
 	// The table's lines run the base's copy and OtherRuns' don't, so a check that runs the base's copy can't be listed outside the
-	// table, where no test would run it against a PR that rewrites its checker. A lint check (#314, Passing set) runs a linter the
-	// runner holds, with the base's config, not a script of the base's, so it has no such line: BaseCheckerTests.LintConfig.cs pins it.
+	// table, where no test would run it against a PR that rewrites its checker. A lint check (#314) runs a linter the runner holds,
+	// with the base's config, not a script of the base's, so it has no such line: BaseCheckerTests.LintConfig.cs pins it. The lint
+	// checks are named here, and only they may set Passing, so a script check can't set it to skip this.
+	static readonly string[] LintChecks = ["markdownlint: lint step", "yamllint"];
+
 	[Fact]
 	public void OtherRuns_HoldNoRunOfTheBasesCopy_AndEveryTableLineRunsOne()
 	{
 		Assert.DoesNotContain(OtherRuns.Values.SelectMany(lines => lines), line => line.Contains("RUNNER_TEMP", StringComparison.Ordinal));
-		Assert.All(Checks.Values.Where(check => check.Passing is null), check =>
+		Assert.Equal(LintChecks, Checks.Where(check => check.Value.Passing is not null || check.Value.Refusing is not null)
+			.Select(check => check.Key).Order(StringComparer.Ordinal));
+		Assert.All(Checks.Where(check => !LintChecks.Contains(check.Key)).Select(check => check.Value), check =>
 		{
 			Assert.All(RunLines(check.Run), line => Assert.Contains("\"$RUNNER_TEMP/base", line, StringComparison.Ordinal));
 			Assert.NotEmpty(RunLines(check.Run));
