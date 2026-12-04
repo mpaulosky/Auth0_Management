@@ -311,9 +311,34 @@ fresh() {
 # cutover: runs the copy from W (or RUN_DIR). Sets OUT and STATUS. CUTOVER_ENV holds NAME=value pairs for the cutover's
 # environment alone, so the checks a case makes afterwards run without them.
 CUTOVER_ENV=()
+# With CUTOVER_DEADLINE set (seconds), the run is given that long and then killed: STATUS is 124 and OUT says so. A
+# case whose regression is a run that never ends (a FIFO opened for reading) then fails by name, where the suite would
+# hang until the CI job's limit. The wait is a poll, since macOS has no timeout(1).
+CUTOVER_DEADLINE=
 cutover() {
-  OUT="$(cd "${RUN_DIR:-$W}" && PATH="$RUN_PATH" env "${CUTOVER_ENV[@]}" node "$CUTOVER" 2>&1)"
+  if [[ -z $CUTOVER_DEADLINE ]]; then
+    OUT="$(cd "${RUN_DIR:-$W}" && PATH="$RUN_PATH" env "${CUTOVER_ENV[@]}" node "$CUTOVER" 2>&1)"
+    STATUS=$?
+    return
+  fi
+  local pid ticks=$((CUTOVER_DEADLINE * 10))
+  (cd "${RUN_DIR:-$W}" && PATH="$RUN_PATH" exec env "${CUTOVER_ENV[@]}" node "$CUTOVER" > "$WORK/cutover.out" 2>&1) &
+  pid=$!
+  while ((ticks > 0)) && kill -0 "$pid" 2> /dev/null; do
+    sleep 0.1
+    ticks=$((ticks - 1))
+  done
+  if kill -0 "$pid" 2> /dev/null; then
+    kill -9 "$pid" 2> /dev/null
+    wait "$pid" 2> /dev/null
+    STATUS=124
+    OUT="$(cat "$WORK/cutover.out")
+the cutover was still running after ${CUTOVER_DEADLINE}s and was killed"
+    return
+  fi
+  wait "$pid"
   STATUS=$?
+  OUT="$(cat "$WORK/cutover.out")"
 }
 
 local_branch() { git -C "$W" rev-parse -q --verify refs/heads/squad-state; }
@@ -791,9 +816,26 @@ git -C "$W" -c core.hooksPath=/dev/null commit -qm "a link under .github"
 git -C "$W" -c core.hooksPath=/dev/null push -q origin main
 FAKE_LIFT=retarget undone "a lift that points a link under .github at another file with the same content fails" \
   "removed .github/hooks/alias ("
+# A cutover that opened the FIFO would wait for a writer that never comes, so this run has a deadline (R40). No
+# mutant of the snapshot's label kills this case: labelled as a file or as special, a FIFO in a file's place differs
+# from the snapshot either way. What the case pins is that the run ends, and how.
 fresh lift-fifo
+CUTOVER_DEADLINE=60
 FAKE_LIFT=fifo undone "a lift that swaps a file under .github for a FIFO fails, read without blocking" \
   "removed .github/hooks/pre-push ("
+# A FIFO that is under .github before the lift, ignored so that the clean-tree check lets the run reach the snapshot:
+# both snapshots meet it, and neither opens it.
+fresh pre-fifo
+printf '.github/pipe\n' >> "$W/.git/info/exclude"
+mkfifo "$W/.github/pipe"
+cutover
+if [[ $STATUS -eq 0 && $OUT == *"squad-state is "*"local only"* ]]; then
+  pass "a FIFO under .github before the lift, left as it was, is read by neither snapshot and the run goes through"
+else
+  fail "a FIFO under .github before the lift, left as it was, is read by neither snapshot and the run goes through" \
+    "exit $STATUS" "output: $OUT"
+fi
+CUTOVER_DEADLINE=
 # S2: the post-check reads squad-state as git stores it, not through a replace ref. The lift wrote a changed blob and a
 # replace ref that shows it as the right one.
 fresh lift-content-replaced

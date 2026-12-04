@@ -188,6 +188,19 @@ esac
 exec "$(command -v git)" "\$@"
 EOF
 chmod +x "$WORK/old-git-bin/git"
+# A git that resolves the hooks directory and fails only --git-common-dir, so the second of the two messages is
+# reached (R34): the stub above stops every run at the first.
+mkdir -p "$WORK/no-common-dir-bin"
+cat > "$WORK/no-common-dir-bin/git" << EOF
+#!$BASH_BIN
+case " \$* " in *" --git-common-dir "*)
+  echo "usage: git rev-parse [<options>] -- [<args>...]" >&2
+  exit 129
+  ;;
+esac
+exec "$(command -v git)" "\$@"
+EOF
+chmod +x "$WORK/no-common-dir-bin/git"
 
 # Near misses: the marker's words without the marker.
 near="$(new_repo near)"
@@ -305,6 +318,9 @@ for port in bash node; do
   run_port "$port" hooks_problem "$common_marker" "$WORK/old-git-bin:$PATH"
   check_result "$port" "a git without rev-parse --path-format is a problem that names the git it needs" problem \
     "git can't resolve the hooks directory it runs" "git 2.31 or later" "--path-format=absolute"
+  run_port "$port" hooks_problem "$common_marker" "$WORK/no-common-dir-bin:$PATH"
+  check_result "$port" "a git that can't resolve the common git directory is a problem that names the git it needs" problem \
+    "git can't resolve the common git directory (this takes git 2.31 or later: rev-parse --path-format=absolute)"
   expect "$port" "the marker's words without the marker are clean" "$near" clean
   expect "$port" "a missing .github/hooks is a problem" "$missing" problem ".github/hooks is missing"
   expect "$port" "outside a work tree is a problem" "$WORK/not-a-repo" problem "not in a git work tree"

@@ -347,6 +347,21 @@ else
   fail "a remote that moves the reviewed tag after the push fails the run (M-verify)" "exit $STATUS" "output: $OUT"
 fi
 
+# The remote deletes the branch after the push (R33). There is no tip to fetch then, so the run says the branch is
+# gone, and doesn't give the advice for a tip that isn't in this clone.
+fresh verify-gone
+state decisions.md "a"
+printf '#!/bin/sh\ngit update-ref -d refs/heads/squad-state\n' > "$O/hooks/post-receive"
+chmod +x "$O/hooks/post-receive"
+sync
+gone="isn't at $(local_tip) after the push: it is gone"
+if [[ $STATUS -ne 0 && $OUT == *"$gone"* && $OUT != *"isn't here"* && $OUT != *"fetch it"* && -z "$(remote_tip)" ]]; then
+  pass "a remote that deletes the branch after the push fails the run, saying the branch is gone"
+else
+  fail "a remote that deletes the branch after the push fails the run, saying the branch is gone" "exit $STATUS" \
+    "remote tip: $(remote_tip)" "output: $OUT"
+fi
+
 # Another clone may push on top of the commit just published, before the check after the push reads the remote. The
 # push did publish then, and the run must not read as one to do again. When the remote's new tip is here and holds the
 # published commit, the run succeeds and says where the remote is.
@@ -923,6 +938,9 @@ expect_refused "an address that only ends like a noreply one refuses (M-id-ancho
 
 # The addresses checked are the ones in the commit objects, which is what a push sends: no mailmap rewrites them. A
 # mailmap that maps an address to a noreply one must not pass a commit that holds the first.
+# These two cases pin the format and the flag together, not each alone: the sync reads %ae and %ce, which git never
+# maps, beside --no-mailmap. A mutant that drops only the flag survives and is equivalent; one that reads the mapped
+# %aE and %cE is killed here, with or without the flag (in git 2.56 the flag doesn't stop those two).
 fresh mailmap
 state decisions.md "a"
 GIT_AUTHOR_EMAIL="k@""example.com" state decisions.md "b"
@@ -937,8 +955,16 @@ git -C "$W" config mailmap.file "$D/map"
 git -C "$W" config log.mailmap true
 expect_refused "a mailmap.file that maps a committer's address to a noreply one doesn't pass the commit" "noreply"
 # log.showSignature prints a line about a signed commit's signature among the addresses, which then aren't addresses:
-# a signed commit would refuse for no fault of its own. It takes a signed commit to see, so it takes ssh-keygen.
-if command -v ssh-keygen > /dev/null 2>&1 && ssh-keygen -q -t ed25519 -N '' -f "$WORK/signing-key" < /dev/null > /dev/null 2>&1; then
+# a signed commit would refuse for no fault of its own. It takes a signed commit to see, so it takes ssh-keygen, and a
+# git that signs with an ssh key (gpg.format=ssh, git 2.34). Where the case is skipped, nothing in this suite fails
+# without -c log.showSignature=false in the sync, and the skip line says so.
+git_version="$(git version)"
+git_version="${git_version#git version }"
+IFS=. read -r git_major git_minor _ <<< "$git_version"
+if ! [[ $git_major =~ ^[0-9]+$ && $git_minor =~ ^[0-9]+$ ]] || ((git_major < 2 || (git_major == 2 && git_minor < 34))); then
+  echo "skip - git $git_version can't sign with an ssh key (that takes 2.34), so the log.showSignature case can't be" \
+    "set up: nothing here pins the sync's log.showSignature=false"
+elif command -v ssh-keygen > /dev/null 2>&1 && ssh-keygen -q -t ed25519 -N '' -f "$WORK/signing-key" < /dev/null > /dev/null 2>&1; then
   fresh show-signature
   state decisions.md "clean"
   signed="$(git -C "$W" -c gpg.format=ssh -c user.signingkey="$WORK/signing-key.pub" commit-tree -S \
@@ -953,7 +979,8 @@ if command -v ssh-keygen > /dev/null 2>&1 && ssh-keygen -q -t ed25519 -N '' -f "
     fail "... and git log there does print one, so the case can tell" "signed: $signed" "first line: $shown"
   fi
 else
-  echo "skip - no ssh-keygen here to sign a commit with, so the log.showSignature case can't be set up"
+  echo "skip - no ssh-keygen here to sign a commit with, so the log.showSignature case can't be set up:" \
+    "nothing here pins the sync's log.showSignature=false"
 fi
 
 # ── N2: attributes can't hide a plant; binaries and missing objects refuse ──
