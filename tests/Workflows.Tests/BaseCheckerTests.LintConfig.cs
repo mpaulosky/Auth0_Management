@@ -152,6 +152,26 @@ public sealed partial class BaseCheckerTests
 		Assert.Contains("SC2086", done.Stdout + done.Stderr, StringComparison.Ordinal);
 	}
 
+	// A tracked file whose name starts with a dash is a file to lint, not an option: without -- before the names, shellcheck reads
+	// -VP.sh as -V (print the version, exit 0) and -P .sh, and passes having linted nothing.
+	[Fact]
+	public void Shellcheck_LintsEveryFile_WhenATrackedNameStartsWithADash()
+	{
+		RequiredTools.Require("shellcheck");
+		using var scratch = new TempFolder();
+		var work = LintRepo(scratch, new()
+		{
+			["-VP.sh"] = "",
+			["scripts/unquoted.sh"] = "#!/usr/bin/env bash\necho $1\n",
+		});
+		var step = WorkflowFiles.Step("lint-actions.yml", "shellcheck", "Run shellcheck");
+
+		var done = RunLintStep(step, work, scratch.Folder("runner"), Fakes.OnPath("LocalDocker"));
+
+		Assert.True(done.ExitCode != 0, done.Stdout + done.Stderr);
+		Assert.Contains("SC2086", done.Stdout + done.Stderr, StringComparison.Ordinal);
+	}
+
 	// actionlint reads .github/actionlint.yaml (or .yml) from the repo unless -config-file names another; the step names an empty one
 	// it writes in RUNNER_TEMP, so the PR's (which could ignore every error, or declare any runner label) is never read.
 	[Fact]
@@ -214,6 +234,16 @@ public sealed partial class BaseCheckerTests
 		Assert.Equal("false", Text(with, "advanced-security"));
 		Assert.Equal("medium", Text(with, "min-severity"));
 		Assert.Null(Text(with, "fail-on-no-inputs"));
+	}
+
+	// zizmor's default collection honours .gitignore, which a PR writes: a line naming a tracked workflow would hide it from the audit
+	// while GitHub still runs it. collect: all (--collect=all) walks every file. The step's text is all this pins: no test runs zizmor.
+	[Fact]
+	public void Zizmor_CollectsEveryInput_WhateverGitignoreNames()
+	{
+		var with = Map(StepsOf(Job("lint-actions.yml", "zizmor")).Single(step => Text(step, "name") == "Run zizmor"), "with")!;
+
+		Assert.Equal("all", Text(with, "collect"));
 	}
 
 	public static TheoryData<string, string, string> LintSteps => new()
