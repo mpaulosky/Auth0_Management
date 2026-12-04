@@ -3,7 +3,7 @@ using System.Text;
 namespace Baseline.Tests;
 
 // CopyTrackedFiles, which the full-pin tests copy this repo with (#221). It used to pipe git ls-files through GNU tar's --ignore-failed-read,
-// which the BSD tar macOS ships refuses, so the tests failed on a Mac. These run it in a scratch repo, with a PATH whose tar refuses that option.
+// which the BSD tar macOS ships refuses, so the tests failed on a Mac. It runs no tar now; these pin what it copies, in a scratch repo.
 public sealed partial class ReleasePostTests
 {
 	// A git repo under tmp holding a plain file, a file in a folder, an executable, a symlink, and a tracked file deleted from the work tree.
@@ -40,7 +40,7 @@ public sealed partial class ReleasePostTests
 	}
 
 	[Fact]
-	public void CopyTrackedFiles_WithBsdTarOnPath_CopiesEachTrackedFileAsItIs()
+	public void CopyTrackedFiles_WithBsdTarOnPath_CopiesContentsModesAndSymlinks()
 	{
 		if (OperatingSystem.IsWindows())
 		{
@@ -97,7 +97,9 @@ public sealed partial class ReleasePostTests
 
 		// Arrange
 		var source = ScratchRepoToCopy();
+		// The developer's own git config (commit signing, a global hooks path) stays out of these commits and the merge.
 		var (code, output) = Bash(source,
+				"export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 && " +
 				"git -c user.name=t -c user.email=t@t commit -qam one && git checkout -qb side && echo side > a.txt && git -c user.name=t -c user.email=t@t commit -qam side && " +
 				"git checkout -q - && echo main > a.txt && git -c user.name=t -c user.email=t@t commit -qam main && { git -c user.name=t -c user.email=t@t merge -q side || true; } && " +
 				"git ls-files -z | tr '\\0' '\\n' | grep -c '^a.txt$'");

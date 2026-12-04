@@ -53,7 +53,7 @@ public sealed partial class ReleasePostTests
 
 	// Copies root's tracked files, as its work tree has them, into copy, without tar (#221: GNU tar's --ignore-failed-read broke these tests on
 	// macOS, whose BSD tar refuses it). A tracked file missing from the work tree is skipped, as that option did, and so is one that is now a
-	// folder (tar copied the folder); a symlink stays a symlink, and File.Copy keeps an executable's mode. A path git lists more than once (an
+	// folder (a submodule's path, say), which tar copied and this leaves out; a symlink stays a symlink, and File.Copy keeps an executable's mode. A path git lists more than once (an
 	// unmerged one, once per stage) is copied once. A name that isn't UTF-8 fails the copy rather than being dropped. git runs with path as
 	// its PATH.
 	static void CopyTrackedFiles(string root, string copy, string? path)
