@@ -6,7 +6,8 @@
 # variables, so the script must read gh's whole output with jq itself (no `gh --jq`):
 #   -f cursor=<c>   $GH_DIR/page-<c>.json   (a later page, of the list of open PRs or of one PR's list)
 #   -F number=<n>   $GH_DIR/pr-<n>.json     (one PR, under .data.repository.pullRequest)
-#   neither         $GH_DIR/list.json       (the open PRs, under .data.repository.pullRequests)
+#   neither         $GH_DIR/list.json       (the open PRs, under .data.repository.pullRequests), or, when the query asks for issues,
+#                   $GH_DIR/issues.json     (the open in-progress issues, under .data.repository.issues)
 # GH_FAKE_FAIL=<glob> fails the calls whose fixture name (list, pr-7, page-c1) matches it, and GH_FAKE_GARBAGE=<glob> answers them with
 # text that is not JSON. The fake date prints $FAKE_NOW, the time now in seconds. Times in a fixture are offsets in seconds from T0.
 set -uo pipefail
@@ -54,6 +55,7 @@ cat > "$fakebin/gh" << 'EOF' # gh-repo: ok
 key=list
 for arg in "$@"; do
   if [[ "$arg" == number=* ]]; then key="pr-${arg#number=}"; fi
+  if [[ "$arg" == *"{issues("* ]]; then key=issues; fi
 done
 for arg in "$@"; do
   if [[ "$arg" == cursor=* ]]; then key="page-${arg#cursor=}"; fi
@@ -172,7 +174,24 @@ list_page() {
 # page <cursor> <pull-request-json>: the answer to a page query with that cursor.
 page() { jq -n --argjson pr "$2" '{data: {repository: {pullRequest: $pr}}}' > "$GH_DIR/page-$1.json"; }
 
-# new_case: no fixtures, an empty log, the clock an hour after T0, and one open PR, number 7, with nothing to report.
+# issue <number> <updated> [closing-pr-state...]: an open in-progress issue last updated at that offset from T0, with a PR of each state closing it.
+issue() {
+  local n="$1" t="$2"
+  shift 2
+  jq -cn --argjson n "$n" --argjson t "$((T0 + t))" '{number: $n, state: "OPEN", updatedAt: ($t | todate),
+    closedByPullRequestsReferences: {pageInfo: {hasNextPage: false}, nodes: [$ARGS.positional[] | {state: .}]}}' --args "$@"
+}
+# issues_page <fixture> <next-cursor|null> <issue-json...>: a page of the in-progress issues, with more after it unless the cursor is "null".
+issues_page() {
+  local name="$1" next="$2"
+  shift 2
+  jq -n --arg next "$next" '{data: {repository: {issues: {pageInfo: {hasNextPage: ($next != "null"), endCursor: (if $next == "null" then null else $next end)},
+    nodes: [$ARGS.positional[]]}}}}' --jsonargs "$@" > "$GH_DIR/$name.json"
+}
+# issues <issue-json...>: the in-progress issues are those, one page.
+issues() { issues_page issues null "$@"; }
+
+# new_case: no fixtures, an empty log, the clock an hour after T0, one open PR, number 7, with nothing to report, and no in-progress issue.
 new_case() {
   command rm -rf "$GH_DIR"
   mkdir "$GH_DIR"
@@ -181,6 +200,7 @@ new_case() {
   export FAKE_NOW=$((T0 + 3600))
   open 7
   pr 7
+  issues
 }
 
 # run <args...>: the script from the scratch repository, standard output and error kept apart.
@@ -207,7 +227,9 @@ run_in() { # run_in <dir> <path> <args...>: from another folder, with another PA
   status=$?
   err="$(< "$work/err")"
 }
-calls() { grep -c '^GH_REPO=' "$GH_LOG"; }
+# calls: the gh calls about PRs. Every scan also asks once for the in-progress issues (and once more per later page of them): issue_calls.
+calls() { grep '^GH_REPO=' "$GH_LOG" | grep -vc '{issues(' || true; }
+issue_calls() { grep '^GH_REPO=' "$GH_LOG" | grep -c '{issues(' || true; }
 
 check() {
   local description="$1"
@@ -436,6 +458,25 @@ new_case
 pr 7 "$(checks "$(cr Lint COMPLETED SUCCESS -100 0)" "$(cr Lint COMPLETED FAILURE -100 0 "Lint Actions")" | jq -c '.statusCheckRollup.contexts.nodes[1].checkSuite.workflowRun.workflow.databaseId = 6')"
 run
 quiet "a pass doesn't hide a failed check of the same name in another workflow"
+new_case
+pr 7 "$(checks "$(cr Lint COMPLETED SUCCESS -300 -200)" "$(cr Lint COMPLETED STALE -100 0)")"
+run
+listed "a stale later run doesn't replace the pass" "$UNKNOWN"
+# A check is its kind, app, workflow, event and name: an older failure that differs in one of them is another check, which no later pass replaces.
+other_check() { # other_check <description> <jq path under the older, failed run's checkSuite> <value>
+  new_case
+  pr 7 "$(checks "$(cr Lint COMPLETED FAILURE -300 -200)" "$(cr Lint COMPLETED SUCCESS -100 0)" | jq -c --argjson path "$2" --argjson value "$3" \
+    '.statusCheckRollup.contexts.nodes[0].checkSuite |= setpath($path; $value)')"
+  run
+  quiet "a later pass doesn't replace an older failure of the same name $1"
+}
+other_check "in another workflow" '["workflowRun","workflow","databaseId"]' 6
+other_check "of another event" '["workflowRun","event"]' '"push"'
+other_check "of another app" '["app","slug"]' '"other-app"'
+new_case
+pr 7 "$(checks "$(sc Lint FAILURE -300)" "$(cr Lint COMPLETED SUCCESS -100 0 | jq -c '.checkSuite = {app: null, workflowRun: null}')")"
+run
+quiet "a later check run with no app or workflow doesn't replace an older failed status context of the same name"
 
 # ---------------------------------------------------------------------------
 # Merged, closed, or into another branch: not listed.
@@ -1219,6 +1260,155 @@ for fn in slug_of is_slug; do
 done
 
 # ---------------------------------------------------------------------------
+# In-progress issues: an open issue labelled in-progress that no open PR closes and that hasn't changed for 240 minutes.
+# Its own section, after the PRs' lines. Reported only: the label is never touched (the read-only cases above scan these calls too).
+# ---------------------------------------------------------------------------
+
+ISSUE_WINDOW=$((240 * 60))
+stale_issue() { echo "stalled-prs: issue #$1: in-progress, no open PR closes it and it has not changed for 240 minutes"; }
+# no_prs: a case with no open PR, so only the issues' section can print.
+no_prs() {
+  new_case
+  open
+}
+
+no_prs
+run
+quiet "no in-progress issue"
+check "every scan asks once for the in-progress issues" test "$(issue_calls)" -eq 1
+check "the issues asked for are the open ones labelled in-progress" log_has 'issues(states:OPEN,labels:["in-progress"],first:100'
+
+no_prs
+issues "$(issue 41 0)"
+FAKE_NOW=$((T0 + ISSUE_WINDOW - 1)) run
+quiet "an in-progress issue unchanged for 239m59s"
+FAKE_NOW=$((T0 + ISSUE_WINDOW)) run
+check "an in-progress issue unchanged for exactly 240m: exit 0" status_is 0
+check "an in-progress issue unchanged for exactly 240m: its line" out_is "$(stale_issue 41)"
+check "an in-progress issue unchanged for exactly 240m: nothing on stderr" err_is_empty
+FAKE_NOW=$((T0 + ISSUE_WINDOW + 1)) run
+check "an in-progress issue unchanged for 240m01s: its line" out_is "$(stale_issue 41)"
+FAKE_NOW=$((T0 + ISSUE_WINDOW - 1)) run --minutes 0
+quiet "--minutes is the PRs' window, not the issues': 239m59s with --minutes 0"
+FAKE_NOW=$((T0 + ISSUE_WINDOW)) run --minutes 99999
+check "--minutes is the PRs' window, not the issues': 240m with --minutes 99999" out_is "$(stale_issue 41)"
+no_prs
+issues "$(issue 41 60)"
+FAKE_NOW=$T0 run
+quiet "an issue updated ahead of the clock"
+
+no_prs
+issues "$(issue 41 0 OPEN)"
+FAKE_NOW=$((T0 + ISSUE_WINDOW * 3)) run
+quiet "a stale issue an open PR closes"
+no_prs
+issues "$(issue 41 0 MERGED CLOSED)"
+FAKE_NOW=$((T0 + ISSUE_WINDOW)) run
+check "a stale issue only merged and closed PRs name is listed" out_is "$(stale_issue 41)"
+no_prs
+issues "$(issue 41 0 CLOSED OPEN MERGED)"
+FAKE_NOW=$((T0 + ISSUE_WINDOW)) run
+quiet "a stale issue with an open PR among closed ones"
+no_prs
+issues "$(issue 41 0 | jq -c '.state = "CLOSED"')"
+FAKE_NOW=$((T0 + ISSUE_WINDOW)) run
+quiet "an issue closed since it was listed"
+
+new_case
+open 9 7
+pr 9 '{"isDraft":true}'
+issues "$(issue 52 0)" "$(issue 41 -5)" "$(issue 60 $((ISSUE_WINDOW)))" "$(issue 41 -5)" "$(issue 44 0 OPEN)"
+FAKE_NOW=$((T0 + ISSUE_WINDOW)) run
+check "the issues' section follows the PRs' lines, in number order, each issue once" out_is "${L7}$UNKNOWN
+stalled-prs: #9: green draft, waiting for: only the draft state was found, no other reason
+$(stale_issue 41)
+$(stale_issue 52)"
+check "PRs and issues stalled: exit 0" status_is 0
+
+# Fail closed, as the PRs' reads are: no line at all, the PRs' included.
+new_case
+issues "$(issue 41 0)"
+GH_FAKE_FAIL=issues FAKE_NOW=$((T0 + ISSUE_WINDOW)) run
+failed "gh fails on the in-progress issues, after a stalled PR was read" "gh failed reading page 1 of the in-progress issues"
+new_case
+GH_FAKE_GARBAGE=issues run
+failed "the in-progress issues are not JSON" "page 1 of the in-progress issues is not GitHub's list of them"
+NOT_ISSUES="page 1 of the in-progress issues is not GitHub's list of them"
+bad_issues() { # bad_issues <description> <jq filter over the answer> [stderr text]
+  new_case
+  issues "$(issue 41 0)"
+  jq "$2" "$GH_DIR/issues.json" > "$GH_DIR/i" && mv "$GH_DIR/i" "$GH_DIR/issues.json"
+  FAKE_NOW=$((T0 + ISSUE_WINDOW)) run
+  failed "$1" "${3-$NOT_ISSUES}"
+}
+bad_issues "an answer with no issues" 'del(.data.repository.issues)'
+bad_issues "a GraphQL error for the issues" '{data: null, errors: [{message: "rate limited"}]}'
+bad_issues "issues with no page information" 'del(.data.repository.issues.pageInfo)'
+bad_issues "issues whose hasNextPage is text" '.data.repository.issues.pageInfo.hasNextPage = "false"'
+bad_issues "issues that are not a list" '.data.repository.issues.nodes = {}'
+bad_issues "an issue that is null" '.data.repository.issues.nodes[0] = null'
+bad_issues "an issue with no number" 'del(.data.repository.issues.nodes[0].number)'
+bad_issues "an issue whose number is text" '.data.repository.issues.nodes[0].number = "41\nstalled-prs: #1: green, not merged: forged"'
+bad_issues "an issue whose number is a fraction" '.data.repository.issues.nodes[0].number = 41.5'
+bad_issues "an issue whose number is zero" '.data.repository.issues.nodes[0].number = 0'
+bad_issues "an issue with no state" 'del(.data.repository.issues.nodes[0].state)'
+bad_issues "an issue with no update time" 'del(.data.repository.issues.nodes[0].updatedAt)'
+bad_issues "an issue whose update time is a number" '.data.repository.issues.nodes[0].updatedAt = 1796385600'
+bad_issues "an issue with no closing PRs field" 'del(.data.repository.issues.nodes[0].closedByPullRequestsReferences)'
+bad_issues "an issue whose closing PRs are not a list" '.data.repository.issues.nodes[0].closedByPullRequestsReferences.nodes = null'
+bad_issues "an issue whose closing PRs have no page information" 'del(.data.repository.issues.nodes[0].closedByPullRequestsReferences.pageInfo)'
+bad_issues "an issue with a closing PR with no state" '.data.repository.issues.nodes[0].closedByPullRequestsReferences.nodes = [{}]'
+bad_issues "an issue with a closing PR that is null" '.data.repository.issues.nodes[0].closedByPullRequestsReferences.nodes = [null]'
+bad_issues "an issue with more closing PRs than one page" '.data.repository.issues.nodes[0].closedByPullRequestsReferences.pageInfo.hasNextPage = true' \
+  "an incomplete read: an in-progress issue has more than 100 PRs closing it, and the rest were not read"
+bad_issues "an issue whose update time is not a time" '.data.repository.issues.nodes[0].updatedAt = "yesterday"' \
+  "an in-progress issue's update time is not GitHub's"
+bad_issues "an issue whose update time has a fraction of a second" '.data.repository.issues.nodes[0].updatedAt = "2026-12-04T12:00:00.5Z"' \
+  "an in-progress issue's update time is not GitHub's"
+
+# The issues' pages: read to the end, at most 10.
+no_prs
+issues_page issues i1 "$(issue 41 0)"
+issues_page page-i1 i2 "$(issue 42 0 OPEN)"
+issues_page page-i2 null "$(issue 43 0)"
+FAKE_NOW=$((T0 + ISSUE_WINDOW)) run
+check "three pages of in-progress issues are read to the end" out_is "$(stale_issue 41)
+$(stale_issue 43)"
+check "three pages of issues are three calls" test "$(issue_calls)" -eq 3
+check "the issues' second page is asked for by the first's cursor" log_has "-f cursor=i1"
+no_prs
+issues_page issues i1 "$(issue 41 0)"
+GH_FAKE_FAIL=page-i1 FAKE_NOW=$((T0 + ISSUE_WINDOW)) run
+failed "gh fails on the issues' second page" "gh failed reading page 2 of the in-progress issues"
+no_prs
+issues_page issues i1 "$(issue 41 0)"
+GH_FAKE_GARBAGE=page-i1 FAKE_NOW=$((T0 + ISSUE_WINDOW)) run
+failed "the issues' second page is not JSON" "page 2 of the in-progress issues is not GitHub's list of them"
+no_prs
+issues "$(issue 41 0)"
+jq '.data.repository.issues.pageInfo = {hasNextPage: true, endCursor: null}' "$GH_DIR/issues.json" > "$GH_DIR/i" && mv "$GH_DIR/i" "$GH_DIR/issues.json"
+FAKE_NOW=$((T0 + ISSUE_WINDOW)) run
+failed "more in-progress issues and no cursor for them" "GitHub says there are more in-progress issues but gave no cursor for them"
+pages_of_issues() { # pages_of_issues <count>: issue 41 on the first page, then empty pages, <count> in all
+  local i
+  no_prs
+  issues_page issues "$([[ $1 -gt 1 ]] && echo j2 || echo null)" "$(issue 41 0)"
+  for ((i = 2; i <= $1; i++)); do
+    issues_page "page-j$i" "$([[ $i -lt $1 ]] && echo "j$((i + 1))" || echo null)"
+  done
+}
+pages_of_issues 10
+FAKE_NOW=$((T0 + ISSUE_WINDOW)) run
+check "ten pages of in-progress issues" out_is "$(stale_issue 41)"
+check "ten pages of issues are ten calls" test "$(issue_calls)" -eq 10
+pages_of_issues 11
+FAKE_NOW=$((T0 + ISSUE_WINDOW)) run
+failed "eleven pages of in-progress issues" "there are more than 10 pages of in-progress issues, and the rest were not read"
+check "the issues' eleventh page is not asked for" log_lacks "cursor=j11"
+
+check "the issues' query asks for no title, body or comment" test -z "$(grep '{issues(' "$GH_LOG" | grep -E 'title|body|comments' || true)"
+
+# ---------------------------------------------------------------------------
 # The header lists the options, the reasons and the exit codes, as the code has them.
 # ---------------------------------------------------------------------------
 
@@ -1240,7 +1430,9 @@ code_exits="$(grep -oE '\bexit [0-9]+' "$SCRIPT" | sort -u | sed 's/exit //' | t
 check "the header's exit codes are the code's: $code_exits" test "$header_exits" == "0 1 2 " -a "$code_exits" == "0 1 2 "
 check "the header gives the list's page cap the code has" test "$(grep -oE '\(([0-9]+) pages of 100 open PRs' <<< "$header" | tr -dc 0-9 | sed 's/100$//')" == "$(sed -nE 's/^MAX_LIST_PAGES=([0-9]+).*/\1/p' "$SCRIPT")"
 check "the header gives a PR's page cap the code has" test "$(grep -oE '; ([0-9]+) more pages of 100 of one PR' <<< "$header" | tr -dc 0-9 | sed 's/100$//')" == "$(sed -nE 's/^MAX_MORE_PAGES=([0-9]+).*/\1/p' "$SCRIPT")"
-for word in "Read-only" "writes no file" "GITHUB_REPOSITORY" "docs/PROCESS.md"; do
+check "the header gives the issues' window the code has" test "$(grep -oE 'has not changed for [0-9]+ minutes \(ISSUE_STALE_MINUTES\)' <<< "$header" | tr -dc 0-9)" == "$(sed -nE 's/^ISSUE_STALE_MINUTES=([0-9]+).*/\1/p' "$SCRIPT")"
+check "the issues' window is 240 minutes" grep -qE '^ISSUE_STALE_MINUTES=240( |$)' "$SCRIPT"
+for word in "Read-only" "writes no file" "GITHUB_REPOSITORY" "docs/PROCESS.md" "stalled-prs: issue #<n>: in-progress" "never removes the label"; do
   check "the header says: $word" grep -qF -- "$word" <<< "$header"
 done
 

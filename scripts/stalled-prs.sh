@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Reports the open PRs into main that are green and have not merged, each with every reason this script can read for it (#395).
+# Reports the open PRs into main that are green and have not merged, each with every reason this script can read for it, and the
+# open issues labelled in-progress that no open PR closes and that have gone quiet (#395).
 # Read-only: it makes `gh api graphql` queries, changes nothing on GitHub (no merge of main, no label, no comment, no re-run) and
 # writes no file. The coordinator runs it in every Ralph scan and routes each line to the PR's owner (docs/PROCESS.md).
 #   scripts/stalled-prs.sh [--minutes <n>]
@@ -40,15 +41,26 @@
 # merges it and it needs no final approval and no Claude review, so auto-merge is read for it and no-final-row, review-claude and
 # claude-review are not; PR Auto-Merge merges every other PR itself, so auto-merge is not read for those.
 # A draft's line gives the same reasons; with none, it says only the draft state was found.
+#
+# After the PRs' lines it prints one line per stale in-progress issue, in issue number order:
+#   stalled-prs: issue #<n>: in-progress, no open PR closes it and it has not changed for <m> minutes
+# An issue is stale when it is open, carries the `in-progress` label (the coordinator adds it when work starts and removes it on merge
+# or when the work is parked), no open PR closes it (GitHub's own list of the PRs that close it; a merged or closed one doesn't count)
+# and it has not changed for 240 minutes (ISSUE_STALE_MINUTES): GitHub's update time of the issue, which a comment, a label or an
+# edit moves. The window is this script's own choice and --minutes doesn't change it: a member pushes once, after the work, a
+# pre-push review and a 15-minute gate, so an issue is quiet with no PR for a few hours of ordinary work, far longer than a green
+# PR sits still. It reports only: it never removes the label.
+#
 # Nothing a PR's author controls is printed: a line holds the PR's number, counts, seven hex characters of a commit id, a run's
 # number and this script's own words, never a title, a description, a branch name, a label or a comment.
 #
-# Exit codes: 0 at least one PR is stalled (its lines are on stdout); 1 nothing is stalled (nothing is printed); 2 an error: a usage
+# Exit codes: 0 at least one PR is stalled or one issue is stale (the lines are on stdout); 1 neither (nothing is printed); 2 an error: a usage
 # error, a missing tool (jq, gh, date), no repository it can tell, or a read that failed. A gh call that fails, an answer that isn't
 # GitHub's or lacks a field this script reads, a check with no time to read, a head that moved while its lists were read, or a list
-# with more pages than are read (10 pages of 100 open PRs; 20 more pages of 100 of one PR's checks, threads, labels or reviews) is an
-# error that says so on stderr and prints no line, never "nothing stalled".
-# What a scan costs: one GraphQL point per 100 open PRs, and about four per PR.
+# with more pages than are read (10 pages of 100 open PRs; 20 more pages of 100 of one PR's checks, threads, labels or reviews; 10
+# pages of 100 in-progress issues; 100 PRs closing one issue) is an error that says so on stderr and prints no line, never "nothing
+# stalled".
+# What a scan costs: one GraphQL point per 100 open PRs, about four per PR, and one per 100 in-progress issues.
 # Environment: GITHUB_REPOSITORY (an owner/name of [A-Za-z0-9._-] only; else the upstream, then the origin remote, which must be a
 # github.com URL: any other GITHUB_REPOSITORY, or no github.com remote without one, exits 2 before any gh call).
 set -euo pipefail
@@ -58,8 +70,13 @@ usage() {
 }
 
 minutes=10
-MAX_LIST_PAGES=10 # pages of 100 open PRs
-MAX_MORE_PAGES=20 # pages of 100 past the first, of one list of one PR
+MAX_LIST_PAGES=10  # pages of 100 open PRs
+MAX_MORE_PAGES=20  # pages of 100 past the first, of one list of one PR
+MAX_ISSUE_PAGES=10 # pages of 100 open in-progress issues
+# How long an in-progress issue with no open PR closing it must have gone unchanged before it is listed, in whole minutes. Not ruled
+# by the owner: four hours, because a member pushes once (work, a pre-push review, then a 15-minute gate), so no PR for an hour or
+# two is ordinary, and a label left behind is still found within the same working day.
+ISSUE_STALE_MINUTES=240
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -130,10 +147,10 @@ if ! is_slug "$repo"; then
 fi
 export GH_REPO="${repo:?}"
 
-# fail <what>: the error exit. Nothing has been printed on stdout by then: the lines are printed only after every PR was read.
+# fail <what>: the error exit. Nothing has been printed on stdout by then: the lines are printed only after every PR and issue was read.
 fail() {
   echo "stalled-prs: $1" >&2
-  echo "stalled-prs: can't read the open PRs of $repo, so nothing is known about them (this is an error, not \"nothing stalled\")" >&2
+  echo "stalled-prs: can't read the open PRs and in-progress issues of $repo, so nothing is known about them (this is an error, not \"nothing stalled\")" >&2
   exit 2
 }
 
@@ -226,14 +243,14 @@ PR_SHAPE_JQ='
 # puts the pages into $resp. Returns 1 with $reason set when a list can't be read whole: gh fails, GitHub gives no cursor, the page
 # isn't that PR's list, the PR's head moved since the first answer, or the list is longer than the pages read.
 read_rest() {
-  local number="$1" list field flag cur_field order query more info cursor page head
+  local number="$1" list field flag cur_field query more info cursor page head
   head="$(printf '%s' "$resp" | jq -r '.data.repository.pullRequest.headRefOid')"
   for list in checks threads labels reviews; do
     case "$list" in
-      checks) field='["statusCheckRollup","contexts"]' flag=hasNextPage cur_field=endCursor order=after query="$PAGE_QUERY_checks" ;;
-      threads) field='["reviewThreads"]' flag=hasNextPage cur_field=endCursor order=after query="$PAGE_QUERY_threads" ;;
-      labels) field='["labels"]' flag=hasNextPage cur_field=endCursor order=after query="$PAGE_QUERY_labels" ;;
-      reviews) field='["reviews"]' flag=hasPreviousPage cur_field=startCursor order=before query="$PAGE_QUERY_reviews" ;;
+      checks) field='["statusCheckRollup","contexts"]' flag=hasNextPage cur_field=endCursor query="$PAGE_QUERY_checks" ;;
+      threads) field='["reviewThreads"]' flag=hasNextPage cur_field=endCursor query="$PAGE_QUERY_threads" ;;
+      labels) field='["labels"]' flag=hasNextPage cur_field=endCursor query="$PAGE_QUERY_labels" ;;
+      reviews) field='["reviews"]' flag=hasPreviousPage cur_field=startCursor query="$PAGE_QUERY_reviews" ;;
     esac
     more=0
     while true; do
@@ -270,12 +287,13 @@ read_rest() {
         return 1
       fi
       # The first answer and the page reach jq on its standard input, one after the other: no file, and no argument too long.
-      if ! resp="$(printf '%s\n%s\n' "$resp" "$page" | jq -c -s --argjson field "$field" --arg order "$order" '
+      # The order of a list's entries decides nothing here, so each page is added after the ones before it, the reviews' too.
+      if ! resp="$(printf '%s\n%s\n' "$resp" "$page" | jq -c -s --argjson field "$field" '
           (["data", "repository", "pullRequest"] + $field) as $path
           | (.[1] | getpath($path)) as $next
           | .[0] | setpath($path; getpath($path)
               | .pageInfo = $next.pageInfo
-              | .nodes = (if $order == "after" then .nodes + $next.nodes else $next.nodes + .nodes end))')"; then
+              | .nodes += $next.nodes)')"; then
         reason="the $list of PR $number could not be put together"
         return 1
       fi
@@ -296,7 +314,7 @@ STALLED_JQ='
   .data.repository.pullRequest as $pr
   | $pr.headRefOid as $head
   | $pr.statusCheckRollup as $roll
-  | if $pr.state != "OPEN" or $roll == null or $roll.commit.oid != $head or ($roll.contexts.nodes | length) == 0 then empty
+  | if $roll == null or $roll.commit.oid != $head or ($roll.contexts.nodes | length) == 0 then empty
     else
       $roll.contexts.nodes as $nodes
       # The run of each check that started last, cancelled and stale runs aside; a check left with no run has none that passed.
@@ -306,8 +324,8 @@ STALLED_JQ='
                | if length == 0 then null else max_by(started as $t | [($t == "" and (green | not)), $t, (green | not)]) end)) as $newest
       | if ($newest | all(. != null and green)) | not then empty
         else
+          # With no time on any check $last is null, and the subtraction below is an error in jq: the caller reports it, and nothing is listed.
           ([$nodes[] | .startedAt, .completedAt, .createdAt | select(. != null) | fromdateiso8601] | max) as $last
-          | if $last == null then error("no check of the head has a time") else . end
           | if ($now - $last) < $window then empty
             else
               ([$pr.labels.nodes[].name]) as $labels
@@ -385,6 +403,58 @@ for number in $numbers; do
   esac
 done
 
-if [[ -z "$ready$drafts" ]]; then exit 1; fi
-printf '%s%s' "$ready" "$drafts"
+# --- The open in-progress issues that no open PR closes and that have gone quiet ---------------------------------------------------
+# shellcheck disable=SC2016 # GraphQL's $variables are not the shell's
+ISSUES_QUERY='query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){issues(states:OPEN,labels:["in-progress"],first:100,after:$cursor,orderBy:{field:CREATED_AT,direction:ASC}){pageInfo{hasNextPage endCursor} nodes{number state updatedAt closedByPullRequestsReferences(first:100,includeClosedPrs:true){pageInfo{hasNextPage} nodes{state}}}}}}'
+ISSUES_SHAPE_JQ='
+  .data.repository.issues
+  | type == "object" and (.nodes | type == "array") and (.pageInfo.hasNextPage | type == "boolean")
+    and (.nodes | all(type == "object" and (.number | type == "number" and . >= 1 and . == floor)
+                      and (.state | type == "string") and (.updatedAt | type == "string")
+                      and (.closedByPullRequestsReferences
+                           | type == "object" and (.pageInfo.hasNextPage | type == "boolean") and (.nodes | type == "array")
+                             and (.nodes | all(type == "object" and (.state | type == "string"))))))
+'
+# One number per line: the open issues of this page with no open PR closing them, last updated a window ago or longer.
+# shellcheck disable=SC2016 # jq's $variables are not the shell's
+STALE_ISSUES_JQ='
+  .data.repository.issues.nodes[]
+  | select(.state == "OPEN" and (.closedByPullRequestsReferences.nodes | all(.state != "OPEN")))
+  | select($now - (.updatedAt | strptime("%Y-%m-%dT%H:%M:%SZ") | mktime) >= $window)
+  | .number
+'
+
+stale=""
+cursor=""
+pages=0
+while true; do
+  pages=$((pages + 1))
+  if [[ -z "$cursor" ]]; then
+    page="$(graphql -f query="$ISSUES_QUERY" -f owner="${repo%%/*}" -f name="${repo#*/}")" || fail "gh failed reading page $pages of the in-progress issues"
+  else
+    page="$(graphql -f query="$ISSUES_QUERY" -f owner="${repo%%/*}" -f name="${repo#*/}" -f cursor="$cursor")" || fail "gh failed reading page $pages of the in-progress issues"
+  fi
+  if ! printf '%s' "$page" | jq -e "$ISSUES_SHAPE_JQ" > /dev/null 2>&1; then
+    fail "page $pages of the in-progress issues is not GitHub's list of them"
+  fi
+  if printf '%s' "$page" | jq -e 'any(.data.repository.issues.nodes[]; .closedByPullRequestsReferences.pageInfo.hasNextPage)' > /dev/null 2>&1; then
+    fail "an incomplete read: an in-progress issue has more than 100 PRs closing it, and the rest were not read"
+  fi
+  found="$(printf '%s' "$page" | jq -r --argjson now "$now" --argjson window "$((ISSUE_STALE_MINUTES * 60))" "$STALE_ISSUES_JQ" 2> /dev/null)" \
+    || fail "an in-progress issue's update time is not GitHub's"
+  stale+="$found"$'\n'
+  if [[ "$(printf '%s' "$page" | jq -r '.data.repository.issues.pageInfo.hasNextPage')" != true ]]; then break; fi
+  if ((pages >= MAX_ISSUE_PAGES)); then
+    fail "an incomplete read: there are more than $MAX_ISSUE_PAGES pages of in-progress issues, and the rest were not read"
+  fi
+  cursor="$(printf '%s' "$page" | jq -r '.data.repository.issues.pageInfo.endCursor // empty')"
+  if [[ -z "$cursor" ]]; then fail "GitHub says there are more in-progress issues but gave no cursor for them"; fi
+done
+issues=""
+for number in $(printf '%s' "$stale" | sort -un); do
+  issues+="stalled-prs: issue #$number: in-progress, no open PR closes it and it has not changed for $ISSUE_STALE_MINUTES minutes"$'\n'
+done
+
+if [[ -z "$ready$drafts$issues" ]]; then exit 1; fi
+printf '%s%s%s' "$ready" "$drafts" "$issues"
 exit 0
