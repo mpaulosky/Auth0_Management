@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace Baseline.Tests;
@@ -122,24 +123,83 @@ public sealed class ReleasePostTimingTests
 		return time.Seconds * 1e9 + time.Nanoseconds;
 	}
 
-	// Keeps the thread on the CPU it's on until disposed, then lets it go where it could before. A machine with fast and slow cores
-	// (Intel's P- and E-cores) runs the same scan 2 to 3 times slower on a slow one, and the scheduler moves an idle machine's thread
-	// between them from one run to the next. Pinning only steadies the measure, so where it can't be done (not Linux, a sandbox that
-	// refuses the calls, more CPUs than the mask holds) the thread runs unpinned, and a failed restore leaves it as it is.
+	// Keeps the thread on one CPU until disposed, then lets it go where it could before. A machine with fast and slow cores (Intel's P-
+	// and E-cores) runs the same scan 2 to 3 times slower on a slow one, and the scheduler moves an idle machine's thread between them
+	// from one run to the next. A slow core also runs it at two speeds of its own: its instructions per cycle flip between about 3.8
+	// and 1.5 for several runs at a time, at the same clock and the same instruction count. So on a hybrid machine the thread is pinned
+	// to a fast core its mask allows, and elsewhere to the CPU it's on. Pinning only steadies the measure, so where it can't be done
+	// (not Linux, a sandbox that refuses the calls, more CPUs than the mask holds) the thread runs unpinned, and a failed restore leaves
+	// it as it is.
 	sealed class CpuPin : IDisposable
 	{
 		// A cpu_set_t: 1024 bits.
 		internal const int MaskWords = 16;
 
 		// The kernel calls CpuPin makes, as a seam so the tests can refuse each one. GetAffinity and SetAffinity return 0 on success, GetCpu
-		// the CPU the thread is on, or -1.
-		internal sealed record Calls(Func<ulong[], int> GetAffinity, Func<int> GetCpu, Func<ulong[], int> SetAffinity);
+		// the CPU the thread is on, or -1. FastCpus is the kernel's list of the fast cores on a hybrid machine, or null where there's none.
+		internal sealed record Calls(Func<ulong[], int> GetAffinity, Func<int> GetCpu, Func<ulong[], int> SetAffinity, Func<string?>? FastCpus = null);
+
+		// Intel's hybrid machines list their P-cores here (and their E-cores in /sys/devices/cpu_atom/cpus); other machines have no file.
+		internal const string FastCpusPath = "/sys/devices/cpu_core/cpus";
 
 		// pid 0 is the calling thread.
 		internal static readonly Calls Kernel = new(
 			mask => SchedGetAffinity(0, MaskWords * sizeof(ulong), mask),
 			SchedGetCpu,
-			mask => SchedSetAffinity(0, MaskWords * sizeof(ulong), mask));
+			mask => SchedSetAffinity(0, MaskWords * sizeof(ulong), mask),
+			ReadFastCpus);
+
+		static string? ReadFastCpus()
+		{
+			try
+			{
+				return File.ReadAllText(FastCpusPath);
+			}
+			catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+			{
+				return null;
+			}
+		}
+
+		// A kernel CPU list ("0-15", "0-3,8,10-11"), sorted, or null when it's empty or malformed or names a CPU the mask can't hold.
+		internal static int[]? ParseCpuList(string? text)
+		{
+			// An empty list splits to one empty CPU, which TryParseCpu refuses.
+			var list = text?.Trim();
+			if (list is null)
+				return null;
+			List<int> cpus = [];
+			foreach (var range in list.Split(','))
+			{
+				var ends = range.Split('-');
+				if (ends.Length > 2 || !TryParseCpu(ends[0], out var first))
+					return null;
+				var last = first;
+				if (ends.Length == 2 && !TryParseCpu(ends[1], out last))
+					return null;
+				if (last < first)
+					return null;
+				for (var cpu = first; cpu <= last; cpu++)
+					cpus.Add(cpu);
+			}
+			return [.. cpus.Distinct().Order()];
+		}
+
+		// ASCII digits only (no sign, space or other script's digits), and a CPU the mask holds.
+		static bool TryParseCpu(string text, out int cpu) =>
+			int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out cpu) && cpu < MaskWords * 64;
+
+		// The CPU to pin to: the one the thread is on, unless the machine is hybrid, the thread is on a slow core, and its mask allows a
+		// fast one; then the lowest fast one the mask allows.
+		static int PinTarget(int cpu, ulong[] allowed, int[]? fastCpus)
+		{
+			if (fastCpus is null || fastCpus.Contains(cpu))
+				return cpu;
+			foreach (var fast in fastCpus)
+				if (((allowed[fast / 64] >> (fast % 64)) & 1) == 1)
+					return fast;
+			return cpu;
+		}
 
 		// The process's mask, as the process id names its main thread, which no test pins.
 		internal static int GetProcessAffinity(ulong[] mask) => SchedGetAffinity(Environment.ProcessId, MaskWords * sizeof(ulong), mask);
@@ -161,6 +221,7 @@ public sealed class ReleasePostTimingTests
 			var cpu = calls.GetCpu();
 			if (cpu < 0 || cpu >= MaskWords * 64)
 				return new(calls, null);
+			cpu = PinTarget(cpu, previous, ParseCpuList(calls.FastCpus?.Invoke()));
 			var only = new ulong[MaskWords];
 			only[cpu / 64] = 1UL << (cpu % 64);
 			return new(calls, calls.SetAffinity(only) == 0 ? previous : null);
@@ -346,8 +407,9 @@ public sealed class ReleasePostTimingTests
 	// Which call the fake kernel refuses: Get is sched_getaffinity, Set the first sched_setaffinity (the pin), Restore the second.
 	public enum Refuse { None, Get, Set, Restore }
 
-	// A kernel that lets the thread run on every CPU the mask holds, has it on cpu, and refuses the call refuse names.
-	sealed class FakeKernel(int cpu, Refuse refuse = Refuse.None)
+	// A kernel that lets the thread run on every CPU the mask holds (or only on allowed), has it on cpu, refuses the call refuse names,
+	// and lists fastCpus as its fast cores (null: not a hybrid machine).
+	sealed class FakeKernel(int cpu, Refuse refuse = Refuse.None, int[]? allowed = null, string? fastCpus = null)
 	{
 		public static ulong[] EveryCpu => Enumerable.Repeat(ulong.MaxValue, CpuPin.MaskWords).ToArray();
 
@@ -360,7 +422,7 @@ public sealed class ReleasePostTimingTests
 			{
 				if (refuse == Refuse.Get)
 					return -1;
-				EveryCpu.CopyTo(mask, 0);
+				(allowed is null ? EveryCpu : MaskOf(allowed)).CopyTo(mask, 0);
 				return 0;
 			},
 			() => cpu,
@@ -369,13 +431,22 @@ public sealed class ReleasePostTimingTests
 				Sets.Add((ulong[])mask.Clone());
 				Results.Add(refuse == (Sets.Count == 1 ? Refuse.Set : Refuse.Restore) ? -1 : 0);
 				return Results[^1];
-			});
+			},
+			() => fastCpus);
 	}
 
 	static ulong[] Mask(int cpu)
 	{
 		var mask = new ulong[CpuPin.MaskWords];
 		mask[cpu / 64] = 1UL << (cpu % 64);
+		return mask;
+	}
+
+	static ulong[] MaskOf(int[] cpus)
+	{
+		var mask = new ulong[CpuPin.MaskWords];
+		foreach (var cpu in cpus)
+			mask[cpu / 64] |= 1UL << (cpu % 64);
 		return mask;
 	}
 
@@ -396,6 +467,69 @@ public sealed class ReleasePostTimingTests
 			Assert.Equal([Mask(cpu)], kernel.Sets);
 		}
 		Assert.Equal(FakeKernel.EveryCpu, Assert.Single(kernel.Sets.Skip(1)));
+	}
+
+	// On a hybrid machine an E-core runs the same scan at two speeds, its instructions per cycle flipping between about 3.8 and 1.5 at one
+	// clock, so a timed round can pair a fast run with a slow one. A P-core holds one speed, so the pin moves the thread to the lowest
+	// P-core its mask allows. Off a hybrid machine, with a list it can't read, or with no P-core in the mask, it pins where the thread is.
+	[Theory]
+	[InlineData(18, new[] { 0, 1, 15, 16, 18, 23 }, "0-15\n", 0)]
+	[InlineData(18, new[] { 4, 5, 18 }, "0-15\n", 4)]
+	[InlineData(16, new[] { 3, 16 }, "0-15\n", 3)]
+	[InlineData(5, new[] { 0, 5, 18 }, "0-15\n", 5)]
+	[InlineData(15, new[] { 0, 15, 16 }, "0-15\n", 15)]
+	[InlineData(18, new[] { 16, 18, 23 }, "0-15\n", 18)]
+	[InlineData(18, new[] { 0, 18 }, null, 18)]
+	[InlineData(18, new[] { 0, 18 }, "", 18)]
+	[InlineData(18, new[] { 0, 18 }, "\n", 18)]
+	[InlineData(18, new[] { 0, 18 }, "0-x\n", 18)]
+	public void CpuPin_OnAHybridMachine_PinsToAFastCpuTheMaskAllows(int cpu, int[] allowed, string? fastCpus, int pinned)
+	{
+		var kernel = new FakeKernel(cpu, allowed: allowed, fastCpus: fastCpus);
+		using (var pin = CpuPin.ToThisCpu(kernel.Calls))
+		{
+			Assert.True(pin.IsPinned);
+			Assert.Equal([Mask(pinned)], kernel.Sets);
+		}
+		Assert.Equal(MaskOf(allowed), Assert.Single(kernel.Sets.Skip(1)));
+	}
+
+	[Theory]
+	[InlineData("0-15\n", new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 })]
+	[InlineData("16", new[] { 16 })]
+	[InlineData("0-3,8,10-11", new[] { 0, 1, 2, 3, 8, 10, 11 })]
+	[InlineData("5,3,3-4", new[] { 3, 4, 5 })]
+	[InlineData("1023", new[] { 1023 })]
+	[InlineData("1022-1023", new[] { 1022, 1023 })]
+	public void ParseCpuList_ReadsTheKernelsList(string text, int[] cpus) => Assert.Equal(cpus, CpuPin.ParseCpuList(text));
+
+	[Theory]
+	[InlineData(null)]
+	[InlineData("")]
+	[InlineData("\n")]
+	[InlineData(" ")]
+	[InlineData("abc")]
+	[InlineData("3-1")]
+	[InlineData("0-")]
+	[InlineData("-1")]
+	[InlineData(",")]
+	[InlineData("0,,1")]
+	[InlineData("0-1-2")]
+	[InlineData("1024")]
+	[InlineData("0-1024")]
+	[InlineData("0 - 3")]
+	[InlineData("+1")]
+	[InlineData("0x1")]
+	[InlineData("٣")]
+	public void ParseCpuList_EmptyOrMalformed_IsNull(string? text) => Assert.Null(CpuPin.ParseCpuList(text));
+
+	// The real kernel's list is the hybrid file's text, or null where the machine has none.
+	[Fact]
+	public void CpuPin_Kernel_ReadsTheHybridCpuList()
+	{
+		Assert.SkipUnless(OperatingSystem.IsLinux(), "the list is Linux's");
+		Assert.Equal("/sys/devices/cpu_core/cpus", CpuPin.FastCpusPath);
+		Assert.Equal(File.Exists(CpuPin.FastCpusPath) ? File.ReadAllText(CpuPin.FastCpusPath) : null, CpuPin.Kernel.FastCpus!());
 	}
 
 	[Theory]
