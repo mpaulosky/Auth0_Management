@@ -1,0 +1,251 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Baseline.Tests;
+
+// Q38 outside a code span (#226): #222 wrote a code span that names a /home/<name> path as <code>, and a path in the PR text's prose, in one
+// of its code blocks, in the AI summary or in the PR's title was still copied into the post as written, which then failed the pin after the
+// source PR had merged. The generator now writes each one so the file holds no path and renders the same text: prose with the path's second
+// slash as an entity, an autolink with the path's "h" percent-encoded, a code block as <pre><code> with every symbol an entity, and a title
+// as "PR #<n>". Each path is put together at run time, so this file holds none of them for the pin to find either.
+public sealed partial class ReleasePostTests
+{
+	// A path as prose holds it: the slash after "home" as an entity, so the pin's pattern finds nothing and the text renders the same.
+	static string ProsePath(string rest) => "/home&#47;" + rest;
+
+	// The pin's own pattern finds no path, and neither does the generator's wider reading of it.
+	static void AssertNamesNoHomePath(string text)
+	{
+		Assert.DoesNotMatch(new Regex(HomePinPattern()), text);
+		Assert.False(ReleasePost.NamesAHomePath(text), text);
+	}
+
+	[Theory]
+	[MemberData(nameof(SpansNamingAHomePath))]
+	public void SanitizeMarkdown_ProseNamingAHomePath_WritesThePathsSecondSlashAsAnEntity(string path)
+	{
+		var body = $"Run it from {path} today.";
+
+		var post = ReleasePost.SanitizeMarkdown(body);
+
+		Assert.Equal(body.Replace(HomePath(""), ProsePath(""), StringComparison.Ordinal), post);
+		// The same text renders, and the file holds no path the pin reads.
+		Assert.Equal(body, WebUtility.HtmlDecode(post));
+		AssertNamesNoHomePath(post);
+	}
+
+	// CI's runner, the placeholders, a path that isn't under /home/, and /home/ alone stay as they were written.
+	[Theory]
+	[MemberData(nameof(SpansThePinAllows))]
+	public void SanitizeMarkdown_ProseThePinAllows_StaysAsWritten(string path)
+	{
+		var body = $"Run it from {path} today.";
+
+		Assert.Equal(body, ReleasePost.SanitizeMarkdown(body));
+	}
+
+	// Wherever prose sits: at a line's start, twice on a line, in a heading, a list item, a quote, a table cell and emphasis, after a
+	// backslash (which escapes the first slash, not the entity), and split by an HTML comment, which the sanitizer drops.
+	[Fact]
+	public void SanitizeMarkdown_ProseNamingHomePathsInEveryPlace_RendersEachAndHoldsNone()
+	{
+		var bob = HomePath("bob/x");
+		var body = $"{bob} then {HomePath("eve")}.\n\n# Under {bob}\n\n- item {bob}\n\n> quote {bob}\n\n| a | {bob} |\n| - | - |\n\n"
+			+ $"*{bob}* and \\{bob}\n\n/home/<!-- hidden -->bob/x";
+
+		var post = ReleasePost.SanitizeMarkdown(body);
+
+		var written = ProsePath("bob/x");
+		Assert.Equal(
+			$"{written} then {ProsePath("eve")}.\n\n# Under {written}\n\n- item {written}\n\n> quote {written}\n\n| a | {written} |\n| - | - |\n\n"
+			+ $"*{written}* and \\{written}\n\n{written}",
+			post);
+		AssertNamesNoHomePath(post);
+	}
+
+	// An entity isn't decoded in an autolink by every parser, so its path's "h" is percent-encoded instead, which names the same URL. A link's
+	// destination and a bare URL are prose, where CommonMark decodes the entity.
+	[Fact]
+	public void SanitizeMarkdown_ALinkNamingAHomePath_KeepsTheLinkAndHoldsNoPath()
+	{
+		var url = "https://example.com" + HomePath("bob/x");
+		var body = $"See <{url}>, [it]({url}) and {url}.";
+
+		var post = ReleasePost.SanitizeMarkdown(body);
+
+		var entity = "https://example.com" + ProsePath("bob/x");
+		Assert.Equal($"See <https://example.com/%68ome/bob/x>, [it]({entity}) and {entity}.", post);
+		Assert.Equal(url, Uri.UnescapeDataString("https://example.com/%68ome/bob/x"));
+		AssertNamesNoHomePath(post);
+	}
+
+	[Fact]
+	public void SanitizeMarkdown_AnAutolinkThePinAllows_StaysAsWritten()
+	{
+		var body = $"See <https://example.com{HomePath("runner/x")}> and <https://example.com/homework/x>.";
+
+		Assert.Equal(body, ReleasePost.SanitizeMarkdown(body));
+	}
+
+	// A commit subject and a release table's title are sanitized as prose too.
+	[Fact]
+	public void RenderCommits_ASubjectNamingAHomePath_WritesItAsProseDoes()
+	{
+		var commit = new JsonObject { ["sha"] = "abc1234", ["commit"] = new JsonObject { ["message"] = $"fix: Stop reading {HomePath("bob/x")}" } };
+
+		Assert.Equal($"- fix: Stop reading {ProsePath("bob/x")} (`abc1234`)", ReleasePost.RenderCommits([commit]).Split('\n')[2]);
+	}
+
+	// A code block's lines, with what an entity must carry: a tab, a blank line, backticks, a "<", an "&", the tag that would close the block,
+	// and a space at each end of the block, which a code span would lose and a block keeps.
+	static readonly string[] BlockLines = [" cd " + "/home" + "/someone/x", "", "\tls `a` ```b``` <i> &amp; </pre></code> "];
+
+	public static TheoryData<string, string> BlocksNamingAHomePath => new()
+	{
+		{ "a backtick fence", $"```bash\n{string.Join("\n", BlockLines)}\n```" },
+		{ "a tilde fence", $"~~~\n{string.Join("\n", BlockLines)}\n~~~" },
+		{ "a longer fence", $"`````text\n{string.Join("\n", BlockLines)}\n`````" },
+		{ "an unclosed fence", $"```\n{string.Join("\n", BlockLines)}" },
+	};
+
+	[Theory]
+	[MemberData(nameof(BlocksNamingAHomePath))]
+	public void SanitizeMarkdown_ACodeBlockNamingAHomePath_IsPreCodeOnOneLineWithEverySymbolAnEntity(string kind, string block)
+	{
+		var post = ReleasePost.SanitizeMarkdown($"Before.\n\n{block}\n\nAfter.");
+
+		// An unclosed fence runs to the end of the text, so it holds what follows it too.
+		var unclosed = kind == "an unclosed fence";
+		string[] content = unclosed ? [.. BlockLines, "", "After."] : BlockLines;
+		var lines = post.Split('\n');
+		Assert.Equal(unclosed ? ["Before.", "", lines[2]] : new[] { "Before.", "", lines[2], "", "After." }, lines);
+		var html = Regex.Match(lines[2], "^<pre><code>(.*)</code></pre>$");
+		Assert.True(html.Success, post);
+		// The same text renders, every line break, space and symbol of it, and the file holds no path, no slash and no markup of the block's.
+		Assert.Equal(string.Join("\n", content), WebUtility.HtmlDecode(html.Groups[1].Value));
+		Assert.Matches("^(?:[A-Za-z0-9 ]|&#[0-9]+;)*$", html.Groups[1].Value);
+		AssertNamesNoHomePath(post);
+	}
+
+	// An indented block, and a block inside a list item or a quote, which the sanitizer moves out to the top level as it does a fence.
+	[Theory]
+	[InlineData("Before.\n\n    cd {0}\n    ls\n\nAfter.")]
+	[InlineData("- Before.\n\n  ```\n  cd {0}\n  ls\n  ```\n\nAfter.")]
+	[InlineData("> ```\n> cd {0}\n> ls\n> ```\n\nAfter.")]
+	public void SanitizeMarkdown_AnIndentedOrNestedCodeBlockNamingAHomePath_IsPreCodeToo(string body)
+	{
+		var path = HomePath("someone/x");
+
+		var post = ReleasePost.SanitizeMarkdown(body.Replace("{0}", path, StringComparison.Ordinal));
+
+		Assert.Contains($"\n\n<pre>{ReleasePost.CodeHtml($"cd {path}\nls", trim: false)}</pre>\n\nAfter.", "\n\n" + post);
+		AssertNamesNoHomePath(post);
+	}
+
+	// A block the pin allows stays the fence it was: CI's runner, a placeholder, and a path cut in two by a line break, which names none.
+	[Fact]
+	public void SanitizeMarkdown_ACodeBlockThePinAllows_StaysAFence()
+	{
+		var body = $"Before.\n\n```bash\ncd {HomePath("runner/work")}\nls {HomePath("u/.nuget")} ~/x\ncat /home/\nbob\n```\n\nAfter.";
+
+		Assert.Equal(body, ReleasePost.SanitizeMarkdown(body));
+	}
+
+	// The post's later passes read the block as the raw HTML it is: TidyLines and RepoLinks leave it as written, and the card skips it for
+	// the first paragraph of text.
+	[Fact]
+	public void RenderPost_ACodeBlockNamingAHomePath_IsLeftAsWrittenAndTheCardSkipsIt()
+	{
+		var path = HomePath("someone/x");
+		var pr = new FakeGitHub().Pulls[42];
+		pr["body"] = $"```bash\ncd {path}\n\tcat [a](docs/adr/x.md)\n```\n\nMoves the cache.";
+
+		var post = ReleasePost.RenderPost(pr, "fix: Move it", "v0.0.3", "2026-09-24", [], [], null, ReleasePost.DefaultModel, tmp);
+
+		Assert.Contains($"## PR description\n\n<pre>{ReleasePost.CodeHtml($"cd {path}\n\tcat [a](docs/adr/x.md)", trim: false)}</pre>\n\nMoves the cache.\n", post);
+		Assert.Equal("Moves the cache.", ReleasePost.PostExcerpt(post));
+		AssertNamesNoHomePath(post);
+	}
+
+	// A title is written in more places than the sanitizer reaches (post_title, the HTML tables and cards), so one that names a path gets the
+	// neutral title, as one that names a forbidden term does (#206, #209): in the post, its file name, its row and the release tables. The
+	// warning names no path.
+	[Theory]
+	[InlineData("fix: Stop reading {0}")]
+	[InlineData("fix: Stop reading `{0}`")]
+	public void Run_ATitleNamingAHomePath_UsesTheNeutralTitleEverywhere(string title)
+	{
+		MakeRepo(tmp);
+		var path = HomePath("someone/x");
+		FakeGitHub gh = new();
+		gh.Pulls[42]["title"] = title.Replace("{0}", path, StringComparison.Ordinal);
+		gh.Pulls[7]["title"] = $"fix: Older change under {path}";
+
+		var log = Run(tmp, gh);
+
+		var post = Read(Path.Join(tmp, "docs", "blogs", "2026-09-24-pr-42-pr-42.md"));
+		Assert.Contains("post_title: \"PR #42\"\n", post);
+		Assert.Contains("\n# PR #42\n", post);
+		Assert.Contains("| 2026-09-24 | [PR #42](2026-09-24-pr-42-pr-42.md) | release,automation |", Read(Path.Join(tmp, "docs", "blogs", "README.md")));
+		var readme = Read(Path.Join(tmp, "README.md"));
+		Assert.Contains("| 2026-09-24 | PR #42 |", readme);
+		Assert.Contains("| 2026-09-20 | PR #7 |", readme);
+		var index = Read(Path.Join(tmp, "docs", "index.html"));
+		Assert.Contains("<td>PR #42</td>", index);
+		Assert.Contains("<td>PR #7</td>", index);
+		Assert.Contains("::warning::PR #42's title names a /home/ path the config pins forbid; its post, file name and blog index row use \"PR #42\" instead.",
+				log);
+		foreach (var text in new[] { post, readme, index, log, Read(Path.Join(tmp, "docs", "README.md")), Read(Path.Join(tmp, "docs", "blogs", "README.md")) })
+			AssertNamesNoHomePath(text);
+	}
+
+	// A title the pin allows keeps its own words.
+	[Fact]
+	public void Run_ATitleThePinAllows_KeepsIt()
+	{
+		MakeRepo(tmp);
+		FakeGitHub gh = new();
+		gh.Pulls[42]["title"] = $"fix: Stop reading {HomePath("runner/work")}";
+
+		var log = Run(tmp, gh);
+
+		Assert.Contains($"post_title: \"fix: Stop reading {HomePath("runner/work")}\"\n",
+				Read(Directory.GetFiles(Path.Join(tmp, "docs", "blogs"), "*-pr-42-*.md").Single()));
+		Assert.DoesNotContain("::warning::", log, StringComparison.Ordinal);
+	}
+
+	// #226's Done-when: a PR whose title, prose, code block and link name a path, and whose AI summary's prose and code block do, in a release
+	// written into a copy of this repo. The post, its card, its row and the tables render each path and pass every pin.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void Run_APrNamingHomePathsInItsTitleProseCodeBlocksAndSummary_PassesEveryPin(bool withSummary)
+	{
+		var root = CopyOfThisRepo();
+		var path = HomePath("someone/x");
+		FakeGitHub gh = new();
+		gh.Pulls[42]["merged_at"] = "2099-01-01T00:00:00Z";
+		gh.Pulls[42]["title"] = $"chore: Move {path}";
+		gh.Pulls[42]["body"] = $"Moves {path} to `~/x`, see <https://example.com{path}>.\n\n```bash\ncd {path}\nls {HomePath("runner/work")}\n```\n\n"
+			+ $"- and {HomePath("²x")} too\n";
+		var summary = $"Reads {path} no more.\n\n```text\nrm -r {path}\n```\n";
+
+		var log = Run(root, gh, summary: withSummary ? summary : null);
+
+		var post = Read(Path.Join(root, "docs", "blogs", "2099-01-01-pr-42-pr-42.md"));
+		Assert.Contains($"Moves {ProsePath("someone/x")} to `~/x`, see <https://example.com/%68ome/someone/x>.\n", post);
+		Assert.Contains($"\n<pre>{ReleasePost.CodeHtml($"cd {path}\nls {HomePath("runner/work")}", trim: false)}</pre>\n", post);
+		Assert.Contains($"- and {ProsePath("²x")} too\n", post);
+		Assert.Equal(withSummary, post.Contains($"## Summary\n\nReads {ProsePath("someone/x")} no more.\n\n<pre>{ReleasePost.CodeHtml($"rm -r {path}", trim: false)}</pre>\n",
+				StringComparison.Ordinal));
+		Assert.DoesNotContain("AI summary fails", log, StringComparison.Ordinal);
+		// The card renders the path it read from the post's first paragraph.
+		var card = Regex.Match(Read(Path.Join(root, "docs", "index.html")), "<p class=\"post-excerpt\">(.*)</p>");
+		Assert.True(card.Success);
+		Assert.StartsWith(withSummary ? $"Reads {path} no more." : $"Moves {path} to ~/x, see", WebUtility.HtmlDecode(card.Groups[1].Value), StringComparison.Ordinal);
+		var (code, output) = AllPins(root);
+		Assert.True(code == 0, output);
+		Assert.Contains("ok   - Q38: no tracked file names a /home/ path but /home/runner or a placeholder\n", output);
+	}
+}
