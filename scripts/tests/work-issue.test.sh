@@ -100,6 +100,19 @@ issue 134 "Unrelated words"
 issue 135 "Zeros title"
 issue 136 "Origin tracking"
 issue 137 "Always tracks"
+issue 140 "Typed bug" squad type:bug ready-for-agent
+issue 141 "Typed bug in capitals" Type:BUG
+issue 142 "Both labels" bug type:bug
+issue 143 "Typed feature" squad type:feature
+issue 144 "Typed bugfix" type:bugfix
+issue 145 "Longer prefix" subtype:bug
+issue 146 "Spaced" "type: bug"
+issue 147 "Dashed" type-bug
+issue 148 "Any character" typeXbug
+issue 149 "Suffixed" type:bug:minor
+issue 150 "Debug" debug
+issue 151 "Prefix only" type:
+issue 152 "No labels"
 issue 99 ""
 issue 123456789 "Nine digits"
 
@@ -155,6 +168,21 @@ p2=$(bash scripts/work-issue.sh 54 2> /dev/null)
 check "once the folder is the worktree again it is reused" "[[ '$p2' == '$p' ]]"
 p4=$(bash scripts/work-issue.sh 056 2> /dev/null)
 check "a label that only contains bug is not bug" "[[ '$p4' == '$wt/feature-56-bugfix' ]]"
+# The label that makes a fix/ branch is bug or type:bug, whole and in any case (#363); every other label, near misses included, gives feature/.
+check "a type:bug label among others gets fix/" "[[ \$(bash scripts/work-issue.sh 140 2>/dev/null) == '$wt/fix-140-typed-bug' ]]"
+check "a Type:BUG label (any case) gets fix/" "[[ \$(bash scripts/work-issue.sh 141 2>/dev/null) == '$wt/fix-141-typed-bug-in-capitals' ]]"
+check "bug and type:bug together get fix/" "[[ \$(bash scripts/work-issue.sh 142 2>/dev/null) == '$wt/fix-142-both-labels' ]]"
+check "a type:feature label gets feature/" "[[ \$(bash scripts/work-issue.sh 143 2>/dev/null) == '$wt/feature-143-typed-feature' ]]"
+check "a type:bugfix label is not type:bug" "[[ \$(bash scripts/work-issue.sh 144 2>/dev/null) == '$wt/feature-144-typed-bugfix' ]]"
+check "a subtype:bug label is not type:bug" "[[ \$(bash scripts/work-issue.sh 145 2>/dev/null) == '$wt/feature-145-longer-prefix' ]]"
+check "a 'type: bug' label (with a space) is not type:bug" "[[ \$(bash scripts/work-issue.sh 146 2>/dev/null) == '$wt/feature-146-spaced' ]]"
+check "a type-bug label is not type:bug" "[[ \$(bash scripts/work-issue.sh 147 2>/dev/null) == '$wt/feature-147-dashed' ]]"
+check "a typeXbug label is not type:bug (the colon is not any character)" "[[ \$(bash scripts/work-issue.sh 148 2>/dev/null) == '$wt/feature-148-any-character' ]]"
+check "a type:bug:minor label is not type:bug" "[[ \$(bash scripts/work-issue.sh 149 2>/dev/null) == '$wt/feature-149-suffixed' ]]"
+check "a debug label is not bug" "[[ \$(bash scripts/work-issue.sh 150 2>/dev/null) == '$wt/feature-150-debug' ]]"
+check "a type: label is not type:bug" "[[ \$(bash scripts/work-issue.sh 151 2>/dev/null) == '$wt/feature-151-prefix-only' ]]"
+check "an issue with no labels gets feature/" "[[ \$(bash scripts/work-issue.sh 152 2>/dev/null) == '$wt/feature-152-no-labels' ]]"
+check "the header names both labels" "grep -Eq '^# The branch is fix/\{n\}-\{slug\} for an issue labelled bug or type:bug \(any case\)' '$SCRIPTS/work-issue.sh'"
 check "a leading-zero number is the same number" "[[ \$(bash scripts/work-issue.sh 054 2>/dev/null) == '$p' ]]"
 check "a title that is only a tag gets the fallback slug" "[[ \$(bash scripts/work-issue.sh 57 2>/dev/null) == '$wt/feature-57-issue' ]]"
 check "non-ASCII letters are word breaks" "[[ \$(bash scripts/work-issue.sh 58 2>/dev/null) == '$wt/feature-58-caf-au-lait' ]]"
