@@ -161,15 +161,16 @@ public sealed partial class BaseCheckerTests
 		using var scratch = new TempFolder();
 		var work = LintRepo(scratch, new()
 		{
-			["-VP.sh"] = "",
-			["scripts/unquoted.sh"] = "#!/usr/bin/env bash\necho $1\n",
+			["-VP.sh"] = "#!/usr/bin/env bash\necho $1\n",
+			["scripts/unquoted.sh"] = "#!/usr/bin/env bash\necho $2\n",
 		});
 		var step = WorkflowFiles.Step("lint-actions.yml", "shellcheck", "Run shellcheck");
 
 		var done = RunLintStep(step, work, scratch.Folder("runner"), Fakes.OnPath("LocalDocker"));
 
 		Assert.True(done.ExitCode != 0, done.Stdout + done.Stderr);
-		Assert.Contains("SC2086", done.Stdout + done.Stderr, StringComparison.Ordinal);
+		Assert.Contains("In -VP.sh line 2:", done.Stdout + done.Stderr, StringComparison.Ordinal);
+		Assert.Contains("In scripts/unquoted.sh line 2:", done.Stdout + done.Stderr, StringComparison.Ordinal);
 	}
 
 	// actionlint reads .github/actionlint.yaml (or .yml) from the repo unless -config-file names another; the step names an empty one
