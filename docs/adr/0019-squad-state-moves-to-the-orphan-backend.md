@@ -37,8 +37,9 @@ the one branch pushed without a PR (Q-E).
 ### Two PRs: the guards first, then the flip
 
 - **The guards PR (#316)** holds only pieces that leave state as it is under `local`, so it can merge long before the cutover. Two
-  of them do act under `local`: the SessionStart check warns when a clone's hooks are off, and `pre-commit` and `pre-push` refuse
-  while a Squad sync hook could run, whatever the backend. The pieces:
+  of them do act under `local`: the SessionStart check warns when a clone's hooks are off, and the tracked hooks look for a Squad
+  sync hook whatever the backend. While one could run, `pre-commit` and `pre-push` refuse, and the four post-hooks
+  (`post-checkout`, `post-commit`, `post-merge`, `post-rewrite`) warn. The pieces:
   - the six tracked hooks in `.github/hooks`, each ending in a top-level `exit`, so a block Squad's installer appends never runs, and
     `scripts/lib/squad-hooks-guard.sh`, the shared check;
   - `scripts/squad-state-sync.sh`, the only way `squad-state` reaches a remote, and `HOME_PATH_PATTERN`, hoisted in
@@ -154,8 +155,8 @@ isn't trying to get around their own checks. A Squad marker still makes the trip
 ## Consequences
 
 - Until the flip PR merges, nothing changes in how sessions read or write state. Two guards act already, under `local`: the
-  SessionStart check warns in a clone whose hooks are off, and `pre-commit` and `pre-push` refuse while a Squad sync hook
-  could run.
+  SessionStart check warns in a clone whose hooks are off, and while a Squad sync hook could run, `pre-commit` and `pre-push`
+  refuse and the four post-hooks warn.
 - A new Squad release means new pins: the cutover refuses any CLI other than 2.0.0 with the three reviewed hashes. The pins matter
   only for the one cutover, which runs before any upgrade.
 - **What's left:** a person working in a fresh clone outside Claude Code, who ignores `check-git-hooks.sh` and runs one of Squad's
