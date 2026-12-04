@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.110](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.110) | 2026-12-04 | fix(tests): Stop tests writing an executable in the test host and then running it | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-309-fix-tests-stop-tests-writing-an-executable-in-the-test-host-and-then-running-it.md) |
 | [v0.0.109](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.109) | 2026-12-04 | fix(ci): Exempt no release block in a file that isn't UTF-8 | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-348-fix-ci-exempt-no-release-block-in-a-file-that-isn-t-utf-8.md) |
 | [v0.0.108](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.108) | 2026-12-04 | fix(tests): Bound ReleasePost scans by CPU time, not the wall clock | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-318-fix-tests-bound-releasepost-scans-by-cpu-time-not-the-wall-clock.md) |
 | [v0.0.107](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.107) | 2026-12-04 | fix(tests): Copy the repo for the full-pin tests without GNU tar | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-344-fix-tests-copy-the-repo-for-the-full-pin-tests-without-gnu-tar.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.103](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.103) | 2026-12-04 | fix(ci): Run the base's copy of each checker that judges PR content | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-313-fix-ci-run-the-base-s-copy-of-each-checker-that-judges-pr-content.md) |
 | [v0.0.102](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.102) | 2026-12-03 | fix(scripts): Give the scripts' process runner a deadline | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-303-fix-scripts-give-the-scripts-process-runner-a-deadline.md) |
 | [v0.0.101](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.101) | 2026-12-03 | fix(scripts): Let cleanup.sh run when main has untracked files only | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-312-fix-scripts-let-cleanup-sh-run-when-main-has-untracked-files-only.md) |
-| [v0.0.100](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.100) | 2026-12-03 | chore(squad): Commit the team's local state | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-299-chore-squad-commit-the-team-s-local-state.md) |
 
 <!-- RELEASES_END -->
 
