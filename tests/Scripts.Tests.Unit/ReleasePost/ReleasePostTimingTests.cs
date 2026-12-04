@@ -605,13 +605,13 @@ public sealed class ReleasePostTimingTests
 		return Enforce(RealCheck(OnCi));
 	}
 
-	// Turns a check into the test's skip or failure; on Run it hands back this thread's mask.
-	static ulong[] Enforce((Outcome Outcome, string Reason, ulong[] Mask) check)
+	// Turns a check into the test's skip or failure; on Run it hands back what the check found (this thread's mask, or its CPUs).
+	static T Enforce<T>((Outcome Outcome, string Reason, T Found) check)
 	{
 		Assert.SkipWhen(check.Outcome == Outcome.Skip, check.Reason);
 		if (check.Outcome == Outcome.Fail)
 			Assert.Fail(check.Reason);
-		return check.Mask;
+		return check.Found;
 	}
 
 	static (Outcome Outcome, string Reason, ulong[] Mask) RealCheck(bool onCi) =>
@@ -663,6 +663,35 @@ public sealed class ReleasePostTimingTests
 	[InlineData(24, 1, true, Outcome.Fail)]
 	public void PinCheck_FromTheMasksCpus_RunsSkipsOrFails(int processCpus, int threadCpus, bool onCi, Outcome outcome) =>
 		Assert.Equal(outcome, PinCheck(processCpus, threadCpus, onCi));
+
+	// listed is the hybrid file (null: it's missing; "unreadable": it's there but can't be read), mask the thread's CPUs.
+	[Theory]
+	[InlineData(null, "0-23", false, Outcome.Skip, "this machine lists no P-cores (no /sys/devices/cpu_core/cpus)")]
+	[InlineData(null, "0-23", true, Outcome.Skip, "this machine lists no P-cores (no /sys/devices/cpu_core/cpus)")]
+	[InlineData("0-15\n", "0-23", false, Outcome.Run, "")]
+	[InlineData("0-15\n", "0-23", true, Outcome.Run, "")]
+	[InlineData("0-15\n", "4,5,18", true, Outcome.Run, "")]
+	[InlineData("unreadable", "0-23", false, Outcome.Skip, "the P-core list in /sys/devices/cpu_core/cpus can't be read")]
+	[InlineData("unreadable", "0-23", true, Outcome.Fail, "the P-core list in /sys/devices/cpu_core/cpus can't be read")]
+	[InlineData("0-x\n", "0-23", false, Outcome.Skip, "the P-core list in /sys/devices/cpu_core/cpus can't be read")]
+	[InlineData("0-x\n", "0-23", true, Outcome.Fail, "the P-core list in /sys/devices/cpu_core/cpus can't be read")]
+	[InlineData("", "0-23", true, Outcome.Fail, "the P-core list in /sys/devices/cpu_core/cpus can't be read")]
+	[InlineData("0-15\n", "16-23", false, Outcome.Skip, "this thread's mask holds no P-core")]
+	[InlineData("0-15\n", "16-23", true, Outcome.Fail, "this thread's mask holds no P-core")]
+	[InlineData("0-15\n", "0-15", false, Outcome.Skip, "this thread's mask holds no E-core to move from")]
+	[InlineData("0-15\n", "0-15", true, Outcome.Fail, "this thread's mask holds no E-core to move from")]
+	public void HybridCheck_OnAFakeTopology_RunsSkipsOrFails(string? listed, string mask, bool onCi, Outcome outcome, string reason)
+	{
+		var cpus = CpuPin.ParseCpuList(mask)!;
+		var check = HybridCheck(listed is not null, listed == "unreadable" ? null : listed, MaskOf(cpus), onCi);
+		Assert.Equal((outcome, reason), (check.Outcome, check.Reason));
+		if (outcome == Outcome.Run)
+		{
+			var fast = CpuPin.ParseCpuList(listed)!;
+			Assert.Equal(cpus.Intersect(fast), check.Found.Fast);
+			Assert.Equal(cpus.Except(fast), check.Found.Slow);
+		}
+	}
 
 	[Theory]
 	[InlineData(null, false)]
@@ -828,20 +857,17 @@ public sealed class ReleasePostTimingTests
 		}
 	}
 
-	// On a hybrid machine with a P-core in the thread's mask, the pin moves the thread from the E-core it's on to the mask's lowest P-core,
-	// then lets it go. Elsewhere (CI's runners aren't hybrid) the fake topology's tests stand in for it.
+	// On a hybrid machine, a thread on an E-core is pinned to its mask's lowest P-core, then let go. The kernel's affinity calls are real;
+	// only the CPU the thread is on is fixed, to the mask's highest E-core, as the scheduler may move it before the pin asks. HybridCheck
+	// decides whether the machine can show it.
 	[Fact]
 	public void CpuPin_OnAHybridLinuxMachine_PinsToTheMasksLowestPCore()
 	{
 		var before = RealMaskOfTwoCpusOrMore();
-		var fast = CpuPin.ParseCpuList(CpuPin.Kernel.FastCpus!())?.Intersect(Cpus(before)).ToList() ?? [];
-		var slow = Cpus(before).Except(fast).ToList();
-		Assert.SkipWhen(fast.Count == 0 || slow.Count == 0, "not a hybrid machine with a P-core and an E-core in the mask");
+		var (fast, slow) = Enforce(HybridCheck(File.Exists(CpuPin.FastCpusPath), CpuPin.Kernel.FastCpus!(), before, OnCi));
 		try
 		{
-			Assert.Equal(0, CpuPin.Kernel.SetAffinity(Mask(slow[^1])));
-			Assert.Equal(0, CpuPin.Kernel.SetAffinity(before));
-			using (var pin = CpuPin.ToThisCpu())
+			using (var pin = CpuPin.ToThisCpu(CpuPin.Kernel with { GetCpu = () => slow[^1] }))
 			{
 				Assert.True(pin.IsPinned);
 				Assert.Equal(Mask(fast[0]), RealMask());
@@ -852,6 +878,25 @@ public sealed class ReleasePostTimingTests
 		{
 			_ = CpuPin.Kernel.SetAffinity(before);
 		}
+	}
+
+	// What the hybrid test makes of the machine. With no P-core list (not an Intel hybrid machine, CI's runners) it skips, on CI or off.
+	// With a list it runs, whatever CI says, unless the list can't be read or parsed, or the thread's mask lacks a P-core or an E-core
+	// to move from: then it skips off CI and fails on CI, as CheckPinning does. On Run it hands back the mask's P-cores and E-cores.
+	static (Outcome Outcome, string Reason, (int[] Fast, int[] Slow) Found) HybridCheck(bool listExists, string? list, ulong[] mask,
+		bool onCi)
+	{
+		if (!listExists)
+			return (Outcome.Skip, $"this machine lists no P-cores (no {CpuPin.FastCpusPath})", ([], []));
+		var cpus = Cpus(mask);
+		var listed = CpuPin.ParseCpuList(list);
+		var fast = listed is null ? [] : cpus.Intersect(listed).ToArray();
+		var slow = listed is null ? [] : cpus.Except(listed).ToArray();
+		var reason = listed is null ? $"the P-core list in {CpuPin.FastCpusPath} can't be read"
+			: fast.Length == 0 ? "this thread's mask holds no P-core"
+			: slow.Length == 0 ? "this thread's mask holds no E-core to move from"
+			: "";
+		return (reason == "" ? Outcome.Run : onCi ? Outcome.Fail : Outcome.Skip, reason, (fast, slow));
 	}
 
 	// The warm-ups run on the thread's own mask and every timed run on one CPU; then the thread is let go. The clock is a counter, so the
