@@ -13,10 +13,13 @@
 #   review            a person's review with a body (reported once)
 #   comment           a person's PR comment (reported once)
 #   thread            an unresolved review thread whose last comment is not the session's (after the one-shot events,
-#                     so no number of threads keeps them out of the 50 lines). When that comment was made on a commit other
-#                     than the PR's head, the code is `thread (at <sha7>, head is <sha7>)`: the reviewer saw the first commit, and
-#                     whether a later one already answers the thread is for the session to judge. A thread on the head, or one
-#                     whose commit GitHub doesn't return (a force push removed it), keeps the plain `thread`.
+#                     so no number of threads keeps them out of the 50 lines). When the thread has one comment and it was made on a
+#                     commit other than the PR's head, the code is `thread (at <sha7>, head is <sha7>)`: the reviewer saw the first
+#                     commit, and whether a later one already answers the thread is for the session to judge. Every other thread keeps
+#                     the plain `thread`: one on the head; one with a reply (GitHub gives a reply the commit of the comment it answers,
+#                     whenever it was written, so nothing says which commit a reply was made on); one whose count of comments GitHub
+#                     doesn't give; one whose commit GitHub doesn't return (a force push removed it) or gives as anything but a commit
+#                     id (40 or 64 lowercase hex characters); and every thread when the head's id is not a commit id.
 #   more              how many reasons past the first 50 a poll didn't print (last): no comment flood floods the session. Only the
 #                     printed one-shot events are recorded as seen, so the next run prints the rest; a thread past the first 50 shows
 #                     once those ahead of it are resolved.
@@ -172,14 +175,14 @@ common_dir="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
 seen_file="$common_dir/watch-pr-$pr.seen"
 
 # shellcheck disable=SC2016 # GraphQL's $variables are not the shell's
-QUERY='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state merged mergeable mergeStateStatus headRefOid statusCheckRollup{commit{oid} contexts(first:100){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{name status conclusion startedAt completedAt checkSuite{app{slug} workflowRun{event workflow{databaseId}}}} ... on StatusContext{context state createdAt}}}} reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){nodes{author{__typename login} authorAssociation body originalCommit{oid}}}}} reviews(last:100){pageInfo{hasPreviousPage startCursor} nodes{id state author{__typename login} authorAssociation body}} comments(last:100){pageInfo{hasPreviousPage startCursor} nodes{id author{__typename login} authorAssociation body}}}}}'
+QUERY='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state merged mergeable mergeStateStatus headRefOid statusCheckRollup{commit{oid} contexts(first:100){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{name status conclusion startedAt completedAt checkSuite{app{slug} workflowRun{event workflow{databaseId}}}} ... on StatusContext{context state createdAt}}}} reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){totalCount nodes{author{__typename login} authorAssociation body originalCommit{oid}}}}} reviews(last:100){pageInfo{hasPreviousPage startCursor} nodes{id state author{__typename login} authorAssociation body}} comments(last:100){pageInfo{hasPreviousPage startCursor} nodes{id author{__typename login} authorAssociation body}}}}}'
 
 # A list with more than the first query's 100 is read on, a page of 100 at a time, from its cursor: threads and checks forward from their end cursor,
 # reviews and comments back from their start cursor (the first query took the newest 100). Each page query reads that one list.
 # shellcheck disable=SC2016 # GraphQL's $variables are not the shell's
 PAGE_PR='query($owner:String!,$name:String!,$number:Int!,$cursor:String!){repository(owner:$owner,name:$name){pullRequest(number:$number){'
 # shellcheck disable=SC2016
-PAGE_QUERY_threads="${PAGE_PR}"'reviewThreads(first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){nodes{author{__typename login} authorAssociation body originalCommit{oid}}}}}}}}'
+PAGE_QUERY_threads="${PAGE_PR}"'reviewThreads(first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){totalCount nodes{author{__typename login} authorAssociation body originalCommit{oid}}}}}}}}'
 # shellcheck disable=SC2016
 PAGE_QUERY_reviews="${PAGE_PR}"'reviews(last:100,before:$cursor){pageInfo{hasPreviousPage startCursor} nodes{id state author{__typename login} authorAssociation body}}}}}'
 # shellcheck disable=SC2016
@@ -269,17 +272,19 @@ REASONS_JQ="$OURS_JQ"'
        | select(person and (ours_node | not) and (.id as $id | $seen_ids | index($id) | not))
        | line("comment"; "\(who): \(said)"; .id)),
       # Threads last: one is reported every poll until resolved, so many of them must not keep the one-shot events above out of the
-      # 50 lines a poll prints. A thread whose last comment was made on another commit than the head says so in its code (#246). The
-      # commit is the originalCommit of that comment, which a reply shares with the comment it answers, so it is read from the one comment
-      # the query already takes and a poll costs what it did. No commit, or an id that is not one, gives the plain code: no SHA is
-      # guessed, and the code is printed as it is, so only seven hex characters of each id ever reach it.
+      # 50 lines a poll prints. A thread of one comment that was made on another commit than the head says so in its code (#246). The
+      # commit is the originalCommit of that comment. Only a thread of one comment (totalCount 1, read from the list the query already
+      # takes, so a poll costs what it did) is labelled: GitHub gives a reply the originalCommit of the comment it answers, whenever the
+      # reply was written, and `commit` is shared by the whole thread too, so no field dates a reply, and an answer a reviewer wrote on
+      # the head would read as stale. A count that is not 1 or is missing, no commit, or an id that is not one, gives the plain code: no
+      # SHA is guessed, and the code is printed as it is, so only seven hex characters of each id ever reach it.
       (($pr.headRefOid | commit_id) as $head
        | $pr.reviewThreads.nodes[]
        | select(.isResolved == false)
        | (.comments.nodes | last) as $last
        | select($last != null and ($last | ours_node | not))
        | ($last.originalCommit | if type == "object" then .oid | commit_id else null end) as $at
-       | line(if $at != null and $head != null and $at != $head then "thread (at \($at[0:7]), head is \($head[0:7]))" else "thread" end;
+       | line(if .comments.totalCount == 1 and $at != null and $head != null and $at != $head then "thread (at \($at[0:7]), head is \($head[0:7]))" else "thread" end;
               "\($last | who): \($last | said)"; ""))
     end
 '

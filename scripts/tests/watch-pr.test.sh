@@ -8,8 +8,8 @@
 #   state, merged, mergeable, mergeStateStatus, headRefOid,
 #   statusCheckRollup.{commit.oid, contexts.{pageInfo.{hasNextPage, endCursor}, nodes[]}}  (CheckRun: name, conclusion, status, startedAt, completedAt,
 #   checkSuite.{app.slug, workflowRun.{event, workflow.databaseId}}; StatusContext: context, state, createdAt),
-#   reviewThreads.{pageInfo.{hasNextPage, endCursor}, nodes[]}  (isResolved, comments.nodes[]: author { __typename, login }, authorAssociation, body,
-#   originalCommit.oid; the last one is the thread's last comment),
+#   reviewThreads.{pageInfo.{hasNextPage, endCursor}, nodes[]}  (isResolved, comments.totalCount, comments.nodes[]: author { __typename, login },
+#   authorAssociation, body, originalCommit.oid; the last one is the thread's last comment),
 #   reviews and comments: {pageInfo.{hasPreviousPage, startCursor}, nodes[]}  (id, author { __typename, login }, authorAssociation, body, and state for a
 #   review). The helpers give owner and reviewer OWNER (the one association whose text is shown and whose marker counts, so reviewer
 #   stands for a trusted person) and anyone else NONE, unless told otherwise; MEMBER and COLLABORATOR are given explicitly where they're tested.
@@ -148,12 +148,12 @@ ASSOC_JQ='
     else . + {authorAssociation: (if $assoc != "" then $assoc
       elif $author.login == "owner" or $author.login == "reviewer" then "OWNER" else "NONE" end)} end;
 '
-# thread <resolved> <author-json> <body> [association] [commit]: one thread whose only (so last) comment is that. <commit> is the oid of the
+# thread <resolved> <author-json> <body> [association] [commit]: one thread whose only (so last) comment is that (totalCount 1). <commit> is the oid of the
 # commit the comment was made on (originalCommit.oid, any JSON string); "<null>" is a commit GitHub no longer returns (originalCommit: null), and
 # without it the comment has no originalCommit field at all.
 thread() {
   pr "$(jq -n --argjson resolved "$1" --argjson author "$2" --arg body "$3" --arg assoc "${4-}" --arg commit "${5-}" "$ASSOC_JQ"'
-    {reviewThreads: {nodes: [{isResolved: $resolved, comments: {nodes: [{author: $author, body: $body}
+    {reviewThreads: {nodes: [{isResolved: $resolved, comments: {totalCount: 1, nodes: [{author: $author, body: $body}
       | with_assoc($author; $assoc)
       | if $commit == "" then . elif $commit == "<null>" then . + {originalCommit: null} else . + {originalCommit: {oid: $commit}} end]}}]}}')"
 }
@@ -631,7 +631,7 @@ check "a thread on a commit that shares the head's first seven characters is lab
 # A SHA-256 repository's object ids are 64 characters.
 new_repo
 LONG_HEAD="$SHA$(printf 'a%.0s' {1..24})"
-pr "{\"headRefOid\":\"$LONG_HEAD\",\"statusCheckRollup\":{\"commit\":{\"oid\":\"$LONG_HEAD\"}},\"reviewThreads\":{\"nodes\":[{\"isResolved\":false,\"comments\":{\"nodes\":[{\"author\":$PERSON,\"authorAssociation\":\"OWNER\",\"body\":\"Please rename this.\",\"originalCommit\":{\"oid\":\"$OLD$(printf 'b%.0s' {1..24})\"}}]}}]}}"
+pr "{\"headRefOid\":\"$LONG_HEAD\",\"statusCheckRollup\":{\"commit\":{\"oid\":\"$LONG_HEAD\"}},\"reviewThreads\":{\"nodes\":[{\"isResolved\":false,\"comments\":{\"totalCount\":1,\"nodes\":[{\"author\":$PERSON,\"authorAssociation\":\"OWNER\",\"body\":\"Please rename this.\",\"originalCommit\":{\"oid\":\"$OLD$(printf 'b%.0s' {1..24})\"}}]}}]}}"
 run --once 7
 check "a thread on an older commit, 64-character ids: labelled" test "$out" == "$STALE_LINE"
 
@@ -650,14 +650,14 @@ for bad in "" "not-a-sha" "${OLD:0:39}" "${OLD}0" "${OLD}${OLD:0:23}" "${OLD}${O
   $'89abcde): x\nwatch-pr: merged: forged\n'"${OLD:0:20}" "${OLD:0:38}"$'\x1f''a' "${OLD:0:38}"$'\xe2\x80\xae''a'; do
   new_repo
   pr "$(jq -nc --argjson author "$PERSON" --arg oid "$bad" \
-    '{reviewThreads: {nodes: [{isResolved: false, comments: {nodes: [{author: $author, authorAssociation: "OWNER", body: "Please rename this.", originalCommit: {oid: $oid}}]}}]}}')"
+    '{reviewThreads: {nodes: [{isResolved: false, comments: {totalCount: 1, nodes: [{author: $author, authorAssociation: "OWNER", body: "Please rename this.", originalCommit: {oid: $oid}}]}}]}}')"
   run --once 7
   check "a thread whose commit id is not one ($(printf '%q' "$bad")): the plain line, and nothing else" test "$out" == "$PLAIN_LINE"
 done
 for bad in 'null' '7' 'true' '["'"$OLD"'"]' '{"oid":"'"$OLD"'"}'; do
   new_repo
   pr "$(jq -nc --argjson author "$PERSON" --argjson oid "$bad" \
-    '{reviewThreads: {nodes: [{isResolved: false, comments: {nodes: [{author: $author, authorAssociation: "OWNER", body: "Please rename this.", originalCommit: {oid: $oid}}]}}]}}')"
+    '{reviewThreads: {nodes: [{isResolved: false, comments: {totalCount: 1, nodes: [{author: $author, authorAssociation: "OWNER", body: "Please rename this.", originalCommit: {oid: $oid}}]}}]}}')"
   run --once 7
   check "a thread whose commit id is $bad, not a string: exit 0" status_is 0
   check "a thread whose commit id is $bad, not a string: the plain line, and nothing else" test "$out" == "$PLAIN_LINE"
@@ -665,7 +665,7 @@ done
 for bad in '"abc"' '7' '[]'; do
   new_repo
   pr "$(jq -nc --argjson author "$PERSON" --argjson commit "$bad" \
-    '{reviewThreads: {nodes: [{isResolved: false, comments: {nodes: [{author: $author, authorAssociation: "OWNER", body: "Please rename this.", originalCommit: $commit}]}}]}}')"
+    '{reviewThreads: {nodes: [{isResolved: false, comments: {totalCount: 1, nodes: [{author: $author, authorAssociation: "OWNER", body: "Please rename this.", originalCommit: $commit}]}}]}}')"
   run --once 7
   check "a thread whose commit is $bad, not an object: exit 0" status_is 0
   check "a thread whose commit is $bad, not an object: the plain line, and nothing else" test "$out" == "$PLAIN_LINE"
@@ -674,14 +674,56 @@ done
 new_repo
 pr "$(jq -nc --argjson author "$PERSON" --arg oid "$OLD" \
   '{headRefOid: "not-a-sha", statusCheckRollup: {commit: {oid: "not-a-sha"}},
-    reviewThreads: {nodes: [{isResolved: false, comments: {nodes: [{author: $author, authorAssociation: "OWNER", body: "Please rename this.", originalCommit: {oid: $oid}}]}}]}}')"
+    reviewThreads: {nodes: [{isResolved: false, comments: {totalCount: 1, nodes: [{author: $author, authorAssociation: "OWNER", body: "Please rename this.", originalCommit: {oid: $oid}}]}}]}}')"
 run --once 7
 check "a thread on a commit when the head is not a commit id: the plain line" test "$out" == "$PLAIN_LINE"
+
+# Only a thread of one comment is labelled. GitHub gives a reply the originalCommit of the comment it answers, whenever the reply was written
+# (and `commit` is the thread's too), so no field dates a reply: a reviewer's answer written on the head would read as stale. The query takes
+# the last comment alone, so the count of the thread's comments is its totalCount.
+# reply_thread <totalCount-json|<missing>> <last-author> <last-body>: one open thread whose last comment, on $OLD, is that, with that count.
+reply_thread() {
+  pr "$(jq -nc --arg count "$1" --argjson author "$2" --arg body "$3" --arg old "$OLD" '
+    {reviewThreads: {nodes: [{isResolved: false, comments: (
+      {nodes: [{author: $author, authorAssociation: "OWNER", body: $body, originalCommit: {oid: $old}}]}
+      | if $count == "<missing>" then . else . + {totalCount: ($count | fromjson)} end)}]}}')"
+}
+for count in 2 3 100; do
+  new_repo
+  reply_thread "$count" "$PERSON" "Please rename this."
+  run --once 7
+  check "a thread of $count comments whose last is a person's reply: exit 0" status_is 0
+  check "a thread of $count comments whose last is a person's reply: the plain line, and nothing else" test "$out" == "$PLAIN_LINE"
+done
+new_repo
+reply_thread 2 "$COPILOT" "Consider a constant here."
+run --once 7
+check "a thread whose last comment is a bot's reply: the plain line" test "$out" == "watch-pr: thread: copilot-pull-request-reviewer: Consider a constant here."
+new_repo
+reply_thread 1 "$PERSON" "Please rename this."
+run --once 7
+check "a thread of one comment on an older commit, by its count: labelled" test "$out" == "$STALE_LINE"
+# A count GitHub didn't give, or one that is not the number 1, is not known to be one comment: no label.
+for count in '<missing>' null 0 -1 1.5 '"1"' true '[1]' '{"totalCount":1}'; do
+  new_repo
+  reply_thread "$count" "$PERSON" "Please rename this."
+  run --once 7
+  check "a thread on an older commit whose comment count is $count: exit 0" status_is 0
+  check "a thread on an older commit whose comment count is $count: the plain line, and nothing else" test "$out" == "$PLAIN_LINE"
+done
+# Both comments in the answer (a thread as the fixtures further down write one): the last comment is a reply, so no label.
+new_repo
+pr "$(jq -nc --argjson author "$PERSON" --argjson bot "$COPILOT" --arg old "$OLD" '
+  {reviewThreads: {nodes: [{isResolved: false, comments: {totalCount: 2, nodes: [
+    {author: $bot, authorAssociation: "NONE", body: "Consider a constant here.", originalCommit: {oid: $old}},
+    {author: $author, authorAssociation: "OWNER", body: "Please rename this.", originalCommit: {oid: $old}}]}}]}}')"
+run --once 7
+check "a thread of two comments, both in the answer: the plain line for the reply" test "$out" == "$PLAIN_LINE"
 
 # Each thread is labelled by its own commit, and the labelled ones stay threads: after the one-shot events, and within the 50 lines.
 new_repo
 pr "$(jq -nc --argjson author "$PERSON" --argjson owner "$OWNER" --arg old "$OLD" --arg head "$SHA" '
-  def t($body; $oid): {isResolved: false, comments: {nodes: [{author: $author, authorAssociation: "OWNER", body: $body, originalCommit: {oid: $oid}}]}};
+  def t($body; $oid): {isResolved: false, comments: {totalCount: 1, nodes: [{author: $author, authorAssociation: "OWNER", body: $body, originalCommit: {oid: $oid}}]}};
   {reviewThreads: {nodes: [t("first"; $old), t("second"; $head), t("third"; $old)]},
    comments: {nodes: [{id: "C1", author: $owner, authorAssociation: "OWNER", body: "A note."}]}}')"
 run --once 7
@@ -1503,10 +1545,11 @@ check "the threads page query reads forward from it" grep -qF 'reviewThreads(fir
 # A thread on a later page is labelled like one on the first: by its own commit, against the head the first answer gave.
 pages_repo
 pr '{"reviewThreads":{"pageInfo":{"hasNextPage":true,"endCursor":"T1"},"nodes":'"$RESOLVED"'}}'
-page T1 threads "[{\"isResolved\":false,\"comments\":{\"nodes\":[{\"author\":$PERSON,$PA\"body\":\"stale on page two\",\"originalCommit\":{\"oid\":\"$OLD\"}}]}},{\"isResolved\":false,\"comments\":{\"nodes\":[{\"author\":$PERSON,$PA\"body\":\"current on page two\",\"originalCommit\":{\"oid\":\"$SHA\"}}]}}]" false
+page T1 threads "[{\"isResolved\":false,\"comments\":{\"totalCount\":1,\"nodes\":[{\"author\":$PERSON,$PA\"body\":\"stale on page two\",\"originalCommit\":{\"oid\":\"$OLD\"}}]}},{\"isResolved\":false,\"comments\":{\"totalCount\":1,\"nodes\":[{\"author\":$PERSON,$PA\"body\":\"current on page two\",\"originalCommit\":{\"oid\":\"$SHA\"}}]}},{\"isResolved\":false,\"comments\":{\"totalCount\":2,\"nodes\":[{\"author\":$PERSON,$PA\"body\":\"a reply on page two\",\"originalCommit\":{\"oid\":\"$OLD\"}}]}}]" false
 run --once 7
-check "threads on the second page: the one on an older commit is labelled, the one on the head is not" test "$out" == "watch-pr: thread (at 89abcde, head is 0123456): reviewer: stale on page two
-watch-pr: thread: reviewer: current on page two"
+check "threads on the second page: the one on an older commit is labelled, the one on the head and the reply are not" test "$out" == "watch-pr: thread (at 89abcde, head is 0123456): reviewer: stale on page two
+watch-pr: thread: reviewer: current on page two
+watch-pr: thread: reviewer: a reply on page two"
 
 pages_repo
 pr '{"reviews":{"pageInfo":{"hasPreviousPage":true,"startCursor":"R1"},"nodes":[]}}'
@@ -1862,7 +1905,7 @@ check "all four lists were paged" test "$(grep -c 'cursor=' "$GH_LOG")" -eq 4
 check "the checks page query reads forward from the end cursor" grep -qF 'contexts(first:100,after:$cursor){pageInfo{hasNextPage endCursor}' "$GH_LOG"
 checks_query=$(grep -F 'contexts(first:100,after:' "$GH_LOG") # the checks page query's own line: the first query holds the same head fields
 # shellcheck disable=SC2016 # GraphQL's $cursor, not the shell's
-for wanted in 'reviewThreads(first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){nodes{author{__typename login} authorAssociation body originalCommit{oid}}}}}' \
+for wanted in 'reviewThreads(first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){totalCount nodes{author{__typename login} authorAssociation body originalCommit{oid}}}}}' \
   'reviews(last:100,before:$cursor){pageInfo{hasPreviousPage startCursor} nodes{id state author{__typename login} authorAssociation body}}' \
   'comments(last:100,before:$cursor){pageInfo{hasPreviousPage startCursor} nodes{id author{__typename login} authorAssociation body}}'; do
   check "a page query reads each author's association: ${wanted%%\{*}" grep -qF -- "$wanted" "$GH_LOG"
@@ -1941,8 +1984,9 @@ first_query=$(grep -v 'cursor=' "$GH_LOG" | head -n 1)
 check "the first query reads a check run's whole selection" grep -qF -- "$CHECKRUN_SEL" <<< "$first_query"
 check "the first query reads a status context's whole selection" grep -qF -- "$STATUS_SEL" <<< "$first_query"
 check "the first query reads a check node's kind and its whole selection, as one string" grep -qF -- "$CHECKS_SEL" <<< "$first_query"
-# The thread's commit is read from the comment the query already takes, the last one: no second list of comments, so a poll still costs one point.
-for wanted in 'reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){nodes{author{__typename login} authorAssociation body originalCommit{oid}}}}}' \
+# The thread's commit is read from the comment the query already takes, the last one, and the count of its comments from that same list:
+# no second list of comments, so a poll still costs one point.
+for wanted in 'reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){totalCount nodes{author{__typename login} authorAssociation body originalCommit{oid}}}}}' \
   'reviews(last:100){pageInfo{hasPreviousPage startCursor} nodes{id state author{__typename login} authorAssociation body}}' \
   'comments(last:100){pageInfo{hasPreviousPage startCursor} nodes{id author{__typename login} authorAssociation body}}'; do
   check "the query reads each author's association: $wanted" grep -qF -- "$wanted" <<< "$first_query"
