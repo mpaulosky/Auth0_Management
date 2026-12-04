@@ -1,3 +1,5 @@
+using YamlDotNet.RepresentationModel;
+
 namespace Workflows.Tests;
 
 // #322: Detect Changes and Discover Test Projects judge a PR by what they write to GITHUB_OUTPUT, so a PR that rewrote either could skip
@@ -22,6 +24,30 @@ public sealed partial class BaseCheckerTests
 		return 0;
 
 		""";
+
+	public static TheoryData<string> ClassifierNames => [.. Checks.Where(check => check.Value.Classifier).Select(check => check.Key)];
+
+	// The verdict reaches the jobs that need it through the job's outputs, so each output reads the classifier's step and no step
+	// after it can write to GITHUB_OUTPUT over the base copy's verdict.
+	[Theory]
+	[MemberData(nameof(ClassifierNames))]
+	public void AClassifiersJob_TakesEveryOutputFromItsStep_AndRunsNothingAfterIt(string name)
+	{
+		// Arrange
+		var check = Checks[name];
+		var job = Job(check);
+
+		// Act
+		var steps = StepsOf(job);
+		var id = Text(steps[^1], "id");
+		var outputs = Map(job, "outputs")!.Children.Select(output => ((YamlScalarNode)output.Value).Value).ToList();
+
+		// Assert
+		Assert.Equal(check.Step, Text(steps[^1], "name"));
+		Assert.False(string.IsNullOrEmpty(id));
+		Assert.NotEmpty(outputs);
+		Assert.All(outputs, output => Assert.Matches($@"^\$\{{\{{ steps\.{id}\.outputs\.[a-z_]+ \}}\}}$", output));
+	}
 
 	static Dictionary<string, string?> WithEntry(Check check, Dictionary<string, string?>? files, string program) =>
 		new(files ?? []) { [check.Files[0]] = program };

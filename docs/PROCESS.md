@@ -271,8 +271,7 @@ in order, the next started from `main` once the one before it merges. Say in eac
   the second, once the first has merged, includes it and adds it to the take step. The
   workflow that runs the checker still comes from the PR, so a PR that edits it needs River's final review, as any change under
   `.github/workflows/` does (#320). Not yet covered: actionlint, zizmor, shellcheck, yamllint and markdownlint's own lint step read
-  the PR's lint config (#314); Detect Changes, which decides whether Build Solution and Test Suite run, runs the PR's
-  copy of its classifier (#322); and a PR into another branch, whose own workflows can pass a required check by name,
+  the PR's lint config (#314); and a PR into another branch, whose own workflows can pass a required check by name,
   keeps that pass when it's retargeted to `main` (#323). Build Solution's build, Test Suite and the script test suites run the PR's code on purpose, as they
   test it.
 - **Copilot's review stands in for Claude's** (#217, decision Q61 a): a PR whose current head Copilot code review has
