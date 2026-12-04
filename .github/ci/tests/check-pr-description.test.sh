@@ -703,6 +703,19 @@ for verdict in "" ok approved rejected Approved Rejected Pending N/A "n/a." na c
 done
 expect_fail "a second Review rounds section fails" \
   "$TITLE" "$(printf '%s\n\n%s\n\nNone yet.\n' "$(table "$ROW1")" "$RR")" "" "$SHAPE" "more than one"
+# #207: checking the first section runs match() (a Final row's approval, a SHA), which sets RSTART and RLENGTH. The
+# next heading, straight after the table with no other heading between, must still be read as the second section,
+# whichever row ends the first, and the body fails whatever the second section holds.
+for last in "$ROW1" "| Final | Mal | Approved at 1a2b3c4 (decision 1943d50d) | none | n/a |" \
+  "| Final | River (security) | A thing | 1a2b3c4 | Approved at 1a2b3c4 |"; do
+  expect_fail "a second Review rounds section straight after a table ending \"${last:0:20}\" fails" \
+    "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n\n%s\n%s\n%s\n%s\n\n| Round | Reviewer |\n' "$RR" "$HEAD_ROW" "$DELIM" "$last" "$RR")" "" \
+    "$SHAPE" "more than one"
+done
+# The same for a misnamed heading straight after the table: it is still read, and named.
+expect_fail "a ### Review rounds heading straight after a table fails, naming the one to use" \
+  "$TITLE" "$(printf '## Why\n\nIt was broken.\n\n%s\n\n%s\n%s\n%s\n### Review rounds\n\nNone yet.\n' "$RR" "$HEAD_ROW" "$DELIM" "$ROW1")" "" \
+  "$SHAPE" "is not ## Review rounds"
 for heading in "### Review rounds" "## review rounds" "# Review Rounds" "## Review rounds ##" "  ## Review rounds"; do
   expect_fail "a \"$heading\" heading fails, naming the one to use" "$TITLE" "$(printf '%s\n\nNone yet.\n' "$heading")" "" \
     "$SHAPE" "## Review rounds"
