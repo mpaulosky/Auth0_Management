@@ -87,7 +87,7 @@ jobs:
       # JavaScript. So it lints a copy of the PR's Markdown files alone, with
       # the base's config at the root of the copy, outside the checkout.
       # git checkout-index writes the copy from the names git lists, whatever
-      # they hold (a leading dash, a space, a newline). A tracked symlink
+      # they hold (a leading dash, a space). A tracked symlink
       # fails the step: it could point the linter at a file outside the copy.
       - name: Stage the PR's Markdown
         run: |

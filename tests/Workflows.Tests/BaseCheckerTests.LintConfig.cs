@@ -74,8 +74,9 @@ public sealed partial class BaseCheckerTests
 
 	public static TheoryData<string> PageNames => ["README.md", "-x.md", "docs/-y.md", "docs/a b.md", "docs/\u00e9.md"];
 
-	// The copy holds every tracked page, whatever its name: one that starts with a dash, or holds a space or a non-ASCII letter, is linted
-	// like any other, and a bad one fails.
+	// The copy holds every tracked page, whatever its name: one that starts with a dash, or holds a space or a non-ASCII letter, is
+	// linted like any other, and a bad one fails. (A name holding a newline is staged too, but markdownlint-cli2 0.24.2 reports nothing
+	// on it when the config has ignores, as the base's does, so no case here claims it.)
 	[Theory]
 	[MemberData(nameof(PageNames))]
 	public void MarkdownlintLintStep_LintsAPageWhateverItsName(string name)
