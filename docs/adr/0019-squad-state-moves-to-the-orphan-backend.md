@@ -73,8 +73,8 @@ pattern may hold it whole, inside a line, as this record does.
 
 It reads the local tip once and pushes only that commit, as a fast-forward with a lease, together with its tag, atomically, then checks
 that the remote has the tag and the branch at that commit. If another clone has pushed on top since, the run ends with an error, not
-a success: it says the commit was published and tagged, and that the commits after it were not scanned by this run (it scans nothing
-twice and fetches nothing). Before the push it scans, with `git grep -a -P` (never `-I`, N2):
+a success: it says the commit was published and tagged, and that the commits after it were not scanned by this run (after the push
+it scans nothing and fetches nothing). Before the push it scans, with `git grep -a -P` (never `-I`, N2):
 
 - the tree at the tip;
 - every blob in the pushed range, written out from `git rev-list --objects --missing=print` (a missing object refuses);
@@ -166,11 +166,15 @@ isn't trying to get around their own checks. A Squad marker still makes the trip
   The token and secret patterns are a regex scan, and a regex scan is not complete. Four shapes match as they stand: the known
   token prefixes, signed web tokens, `Bearer` followed by 20 or more characters, and `Basic` followed by 16 or more. Two more
   need `:` or `=` and a value of 8 or more characters after them: a list of secret names, in any case, and any name ending in
-  upper-case `_TOKEN` or `_SECRET`. Known limits: a secret under a name with another suffix; a name ending in `_token` or
+  upper-case `_TOKEN` or `_SECRET`. The 8 are the characters that aren't white space after the separator, so a value's
+  quotes and a punctuation mark straight after it count: `password: "123456"` and `password=1234567;` are refused, and
+  `password: "12345"` and `password=1234567` are clean. Known limits: a secret under a name with another suffix; a name ending in `_token` or
   `_secret` in lower or mixed case that isn't on the list; a separator other than `:` or `=`; a value shorter than its floor
   (8 after a name, 16 after `Basic`, 20 after `Bearer`); escaped JSON; and encrypted or unsigned web tokens. In the other
-  direction, the scan can refuse ordinary prose: a line that looks like `keyword: value`, or the word `basic` followed by
-  white space and 16 or more letters, digits, `+` or `/` (`Basic Authentication/Authorization`, for one). A refusal is the safe
+  direction, the scan can refuse ordinary prose: a line that looks like `keyword: value`; the word `basic` followed by
+  white space and 16 or more letters, digits, `+` or `/` (`Basic Authentication/Authorization`, for one); or the word `bearer`
+  followed by white space and 20 or more letters, digits, `.`, `_`, `~`, `+`, `/` or `-`
+  (`Bearer Authentication/Authorization`). A refusal is the safe
   side. The scan reads every commit in the range it pushes, not only the tip, so a refusal clears only once no commit in that
   range holds the text: reword the line and rewrite those commits (amend, squash or rebase), then publish.
   The address check reads the author and committer addresses, not their names. A worktree on a branch cut before the guards
