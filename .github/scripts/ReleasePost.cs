@@ -1329,8 +1329,11 @@ static class ReleasePost
 	// HTML, an attribute list, Liquid or a link.
 	static readonly Regex CodeSpanRisk = R(@"[<{\]]");
 	// Q38's pattern, home_path_files' in config-pins.test.sh (ReleasePostTests pins the two together): a /home/<name> path but CI's runner or a
-	// placeholder, which no tracked file may name, posts included (#222). A code span it matches is written as <code>, which renders the same
-	// text with no path in the file.
+	// placeholder, which no tracked file may name, posts included (#222). Whatever the post copies from a PR is written so the file holds no
+	// such path and renders the same text (#226): a code span as <code> (SanitizeText), prose with the path's second slash as an entity
+	// (ProsePaths), an autolink with the path's "h" percent-encoded (EscapeText), a code block as <pre><code> (WrittenCodeBlock), and the
+	// card's excerpt with the path's slashes as entities (CardHtml). A title, which post_title and the HTML tables hold outside the
+	// sanitizer's reach, is replaced with "PR #<n>" instead (WritePost, ReleaseEntries).
 	public const string HomePathPattern = @"/home/(?!(?:runner|user|username|u)(?![\w.-]))[\w.-]";
 	// What the generator matches: the pin's pattern with each [\w.-] widened to [\w\p{N}\p{Cs}\p{Cn}.-] (a test pins this to the shell's line).
 	// git grep -P under CI's UTF-8 locale reads \w as Unicode letters, numbers and _, by code point and from its own Unicode tables. .NET's \w
@@ -1342,6 +1345,11 @@ static class ReleasePost
 	static readonly Regex HomePath = R(HomePathSuperset);
 
 	public static bool NamesAHomePath(string text) => HomePath.IsMatch(text);
+
+	// Sanitized prose with the slash after "home" of each home path as an entity: it renders the same text, and "/home&#47;" is no path to
+	// the pin. That slash, not the first: a backslash before the path escapes the first slash, and before an entity it would escape the
+	// "&" and show the entity's text. Entities are decoded in a link's destination too, so a link to such a path still names it.
+	static string ProsePaths(string prose) => HomePath.Replace(prose, match => string.Concat("/home&#47;", match.Value.AsSpan(6)));
 
 	// A card's excerpt as docs/index.html writes it: Html.Escape, then each home path's slashes as entities. The excerpt is plain text, so a
 	// code span that the post writes as <code> comes back out as its path here; this renders the same text and leaves the pin nothing to find.
@@ -1524,8 +1532,8 @@ static class ReleasePost
 				if (Match(Autolink, text, pos) is { } autolink)
 				{
 					// An entity isn't decoded in an autolink, so its braces are percent-encoded instead: the link still works and Liquid can't
-					// read it.
-					var link = autolink.Value;
+					// read it. A home path's "h" is percent-encoded for the same reason: "/%68ome/" names the same URL and is no path to the pin.
+					var link = HomePath.Replace(autolink.Value, match => string.Concat("/%68", match.Value.AsSpan(2)));
 					out_.Append(liquid ? link.Replace("{", "%7B", StringComparison.Ordinal).Replace("}", "%7D", StringComparison.Ordinal) : link);
 					pos = autolink.Index + autolink.Length;
 					continue;
@@ -1920,8 +1928,9 @@ static class ReleasePost
 	//
 	// Code spans and comments are found first, on the raw text, so code keeps its text. A span holding anything risky
 	// becomes <code>; one that crossed a line break has it as a space, as CommonMark renders it. The rest is prose: the comments are dropped
-	// from it, so a destination a comment split is read whole, then its links are neutralized and its HTML escaped. continues and
-	// definitions are as for ParagraphBreaks() and InlineCode().
+	// from it, so a destination a comment split is read whole, then its links are neutralized, its HTML escaped and its home paths written
+	// with an entity (ProsePaths), last, so a path that a dropped comment put together is found too. continues and definitions are as for
+	// ParagraphBreaks() and InlineCode().
 	public static string SanitizeText(string text, IReadOnlyList<bool>? continues = null, bool liquid = false, bool definitions = true)
 	{
 		StringBuilder out_ = new();
@@ -1944,7 +1953,7 @@ static class ReleasePost
 			}
 			if (kind == InlineKind.Comment)
 				continue;
-			out_.Append(EscapeText(NeutralizeLinks(prose.ToString(), atLineStart), liquid));
+			out_.Append(ProsePaths(EscapeText(NeutralizeLinks(prose.ToString(), atLineStart), liquid)));
 			out_.Append(CodeSpanRisk.IsMatch(content!) || HomePath.IsMatch(content!) || IsOneLineWithATab(content!)
 					? CodeHtml(SpanText(content!))
 					: text[start..end]);
@@ -1952,7 +1961,7 @@ static class ReleasePost
 			atLineStart = false;
 		}
 		prose.Append(text, done, text.Length - done);
-		out_.Append(EscapeText(NeutralizeLinks(prose.ToString(), atLineStart), liquid));
+		out_.Append(ProsePaths(EscapeText(NeutralizeLinks(prose.ToString(), atLineStart), liquid)));
 		// Last, so a fence marker that a dropped comment brought to the start of a line is escaped too.
 		return string.Join("\n", out_.ToString().Split('\n').Select(EscapeFenceMarker));
 	}
@@ -1987,6 +1996,14 @@ static class ReleasePost
 		return [fence + (word?.Value ?? "text"), .. content, fence];
 	}
 
+	// A code block as the post holds it: a fence, or, when a line of it names a home path, which a fence would hold as written, one line of
+	// raw HTML, <pre><code> with every symbol and line break an entity (CodeHtml). That renders the same text without the fence's language,
+	// and CommonMark and kramdown both read a line that opens with <pre> and holds </pre> as an HTML block that ends there.
+	static string WrittenCodeBlock(CodeBlock block) =>
+			block.Content.Exists(HomePath.IsMatch)
+					? $"<pre>{CodeHtml(string.Join("\n", block.Content), trim: false)}</pre>"
+					: string.Join("\n", CodeFence(block.Content, block.Info));
+
 	// The fenced and indented code blocks in Markdown lines, as ScanBlocks() lists them. Indented code lines separated only by blank lines in
 	// their quotes and list items are one block, the blank lines included. continued is passed on to ScanBlocks().
 	static List<CodeBlock> CodeBlocks(IReadOnlyList<string> lines, HashSet<int>? continued = null)
@@ -2013,7 +2030,8 @@ static class ReleasePost
 
 	// Untrusted Markdown, such as a PR description, made safe to publish on GitHub Pages.
 	//
-	// Every code block, nested or not, becomes a top-level fence (a block in a list or quote moves out of it), with a blank line on each side;
+	// Every code block, nested or not, becomes a top-level fence (a block in a list or quote moves out of it), with a blank line on each side,
+	// or the <pre><code> line WrittenCodeBlock writes for one that names a home path;
 	// everything else is text for SanitizeText. The document is scanned once, so each run of text is paired in its place. Runs of blank lines
 	// in the text become one; the code keeps its own.
 	public static string SanitizeMarkdown(string markdown)
@@ -2039,7 +2057,7 @@ static class ReleasePost
 				index++;
 				continue;
 			}
-			chunks.AddRange([Text(start, index), string.Join("\n", CodeFence(block.Content, block.Info))]);
+			chunks.AddRange([Text(start, index), WrittenCodeBlock(block)]);
 			start = index = block.Lines[^1] + 1;
 		}
 		chunks.Add(Text(start, lines.Length));
@@ -2135,6 +2153,8 @@ static class ReleasePost
 
 	// The paragraph with each link target and definition destination outside code relinked. They are found in a copy with each code span
 	// blanked to as many spaces, so each sits where it does in the paragraph, and text either side of a span can't join into a link.
+	// A target the PR text wrote from the repo root into a folder named home reads as a home path once the repo's URL and a slash are before
+	// it, so each relinked target is written as prose's paths are (ProsePaths, #226).
 	static string RelinkParagraph(string paragraph, string root, string? repoUrl)
 	{
 		var prose = PostCodeSpanOrEscape.Replace(paragraph, m => m.Groups[1].Success ? new string(' ', m.Length) : m.Value);
@@ -2148,7 +2168,7 @@ static class ReleasePost
 		{
 			if (target.Index < done)
 				continue; // inside a definition's destination, which was relinked whole
-			written.Append(paragraph, done, target.Index - done).Append(Relink(target.Value, root, repoUrl, image));
+			written.Append(paragraph, done, target.Index - done).Append(ProsePaths(Relink(target.Value, root, repoUrl, image)));
 			done = target.Index + target.Length;
 		}
 		return written.Append(paragraph, done, paragraph.Length - done).ToString();
@@ -2679,8 +2699,10 @@ static class ReleasePost
 				// The same title policy as WritePost's (#206): a title that names a term the config pins forbid would fail the tables'
 				// pins, so the row uses "PR #<n>" as the post does (#209).
 				// A number past a long's range can't be a real PR (gh fails on one), so it skips the check.
-				if (entry.Title.Length > 0 && long.TryParse(entry.Pr, NumberStyles.None, CultureInfo.InvariantCulture, out var prNumber)
-					&& TitleNamesATerm(entry.Title, entry.Date, prNumber, root))
+				// So does a title that names a home path, which the HTML table would hold as written (#226).
+				if (entry.Title.Length > 0 && (NamesAHomePath(entry.Title)
+					|| (long.TryParse(entry.Pr, NumberStyles.None, CultureInfo.InvariantCulture, out var prNumber)
+						&& TitleNamesATerm(entry.Title, entry.Date, prNumber, root))))
 					entry.Title = $"PR #{entry.Pr}";
 			}
 			if (entry.Title.Length == 0)
@@ -3139,7 +3161,14 @@ static class ReleasePost
 
 		// A title that names a term would fail the post, its file name and its blog index row, and so the run: all three use "PR #<n>" (#206),
 		// and so does the PR's row in the release tables (ReleaseEntries, #209).
-		if (TitleNamesATerm(titleLine, mergedDate, prNumber, root))
+		// A title that names a home path would fail Q38's pin in post_title and in the HTML tables and cards, which hold it outside the
+		// sanitizer's reach, so it gets the same title (#226). The warning names no path.
+		if (NamesAHomePath(titleLine))
+		{
+			titleLine = $"PR #{prNumber}";
+			Log(log, $"::warning::PR #{prNumber}'s title names a /home/ path the config pins forbid; its post, file name and blog index row use \"{titleLine}\" instead.");
+		}
+		else if (TitleNamesATerm(titleLine, mergedDate, prNumber, root))
 		{
 			titleLine = $"PR #{prNumber}";
 			Log(log, $"::warning::PR #{prNumber}'s title names a term the config pins forbid; its post, file name and blog index row use \"{titleLine}\" instead.");

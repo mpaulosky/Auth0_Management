@@ -46,20 +46,21 @@ public sealed partial class ReleasePostTests
 	}
 
 	// Wherever prose sits: at a line's start, twice on a line, in a heading, a list item, a quote, a table cell and emphasis, after a
-	// backslash (which escapes the first slash, not the entity), and split by an HTML comment, which the sanitizer drops.
+	// backslash (which escapes the first slash, not the entity), split by an HTML comment, which the sanitizer drops, and on each side of a
+	// code span.
 	[Fact]
 	public void SanitizeMarkdown_ProseNamingHomePathsInEveryPlace_RendersEachAndHoldsNone()
 	{
 		var bob = HomePath("bob/x");
 		var body = $"{bob} then {HomePath("eve")}.\n\n# Under {bob}\n\n- item {bob}\n\n> quote {bob}\n\n| a | {bob} |\n| - | - |\n\n"
-			+ $"*{bob}* and \\{bob}\n\n/home/<!-- hidden -->bob/x";
+			+ $"*{bob}* and \\{bob}\n\n/home/<!-- hidden -->bob/x\n\nBefore {bob} `code` after {bob}.";
 
 		var post = ReleasePost.SanitizeMarkdown(body);
 
 		var written = ProsePath("bob/x");
 		Assert.Equal(
 			$"{written} then {ProsePath("eve")}.\n\n# Under {written}\n\n- item {written}\n\n> quote {written}\n\n| a | {written} |\n| - | - |\n\n"
-			+ $"*{written}* and \\{written}\n\n{written}",
+			+ $"*{written}* and \\{written}\n\n{written}\n\nBefore {written} `code` after {written}.",
 			post);
 		AssertNamesNoHomePath(post);
 	}
@@ -128,18 +129,19 @@ public sealed partial class ReleasePostTests
 		AssertNamesNoHomePath(post);
 	}
 
-	// An indented block, and a block inside a list item or a quote, which the sanitizer moves out to the top level as it does a fence.
+	// An indented block, and a block inside a list item or a quote, which the sanitizer moves out to the top level as it does a fence. The
+	// path is on the block's last line: any line of it counts.
 	[Theory]
-	[InlineData("Before.\n\n    cd {0}\n    ls\n\nAfter.")]
-	[InlineData("- Before.\n\n  ```\n  cd {0}\n  ls\n  ```\n\nAfter.")]
-	[InlineData("> ```\n> cd {0}\n> ls\n> ```\n\nAfter.")]
+	[InlineData("Before.\n\n    ls\n    cd {0}\n\nAfter.")]
+	[InlineData("- Before.\n\n  ```\n  ls\n  cd {0}\n  ```\n\nAfter.")]
+	[InlineData("> ```\n> ls\n> cd {0}\n> ```\n\nAfter.")]
 	public void SanitizeMarkdown_AnIndentedOrNestedCodeBlockNamingAHomePath_IsPreCodeToo(string body)
 	{
 		var path = HomePath("someone/x");
 
 		var post = ReleasePost.SanitizeMarkdown(body.Replace("{0}", path, StringComparison.Ordinal));
 
-		Assert.Contains($"\n\n<pre>{ReleasePost.CodeHtml($"cd {path}\nls", trim: false)}</pre>\n\nAfter.", "\n\n" + post);
+		Assert.Contains($"\n\n<pre>{ReleasePost.CodeHtml($"ls\ncd {path}", trim: false)}</pre>\n\nAfter.", "\n\n" + post);
 		AssertNamesNoHomePath(post);
 	}
 
@@ -165,6 +167,22 @@ public sealed partial class ReleasePostTests
 
 		Assert.Contains($"## PR description\n\n<pre>{ReleasePost.CodeHtml($"cd {path}\n\tcat [a](docs/adr/x.md)", trim: false)}</pre>\n\nMoves the cache.\n", post);
 		Assert.Equal("Moves the cache.", ReleasePost.PostExcerpt(post));
+		AssertNamesNoHomePath(post);
+	}
+
+	// A link the PR text wrote from the repo root into a folder named home names no path until RepoLinks puts the repo's URL and a slash before
+	// it, so what RepoLinks writes is read for paths too.
+	[Fact]
+	public void RenderPost_ARepoLinkThatRelinksIntoAHomePath_HoldsNoPath()
+	{
+		var target = HomePath("bob/f.md")[1..];
+		var pr = new FakeGitHub().Pulls[42];
+		pr["body"] = $"See [a]({target}) and [s].\n\n[s]: {target}";
+
+		var post = ReleasePost.RenderPost(pr, "fix: Move it", "v0.0.3", "2026-09-24", [], [], null, ReleasePost.DefaultModel, tmp);
+
+		var relinked = $"https://github.com/{Repo}/blob/main{ProsePath("bob/f.md")}";
+		Assert.Contains($"See [a]({relinked}) and [s].\n\n[s]: {relinked}\n", post);
 		AssertNamesNoHomePath(post);
 	}
 
