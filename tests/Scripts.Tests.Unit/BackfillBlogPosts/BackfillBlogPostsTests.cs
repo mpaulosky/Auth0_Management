@@ -538,4 +538,35 @@ public sealed class BackfillBlogPostsTests : IDisposable
 		Assert.Equal("The Release for PR #4, #7, #9 isn't listed yet; listing again in 2s.\n"
 				+ "::warning::No Release is listed yet for PR #7, #9; writing posts for the listed ones only.\n", log.ToString());
 	}
+
+	// #209: a PR whose title names a term the config pins forbid gets the neutral title "PR #<n>" in its post (#206), and in the release
+	// tables too: README.md, docs/README.md and docs/index.html, on the run that writes its post and on a later table-only refresh, which
+	// reads the title again from the API.
+	[Fact]
+	public void Run_APrTitleNamesAForbiddenTerm_TheReleaseTablesUseTheNeutralTitle()
+	{
+		// Arrange
+		var root = MakeRepo(tmp);
+		ReleasePostTests.CopyPostChecks(root);
+		FakeGitHub gh = new();
+		gh.Pulls[4]["title"] = $"feat: Drop the {ReleasePostTests.Term} label";
+		string[] tables = ["README.md", Path.Join("docs", "README.md"), Path.Join("docs", "index.html")];
+
+		// Act
+		Run(root, gh);
+		var first = tables.ToDictionary(table => table, table => Read(Path.Join(root, table)));
+		Run(root, gh);
+
+		// Assert
+		foreach (var table in tables)
+		{
+			foreach (var text in new[] { first[table], Read(Path.Join(root, table)) })
+			{
+				Assert.DoesNotContain(ReleasePostTests.Term, text, StringComparison.OrdinalIgnoreCase);
+				Assert.Contains("PR #4", text);
+			}
+		}
+		Assert.Contains("| [v0.0.4](https://github.com/octo/demo/releases/tag/v0.0.4) | 2026-09-20 | PR #4 |", Read(Path.Join(root, "README.md")));
+		Assert.Contains("| [v0.0.1](https://github.com/octo/demo/releases/tag/v0.0.1) | 2026-09-18 | chore: First |", Read(Path.Join(root, "README.md")));
+	}
 }

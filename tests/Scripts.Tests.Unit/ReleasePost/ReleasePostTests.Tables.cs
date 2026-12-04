@@ -309,11 +309,13 @@ public sealed partial class ReleasePostTests
 	{
 		// The title slug after "-pr-N-" can name another PR.
 		string own = "2026-09-20-pr-7-fix-a.md", other = "2026-09-24-pr-8-revert-pr-7-changes.md";
+		var blogs = Path.Join(tmp, "docs", "blogs");
+		Directory.CreateDirectory(blogs);
 		foreach (var name in new[] { own, other, "2026-09-25-pr-70-x.md", "2026-09-26-pr-17-y.md" })
-			Write(Path.Join(tmp, name), "x\n");
-		Assert.Equal([own], ReleasePost.PostsForPr(tmp, "7").Select(Path.GetFileName));
-		Assert.Equal([other], ReleasePost.PostsForPr(tmp, "8").Select(Path.GetFileName));
-		Assert.Empty(ReleasePost.PostsForPr(tmp, "4"));
+			Write(Path.Join(blogs, name), "x\n");
+		Assert.Equal([own], ReleasePost.PostsForPr(blogs, "7").Select(Path.GetFileName));
+		Assert.Equal([other], ReleasePost.PostsForPr(blogs, "8").Select(Path.GetFileName));
+		Assert.Empty(ReleasePost.PostsForPr(blogs, "4"));
 		var entries = ReleasePost.ReleaseEntries(new FakeGitHub(), Repo, tmp);
 		Assert.Equal([ReleasePost.PostUrl(Repo, own)], entries.Where(entry => entry.Pr == "7").Select(entry => entry.PostUrl));
 	}
@@ -609,5 +611,37 @@ public sealed partial class ReleasePostTests
 		var post = ReleasePost.RenderPost(new JsonObject { ["number"] = 7, ["body"] = $"Text {padded} [a](java{padded}script:x)" }, "T", "v1", "2026-09-26", [], [], null, "m");
 		Assert.Contains("](#java", post);
 		Assert.StartsWith("Text", ReleasePost.PostExcerpt(post), StringComparison.Ordinal);
+	}
+
+	// #209: the release tables check each title against the config pins, which take the PR number as a long. A Source PR number past a
+	// long's range can't be a real PR, so its title is listed unchecked rather than failing the run.
+	[Fact]
+	public void ReleaseEntries_ASourcePrPastALong_ListsItsTitleWithoutFailing()
+	{
+		// Arrange
+		MakeRepo(tmp);
+		const string huge = "99999999999999999999";
+		BigPrGitHub gh = new(Many($$"""
+				[{"tag_name": "v0.0.9", "name": "Release v0.0.9", "published_at": "2026-09-21T10:00:00Z", "body": "Source PR: #{{huge}}\n"}]
+				"""));
+
+		// Act
+		var entries = ReleasePost.ReleaseEntries(gh, Repo, tmp);
+
+		// Assert
+		Assert.Equal([(huge, "fix: A huge one")], entries.Select(entry => (entry.Pr, entry.Title)));
+	}
+
+	sealed class BigPrGitHub(List<JsonNode?> releases) : IReleaseGitHub
+	{
+		public JsonNode? Pull(long number) => throw new NotSupportedException();
+
+		public string PullTitle(System.Numerics.BigInteger number) => "fix: A huge one";
+
+		public List<JsonNode?> Commits(long number) => throw new NotSupportedException();
+
+		public List<JsonNode?> Files(long number) => throw new NotSupportedException();
+
+		public List<JsonNode?> Releases() => releases;
 	}
 }
