@@ -52,10 +52,13 @@ How to decide who handles what.
    - Sonnet for any triage and Haiku for status lookups are the owner's standing directives for those spawns. The coordinator passes
      them as a per-spawn directive, which outranks `agentModelOverrides`, `defaultModel` and the charter. Every other spawn resolves
      from `config.json`, where a member's `agentModelOverrides` entry outranks `defaultModel`.
-   - Every spawn of a member runs at medium effort: authors, successors, local and final reviews (decision 1deed528, which
-     supersedes Q36 a's high effort for successors), and Scribe and Fact Checker too (decision 269bb517). A spawn can't carry its
-     own effort, so the setting is `defaultReasoningEffort` in `config.json`, which `squad upgrade` writes as `effort: medium` into
-     every `.claude/agents/<member>.md`. Run `squad upgrade` again after changing it.
+   - Every spawn of a member runs at medium effort: authors, successors, local and final reviews (decision 1deed528), and Scribe
+     and Fact Checker too (decision 269bb517). A spawn can't carry its own effort, so the setting is `defaultReasoningEffort` in
+     `config.json`, which `squad upgrade` writes as `effort: medium` into every `.claude/agents/<member>.md`. Run `squad upgrade`
+     again after changing it, and commit only what it changes under `.claude/agents/`: it also rewrites and creates
+     `.github/workflows/` files, which this repository keeps as they are, so revert those.
+   - A successor after a rejection is an author, so it runs on Fable at medium effort. That replaces Q36 a's Opus at high effort
+     (decisions 05e63767 and 1deed528). Q36 a's brief, to sweep the whole class of each finding, stands.
 2. **No separate triage.** The local reviewer probes each finding and writes the fix list itself, which goes straight to the author. Mal rules
    only on disputed findings and on scope or owner calls.
 3. **River's final review only when security is in scope:** secrets, workflows or their permissions, auth or scopes, PR-content handling, the
