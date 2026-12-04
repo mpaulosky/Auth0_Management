@@ -352,8 +352,7 @@ public partial class ReleaseSummaryJobTests
 		File.WriteAllText(Path.Combine(prompts, "42.txt"), "fail\n");
 		File.WriteAllText(Path.Combine(prompts, "99.txt"), "summarize\n");
 		var claude = Path.Combine(temp.Folder(Path.Combine("claude-cli", "package")), "claude");
-		File.WriteAllText(claude, FakeClaude.ReplaceLineEndings("\n") + "\n");
-		File.SetUnixFileMode(claude, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		Executables.Write(claude, FakeClaude.ReplaceLineEndings("\n") + "\n");
 
 		var step = WorkflowFiles.Step(workflow, "claude");
 		var result = Steps.RunStep(step, new Dictionary<string, string>(step.Env)
@@ -401,8 +400,7 @@ public partial class ReleaseSummaryJobTests
 		File.WriteAllText(Path.Combine(prompts, "42.txt"), prompt + "\n");
 		File.WriteAllText(Path.Combine(prompts, "99.txt"), "summarize\n");
 		var claude = Path.Combine(temp.Folder(Path.Combine("claude-cli", "package")), "claude");
-		File.WriteAllText(claude, HangingClaude.ReplaceLineEndings("\n") + "\n");
-		File.SetUnixFileMode(claude, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		Executables.Write(claude, HangingClaude.ReplaceLineEndings("\n") + "\n");
 
 		var step = WorkflowFiles.Step(workflow, "claude");
 		var run = step.Run;
@@ -492,8 +490,7 @@ public partial class ReleaseSummaryJobTests
 		File.WriteAllText(Path.Combine(prompts, "7.txt"), "summarize\n");
 		File.WriteAllText(Path.Combine(prompts, "99.txt"), "summarize\n");
 		var claude = Path.Combine(temp.Folder(Path.Combine("claude-cli", "package")), "claude");
-		File.WriteAllText(claude, SlowClaude.ReplaceLineEndings("\n") + "\n");
-		File.SetUnixFileMode(claude, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		Executables.Write(claude, SlowClaude.ReplaceLineEndings("\n") + "\n");
 
 		var step = WorkflowFiles.Step(workflow, "claude");
 		var run = step.Run;

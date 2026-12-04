@@ -15,8 +15,7 @@ public sealed partial class ReleasePostTests
 		Directory.CreateDirectory(Path.Join(source, "sub"));
 		File.WriteAllText(Path.Join(source, "a.txt"), "a\n");
 		File.WriteAllText(Path.Join(source, "sub", "b.txt"), "b\n");
-		File.WriteAllText(Path.Join(source, "run.sh"), "#!/usr/bin/env bash\n");
-		File.SetUnixFileMode(Path.Join(source, "run.sh"), File.GetUnixFileMode(Path.Join(source, "run.sh")) | UnixFileMode.UserExecute);
+		Workflows.Tests.Support.Executables.Write(Path.Join(source, "run.sh"), "#!/usr/bin/env bash\n");
 		File.CreateSymbolicLink(Path.Join(source, "link.txt"), "sub/b.txt");
 		File.WriteAllText(Path.Join(source, "gone.txt"), "gone\n");
 		var (code, output) = Bash(source, "git init -q && git add -A && rm gone.txt");
@@ -32,10 +31,9 @@ public sealed partial class ReleasePostTests
 		var folder = Path.Join(tmp, "bsd-tar");
 		Directory.CreateDirectory(folder);
 		var tar = Path.Join(folder, "tar");
-		File.WriteAllText(tar,
+		Workflows.Tests.Support.Executables.Write(tar,
 				"#!/usr/bin/env bash\nfor a in \"$@\"; do [[ \"$a\" != --ignore-failed-read ]] || { echo 'tar: Option --ignore-failed-read is not supported' >&2; exit 1; }; done\n" +
 				"exec /usr/bin/env -S PATH=/usr/local/bin:/usr/bin:/bin tar \"$@\"\n");
-		File.SetUnixFileMode(tar, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 		return folder;
 	}
 

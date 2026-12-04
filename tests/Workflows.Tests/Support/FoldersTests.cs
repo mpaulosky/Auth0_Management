@@ -8,8 +8,7 @@ public class FoldersTests
 	{
 		using var from = new TempFolder();
 		using var to = new TempFolder();
-		File.WriteAllText(from.File("a.sh"), "a\n");
-		File.SetUnixFileMode(from.File("a.sh"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		Executables.Write(from.File("a.sh"), "a\n");
 		File.WriteAllText(Path.Combine(from.Folder("sub"), "b.txt"), "b\n");
 		var target = Path.Combine(to.Path, "copy");
 

@@ -189,14 +189,13 @@ public partial class DiffParityTests
 			File.CreateSymbolicLink(Path.Combine(bin, tool), RequiredTools.Require(tool));
 		var env = new Dictionary<string, string> { ["PATH"] = bin, ["GIT_STATE"] = state, ["REAL_GIT"] = RequiredTools.Require("git") };
 		Rearm(env);
-		File.SetUnixFileMode(Path.Combine(state, "git"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 		File.CreateSymbolicLink(Path.Combine(bin, "git"), Path.Combine(state, "git"));
 		return env;
 	}
 
 	/// <summary>Puts back GitThatGoesAway's git as it starts, before a run: the last run's files, its git gone, are left as they ended.</summary>
 	static void Rearm(Dictionary<string, string> env) =>
-		File.WriteAllText(Path.Combine(env["GIT_STATE"], "git"), "#!/usr/bin/env bash\n\"$REAL_GIT\" \"$@\"\ncode=$?\n"
+		Executables.Write(Path.Combine(env["GIT_STATE"], "git"), "#!/usr/bin/env bash\n\"$REAL_GIT\" \"$@\"\ncode=$?\n"
 			+ "case \" $* \" in *\" --name-only \"*) printf '#!/nonexistent/interpreter\\n' > \"$GIT_STATE/git\"; exit \"$code\" ;; esac\n"
 			+ "exit \"$code\"\n");
 

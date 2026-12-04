@@ -7,6 +7,7 @@ internal static class RequiredTools
 	{
 		["bash"] = "Install bash: apt-get install bash, or brew install bash.",
 		["git"] = "Install git: apt-get install git, or brew install git.",
+		["install"] = "Install coreutils, which has install: apt-get install coreutils (macOS has its own in /usr/bin).",
 		["jq"] = "Install jq: apt-get install jq, or brew install jq.",
 		["markdownlint-cli2"] = "Run pnpm install at the repo root, which puts the version package.json pins in node_modules/.bin.",
 		["openssl"] = "Install OpenSSL: apt-get install openssl, or brew install openssl.",
