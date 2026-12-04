@@ -8,7 +8,14 @@
 # isn't there at all.
 #
 # The stubs (dotnet, pnpm, yamllint, actionlint, zizmor, shellcheck, shfmt, node) log each call's argv and working folder to $STUB_LOG and exit 1
-# when "<tool> <args>" matches one of the newline-separated globs in STUB_FAIL. The dotnet stub also plays the parts the
+# when "<tool> <args>" matches one of the newline-separated globs in STUB_FAIL. The pnpm stub's `exec markdownlint-cli2`
+# prints $STUB_PNPM_SAYS and exits $STUB_PNPM_EXIT (1 when unset) when either is set; with the exit alone it prints nothing.
+# With $STUB_PNPM_FILE it prints that file's bytes instead (for a NUL byte, or more text than a variable holds).
+# Six of the pnpm texts are captures of pnpm 12.6.0 (2026-12-04; PR #398 quotes the runs), each marked "captured" at its
+# case: no node_modules, a workspace package without its node_modules, allowBuilds changed since the install (taken at
+# d7f402e0), no node_modules under FORCE_COLOR=1, and a command pnpm can't find, plain and under FORCE_COLOR=1 (both run
+# with another command's name). Every other pnpm text is written by hand for this suite, and no pnpm release is known to
+# print it. $ML_RAN is a capture of markdownlint-cli2 0.24.2 run directly, with the Finding: line shortened. The dotnet stub also plays the parts the
 # steps lean on: `dotnet run ... discover_tests.cs ... --list` prints the projects in $STUB_TEST_LIST, `dotnet test` writes
 # its TRX and Cobertura files where the switches say, and `dotnet tool run reportgenerator` expands -reports: and writes a
 # JsonSummary whose line coverage is $STUB_COVERAGE (default 97). Download tools (npx, npm, uvx, pipx, pip, docker, curl,
@@ -26,7 +33,10 @@
 #   60-coverage    dotnet tool run reportgenerator with CI's arguments over $PREPUSH_OUT/**/*.cobertura.xml, then
 #                  bash .github/ci/check-coverage.sh "$PREPUSH_OUT/coverage/Summary.json"; when E2E was skipped, its exit 2
 #                  (below the threshold) only warns (the figure isn't comparable to CI's) and exits 0; anything else fails
-#   70-markdownlint  pnpm exec markdownlint-cli2 "**/*.md" (the glob passed literally, as CI does)
+#   70-markdownlint  pnpm exec markdownlint-cli2 "**/*.md" (the glob passed literally, as CI does); a pnpm error (a line that
+#                  starts with an ERR_PNPM_ code, escape sequences aside, before markdownlint-cli2's banner) fails with
+#                  pnpm's name on it, not as a lint finding, and ERR_PNPM_VERIFY_DEPS_BEFORE_RUN with the command that
+#                  fixes it (#394)
 #   72-shellcheck  shellcheck over the tracked files Lint Actions' shellcheck job picks (*.sh, scripts/<no extension>,
 #                  the git hooks); none at all skips (exit 78)
 #   74-shfmt       shfmt -d over the same files but those under .squad/, whose style .editorconfig leaves to Squad
@@ -203,6 +213,17 @@ exit 0'
 PNPM_BODY='if [[ "${1:-}" == exec && "${2:-}" == markdownlint-cli2 && -n "${STUB_NO_MARKDOWNLINT:-}" ]]; then
   echo " ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command \"markdownlint-cli2\" not found" >&2
   exit 254
+fi
+# STUB_PNPM_SAYS: what "pnpm exec markdownlint-cli2" prints (on stderr, as pnpm prints its own errors) before it exits
+# STUB_PNPM_EXIT (1 when unset). STUB_PNPM_EXIT alone fails with that exit and prints nothing. STUB_PNPM_FILE: a file
+# whose bytes it prints instead.
+if [[ "${1:-}" == exec && "${2:-}" == markdownlint-cli2 && -n "${STUB_PNPM_FILE:-}" ]]; then
+  cat "$STUB_PNPM_FILE" >&2
+  exit "${STUB_PNPM_EXIT:-1}"
+fi
+if [[ "${1:-}" == exec && "${2:-}" == markdownlint-cli2 && -n "${STUB_PNPM_SAYS:-}${STUB_PNPM_EXIT:-}" ]]; then
+  [[ -z "${STUB_PNPM_SAYS:-}" ]] || printf "%s\n" "$STUB_PNPM_SAYS" >&2
+  exit "${STUB_PNPM_EXIT:-1}"
 fi
 exit 0'
 
@@ -463,6 +484,11 @@ say() {
   grep -qiE -- "$1" <<< "$OUTPUT"
 }
 
+# not_say <ERE>: the output has no match.
+not_say() {
+  ! say "$1"
+}
+
 no_calls() {
   [[ "$(calls "$1" | grep -c .)" -eq 0 ]]
 }
@@ -704,18 +730,313 @@ expect_status "70-markdownlint passes when markdownlint-cli2 passes" 0 \
   && check "70-markdownlint runs pnpm exec markdownlint-cli2 with the literal glob **/*.md" \
     test "$(calls pnpm)" = $'exec\tmarkdownlint-cli2\t**/*.md'
 
-CASE_ENV=(STUB_FAIL='pnpm exec markdownlint-cli2*')
+# What markdownlint-cli2 0.24 prints for a finding, and exits 1 (pnpm 12 passes the exit on and adds no line of its own).
+FINDINGS=$'Linting: 2 files\nSummary: 1 issue in 1 file\ndocs/doc.md:2 error MD022/blanks-around-headings Headings should be surrounded by blank lines [Context: "# B"]'
+CASE_ENV=(STUB_PNPM_SAYS="$FINDINGS")
 run_steps 70
-expect_status "70-markdownlint fails when markdownlint-cli2 finds problems" nonzero
+if expect_status "70-markdownlint exits 1 when markdownlint-cli2 finds problems" 1; then
+  check "and says that markdownlint-cli2 found problems" say 'markdownlint-cli2 found problems'
+  check "and doesn't send the author to pnpm install" not_say 'pnpm install|pnpm failed'
+fi
+
+# A finding that quotes pnpm's error code (a doc about this very failure) is still a finding: only a line that starts
+# with the code is pnpm's own.
+CASE_ENV=(STUB_PNPM_SAYS=$'docs/doc.md:3 error MD034/no-bare-urls Bare URL used [Context: "Error: ERR_PNPM_VERIFY_DEPS_BEFORE_RUN"]\ndocs/doc.md:4:1 error MD013/line-length ERR_PNPM_OUTDATED_LOCKFILE')
+run_steps 70
+if expect_status "70-markdownlint exits 1 on a finding that quotes a pnpm error code" 1; then
+  check "and says that markdownlint-cli2 found problems" say 'markdownlint-cli2 found problems'
+  check "and doesn't send the author to pnpm install" not_say 'pnpm install|pnpm failed'
+fi
+
+# So is a finding in a file whose name starts with a code: the code ends at white space or the line's end.
+for named in ERR_PNPM_NOTES.md ERR_PNPM_VERIFY_DEPS_BEFORE_RUN.md ERR_PNPM_NOTES:1 'ERR_PNPM_NOTES-old.md'; do
+  CASE_ENV=(STUB_PNPM_SAYS="$named:1:1 error MD041/first-line-heading First line in a file should be a top-level heading")
+  run_steps 70
+  if expect_status "70-markdownlint exits 1 on a finding in a file named $named" 1; then
+    check "and says that markdownlint-cli2 found problems" say 'markdownlint-cli2 found problems'
+    check "and doesn't send the author to pnpm install" not_say 'pnpm install|pnpm failed'
+  fi
+done
+
+# finding_case <name> <output>: the step exits 1 and calls it markdownlint-cli2's finding, not pnpm's error.
+finding_case() {
+  CASE_ENV=(STUB_PNPM_SAYS="$2")
+  run_steps 70
+  if expect_status "70-markdownlint exits 1 on $1" 1; then
+    check "and says that markdownlint-cli2 found problems" say 'markdownlint-cli2 found problems'
+    check "and doesn't send the author to pnpm" not_say "pnpm install|pnpm failed|pnpm refused|isn't installed"
+  fi
+}
+
+# Once markdownlint-cli2 has started, the rest of the output is its own, whatever a line looks like: a file's name can
+# hold any byte, and only what comes before the banner is pnpm's. ML_RAN is what markdownlint-cli2 0.24.2 prints before
+# its findings (captured, the Finding: line shortened); the first finding below is captured too, the rest are written
+# by hand.
+ML_RAN=$'markdownlint-cli2 v0.24.2 (markdownlint v0.42.2)\nFinding: **/*.md !**/node_modules/** !.squad/**\nLinting: 2 files\nSummary: 3 issues in 1 file\n'
+finding_case "a finding in a file named like a code and a space, after the banner" \
+  "$ML_RAN"'ERR_PNPM_NOTES old.md:2 error MD022/blanks-around-headings Headings should be surrounded by blank lines [Expected: 1; Actual: 0; Below] [Context: "## B"]'
+finding_case "a finding in a file whose name holds a carriage return and then a code, after the banner" \
+  "$ML_RAN"$'docs/a.md\rERR_PNPM_VERIFY_DEPS_BEFORE_RUN more.md:1 error MD041/first-line-heading First line in a file should be a top-level heading'
+finding_case "a finding in a file whose name holds a bell and then a code, after the banner" \
+  "$ML_RAN"$'\aERR_PNPM_VERIFY_DEPS_BEFORE_RUN more.md:1 error MD041/first-line-heading First line in a file should be a top-level heading'
+finding_case "a finding in a file whose name holds a colour sequence and then a code, after the banner" \
+  "$ML_RAN"$'\e[0mERR_PNPM_VERIFY_DEPS_BEFORE_RUN more.md:1 error MD041/first-line-heading First line in a file should be a top-level heading'
+finding_case "a line after the banner that is pnpm's not-found message" \
+  "$ML_RAN"$'  × Command "markdownlint-cli2" not found'
+finding_case "an older pnpm's own line about the failed command, after the findings" \
+  "$ML_RAN"$'docs/doc.md:2 error MD022/blanks-around-headings Headings should be surrounded by blank lines\n ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: markdownlint-cli2 **/*.md'
+finding_case "a finding after a banner that is coloured" \
+  $'\e[1mmarkdownlint-cli2 v0.24.2\e[0m (markdownlint v0.42.2)\nERR_PNPM_NOTES old.md:2 error MD022/blanks-around-headings Headings should be surrounded by blank lines'
+
+# A carriage return ends no line, with or without the banner: only a line feed does.
+finding_case "a finding in a file whose name holds a carriage return and then a code, with no banner" \
+  $'docs/a.md\rERR_PNPM_VERIFY_DEPS_BEFORE_RUN more.md:1 error MD041/first-line-heading First line in a file should be a top-level heading'
+
+# pnpm failing with no output at all (killed, say) is no pass and no pnpm error.
+for silent in 1 137; do
+  CASE_ENV=(STUB_PNPM_EXIT="$silent")
+  run_steps 70
+  if expect_status "70-markdownlint exits 1 when pnpm exits $silent and prints nothing" 1; then
+    check "and says that markdownlint-cli2 found problems" say 'markdownlint-cli2 found problems'
+    check "and doesn't send the author to pnpm install" not_say 'pnpm install|pnpm failed'
+  fi
+done
+
+# A log the step can't write or read back (a folder is in its place) still fails the push.
+log_is_a_folder() {
+  mkdir "$OUT/markdownlint.log"
+}
+PREP=log_is_a_folder
+CASE_ENV=(STUB_PNPM_SAYS=$'Error: ERR_PNPM_VERIFY_DEPS_BEFORE_RUN\n')
+run_steps 70
+expect_status "70-markdownlint exits 1 when pnpm fails and the log can't be read" 1
 
 MISSING=pnpm
 run_steps 70
-expect_status "70-markdownlint without pnpm exits 1" 1 && check "with an install hint naming pnpm" say 'pnpm'
+# The step's own line, not the shell's "pnpm: command not found".
+expect_status "70-markdownlint without pnpm exits 1" 1 \
+  && check "with the step's own install hint for pnpm" say "^❌ pnpm isn't on PATH\. Install pnpm"
 
+# The older form (written by hand): the code and the message on one line, exit 254.
 CASE_ENV=(STUB_NO_MARKDOWNLINT=1)
 run_steps 70
 expect_status "70-markdownlint exits 1 when markdownlint-cli2 isn't installed" 1 \
-  && check "with the hint to run pnpm install" say 'pnpm install'
+  && check "with the hint to run pnpm install at the repo root" say "markdownlint-cli2 isn't installed: run pnpm install at the repo root\."
+
+# The same form with exit 1: the text alone says it (written by hand).
+CASE_ENV=(STUB_PNPM_SAYS=' ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command "markdownlint-cli2" not found')
+run_steps 70
+expect_status "70-markdownlint exits 1 when pnpm can't find markdownlint-cli2 (the one-line form, exit 1)" 1 \
+  && check "with the hint to run pnpm install, not a bare pnpm failure" say "markdownlint-cli2 isn't installed: run pnpm install"
+
+# pnpm 12 says the same with exit 1 and the code on a line of its own (captured, with another command's name).
+CASE_ENV=(STUB_PNPM_SAYS=$'Error: ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL\n\n  × Command "markdownlint-cli2" not found\n')
+run_steps 70
+expect_status "70-markdownlint exits 1 when pnpm 12 can't find markdownlint-cli2" 1 \
+  && check "with the hint to run pnpm install, not a bare pnpm failure" say "markdownlint-cli2 isn't installed: run pnpm install"
+
+# And under FORCE_COLOR=1 (captured, with another command's name).
+CASE_ENV=(STUB_PNPM_SAYS=$'Error: \e[31mERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL\e[0m\n\n  \e[31m×\e[0m Command "markdownlint-cli2" not found\n')
+run_steps 70
+expect_status "70-markdownlint exits 1 when pnpm 12 can't find markdownlint-cli2 and colours its error" 1 \
+  && check "with the hint to run pnpm install, not a bare pnpm failure" say "markdownlint-cli2 isn't installed: run pnpm install"
+
+# A finding that quotes pnpm's "not found" line is still a finding: only a line that is that message, after spaces, a
+# code or pnpm's cross at most, is pnpm's own (all written by hand).
+for quoted in \
+  'docs/doc.md:3 error MD034/no-bare-urls Bare URL used [Context: "× Command "markdownlint-cli2" not found"]' \
+  'Command "markdownlint-cli2" not found.md:1:1 error MD041/first-line-heading First line in a file should be a top-level heading' \
+  'docs/doc.md:5 error MD013/line-length Line length [Context: "Error: ERR_PNPM_X"] Command "markdownlint-cli2" not found'; do
+  CASE_ENV=(STUB_PNPM_SAYS="$quoted")
+  run_steps 70
+  if expect_status "70-markdownlint exits 1 on a finding that quotes pnpm's not-found line: ${quoted:0:32}" 1; then
+    check "and says that markdownlint-cli2 found problems" say 'markdownlint-cli2 found problems'
+    check "and doesn't send the author to pnpm install" not_say "pnpm install|pnpm failed|isn't installed"
+  fi
+done
+
+# Exit 254 alone says it too, whatever the text.
+CASE_ENV=(STUB_PNPM_SAYS='sh: 1: markdownlint-cli2: Permission denied' STUB_PNPM_EXIT=254)
+run_steps 70
+expect_status "70-markdownlint exits 1 when pnpm exits 254" 1 \
+  && check "with the hint to run pnpm install" say "markdownlint-cli2 isn't installed: run pnpm install"
+
+# #394: pnpm refuses to run anything when node_modules is missing or older than the workspace's settings
+# (verifyDepsBeforeRun: error). markdownlint never ran, so this is no lint finding: the step still fails, and names
+# the command that fixes it. It runs no install itself (expect_status refuses a pnpm install call).
+verify_deps_case() {
+  local name="$1"
+  if expect_status "70-markdownlint exits 1 when $name" 1; then
+    check "and names pnpm's error in its own line" say '^❌ .*ERR_PNPM_VERIFY_DEPS_BEFORE_RUN'
+    check "and says that no Markdown was linted" say '^❌ .*, so no Markdown was linted\. '
+    check "and gives the command that fixes it" say 'run pnpm install --frozen-lockfile at the repo root'
+    check "and doesn't say markdownlint-cli2 found problems" not_say 'found problems'
+    check "and ran pnpm once, to lint" test "$(calls pnpm)" = $'exec\tmarkdownlint-cli2\t**/*.md'
+  fi
+}
+# pnpm 12.6.0 in a worktree with no node_modules (captured).
+CASE_ENV=(STUB_PNPM_SAYS=$'Error: ERR_PNPM_VERIFY_DEPS_BEFORE_RUN\n\n  × Cannot check whether dependencies are outdated\n  help: Run "pnpm install"\n')
+run_steps 70
+verify_deps_case "pnpm 12 refuses to run without node_modules"
+
+# pnpm 12.6.0 after allowBuilds changed since the install (captured, at d7f402e0).
+CASE_ENV=(STUB_PNPM_SAYS=$'Error: ERR_PNPM_VERIFY_DEPS_BEFORE_RUN\n\n  × The value of the allowBuilds setting has changed\n  help: Run "pnpm install"\n')
+run_steps 70
+verify_deps_case "pnpm 12 refuses to run on stale dependencies"
+
+# The same under FORCE_COLOR=1, which colours the code even through a pipe (captured): the colour is no part of the code.
+CASE_ENV=(STUB_PNPM_SAYS=$'Error: \e[31mERR_PNPM_VERIFY_DEPS_BEFORE_RUN\e[0m\n\n  \e[31m×\e[0m Cannot check whether dependencies are outdated\n\e[36m  help: \e[0mRun "pnpm install"\n')
+run_steps 70
+verify_deps_case "pnpm 12 refuses to run and colours the code"
+
+# Every case from here to the end of the section is written by hand, but the one marked captured (a workspace package
+# without its node_modules).
+# Colour before "Error:" and around the code, in the one-line form (another release may colour it so).
+CASE_ENV=(STUB_PNPM_SAYS=$'\e[1;41m\e[97m ERR_PNPM_VERIFY_DEPS_BEFORE_RUN \e[0m\e[31m Cannot check whether dependencies are outdated\e[39m')
+run_steps 70
+verify_deps_case "pnpm refuses to run and colours the whole line"
+
+# No escape sequence is part of the code, whatever its kind: the step reads the output with every one of them taken out,
+# not only the colours it has seen pnpm print. $1 names the kind, $2 is what pnpm prints.
+escape_case() {
+  CASE_ENV=(STUB_PNPM_SAYS="$2")
+  run_steps 70
+  verify_deps_case "pnpm refuses to run and prints $1"
+}
+V=ERR_PNPM_VERIFY_DEPS_BEFORE_RUN
+escape_case "colour in the colon form" $'Error: \e[38:5:196m'"$V"$'\e[0m'
+escape_case "an erase-line sequence before the error" $'\e[2K\e[1GError: '"$V"$'\e[K'
+escape_case "a show-cursor sequence before the error" $'\e[?25hError: '"$V"
+escape_case "a sequence with an intermediate byte (cursor shape)" $'\e[0 qError: '"$V"
+escape_case "the code as a hyperlink ended by BEL" $'Error: \e]8;;https://pnpm.io/errors\a'"$V"$'\e]8;;\a'
+escape_case "the code as a hyperlink ended by ESC backslash" $'Error: \e]8;;https://pnpm.io/errors\e\\'"$V"$'\e]8;;\e\\'
+escape_case "a window title before the error" $'\e]0;pnpm exec\aError: '"$V"
+escape_case "a device control string before the error" $'\ePq#0;2;0;0;0\e\\Error: '"$V"
+escape_case "a charset sequence around the code" $'Error: \e(B'"$V"$'\e(B\e[m'
+escape_case "a save-cursor sequence before the error" $'\e7Error: '"$V"$'\e8'
+escape_case "a hyperlink that never ends, then the error on the next line" $'\e]8;;https://pnpm.io\nError: '"$V"
+escape_case "a lone ESC at the line's end" $'Error: '"$V"$'\e'
+escape_case "a tab after the code, which stays white space" $'Error: '"$V"$'\tin "/repo"'
+escape_case "a carriage return after the code, which stays white space" $'Error: '"$V"$'\rin "/repo"'
+# The byte caveat below (C.UTF-8 on the host) holds for this one too.
+escape_case "a hyperlink whose address holds a byte that is no character" $'Error: \e]8;;https://pnpm.io/\xff\xfe\a'"$V"$'\e]8;;\a'
+
+# Each kind of string sequence (OSC, DCS, SOS, PM, APC, by the byte after ESC) goes with what it holds, ended either
+# way. The text it holds is no output text: with the code held and other text after it, the line is no pnpm error.
+for kind in ']' P X '^' _; do
+  escape_case "a string sequence of kind ESC $kind before the error, ended by ESC backslash" $'\e'"$kind"$'some text\e\\Error: '"$V"
+  escape_case "a string sequence of kind ESC $kind before the error, ended by BEL" $'\e'"$kind"$'some text\aError: '"$V"
+  finding_case "a line whose string sequence of kind ESC $kind holds a pnpm error code" \
+    $'\e'"$kind$V"$' \e\\docs/doc.md:3 error MD034/no-bare-urls Bare URL used'
+done
+
+# No control byte before the error hides it, one case a byte: 0x01 to 0x08, 0x0e to 0x1a, 0x1c to 0x1f and 0x7f go,
+# and 0x0b and 0x0c are white space, as the tab and the carriage return are. (0x0a ends a line; ESC opens a sequence.)
+for n in 1 2 3 4 5 6 7 8 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 28 29 30 31 127; do
+  # shellcheck disable=SC2059 # the format is the byte's octal escape
+  byte="$(printf "\\$(printf '%03o' "$n")")"
+  escape_case "the control byte $(printf '0x%02x' "$n") before the error" "${byte}Error: $V"
+done
+# NUL can't ride in a variable, so the stub prints it from a file. The step takes it out itself: bash would drop it
+# from the text too, but with a warning.
+printf '\0Error: %s\n\0\n' "$V" > "$WORK/nul.txt"
+CASE_ENV=(STUB_PNPM_FILE="$WORK/nul.txt")
+run_steps 70
+verify_deps_case "pnpm refuses to run and prints a NUL byte before the error" \
+  && check "and bash had no NUL byte to warn about" not_say 'null byte'
+
+# pnpm's own lines before its error don't hide it, a line that names markdownlint-cli2's version neither: the banner is
+# a line that starts with the name, a space and "v".
+escape_case "a warning line before the error" $' WARN  Unsupported engine: wanted node >=24\nError: '"$V"
+escape_case "a line that mentions markdownlint-cli2's version before the error" $' WARN  deprecated markdownlint-cli2 v0.24.2\nError: '"$V"
+escape_case "a line that starts with markdownlint-cli2's name and no version before the error" $'markdownlint-cli2 is deprecated\nError: '"$V"
+
+# pnpm 12.6.0 with the root's node_modules there and a workspace package's missing (captured): pnpm wraps the line.
+escape_case "its captured text for a workspace package without node_modules" $'Error: ERR_PNPM_VERIFY_DEPS_BEFORE_RUN\n\n  × Workspace package ui has dependencies but does not have a modules\n  │ directory\n  help: Run "pnpm install"\n'
+
+# A log far larger than a pipe holds (about 1 MB) reads the same: the error first, then the rest.
+{
+  printf 'Error: ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL\n\n  × Command "markdownlint-cli2" not found\n'
+  for ((i = 0; i < 12000; i++)); do
+    printf '  at node:internal/modules/run_main:%05d (a line of filler to make the log long, some 80 bytes)\n' "$i"
+  done
+} > "$WORK/big-not-found.txt"
+CASE_ENV=(STUB_PNPM_FILE="$WORK/big-not-found.txt")
+run_steps 70
+expect_status "70-markdownlint exits 1 when pnpm 12 can't find markdownlint-cli2 and the log is about 1 MB" 1 \
+  && check "with the hint to run pnpm install, not a bare pnpm failure" say "markdownlint-cli2 isn't installed: run pnpm install" \
+  && check "the log is over 1 MB" test "$(wc -c < "$WORK/big-not-found.txt")" -gt 1000000
+{
+  printf 'Error: %s\n' "$V"
+  tail -n +2 "$WORK/big-not-found.txt"
+} > "$WORK/big-verify-deps.txt"
+CASE_ENV=(STUB_PNPM_FILE="$WORK/big-verify-deps.txt")
+run_steps 70
+verify_deps_case "pnpm refuses to run and the log is about 1 MB"
+
+# The limits the step's header names, each pinned to what the step says today: it fails the push, with the wrong
+# reason. None is known to happen.
+finding_case "a limit: an 8-bit CSI byte before the code" $'Error: \x9b31m'"$V"$'\x9b0m'
+finding_case "a limit: an 8-bit CSI as UTF-8 before the code" $'Error: \xc2\x9b31m'"$V"$'\xc2\x9b0m'
+finding_case "a limit: a string sequence that never ends, on the code's own line" $'\e]8;;https://pnpm.io Error: '"$V"
+finding_case "a limit: visible text before the code on its line" "pnpm: Error: $V"
+finding_case "a limit: a progress line the error overwrites with a carriage return" $'Progress: resolved 1\rError: '"$V"
+# With no banner at all (markdownlint-cli2 prints one before any finding), a finding that starts like a pnpm error is
+# read as one.
+CASE_ENV=(STUB_PNPM_SAYS='ERR_PNPM_NOTES old.md:2 error MD022/blanks-around-headings Headings should be surrounded by blank lines')
+run_steps 70
+expect_status "70-markdownlint exits 1 on a limit: a finding in a file named like a code and a space, with no banner" 1 \
+  && check "and reads it as pnpm's error" say 'pnpm failed with ERR_PNPM_NOTES'
+
+# A byte after the code that is no character in the step's locale doesn't hide the code. The harness runs the step
+# under LANG=C.UTF-8; on a host without that locale the step runs in C either way, and this case can't tell a step
+# that matches on bytes from one that doesn't.
+CASE_ENV=(STUB_PNPM_SAYS=$'Error: ERR_PNPM_VERIFY_DEPS_BEFORE_RUN \xff\xfe in "/repo"')
+run_steps 70
+verify_deps_case "pnpm refuses to run and the line holds a byte that is no character"
+
+# The one-line form: the code after a space, the message on the same line. It is the form this suite's
+# not-found stub has always printed, kept in case a pnpm release prints it.
+CASE_ENV=(STUB_PNPM_SAYS=' ERR_PNPM_VERIFY_DEPS_BEFORE_RUN  The value of the allowBuilds setting has changed. Run "pnpm install"')
+run_steps 70
+verify_deps_case "pnpm refuses to run on stale dependencies (the one-line form)"
+
+# The verify-deps code wins over a missing markdownlint-cli2, by its text or by exit 254: pnpm ran nothing, and the
+# install the step names brings markdownlint-cli2 too.
+CASE_ENV=(STUB_PNPM_SAYS=$'Error: ERR_PNPM_VERIFY_DEPS_BEFORE_RUN\n\n  × Command "markdownlint-cli2" not found\n')
+run_steps 70
+verify_deps_case "pnpm refuses to run and also says markdownlint-cli2 is not found"
+
+CASE_ENV=(STUB_PNPM_SAYS=$'Error: ERR_PNPM_VERIFY_DEPS_BEFORE_RUN\n' STUB_PNPM_EXIT=254)
+run_steps 70
+verify_deps_case "pnpm refuses to run and exits 254"
+
+# With CRLF line endings (Git Bash on Windows).
+CASE_ENV=(STUB_PNPM_SAYS=$'Error: ERR_PNPM_VERIFY_DEPS_BEFORE_RUN\r\n\r\n  × Cannot check whether dependencies are outdated\r')
+run_steps 70
+verify_deps_case "pnpm refuses to run on stale dependencies (CRLF output)"
+
+# With two pnpm errors in the output, the first one is the one the step reads.
+CASE_ENV=(STUB_PNPM_SAYS=$'Error: ERR_PNPM_VERIFY_DEPS_BEFORE_RUN\n\nError: ERR_PNPM_OUTDATED_LOCKFILE\n')
+run_steps 70
+verify_deps_case "pnpm refuses to run on stale dependencies and prints a second error"
+
+# And in the other order the first is still the one: the verify-deps code on a later line names no install.
+CASE_ENV=(STUB_PNPM_SAYS=$'Error: ERR_PNPM_OUTDATED_LOCKFILE\n\nError: ERR_PNPM_VERIFY_DEPS_BEFORE_RUN\n')
+run_steps 70
+if expect_status "70-markdownlint exits 1 when another pnpm error comes before the verify-deps one" 1; then
+  check "and names the first error" say 'pnpm failed with ERR_PNPM_OUTDATED_LOCKFILE'
+  check "and doesn't name a fix for another failure" not_say 'pnpm install'
+fi
+
+# Any other pnpm error is pnpm's too, not a finding: the step names the code and doesn't claim a fix it can't know.
+CASE_ENV=(STUB_PNPM_SAYS=$'Error: ERR_PNPM_NO_IMPORTER_MANIFEST_FOUND\n\n  × No package.json was found in "/repo"\n')
+run_steps 70
+if expect_status "70-markdownlint exits 1 on another pnpm error" 1; then
+  check "and names pnpm's error" say 'pnpm failed with ERR_PNPM_NO_IMPORTER_MANIFEST_FOUND'
+  check "and doesn't say markdownlint-cli2 found problems" not_say 'found problems'
+  check "and doesn't name a fix for another failure" not_say 'pnpm install'
+fi
 
 # ── 72-shellcheck, 74-shfmt ────────────────────────────────────────────────
 # given <tool> <file>: the tool's one call got the file as an argument, once.
