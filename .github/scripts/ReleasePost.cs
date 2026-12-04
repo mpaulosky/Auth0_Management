@@ -1295,9 +1295,9 @@ static class ReleasePost
 	// Untrusted Markdown. A PR's title, description and commits, and the AI summary of them, are written into docs/blogs and published by
 	// GitHub Pages (Jekyll, with kramdown), so none of them may carry live HTML, a script link, a kramdown attribute list or Liquid. Code
 	// keeps its text: a code block is re-emitted as a fence both parsers read the same way (or, when it names a home path, as one line of
-	// <pre><code>, WrittenCodeBlock), and a code span holding anything that's escaped
-	// elsewhere becomes <code> with every symbol as an entity. Code is found first, on the raw text, and
-	// everything else is changed only outside it.
+	// <pre><code>, WrittenCodeBlock), and a code span holding anything that's escaped elsewhere becomes <code> with every symbol as an
+	// entity, as does one that names a home path or is joined to a bare URL's end (SanitizeText). Code is found first, on the raw text,
+	// and everything else is changed only outside it.
 
 	static readonly HashSet<string> SafeSchemes = ["http", "https", "mailto"];
 	static readonly Regex Scheme = At(@"([a-z][a-z0-9+.\-]*):");
@@ -1335,8 +1335,8 @@ static class ReleasePost
 	// (SanitizeText), prose with the path's second slash as an entity (ProsePaths), a code block as <pre><code> (WrittenCodeBlock), and the
 	// card's excerpt, and a title in the HTML release table, with the path's slashes as entities (CardHtml). A URL, between "<" and ">"
 	// (EscapeText) or bare (ProsePaths), has the path's "h" percent-encoded, which names the same URL and shows it as encoded; a bare
-	// lower-case xmpp: address is prose, and keeps the entity (BareUrl). A PR's title, which
-	// post_title and the cards' titles hold outside the sanitizer's reach, is replaced with "PR #<n>" instead (WritePost, ReleaseEntries).
+	// lower-case xmpp: address is prose, and keeps the entity (BareUrl). A PR's title, which post_title and the cards' titles hold outside
+	// the sanitizer's reach, is replaced with "PR #<n>" instead (WritePost, ReleaseEntries).
 	public const string HomePathPattern = @"/home/(?!(?:runner|user|username|u)(?![\w.-]))[\w.-]";
 	// What the generator matches: the pin's pattern with each [\w.-] widened to [\w\p{N}\p{Cs}\p{Cn}.-] (a test pins this to the shell's line).
 	// git grep -P under CI's UTF-8 locale reads \w as Unicode letters, numbers and _, by code point and from its own Unicode tables. .NET's \w
@@ -1385,7 +1385,9 @@ static class ReleasePost
 
 	// Whether the prose runs up to its end inside a bare URL, with no space since the URL's start. GitHub reads such a URL on through the
 	// backticks of a code span that follows, and through the prose after the span, where a home path holds its entity. So SanitizeText
-	// writes that span as <code>, whose "<" ends the URL. An xmpp: address ends at a backtick by itself.
+	// writes that span as <code>, whose "<" ends the URL. An xmpp: address ends at a backtick by itself. A URL is read to the next space
+	// (BareUrl), so the span straight after a link's ")" or an autolink's ">" counts too, though GitHub ends those URLs there: wider than
+	// it needs, and the same text on screen. Every match is tried, since the URL that reaches the end may follow an address or another URL.
 	static bool EndsInABareUrl(string prose)
 	{
 		foreach (Match url in BareUrl.Matches(prose))
@@ -1972,12 +1974,12 @@ static class ReleasePost
 
 	// Untrusted Markdown text (no code blocks) made safe to publish; HTML comments are dropped.
 	//
-	// Code spans and comments are found first, on the raw text, so code keeps its text. A span holding anything risky
-	// becomes <code>, and so does one joined to the end of a bare URL (EndsInABareUrl); one that crossed a line break has it as a space, as
-	// CommonMark renders it. The rest is prose: the comments are dropped from it, so a destination a comment split is read whole, then its
-	// links are neutralized, its HTML escaped and its home paths written so the file holds none (ProsePaths: an entity, or "%68" in a URL
-	// but an xmpp: address), last, so a path that a dropped comment put together is found too. continues and definitions are as for
-	// ParagraphBreaks() and InlineCode().
+	// Code spans and comments are found first, on the raw text, so code keeps its text, however it is written. A span holding anything
+	// risky becomes <code>, and so does one joined to the end of a bare URL (EndsInABareUrl); one that crossed a line break has it as a
+	// space, as CommonMark renders it. The rest is prose: the comments are dropped from it, so a destination a comment split is read whole,
+	// then its links are neutralized, its HTML escaped and its home paths written so the file holds none (ProsePaths: an entity, or "%68"
+	// in a URL but an xmpp: address), last, so a path that a dropped comment put together is found too. The continues and definitions
+	// parameters are as for ParagraphBreaks() and InlineCode().
 	public static string SanitizeText(string text, IReadOnlyList<bool>? continues = null, bool liquid = false, bool definitions = true)
 	{
 		StringBuilder out_ = new();

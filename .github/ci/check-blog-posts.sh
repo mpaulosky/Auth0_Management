@@ -28,13 +28,13 @@ set -uo pipefail
 # is printed with a blank line after it, so a reading that crosses a line break stays within its paragraph. Generated
 # posts hold only top-level fences, because ReleasePost's SanitizeMarkdown hoists every code block, in a quote or a
 # list item too, to one, or to that <pre><code> line, which is prose here and holds every symbol as an entity, so no
-# link. The leading YAML front
-# matter, from a --- on the first line to the next ---, is dropped too: it isn't Markdown and never renders as a link,
-# and its post_title is the PR title as written, which RepoLinks doesn't relink (#99). Only --- closes it, as only ---
-# closes the front matter ReleasePost writes and reads. A front matter that is never closed exits 200, and one that
-# holds a line that is only ... exits 201: a renderer may read the rest as Markdown, links included, so the post fails
-# rather than having its links skipped. The codes sit above any errno a perl die exits with and below the 255 it falls
-# back to, so a perl that fails can't pass for either. The ADR scan below still reads the whole post.
+# link. The leading YAML front matter, from a --- on the first line to the next ---, is dropped too: it isn't Markdown
+# and never renders as a link, and its post_title is the PR title as written, which RepoLinks doesn't relink (#99).
+# Only --- closes it, as only --- closes the front matter ReleasePost writes and reads. A front matter that is never
+# closed exits 200, and one that holds a line that is only ... exits 201: a renderer may read the rest as Markdown,
+# links included, so the post fails rather than having its links skipped. The codes sit above any errno a perl die
+# exits with and below the 255 it falls back to, so a perl that fails can't pass for either. The ADR scan below still
+# reads the whole post.
 prose() {
   perl -ne '
     if ($. == 1 && /^---\s*$/) { $front = 1; next }

@@ -113,6 +113,8 @@ public sealed partial class ReleasePostTests
 	[InlineData("_ftp://example.com")]
 	[InlineData("x-ftp://example.com")]
 	[InlineData("x.ftp://example.com")]
+	// Straight after a letter GitHub decodes the entity, so this one is wider than it needs, as xhttps:// is below.
+	[InlineData("xftp://example.com")]
 	// A lower-case xmpp: address ends before a URL's scheme, in any case and with or without the "s", and at any character that isn't one
 	// of its own, each of these among them, which GitHub links www. after. So a URL that starts there is read as one.
 	[InlineData("xmpp:a@example.com/https://example.org")]
@@ -252,7 +254,17 @@ public sealed partial class ReleasePostTests
 	// GitHub reads a bare URL on through a code span's backticks, so a path after a span that is joined to a URL would be in the URL, where
 	// its entity shows. A span straight after a URL is written as <code> instead, which ends the URL there: the path after it is prose and
 	// shows as written. A span after a space, after an xmpp: address or after any other text stays as written.
+	// The URL is whichever one runs up to the span: after an xmpp: address or an earlier URL, through a dropped comment, and with the span
+	// crossing a line. A URL is read to the next space, so a span straight after a link's ")" or an autolink's ">" is <code> too, though
+	// GitHub ends those URLs there: wider than it needs, and the same text on screen.
 	[Theory]
+	[InlineData("xmpp:a@example.com/https://example.org`c`{bob}", "xmpp:a@example.com/https://example.org<code>c</code>{BOB}")]
+	[InlineData("https://example.org/a https://example.com/x`c`{bob}", "https://example.org/a https://example.com/x<code>c</code>{BOB}")]
+	[InlineData("https://example.org/a `c` https://example.com/x`d`{bob}", "https://example.org/a `c` https://example.com/x<code>d</code>{BOB}")]
+	[InlineData("https://example.com/x<!-- n -->`c`{bob}", "https://example.com/x<code>c</code>{BOB}")]
+	[InlineData("https://example.com/x`c\nd`{bob}", "https://example.com/x<code>c d</code>{BOB}")]
+	[InlineData("[a](https://example.com/x)`c`{bob}", "[a](https://example.com/x)<code>c</code>{BOB}")]
+	[InlineData("<https://example.com/x>`c`{bob}", "<https://example.com/x><code>c</code>{BOB}")]
 	[InlineData("https://example.com/x`c`{bob}", "https://example.com/x<code>c</code>{BOB}")]
 	[InlineData("www.example.com/x`c`{bob}", "www.example.com/x<code>c</code>{BOB}")]
 	[InlineData("ftp://example.com/x`c`{bob}", "ftp://example.com/x<code>c</code>{BOB}")]

@@ -390,10 +390,11 @@ from its description.
   is written between `<` and `>` or bare: after `http://`, `https://`, `ftp://` or `www.`, up to the next space or line
   break, so through a tab and any text joined to the URL's end. That is the same URL to a server that decodes it, so a
   link GitHub makes from it still works, but the reader sees it encoded; where a bare URL isn't linked, as after
-  `ftp://`, it is plain text that shows `%68`. A code span joined to a bare URL's end is written as `<code>`, which
-  ends the URL there and shows the same text. A bare lower-case `xmpp:` address, as far as its letters, digits, `@`,
-  `.`, `/` and `-` run, is prose, not such a URL: GitHub links it with the path as written, and `%68` there would
-  leave no link. A URL that starts inside the address, and an upper-case `XMPP:` address with a `www.` in it, are read
-  as any URL is. A PR title that names one is written as `PR #<n>` in the post (its title, heading and file name), its
-  row in the blog index and the release tables, so keep home paths out of titles. A changed file whose name runs
-  through a folder called `home` still reads as one in the post's file list (#366).
+  `ftp://`, it is plain text that shows `%68`. A code span joined to a URL's end (a bare URL's, a link's or an
+  autolink's) is written as `<code>`, which ends the URL there and shows the same text. A bare lower-case `xmpp:`
+  address, as far as its letters, digits, `@`, `.`, `/` and `-` run, is prose, not such a URL: GitHub links it with the
+  path as written, and `%68` there would leave no link. A URL that starts where the address stops (at `http://`,
+  `https://` or `ftp://`, or after another character such as `_`), and an upper-case `XMPP:` address with a `www.` in
+  it, are read as any URL is. A PR title that names one is written as `PR #<n>` in the post (its title, heading and
+  file name), its row in the blog index and the release tables, so keep home paths out of titles. A changed file whose
+  name runs through a folder called `home` still reads as one in the post's file list (#366).
