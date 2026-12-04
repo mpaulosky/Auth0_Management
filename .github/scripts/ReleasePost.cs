@@ -1294,7 +1294,8 @@ static class ReleasePost
 
 	// Untrusted Markdown. A PR's title, description and commits, and the AI summary of them, are written into docs/blogs and published by
 	// GitHub Pages (Jekyll, with kramdown), so none of them may carry live HTML, a script link, a kramdown attribute list or Liquid. Code
-	// keeps its text: a code block is re-emitted as a fence both parsers read the same way, and a code span holding anything that's escaped
+	// keeps its text: a code block is re-emitted as a fence both parsers read the same way (or, when it names a home path, as one line of
+	// <pre><code>, WrittenCodeBlock), and a code span holding anything that's escaped
 	// elsewhere becomes <code> with every symbol as an entity. Code is found first, on the raw text, and
 	// everything else is changed only outside it.
 
@@ -1329,10 +1330,11 @@ static class ReleasePost
 	// HTML, an attribute list, Liquid or a link.
 	static readonly Regex CodeSpanRisk = R(@"[<{\]]");
 	// Q38's pattern, home_path_files' in config-pins.test.sh (ReleasePostTests pins the two together): a /home/<name> path but CI's runner or a
-	// placeholder, which no tracked file may name, posts included (#222). Whatever the post copies from a PR is written so the file holds no
-	// such path and renders the same text (#226): a code span as <code> (SanitizeText), prose with the path's second slash as an entity
-	// (ProsePaths), an autolink with the path's "h" percent-encoded (EscapeText), a code block as <pre><code> (WrittenCodeBlock), and the
-	// card's excerpt, and a title in the HTML release table, with the path's slashes as entities (CardHtml). A PR's title, which
+	// placeholder, which no tracked file may name, posts included (#222). Whatever the post copies from a PR's text is written so the file
+	// holds no such path (#226; a changed file's name is not, #366). Each of these renders the same text: a code span as <code>
+	// (SanitizeText), prose with the path's second slash as an entity (ProsePaths), a code block as <pre><code> (WrittenCodeBlock), and the
+	// card's excerpt, and a title in the HTML release table, with the path's slashes as entities (CardHtml). An autolink has the path's
+	// "h" percent-encoded (EscapeText), which names the same URL and shows it as encoded. A PR's title, which
 	// post_title and the cards' titles hold outside the sanitizer's reach, is replaced with "PR #<n>" instead (WritePost, ReleaseEntries).
 	public const string HomePathPattern = @"/home/(?!(?:runner|user|username|u)(?![\w.-]))[\w.-]";
 	// What the generator matches: the pin's pattern with each [\w.-] widened to [\w\p{N}\p{Cs}\p{Cn}.-] (a test pins this to the shell's line).
@@ -1534,7 +1536,11 @@ static class ReleasePost
 				{
 					// An entity isn't decoded in an autolink, so its braces are percent-encoded instead: the link still works and Liquid can't
 					// read it. A home path's "h" is percent-encoded for the same reason: "/%68ome/" names the same URL and is no path to the pin.
-					var link = HomePath.Replace(autolink.Value, match => string.Concat("/%68", match.Value.AsSpan(2)));
+					// Again while one is left: a match ends past the slash that a path under it (a folder or a user named home) starts at, and each pass
+					// leaves one "/home/" fewer.
+					var link = autolink.Value;
+					while (HomePath.IsMatch(link))
+						link = HomePath.Replace(link, match => string.Concat("/%68", match.Value.AsSpan(2)));
 					out_.Append(liquid ? link.Replace("{", "%7B", StringComparison.Ordinal).Replace("}", "%7D", StringComparison.Ordinal) : link);
 					pos = autolink.Index + autolink.Length;
 					continue;
@@ -2123,7 +2129,7 @@ static class ReleasePost
 	// check-blog-posts.sh to fail. RenderPost runs SanitizeMarkdown first, which writes an angle-bracket destination bare. Code is left as written:
 	// fenced code, raw HTML and indented code, read by CommonMark (ScanBlocks), and each code span, which can wrap onto the next lines of its
 	// paragraph. A paragraph ends at a blank line or code, so a backtick still open there opens no span. check-blog-posts.sh's prose()
-	// reads indented code only where no paragraph is open; a post holds no other kind, because SanitizeMarkdown fences every code block in
+	// reads indented code only where no paragraph is open; a post holds no other kind, because SanitizeMarkdown fences every code block (or writes it as a <pre><code> line) in
 	// the PR text. The PR description check stops the rest before the merge: an ADR path that names no record, any repo-relative ADR link
 	// or path wherever the PR text writes it, and any other relative ADR link that doesn't resolve from docs/blogs/.
 	// Known gap, #86: TidyLines writes a tab in link syntax as "&#9;", after "]:" or before a title, and RepoLinks then reads the entity as
@@ -2699,8 +2705,8 @@ static class ReleasePost
 				}
 				// The same title policy as WritePost's (#206): a title that names a term the config pins forbid would fail the tables'
 				// pins, so the row uses "PR #<n>" as the post does (#209).
-				// A number past a long's range can't be a real PR (gh fails on one), so it skips the check.
-				// So does a title that names a home path, which the HTML table would hold as written (#226).
+				// A number past a long's range can't be a real PR (gh fails on one), so it skips that check.
+				// A title that names a home path gets "PR #<n>" too, whatever the number, as the post does (#226).
 				if (entry.Title.Length > 0 && (NamesAHomePath(entry.Title)
 					|| (long.TryParse(entry.Pr, NumberStyles.None, CultureInfo.InvariantCulture, out var prNumber)
 						&& TitleNamesATerm(entry.Title, entry.Date, prNumber, root))))

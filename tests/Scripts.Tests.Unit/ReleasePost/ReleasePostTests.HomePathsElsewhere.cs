@@ -81,6 +81,51 @@ public sealed partial class ReleasePostTests
 		AssertNamesNoHomePath(post);
 	}
 
+	// A path under a folder or a user named home: the second path starts at the slash the first one's match ends on, so one pass over an
+	// autolink would leave it, and it is read again until none is left. Prose and a card write that slash as an entity, which leaves no
+	// second path there. Three deep, the middle "/home/" is followed by what was encoded, so it names no path.
+	[Theory]
+	[InlineData(2, "/%68ome/%68ome/x")]
+	[InlineData(3, "/%68ome/home/%68ome/x")]
+	public void SanitizeMarkdown_AHomePathUnderHome_HoldsNoPathInProseAnAutolinkOrACard(int depth, string encoded)
+	{
+		var nested = string.Concat(Enumerable.Repeat("/home", depth)) + "/x";
+
+		var post = ReleasePost.SanitizeMarkdown($"See {nested} and <https://example.com{nested}>.");
+
+		var prose = depth == 2 ? ProsePath("home/x") : ProsePath("home") + ProsePath("x");
+		Assert.Equal($"See {prose} and <https://example.com{encoded}>.", post);
+		Assert.Equal(nested, WebUtility.HtmlDecode(prose));
+		Assert.Equal(nested, Uri.UnescapeDataString(encoded));
+		AssertNamesNoHomePath(post);
+		AssertNamesNoHomePath(ReleasePost.CardHtml(nested));
+	}
+
+	// A title in the README tables and the blog index row is sanitized with liquid set, where an autolink's braces are percent-encoded too.
+	[Fact]
+	public void SanitizeInline_ForLiquid_AnAutolinkNamingAHomePath_HasItsHAndItsBracesPercentEncoded()
+	{
+		var title = ReleasePost.SanitizeInline($"fix: <https://example.com{HomePath("bob/{x}")}>", liquid: true);
+
+		Assert.Equal("fix: <https://example.com/%68ome/bob/%7Bx%7D>", title);
+		AssertNamesNoHomePath(title);
+	}
+
+	// A PR description written in a browser has CRLF line endings: the paths are found all the same, and no line of a block keeps its CR.
+	[Fact]
+	public void SanitizeMarkdown_ABodyWithCrlfLineEndings_HoldsNoPathAndNoCarriageReturn()
+	{
+		var path = HomePath("someone/x");
+
+		var post = ReleasePost.SanitizeMarkdown($"Run {path}.\r\n\r\n```bash\r\ncd {path}\r\nls\r\n```\r\n\r\nThen:\r\n\r\n    cd {path}\r\n");
+
+		Assert.Equal(
+			$"Run {ProsePath("someone/x")}.\n\n<pre>{ReleasePost.CodeHtml($"cd {path}\nls", trim: false)}</pre>\n\nThen:\n\n"
+			+ $"<pre>{ReleasePost.CodeHtml($"cd {path}", trim: false)}</pre>",
+			post);
+		AssertNamesNoHomePath(post);
+	}
+
 	[Fact]
 	public void SanitizeMarkdown_AnAutolinkThePinAllows_StaysAsWritten()
 	{
