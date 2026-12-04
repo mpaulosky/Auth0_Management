@@ -5,7 +5,7 @@ namespace Baseline.Tests;
 
 // Tests of this repo's .github/scripts/ReleasePost.cs, one method each (named Method_Scenario_Expected), on throwaway folders.
 // This file holds the module's helpers; the tests are in the partial class's other files, grouped by the part of the post they cover,
-// except the two that time the scanning, which are in ReleasePostTimingTests.cs so they run alone (their shapes stay here). A test that
+// except the ones that time the scanning, which are in ReleasePostTimingTests.cs so they run alone (their shapes stay here). A test that
 // gives the post an AI summary plants it as a summaries folder's 42.md, read by ReadSummaries as the docs job reads the summarize job's
 // artifact, and the log writer the methods take holds what they print.
 public sealed partial class ReleasePostTests : IDisposable

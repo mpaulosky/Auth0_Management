@@ -54,8 +54,8 @@ Mal's and River's evidence rules, applied before they are:
 - **Fail-open or fail-closed (S3).** Label each finding. A gate or check needs a test that malformed input is held and a
   test that the gate failing to run (a crash, a timeout, `|| true`, `continue-on-error`) is held.
 - **Counts (S5).** Every count in the description or a comment names the command that made it and the SHA it ran at.
-- **Timing (S7).** A performance test bounds an operation count, then a scaling ratio (2n over n under about 3, best of
-  k), and wall-clock time only with a recorded ×10 margin.
+- **Timing (S7).** A performance test bounds an operation count, then a scaling ratio (2n over n under about 3, median of
+  k rounds), and wall-clock time only with a recorded ×10 margin.
 - **Pre-existing gaps (G4).** A gap you find that the diff didn't make is an Advisory finding with `needsPerson` true,
   whose fix is "file an issue".
 
