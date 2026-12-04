@@ -198,6 +198,17 @@ export function liftInitMutableStateOntoOrphan(dest) {
     fs.mkdirSync(path.join(sq, 'decisions/inbox/late'));
     fs.writeFileSync(path.join(sq, 'decisions/inbox/late/entry.md'), 'late\n', { mode: 0o000 });
   }
+  // Index-only changes: the work tree stays as it was, so only the index against HEAD shows them.
+  if (knob === 'index-modify') {
+    const other = git(dest, ['hash-object', '-w', '--stdin'], '.squad/\n');
+    git(dest, ['update-index', '--cacheinfo', `100644,${other},.gitignore`]);
+  }
+  if (knob === 'index-remove') git(dest, ['update-index', '--force-remove', '.squad/config.json']);
+  // A lifted file's parent directory turned into a file, so a stat under it fails with ENOTDIR, not ENOENT.
+  if (knob === 'parent-file') {
+    fs.rmSync(path.join(sq, 'memory'), { recursive: true });
+    fs.writeFileSync(path.join(sq, 'memory'), 'not a directory\n');
+  }
   if (knob === 'marker') fs.writeFileSync(path.join(dest, '.git/hooks/post-commit'), `#!/bin/sh\n${'# --- squad-' + 'sync-hook ---'}\n`);
   return files;
 }
@@ -588,6 +599,13 @@ fresh lift-gitignore
 FAKE_LIFT=gitignore undone "a lift that edits .gitignore fails" "removed .gitignore ("
 fresh lift-config
 FAKE_LIFT=config undone "a lift that edits .squad/config.json fails" "removed .squad/config.json ("
+fresh lift-index-modify # F3: a change in the index alone
+FAKE_LIFT=index-modify undone "a lift that stages a change to .gitignore alone fails" "git diff --cached shows changes"
+fresh lift-index-remove
+FAKE_LIFT=index-remove undone "a lift that stages the removal of .squad/config.json alone fails" "git diff --cached shows changes"
+fresh lift-parent-file # F4 (R78): the undo commands still print when a stat throws ENOTDIR
+FAKE_LIFT=parent-file undone "a lifted file's parent turned into a file still prints the undo" \
+  "Not on squad-state or in the backup: .squad/memory/a.md"
 fresh lift-marker # N1: the cutover's own check, not the sync script's, which would refuse the same marker later.
 FAKE_LIFT=marker undone "a lift that leaves a Squad hook fails (N1, again after the lift)" "hooks, after the lift"
 fresh lift-identity

@@ -15,7 +15,7 @@
 //   5. Lift: import the pinned migrate-backend.js, hash the three files again, then ensureOrphanBranch and
 //      liftInitMutableStateOntoOrphan. The list returned must be the pre-scanned one, and each file on squad-state must
 //      be the backup's.
-//   6. Post-checks (A3, mandatory): the snapshot is unchanged, git diff is clean there, hooksProblem passes again,
+//   6. Post-checks (A3, mandatory): the snapshot is unchanged, the index matches HEAD there (git diff --cached), hooksProblem passes again,
 //      squad-state-sync.sh --scan-only passes, and, last, no lifted file is back in the working tree. On a failure it
 //      names each lifted file in the working tree whose content isn't the backup's, then prints how to undo the lift,
 //      with squad-state's current commit.
@@ -489,10 +489,14 @@ function postChecks(top, files, returned, manifest, before) {
   const after = snapshot(top);
   const changed = [...new Set([...before.keys(), ...after.keys()])].filter((k) => before.get(k) !== after.get(k));
   if (changed.length) refuse(`the lift changed, added or removed ${changed.join(' ')} (.github, .gitignore or config.json)`);
-  const diff = spawnSync('git', ['diff', '--exit-code', '--quiet', '--', '.github', '.gitignore', '.squad/config.json'], {
-    cwd: top,
-  });
-  if (diff.status !== 0) refuse('git diff shows changes under .github, .gitignore or .squad/config.json');
+  // The snapshot reads the work tree; a lift that stages a change and leaves the work tree as it was shows only here, in
+  // the index against HEAD, and the next commit would take it.
+  const diff = spawnSync(
+    'git',
+    ['diff', '--cached', '--exit-code', '--quiet', 'HEAD', '--', '.github', '.gitignore', '.squad/config.json'],
+    { cwd: top },
+  );
+  if (diff.status !== 0) refuse('git diff --cached shows changes under .github, .gitignore or .squad/config.json');
   const hooks = hooksProblem(top);
   if (hooks.length) refuse(`hooks, after the lift: ${hooks.join('; ')}`);
   const scan = spawnSync('bash', [path.join(HERE, 'squad-state-sync.sh'), '--scan-only'], { cwd: top, encoding: 'utf8' });
@@ -509,16 +513,17 @@ function postChecks(top, files, returned, manifest, before) {
 }
 
 // notBackedUp(top, files, manifest): each lifted file now in the work tree whose content isn't the backup's (one that
-// can't be read, or isn't a regular file, counts too). The lift removes every file it takes.
+// can't be read, or isn't a regular file, counts too). The lift removes every file it takes. It runs inside main's catch,
+// so it never throws: a stat that fails for any reason but ENOENT (a parent turned into a file, or unreadable) counts.
 function notBackedUp(top, files, manifest) {
   return files.filter((f) => {
     const full = path.join(top, '.squad', f);
-    const st = fs.lstatSync(full, { throwIfNoEntry: false });
-    if (!st) return false;
     try {
+      const st = fs.lstatSync(full, { throwIfNoEntry: false });
+      if (!st) return false;
       return !st.isFile() || sha256(full) !== manifest[f];
-    } catch {
-      return true;
+    } catch (err) {
+      return err?.code !== 'ENOENT';
     }
   });
 }
