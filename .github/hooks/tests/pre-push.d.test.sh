@@ -821,7 +821,7 @@ expect_status "70-markdownlint without pnpm exits 1" 1 \
 CASE_ENV=(STUB_NO_MARKDOWNLINT=1)
 run_steps 70
 expect_status "70-markdownlint exits 1 when markdownlint-cli2 isn't installed" 1 \
-  && check "with the hint to run pnpm install" say "markdownlint-cli2 isn't installed: run pnpm install"
+  && check "with the hint to run pnpm install at the repo root" say "markdownlint-cli2 isn't installed: run pnpm install at the repo root\."
 
 # The same form with exit 1: the text alone says it (written by hand).
 CASE_ENV=(STUB_PNPM_SAYS=' ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command "markdownlint-cli2" not found')
@@ -868,6 +868,7 @@ verify_deps_case() {
   local name="$1"
   if expect_status "70-markdownlint exits 1 when $name" 1; then
     check "and names pnpm's error in its own line" say '^❌ .*ERR_PNPM_VERIFY_DEPS_BEFORE_RUN'
+    check "and says that no Markdown was linted" say '^❌ .*, so no Markdown was linted\. '
     check "and gives the command that fixes it" say 'run pnpm install --frozen-lockfile at the repo root'
     check "and doesn't say markdownlint-cli2 found problems" not_say 'found problems'
     check "and ran pnpm once, to lint" test "$(calls pnpm)" = $'exec\tmarkdownlint-cli2\t**/*.md'
@@ -888,7 +889,8 @@ CASE_ENV=(STUB_PNPM_SAYS=$'Error: \e[31mERR_PNPM_VERIFY_DEPS_BEFORE_RUN\e[0m\n\n
 run_steps 70
 verify_deps_case "pnpm 12 refuses to run and colours the code"
 
-# Every case from here to the end of the section is written by hand.
+# Every case from here to the end of the section is written by hand, but the one marked captured (a workspace package
+# without its node_modules).
 # Colour before "Error:" and around the code, in the one-line form (another release may colour it so).
 CASE_ENV=(STUB_PNPM_SAYS=$'\e[1;41m\e[97m ERR_PNPM_VERIFY_DEPS_BEFORE_RUN \e[0m\e[31m Cannot check whether dependencies are outdated\e[39m')
 run_steps 70
@@ -944,9 +946,10 @@ verify_deps_case "pnpm refuses to run and prints a NUL byte before the error" \
   && check "and bash had no NUL byte to warn about" not_say 'null byte'
 
 # pnpm's own lines before its error don't hide it, a line that names markdownlint-cli2's version neither: the banner is
-# a line that starts with it.
+# a line that starts with the name, a space and "v".
 escape_case "a warning line before the error" $' WARN  Unsupported engine: wanted node >=24\nError: '"$V"
 escape_case "a line that mentions markdownlint-cli2's version before the error" $' WARN  deprecated markdownlint-cli2 v0.24.2\nError: '"$V"
+escape_case "a line that starts with markdownlint-cli2's name and no version before the error" $'markdownlint-cli2 is deprecated\nError: '"$V"
 
 # pnpm 12.6.0 with the root's node_modules there and a workspace package's missing (captured): pnpm wraps the line.
 escape_case "its captured text for a workspace package without node_modules" $'Error: ERR_PNPM_VERIFY_DEPS_BEFORE_RUN\n\n  × Workspace package ui has dependencies but does not have a modules\n  │ directory\n  help: Run "pnpm install"\n'
