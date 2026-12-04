@@ -613,6 +613,9 @@ public sealed partial class CheckGhRepoTests
 		{ "echo \"$x\" \"gh${p}_\"\n" },
 		{ "echo \"it's gh${p}_\"\n" },
 		{ "echo \"a\\\" gh${p}_x\" pr\n" },
+		{ "echo \"a $'x gh${p}_y\"\n" },
+		{ "echo \"gh${a[*]}_x\"\n" },
+		{ "echo \"gh${a[0]}_x\"\n" },
 	};
 
 	[Theory]
@@ -644,6 +647,19 @@ public sealed partial class CheckGhRepoTests
 		{ "echo '\"' gh${p}_x pr view 1\n", 1 },
 		{ "echo ${x:-\"} gh${p}_x pr view 1\"}\n", 1 },
 		{ "echo 'a \"gh${p}_x' pr view 1\n", 1 },
+		{ "echo ${x:-'}\"'} gh${p}_x pr view 1\n", 1 },
+		{ "\"gh${a[@]}_x\" pr view 1\n", 1 },
+		{ "\"gh${@}_x\" pr view 1\n", 1 },
+		{ "\"gh${!BASH@}_x\" pr view 1\n", 1 },
+		{ "\"gh${a[@]:0}x\" pr view 1\n", 1 },
+		{ "eval \"gh${p}_\"\n", 1 },
+		{ "bash -c \"gh${p}_\"\n", 1 },
+		{ "sh -c \"gh$p.x\"\n", 1 },
+		{ "trap \"gh${p}_\" EXIT\n", 1 },
+		{ "x=$(eval \"gh${p}_\")\n", 1 },
+		{ "sudo -u bob \"gh${p}_\"\n", 1 },
+		{ ". \"gh${p}_x\"\n", 1 },
+		{ "yash -ec \"gh${p}_\"\n", 1 },
 	};
 
 	[Theory]

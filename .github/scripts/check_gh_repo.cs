@@ -466,8 +466,10 @@ namespace Baseline.GhRepo
 				if (before.Length > BeforeChars)
 					return false;
 				// A gh in a double-quoted word that an expansion and then a literal follow ("gh${p}_"): the expansion can't split a quoted
-				// word, so the word is never gh (#336).
-				if (Patterns.GluedExpansion.Anchored.IsMatch(line, match.Index + match.Length) && InDoubleQuotes(before))
+				// word, so the word is never gh (#336). Not where a word before it can run a string as code (eval "gh${p}_", bash -c,
+				// trap), since that string is parsed again.
+				if (Patterns.GluedExpansion.Anchored.IsMatch(line, match.Index + match.Length) && InDoubleQuotes(before) &&
+						!Patterns.RunsAString.IsMatch(before))
 					return null;
 				return CallTold(before, after, exportedHere);
 			}
@@ -493,8 +495,8 @@ namespace Baseline.GhRepo
 		}
 
 		// Whether the end of before, a command's text up to a gh, is inside a double-quoted string. It follows plain double and single
-		// quotes and backslash escapes. What it can't follow (a backtick, $( or $(( , $'...', a ${...} that holds a quote, brace, backtick,
-		// $ or backslash, or an unclosed single quote) gives false, so the gh stays a command to judge (#336).
+		// quotes and backslash escapes. What it can't follow (a backtick, $( or $(( , $'...', a ${...} that holds a quote, or an
+		// unclosed single quote) gives false, so the gh stays a command to judge (#336).
 		static bool InDoubleQuotes(string before)
 		{
 			var quoted = false;
@@ -514,7 +516,7 @@ namespace Baseline.GhRepo
 				if (character == '$' && next == '{')
 				{
 					var close = before.IndexOf('}', index + 2);
-					if (close < 0 || before.AsSpan(index + 2, close - index - 2).IndexOfAny("\"'`$\\{") >= 0)
+					if (close < 0 || before.AsSpan(index + 2, close - index - 2).IndexOfAny("\"'") >= 0)
 						return false;
 					index = close;
 					continue;
@@ -2465,10 +2467,18 @@ namespace Baseline.GhRepo
 		// A bare gh whose line ends in || or &&: a lookup (command -v gh ||) that goes on to its own next command.
 		public static readonly Pattern LookupList = new(@"[ \t]*(\|\||&&)[ \t]*");
 		public static readonly Pattern AssignmentWord = new(AssignmentWordText);
-		// Right after a gh (#336): one expansion ($name or ${...} with no quote, brace, backtick, $ or backslash inside it), then a literal
+		// Right after a gh (#336): one expansion ($name, or ${...} with no quote, brace, backtick, $, backslash or @ inside it: "${a[@]}",
+		// "${@}" and "${!p@}" give several words even in quotes, so an empty first one leaves gh), then a literal
 		// character of a longer word, straight after it or after the double quote closes and a quote opens again ("gh${p}_", "gh$p"x,
 		// "gh${p}""_"). The group is atomic, so $p_ is never read as $p and _. InDoubleQuotes decides whether the gh is in a double-quoted word.
-		public static readonly Pattern GluedExpansion = new("""(?>\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^{}"'`$\\]*\})"?["']?[A-Za-z0-9_.-]""");
+		public static readonly Pattern GluedExpansion = new("""(?>\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^{}"'`$\\@]*\})"?["']?[A-Za-z0-9_.-]""");
+		// A word in a command's text before a gh that runs a string as code (eval, a shell, a wrapper that starts one, trap, source or
+		// ., an -c option), so a gh inside a quoted argument there is parsed again and can be a command (#336). Read anywhere in the
+		// text, quoted or not, which only refuses more.
+		public static readonly Regex RunsAString = new(
+				@"(?<![A-Za-z0-9_.-])(?:eval|trap|source|exec|command|builtin|xargs|parallel|watch|env|sudo|doas|su|runuser|pkexec|ssh|nohup|timeout|nice|time|script|busybox|bash|sh|dash|zsh|ksh|mksh|fish)(?![A-Za-z0-9_.-])" +
+				@"|(?:^|[ \t;&|(])\.[ \t]|(?:^|[ \t])-[A-Za-z]*c[A-Za-z]*(?=[ \t])",
+				RegexOptions.CultureInvariant);
 		// The run of such words right before gh.
 		public static readonly Pattern Prefix = new(@"(?<![A-Za-z0-9_])(?:" + AssignmentWordText + @")+$");
 		public static readonly Regex Assignment = new(@"(?<![A-Za-z0-9_])GH_REPO=", RegexOptions.CultureInvariant);
