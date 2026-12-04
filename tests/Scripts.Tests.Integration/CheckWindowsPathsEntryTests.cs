@@ -2,9 +2,9 @@ using Scripts.Tests.Integration.Parity;
 
 namespace Scripts.Tests.Integration;
 
-// check_windows_paths.cs's exit code, from the built entry file, as Hook tests runs it (#229, #271). CI fails the step on the exit code
-// alone: an ::error:: line is an annotation and fails nothing, so an entry that printed its findings and exited 0 would pass the step
-// (River's finding on #249, decision 64ffba9b). Scripts.Tests.Unit's CheckWindowsPathsTests checks the logic's findings; these check that
+// check_windows_paths.cs's exit code, from the built entry file (#229, #271). Hook tests builds main's copy of this entry and fails its
+// step on the program's exit code alone (#256): an ::error:: line is an annotation and fails nothing, so an entry that printed its
+// findings and exited 0 would pass the step, on every PR once it merged (River's finding on #249, decision 64ffba9b). Scripts.Tests.Unit's CheckWindowsPathsTests checks the logic's findings; these check that
 // the entry passes its code on: for a finding, a clean tree, a git that fails, a git that isn't there and a usage error. One more runs
 // the entry under a caller's GIT_DIR, GIT_INDEX_FILE and broken git config, and the last checks EntryScripts.GitIsolated itself.
 //
