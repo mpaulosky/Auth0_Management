@@ -75,7 +75,8 @@ that the remote has both at that commit. Before the push it scans, with `git gre
 It scans for four patterns: a home path, an address outside the allowlist, a token and a secret. A NUL byte refuses, and so does any
 author or committer address that isn't a GitHub noreply one. A `squad-state/*` sub-branch, here or on the remote, refuses. The scans
 run in a UTF-8 locale whatever the caller's, so the home pattern's `\w` matches a non-ASCII name as it does in CI. In that locale a byte
-that isn't valid UTF-8 matches nothing, so a second home scan, in the C locale, refuses `/home/` followed by any byte above `0x7f`.
+that isn't valid UTF-8 matches nothing, so a second home scan, in the C locale, refuses `/home/` followed by any ASCII name characters
+and then any byte above `0x7f`.
 Every git read runs
 with `GIT_NO_REPLACE_OBJECTS=1`, so a replace ref can't show the scan an object the push doesn't send (S2), and with the variables that
 would point git at another repository unset.
@@ -89,15 +90,16 @@ touch. The script stands in for it: `hooks_problem`, the scans above, and the le
 It runs once, by hand, from the main checkout on `main`, after River approves both PRs and the freeze is on. It:
 
 - refuses unless `hooksProblem` is clean, the tree is clean outside the state files, and no `squad-state` exists here or on origin;
-- pre-scans the state files with the sync script's patterns, in a UTF-8 locale;
+- pre-scans the state files with the sync script's patterns, in a UTF-8 locale, and its byte home scan, in the C locale;
 - resolves the CLI, then pins its package directory: the version from `package.json` and from `node <entry> --version`, the hashes
   of `migrate-backend.js`, `install-hooks.js` and the SDK's `state-backend.js`, and that the SDK resolves from `migrate-backend.js`'s
   own directory, as Node resolves it;
 - backs the state files up to a mode-700 temporary directory, and refuses if any differs from what the pre-scan read;
 - runs Squad's own `liftInitMutableStateOntoOrphan`, without hooks;
-- checks the result: the files returned, each file's content against the backup, no state file written again after the lift,
-  nothing else changed, `hooksProblem` again, and `squad-state-sync.sh --scan-only` on the new commit. Any failure prints the
-  commands that undo the lift, with the branch's current commit;
+- checks the result: the files returned, each file's content against the backup, nothing else changed, `hooksProblem` again,
+  `squad-state-sync.sh --scan-only` on the new commit, and, last, no state file written again after the lift. Any failure names
+  each state file in the working tree whose content isn't the backup's, to copy aside, then prints the commands that undo the
+  lift, with the branch's current commit;
 - restores the tracked state files, and moves any inbox entry the lift didn't take into the backup, naming each.
 
 **It resolves the CLI more strictly than the plugin, on purpose (A6).** It refuses when `SQUAD_CLI`, `NODE_OPTIONS` or `NODE_PATH` is
