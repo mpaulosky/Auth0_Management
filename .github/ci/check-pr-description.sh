@@ -12,8 +12,11 @@
 # Usage: PR_NUMBER=<n> PR_AUTHOR=<login> PR_TITLE=<title> PR_BODY=<description> PR_COMMITS=<subjects, one per line> \
 #          bash .github/ci/check-pr-description.sh [<root>]
 # <root> holds the docs/adr records (default: this repo). Exit 0 when all of it passes; 1 when a part fails, when grep,
-# sort or awk fails reading one, when config-pins.test.sh can't run (any exit but 0, or 1 with no FAIL line), or when
-# the scratch repo can't be made; 2 when PR_NUMBER isn't a number.
+# sort or awk fails reading one, when config-pins.test.sh can't run (any exit but 0, or 1 with no FAIL line), when
+# GitHub's Markdown API doesn't render the description, or when the scratch repo can't be made; 2 when PR_NUMBER isn't
+# a number.
+# It makes one network call, to GitHub's Markdown API through gh, for a description that has any text: run locally, gh
+# must be signed in (gh auth login) or GH_TOKEN set.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,8 +35,9 @@ fi
 # what the prose in it says, but for a Final row, which must be one PR Auto-Merge reads (#267): a Finding that reads as
 # an approval, or any Finding but pending in a row whose Re-review is n/a, is one in its form, and an approving row whose
 # Reviewer names River starts with River. Each cell is trimmed of the whitespace PR Auto-Merge's parser trims (WS).
-# Every PR's record is checked, one that gets no post too. A failure names the row and the
-# cell, never the text, which is untrusted where the log runs workflow commands. A heading in a fence isn't one, and a
+# Every PR's record is checked, one that gets no post too. A failure in the record names the row and the cell, never
+# the text, which is untrusted where the log runs workflow commands. The section's heading is the line PR Auto-Merge's
+# parser reads, exactly ## Review rounds with only spaces or tabs after it. A heading in a fence isn't one, and a
 # fence is CommonMark's: it opens on up to 3 spaces and 3 or more backticks or tildes (a backtick opener's info string
 # holds no backtick), and closes only on up to 3 spaces, the same character at least as many times, then only
 # whitespace. Any other fence-looking line inside it is code, and a fence never closed runs to the end of the
@@ -196,43 +200,170 @@ rounds_script='
     n = run(s)
     return n >= flen && substr(s, n + 1) ~ /^[ \t]*$/
   }
-  { sub(/\r$/, "") }
+  {
+    sub(/\r$/, "")
+    # The section is the line PR Auto-Merge'"'"'s parser reads. No other heading is judged here: the headings GitHub
+    # renders are, below.
+    exact = ($0 == "## Review rounds" || $0 ~ /^## Review rounds[ \t]+$/)
+    if (exact) exact_lines++
+  }
   !fence && /^ ? ? ?(```|~~~)/ && opens() { fence = 1; if (in_section) take(); next }
   fence && closes() { fence = 0; if (in_section) take(); next }
   fence { if (in_section && $0 ~ /[^ \t]/) lines++; next }
   /^ ? ? ?#+([ \t]|$)/ && match($0, /#+/) && RLENGTH <= 6 {
-    # Kept before check(), whose match() calls set RSTART and RLENGTH again (#207).
-    after_hashes = RSTART + RLENGTH
     if (in_section) { check(); in_section = 0 }
-    text = tolower(trim(substr($0, after_hashes)))
-    sub(/[ \t]+#+$/, "", text)
-    if (text != "review rounds") next
-    if ($0 != "## Review rounds" && $0 !~ /^## Review rounds[ \t]+$/) {
-      bad(": a heading names review rounds but is not ## Review rounds; write ## Review rounds")
-      next
-    }
+    if (!exact) next
+    read = read " " exact_lines
     if (++sections > 1) { bad(": the description has more than one Review rounds section"); next }
     in_section = 1
     next
   }
   in_section && /[^ \t]/ { take(); next }
   in_section && count > 0 { done = 1 }
-  # Exit 3 for a malformed section: an awk that cannot run the program exits 1 or 2, which is a tool failure.
-  END { if (in_section) check(); exit errors > 0 ? 3 : 0 }
+  # The last line printed names the section lines read as a heading, each by its place among the lines that are
+  # exactly ## Review rounds, in code or not. Exit 3 for a malformed section: an awk that cannot run the program exits
+  # 1 or 2, which is a tool failure.
+  END { if (in_section) check(); print "sections" read; exit errors > 0 ? 3 : 0 }
 '
 rounds_failed=0
 rounds="$(printf '%s\n' "${PR_BODY:-}" | awk "$rounds_script")"
 case $? in
   0) ;;
-  3)
-    printf '%s\n' "$rounds"
-    rounds_failed=1
-    ;;
+  3) rounds_failed=1 ;;
   *)
     echo "::error::awk failed reading the description, so its Review rounds section can't be checked"
     exit 1
     ;;
 esac
+SECTIONS="${rounds##*$'\n'}"
+if [[ ! "$SECTIONS" =~ ^sections(\ [0-9]+)*$ ]]; then
+  echo "::error::awk failed listing the description's Review rounds sections, so they can't be checked"
+  exit 1
+fi
+SECTIONS="${SECTIONS#sections}"
+[[ "$rounds" == *$'\n'* ]] && printf '%s\n' "${rounds%$'\n'*}"
+
+# The headings GitHub renders (#279, the owner's ruling of 2026-12-04, Q21 B). PR Auto-Merge reads the record only under
+# a line that is exactly "## Review rounds", so any other heading that reads like it leaves the PR waiting with
+# nothing saying why. What is a heading is GitHub's to say, not this script's: the description is rendered with
+# GitHub's Markdown API (gh api markdown, mode gfm), and each <h1> to <h6> of the answer is judged. So a setext heading,
+# one in a quote or a list, one written in HTML and one whose words are built from entities or emphasis are all read
+# as GitHub shows them, and a heading in code is none.
+#   - A heading reads like Review rounds under the owner's widened rule (decision 2026-12-04T16-11-16, item 3): its
+#     text, with its tags taken out, its entities decoded and every byte but printable ASCII dropped, is, in any case:
+#     any characters but ASCII letters, review, any characters but ASCII letters and digits, round, then anything.
+#     Such a heading fails. The failure prints its text with only [A-Za-z0-9 #:.,()*_-] kept, each other byte a ?, and
+#     its first 80 bytes; the text is untrusted where the log runs workflow commands, and what keeps it from starting
+#     one is that each of those lines starts with Review rounds. A text is named once.
+#   - The section's own heading is not one of them. Each line that is exactly ## Review rounds is sent with a mark
+#     after it that the author can't know (random, made here) and its number among those lines, so the <h2> GitHub
+#     renders for it holds both and any other heading reading Review rounds doesn't. The lines GitHub shows as a
+#     heading must be the lines read as a section above, line for line: one read above and not shown is one GitHub
+#     hides (in a comment, raw HTML or code), so a reader of the page can't see the record PR Auto-Merge reads; one
+#     shown and not read above is one this script took for code.
+#   - Fail closed: when gh can't be run, the call fails (no network, no token, any status but 200) or the answer
+#     doesn't start with the check line sent ahead of the description, the check fails and says to re-run it. It is
+#     tried 3 times. A description with no text makes no call.
+# The awk runs in the C locale, so it reads bytes, folds only ASCII case and gives one answer in every locale.
+# Run locally, this needs gh signed in (gh auth login) or GH_TOKEN set; the PR Description workflow passes the job's
+# token, which needs no permission for this call.
+CHECK_LINE="pr-description-render-check"
+if [[ "${PR_BODY:-}" =~ [^[:space:]] ]]; then
+  MARK="pr-description-section-$(od -An -N16 -tx1 /dev/urandom 2> /dev/null | tr -d ' \n')"
+  if [[ ! "$MARK" =~ ^pr-description-section-[0-9a-f]{32}$ ]]; then
+    echo "::error::The check couldn't make its section mark, so the description's headings can't be checked. Re-run the check."
+    exit 1
+  fi
+  # shellcheck disable=SC2016 # awk's own fields, not shell expansions
+  sent="$(printf '%s\n\n%s\n' "$CHECK_LINE" "$PR_BODY" | LC_ALL=C awk -v mark="$MARK" '
+    {
+      cr = sub(/\r$/, "")
+      if ($0 ~ /^## Review rounds[ \t]*$/) $0 = "## Review rounds " mark "-" ++exact_lines
+      print $0 (cr ? "\r" : "")
+    }')" || {
+    echo "::error::awk failed marking the description's Review rounds sections, so its headings can't be checked"
+    exit 1
+  }
+  rendered=""
+  said=""
+  for try in 1 2 3; do
+    # stderr is read with the answer: gh writes there only when the call fails, and its last line then says why. That
+    # line is printed with only [A-Za-z0-9 .,()/-] kept and its first 200 bytes, so it can start no workflow command.
+    # The call is marked for the gh-repo check, which wants each gh told its repository: this one reads none, the
+    # Markdown API taking only the text.
+    rendered="$(printf '%s\n' "$sent" | gh api markdown -f mode=gfm -F text=@- 2>&1)" # gh-repo: ok
+    status=$?
+    if [[ $status -eq 0 && "$rendered" == "<p>$CHECK_LINE</p>"* ]]; then
+      break
+    fi
+    said="$(printf '%s\n' "$rendered" | LC_ALL=C tr -c 'A-Za-z0-9 .,()/\n-' '?' | tail -n 1 | cut -c1-200)"
+    rendered=""
+    ((try < 3)) && sleep 2
+  done
+  if [[ -z "$rendered" ]]; then
+    [[ -n "$said" ]] && echo "The call said: $said"
+    echo "::error::GitHub's Markdown API didn't render the description (3 tries), so its headings can't be checked. Re-run the check; run locally, it needs the GitHub CLI signed in."
+    exit 1
+  fi
+  # shellcheck disable=SC2016 # awk's own fields and regexes, not shell expansions
+  headings="$(printf '%s\n' "$rendered" | LC_ALL=C awk -v mark="$MARK" -v sections="$SECTIONS" '
+    function bad(msg) { print "Review rounds" msg; errors++ }
+    { html = html $0 "\n" }
+    END {
+      lead = "Review rounds " mark "-"
+      # GitHub writes a tag in lower case, with < and > in its text and its attributes as entities. The scan goes on
+      # from the opening tag, not the closing one, so a heading inside a heading is judged too.
+      while (match(html, /<h[1-6]( [^>]*)?>/)) {
+        tag = substr(html, RSTART, RLENGTH)
+        html = substr(html, RSTART + RLENGTH)
+        closer = index(html, "</h" substr(tag, 3, 1) ">")
+        text = closer ? substr(html, 1, closer - 1) : html
+        if (tag == "<h2>" && index(text, lead) == 1 && substr(text, length(lead) + 1) ~ /^[0-9]+$/) {
+          i = substr(text, length(lead) + 1) + 0
+          shown[i] = 1
+          if (i > last) last = i
+          continue
+        }
+        gsub(/<[^>]*>/, "", text)
+        gsub(/&lt;/, "<", text)
+        gsub(/&gt;/, ">", text)
+        gsub(/&quot;/, "\"", text)
+        gsub(/&#39;/, "\047", text)
+        gsub(/&amp;/, "\\&", text)
+        gsub(/[ \t\r\n]+/, " ", text)
+        sub(/^ /, "", text)
+        sub(/ $/, "", text)
+        plain = tolower(text)
+        gsub(/[^ -~]/, "", plain)
+        if (plain !~ /^[^a-z]*review[^a-z0-9]*round/ || text in named) continue
+        named[text] = 1
+        gsub(/[^A-Za-z0-9 #:.,()*_-]/, "?", text)
+        if (length(text) > 80) text = substr(text, 1, 80) "..."
+        bad(": the heading (" text ") starts with review round but is not the ## Review rounds section; write a line that is exactly ## Review rounds, or start the heading with another word")
+      }
+      n = split(sections, list, " ")
+      for (i = 1; i <= n; i++) {
+        k = list[i] + 0
+        read[k] = 1
+        if (!(k in shown)) bad(": GitHub does not show a ## Review rounds line (number " k " of those in the description) as a heading; keep the line out of comments, raw HTML and code")
+      }
+      for (i = 1; i <= last; i++) {
+        if (i in shown && !(i in read)) bad(": GitHub shows as a heading a ## Review rounds line (number " i " of those in the description) that this check reads as code; close the code fence above it")
+      }
+      exit errors > 0 ? 3 : 0
+    }')"
+  case $? in
+    0) ;;
+    3)
+      printf '%s\n' "$headings"
+      rounds_failed=1
+      ;;
+    *)
+      echo "::error::awk failed reading the description as GitHub renders it, so its headings can't be checked"
+      exit 1
+      ;;
+  esac
+fi
 rounds_error() {
   echo "::error::The description's Review rounds section fails the checks above. Write it as docs/PROCESS.md shows: None yet., or the table with a row per review or finding."
 }
