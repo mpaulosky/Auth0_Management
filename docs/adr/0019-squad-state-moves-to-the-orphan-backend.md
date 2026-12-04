@@ -144,6 +144,9 @@ isn't trying to get around their own checks. A Squad marker still makes the trip
 - **What's left:** a person working in a fresh clone outside Claude Code, who ignores `check-git-hooks.sh` and runs one of Squad's
   hook installers (`squad upgrade`, `squad init --state-backend`), gets Squad's live `pre-push`. The flip PR's PROCESS.md section
   forbids those installers. And a personal-data shape that none of the four patterns covers can still be published.
+  The address check reads the author and committer addresses, not their names. A worktree on a branch cut before the guards
+  runs that branch's own hooks, which have no Squad check, until it merges `main`, since `core.hooksPath` is the relative
+  `.github/hooks`.
 - Each guard has tests that fail first, and mutants of each S4 claim (M-local-copy, M-plugin-skip, M-scan-rc, M-nul-rc,
   M-version-run, M-verify, M-missing-obj, M-blobcount, M-id-anchor and M-subbranch) are killed by named cases. The three suites run
   in CI's Squad state tests job, and `.github/ci/tests/squad-hooks.test.sh`, the tracked hooks' suite, in Hook tests.
