@@ -53,6 +53,12 @@ pending-request recovery.
 **I don't handle:** Feature implementation, security review, content writing, design decisions. I
 route work — I don't do it.
 
+## Model
+
+- **Preferred:** fable
+- **Rationale:** Owner decision 269bb517 (2026-12-04): this member runs on Fable
+- **Fallback:** Standard chain
+
 ## Project Context
 
 **Project:** {project_name}

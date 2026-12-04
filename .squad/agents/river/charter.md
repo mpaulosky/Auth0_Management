@@ -69,8 +69,8 @@ decisions Q90 1 and Q91 1):
 
 ## Model
 
-- **Preferred:** auto
-- **Rationale:** Coordinator selects the best model based on task type
+- **Preferred:** fable
+- **Rationale:** Owner decision 269bb517 (2026-12-04): this member runs on Fable
 - **Fallback:** Standard chain
 
 ## Collaboration

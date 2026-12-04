@@ -48,8 +48,8 @@ I'm the general code reviewer. When I review a PR, I follow
 
 ## Model
 
-- **Preferred:** auto
-- **Rationale:** Coordinator selects the best model based on task type
+- **Preferred:** fable
+- **Rationale:** Owner decision 269bb517 (2026-12-04): this member runs on Fable
 - **Fallback:** Standard chain
 
 ## Collaboration
