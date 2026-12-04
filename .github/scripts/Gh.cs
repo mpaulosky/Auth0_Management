@@ -217,6 +217,10 @@ sealed class CalledProcessError(IReadOnlyList<string> argv, int code, string std
 	public int Code { get; } = code;
 }
 
+// A program the script ran that was still running at its deadline, as Python's TimeoutExpired: its argv and the deadline in seconds.
+sealed class TimeoutExpired(IReadOnlyList<string> argv, TimeSpan deadline)
+		: Exception($"Command '{string.Join(" ", argv)}' timed out after {deadline.TotalSeconds.ToString(CultureInfo.InvariantCulture)} seconds");
+
 // One finished program: its exit code, and its stdout and stderr as bytes.
 readonly record struct Ran(int Code, byte[] Stdout, byte[] Stderr);
 
@@ -277,10 +281,33 @@ static class Script
 		throw new FileNotFoundException($"{name} isn't on PATH (only its absolute folders are searched)", name);
 	}
 
-	// Runs argv (the program first, found by Which) in cwd, or the current folder, with stdin from /dev/null and both outputs read whole,
-	// as subprocess.run(capture_output=True) does.
-	public static Ran Capture(IReadOnlyList<string> argv, string? cwd = null)
+	// How long Capture lets a program run when its caller names no deadline. A git or gh call, or one of the bash checks the scripts run,
+	// that stalls then fails within minutes with its command named, not at its job's timeout (up to 6 hours where the job sets none).
+	public static readonly TimeSpan Deadline = TimeSpan.FromMinutes(2);
+
+	// Deadline's stand-in for the code that sets it and the tasks it starts, unset by default. A test sets it so that a call naming no deadline
+	// times out in seconds, not minutes, without changing Deadline for the tests running beside it.
+	public static readonly AsyncLocal<TimeSpan?> DefaultDeadline = new();
+
+	// The deadline Capture waits on: the caller's, or DefaultDeadline's, or Deadline when neither is set. One of zero or less (Task.Wait
+	// would read -1 ms as no deadline at all), or past int.MaxValue milliseconds by even a tick (Task.Wait's limit is int.MaxValue whole
+	// milliseconds, so this is a tick stricter), throws ArgumentOutOfRangeException, whichever of the three it came from.
+	public static TimeSpan DeadlineOf(TimeSpan? deadline)
 	{
+		var limit = deadline ?? DefaultDeadline.Value ?? Deadline;
+		if (limit <= TimeSpan.Zero || limit > TimeSpan.FromMilliseconds(int.MaxValue))
+			throw new ArgumentOutOfRangeException(nameof(deadline), limit, "a deadline runs from one tick to int.MaxValue milliseconds");
+		return limit;
+	}
+
+	// Runs argv (the program first, found by Which) in cwd, or the current folder, with an empty stdin and both outputs read whole,
+	// as subprocess.run(capture_output=True, timeout=) does. One deadline, DeadlineOf's (checked before the program starts), covers the
+	// program's exit and both its outputs closing (its stdin is closed before anything waits). Past it, the program and every process still
+	// under it are killed, and it throws TimeoutExpired, naming the command. That holds when the program has exited but a process it left
+	// behind holds its output open; that process is no longer under it, so it is left to its own end, with nothing waiting on it.
+	public static Ran Capture(IReadOnlyList<string> argv, string? cwd = null, TimeSpan? deadline = null)
+	{
+		var limit = DeadlineOf(deadline);
 		var start = new ProcessStartInfo(Which(argv[0], Environment.GetEnvironmentVariable("PATH")))
 		{
 			RedirectStandardInput = true,
@@ -293,14 +320,23 @@ static class Script
 			start.ArgumentList.Add(arg);
 		using var run = Process.Start(start)!;
 		run.StandardInput.Close();
-		using MemoryStream output = new(), err = new();
-		var reads = Task.WhenAll(run.StandardOutput.BaseStream.CopyToAsync(output), run.StandardError.BaseStream.CopyToAsync(err));
-		run.WaitForExit();
-		reads.Wait();
+		// Not disposed: past the deadline the reads may still be writing to them.
+		MemoryStream output = new(), err = new();
+		var done = Task.WhenAll(run.WaitForExitAsync(), run.StandardOutput.BaseStream.CopyToAsync(output), run.StandardError.BaseStream.CopyToAsync(err));
+		if (!done.Wait(limit))
+		{
+			if (!run.HasExited)
+			{
+				run.Kill(entireProcessTree: true);
+				run.WaitForExit(TimeSpan.FromSeconds(5));
+			}
+			throw new TimeoutExpired(argv, limit);
+		}
 		return new Ran(run.ExitCode, output.ToArray(), err.ToArray());
 	}
 
-	// Capture, and a CalledProcessError when the program fails, as subprocess.run(check=True) raises.
+	// Capture, at DeadlineOf's deadline (it names none), and a CalledProcessError when the program fails, as subprocess.run(check=True)
+	// raises. A program still running at the deadline is Capture's TimeoutExpired.
 	public static byte[] CheckOutput(IReadOnlyList<string> argv, string? cwd = null)
 	{
 		var ran = Capture(argv, cwd);
