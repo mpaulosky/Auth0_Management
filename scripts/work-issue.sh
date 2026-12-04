@@ -4,7 +4,7 @@
 #   scripts/work-issue.sh <issue-number>       (exactly one argument)
 #   wt="$(scripts/work-issue.sh 54)" && cd "$wt"
 #
-# The branch is fix/{n}-{slug} for an issue labelled bug (any case), feature/{n}-{slug} for any other. The slug is the issue's title in lowercase
+# The branch is fix/{n}-{slug} for an issue labelled bug or type:bug (any case), feature/{n}-{slug} for any other (debug or type:bugfix is another label). The slug is the issue's title in lowercase
 # a-z0-9 words (a leading [tag] dropped, other characters, non-ASCII ones included, read as word breaks, at most 6 words and 50 characters; "issue" when none is left), and the
 # folder is the branch with / as -, under ../<Repo>-worktrees/. A leading-zero number is read as the same number (054 is 54).
 # An issue renamed since its branch was made keeps that branch: when the branch the title gives exists (locally or on origin) it is used; otherwise the first branch already named for the
@@ -79,7 +79,7 @@ title="$(gh issue view "$n" --json title --jq .title)"
 labels="$(gh issue view "$n" --json labels --jq '.labels[].name')"
 [[ -n "$title" ]] || die "issue #$n has no title"
 type=feature
-grep -qix bug <<< "$labels" && type=fix
+grep -qixF -e bug -e type:bug <<< "$labels" && type=fix # -x with the two literal names holds the match to the whole label; -F changes nothing for these two names (neither has a regex metacharacter): it only guards a name added later that has one
 
 slug="$(sed -E 's/^\[[^]]*\][[:space:]]*//' <<< "$title" | tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -c 'a-z0-9\n' ' ' | tr -s ' ' | sed -E 's/^ //; s/ $//' | cut -d' ' -f1-6 | tr ' ' '-' | cut -c1-50 | sed -E 's/-+$//')"
 slug="${slug:-issue}"
