@@ -12,8 +12,9 @@
 #   - anything else, a failure that printed nothing too: markdownlint-cli2's own findings.
 #
 # pnpm's errors are looked for in pnpm's own part of the output only (pnpm_text): the lines before markdownlint-cli2's
-# banner ("markdownlint-cli2 v..." at a line's start), which it prints before any finding. What follows the banner is
-# markdownlint-cli2's, whatever a line looks like: a finding names a file, and a file's name can hold any byte.
+# banner ("markdownlint-cli2 v..." at a line's start), which it prints before any finding unless its config sets
+# noBanner (this repository's doesn't). What follows the banner is markdownlint-cli2's, whatever a line looks like: a
+# finding names a file, and a file's name can hold any byte.
 # In that part a pnpm error is a line that starts with the code, after spaces or "Error:" at most, and where white
 # space or the line's end follows the code; pnpm's "not found" is a line that is that message, after spaces, a code
 # or pnpm's cross at most. So with no banner at all, a finding that quotes either, or is in a file named like a code
@@ -30,7 +31,8 @@
 #     behind an 8-bit control (0x80 to 0x9f, raw or as UTF-8), after visible text on its line, or on a progress line
 #     that a carriage return overwrites;
 #   - read as a pnpm error: with no banner in the output, a finding whose line starts like one as plain text (a file
-#     at the repo's root named like a code and then a space).
+#     at the repo's root named like a code and then a space). The banner is missing when the config sets noBanner, or
+#     when a release prints none or another one; the whole output is then read as pnpm's part.
 set -uo pipefail
 # shellcheck source=SCRIPTDIR/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
