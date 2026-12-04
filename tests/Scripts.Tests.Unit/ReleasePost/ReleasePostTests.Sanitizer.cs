@@ -218,7 +218,7 @@ public sealed partial class ReleasePostTests
 		n => Times("<? ", n),
 		n => Times("<!X ", n),
 		n => Times("<![CDATA[ ", n),
-		// Bare URLs with no space between them, each ended by a link's or an autolink's end before an xmpp: address (ProsePaths).
+		// Links and autolinks with no space between them, an xmpp: address joined to each one's end: one bare URL (ProsePaths).
 		n => Times("[a](www.x)xmpp:a", n),
 		n => Times("<https://x>xmpp:a", n),
 	];
