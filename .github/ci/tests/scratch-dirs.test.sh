@@ -32,6 +32,7 @@ SUITES=(
   .github/hooks/tests/pre-push.d.test.sh
   .github/hooks/tests/pre-push.test.sh
   scripts/tests/check-git-hooks.test.sh
+  scripts/tests/stalled-prs.test.sh
   scripts/tests/watch-pr.test.sh
 )
 # A bound that doesn't depend on the stop after the trap: a run is at most two deep (the top level and the runs it starts).
