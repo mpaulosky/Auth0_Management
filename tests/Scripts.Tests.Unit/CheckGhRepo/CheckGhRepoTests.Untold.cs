@@ -598,75 +598,49 @@ public sealed partial class CheckGhRepoTests
 		Assert.Empty(Untold(text));
 	}
 
-	// #336: a word that only starts with gh. A [ after gh always stands for one more character (a bracket expression, or a literal [), and
-	// in a double-quoted word an expansion can't split the word, so a literal after it keeps the word from being gh.
-	public static TheoryData<string> UntoldAWordThatOnlyStartsWithGhDoesntReadCases => new()
+	// #336: gh followed by [ is a longer word. A bracket expression stands for one more character, and a [ with no closing ] is literal.
+	public static TheoryData<string> UntoldGhFollowedByABracketDoesntReadCases => new()
 	{
 		{ "TOKEN_RE='(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})'\n" },
 		{ "ls gh[a-z]\n" },
+		{ "gh[ pr view 1\n" },
 		{ "gh.exe[1] pr view 1\n" },
-		{ "for p in p o u s r; do scan_case \"gh${p}_ with 36 characters\" refuse \"gh${p}\"\"_$(rep a 36)\"; done\n" },
-		{ "echo \"gh$p\"x\n" },
-		{ "echo \"gh$p\"'x'\n" },
-		{ "echo \"gh${p}.x\"\n" },
-		{ "echo \"a gh${p}-x b\"\n" },
-		{ "echo \"$x\" \"gh${p}_\"\n" },
-		{ "echo \"it's gh${p}_\"\n" },
-		{ "echo \"a\\\" gh${p}_x\" pr\n" },
-		{ "echo \"a $'x gh${p}_y\"\n" },
-		{ "echo \"gh${a[*]}_x\"\n" },
-		{ "echo \"gh${a[0]}_x\"\n" },
 	};
 
 	[Theory]
-	[MemberData(nameof(UntoldAWordThatOnlyStartsWithGhDoesntReadCases))]
-	public void Untold_AWordThatOnlyStartsWithGh_DoesntRead(string text)
+	[MemberData(nameof(UntoldGhFollowedByABracketDoesntReadCases))]
+	public void Untold_GhFollowedByABracket_DoesntRead(string text)
 	{
 		Assert.Empty(Untold(text));
 	}
 
-	// #336's limits: an expansion that ends the word, or one outside double quotes, can leave the word gh (an empty value, or word
-	// splitting), and so can quoting the scan can't follow; each stays a gh command.
-	public static TheoryData<string, int> UntoldAGhWordAnExpansionCanLeaveAsGhIsRefusedCases => new()
+	// #336's second shape, gh then an expansion in a double-quoted word ("gh${p}_"), stays refused: Mal and River's review showed bash runs
+	// gh from it whenever the string is parsed again (eval, a pipe into sh, a variable run unquoted, perl -e, an alias) or the expansion gives
+	// several words ("${a[@]}"), and no rule that reads one line can tell those apart. A fixture line takes # gh-repo: ok instead.
+	public static TheoryData<string, int> UntoldGhThenAnExpansionIsRefusedCases => new()
 	{
-		{ "\"gh${x}\" pr view 1\n", 1 },
-		{ "\"gh$x\" pr view 1\n", 1 },
-		{ "gh$x y\n", 1 },
-		{ "gh${p}_ pr view 1\n", 1 },
-		{ "'gh${p}_' pr view 1\n", 1 },
-		{ "\"gh$p_\" pr view 1\n", 1 },
-		{ "\"gh$1x\" pr view 1\n", 1 },
-		{ "\"gh${p:-\"\"}x\" pr view 1\n", 1 },
-		{ "echo \"a\" gh${p}_x pr view 1\n", 1 },
-		{ "echo \"$(gh${p}_x pr view 1)\"\n", 1 },
-		{ "echo \"`gh${p}_x pr view 1`\"\n", 1 },
-		{ "echo $'a\\' \"' gh${p}_x pr view 1\n", 1 },
-		{ "echo \"$('\"\\')\" gh${p}_x pr view 1\n", 1 },
-		{ "echo \"`\"\\\"`\" gh${p}_x pr view 1\n", 1 },
-		{ "echo \\\" gh${p}_x pr view 1\n", 1 },
-		{ "echo '\"' gh${p}_x pr view 1\n", 1 },
-		{ "echo ${x:-\"} gh${p}_x pr view 1\"}\n", 1 },
-		{ "echo 'a \"gh${p}_x' pr view 1\n", 1 },
-		{ "echo ${x:-'}\"'} gh${p}_x pr view 1\n", 1 },
+		{ "for p in p o u s r; do scan_case \"gh${p}_ with 36 characters\" refuse \"gh${p}\"\"_$(rep a 36)\"; done\n", 1 },
+		{ "echo \"gh$p\"x\n", 1 },
 		{ "\"gh${a[@]}_x\" pr view 1\n", 1 },
-		{ "\"gh${@}_x\" pr view 1\n", 1 },
-		{ "\"gh${!BASH@}_x\" pr view 1\n", 1 },
-		{ "\"gh${a[@]:0}x\" pr view 1\n", 1 },
 		{ "eval \"gh${p}_\"\n", 1 },
-		{ "bash -c \"gh${p}_\"\n", 1 },
-		{ "sh -c \"gh$p.x\"\n", 1 },
-		{ "trap \"gh${p}_\" EXIT\n", 1 },
-		{ "x=$(eval \"gh${p}_\")\n", 1 },
-		{ "sudo -u bob \"gh${p}_\"\n", 1 },
-		{ ". \"gh${p}_x\"\n", 1 },
-		{ "yash -ec \"gh${p}_\"\n", 1 },
+		{ "echo \"gh${p}_x pr view 1\" | sh\n", 1 },
+		{ "cmd=\"gh${p}_x pr view 1\"; $cmd\n", 1 },
+		{ "perl -e \"system 'gh${p}_x pr view 1'\"\n", 1 },
+		{ "gh${p}_ pr view 1\n", 1 },
+		{ "gh$x y\n", 1 },
 	};
 
 	[Theory]
-	[MemberData(nameof(UntoldAGhWordAnExpansionCanLeaveAsGhIsRefusedCases))]
-	public void Untold_AGhWordAnExpansionCanLeaveAsGh_IsRefused(string text, int line)
+	[MemberData(nameof(UntoldGhThenAnExpansionIsRefusedCases))]
+	public void Untold_GhThenAnExpansion_IsRefused(string text, int line)
 	{
 		AssertRefusedAt(Untold(text), text, line);
+	}
+
+	[Fact]
+	public void Untold_GhThenAnExpansionWithTheOptOut_IsAccepted()
+	{
+		Assert.Empty(Untold("for p in p o u s r; do scan_case \"gh${p}_ with 36 characters\" refuse \"gh${p}\"\"_$(rep a 36)\"; done # gh-repo: ok\n"));
 	}
 
 	public static TheoryData<string> UntoldAGhBehindAWrapperThatDropsGhRepoEvenAfterAnExportIsRefusedCases => new()

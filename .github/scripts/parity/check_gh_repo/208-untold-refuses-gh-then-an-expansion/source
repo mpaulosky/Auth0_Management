@@ -1,0 +1,8 @@
+0001	#336: an empty expansion can leave the word gh
+0002	#336: an unquoted expansion can leave the word gh
+0003	#336: word splitting can leave the word gh
+0004	#336: outside double quotes
+0005	#336: $p_ is one expansion, which can be empty
+0006	#336: a command substitution starts a new word
+0007	#336: "${a[@]}" gives several words even in quotes
+0008	#336: eval parses its quoted argument again

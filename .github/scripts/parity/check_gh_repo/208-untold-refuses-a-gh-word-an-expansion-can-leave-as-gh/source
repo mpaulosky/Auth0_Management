@@ -1,8 +1,0 @@
-0001	#336: an expansion that ends the word, or one outside double quotes, can leave the word gh
-0002	#336: an expansion that ends the word, or one outside double quotes, can leave the word gh
-0003	#336: an expansion that ends the word, or one outside double quotes, can leave the word gh
-0004	#336: an expansion that ends the word, or one outside double quotes, can leave the word gh
-0005	#336: an expansion that ends the word, or one outside double quotes, can leave the word gh
-0006	#336: an expansion that ends the word, or one outside double quotes, can leave the word gh
-0007	#336: "${a[@]}" gives several words even in quotes, so an empty first one leaves gh
-0008	#336: eval parses its quoted argument again
