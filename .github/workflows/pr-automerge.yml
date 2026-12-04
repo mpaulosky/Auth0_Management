@@ -1756,9 +1756,9 @@ jobs:
             // last Final row of the body's Review rounds record approves, when every
             // Final row approves one ("Approved at <SHA>" in its Re-review, or in a
             // clean review's Finding). The record is the first block under the one
-            // "## Review rounds" heading. Code, a comment or raw HTML in it or
-            // before it, a table row after it and a row indented 4 or more hold.
-            // Anything else is null, so the PR waits (fails closed).
+            // "## Review rounds" heading. A hidden line in that block or between
+            // the heading and it, a table row after it and a row indented 4 or
+            // more hold. Anything else is null, so the PR waits (fails closed).
             // Otherwise { sha, river }: the SHAs River's Final rows approve.
             function finalApproval(pr) {
               let sections = 0;
@@ -1786,10 +1786,10 @@ jobs:
                   if (/^[ \t]*\|/.test(line)) strayRow = true;
                   continue;
                 }
-                // A line the reader doesn't see (a comment, a fence, raw HTML or
-                // indented code) in the record's block, or before it, fails
-                // check-pr-description.sh, which reads it as a record line, so it
-                // holds here too (#279, Zoe's decision f58d120f).
+                // Hidden: a line the reader doesn't see (a comment, a fence, raw
+                // HTML or indented code). check-pr-description.sh reads it as a
+                // record line and fails it, so it holds here too (#279, Zoe's
+                // decision f58d120f).
                 if (line.trim() === "" && source.trim() !== "") {
                   hidden = true;
                   continue;
