@@ -360,4 +360,25 @@ public sealed partial class CheckGhRepoTests
 		Assert.DoesNotContain("\r", entry, StringComparison.Ordinal);
 		Assert.EndsWith("\\r::error::x", entry, StringComparison.Ordinal);
 	}
+
+	// #336 in a skill's code: gh followed by a bracket expression of letters, digits and _ is a longer word there too.
+	[Theory]
+	[InlineData("A token is `gh[pousr]_` and 36 letters or digits.\n")]
+	[InlineData("Run `ls gh[abc]`.\n")]
+	[InlineData("```bash\nTOKEN_RE='(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})'\n```\n")]
+	[InlineData("```bash\ngh.exe[1] pr view 1\n```\n")]
+	public void UntoldMarkdown_GhFollowedByABracketInCode_DoesntRead(string text)
+	{
+		Assert.Empty(UntoldMd(text));
+	}
+
+	// Any other bracket after gh may glob to gh or gh.exe, so it stays refused in a skill's code.
+	[Theory]
+	[InlineData("Run `gh[.]exe pr view 1`.\n", 1)]
+	[InlineData("```bash\ngh[.]exe pr view 1\n```\n", 2)]
+	[InlineData("```bash\ngh[[:punct:]]exe pr view 1\n```\n", 2)]
+	public void UntoldMarkdown_GhFollowedByABracketThatMayGlobToGhInCode_IsRefused(string text, int line)
+	{
+		AssertRefusedAt(UntoldMd(text), text, line);
+	}
 }
