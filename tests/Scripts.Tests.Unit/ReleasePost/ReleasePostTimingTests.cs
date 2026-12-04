@@ -921,6 +921,36 @@ public sealed class ReleasePostTimingTests
 		Assert.Equal(before, after);
 	}
 
+	// On a hybrid machine, AssertLinear's own pin (ToThisCpu() with the real kernel, P-core list and all) times every run on a P-core of
+	// the thread's mask, though the thread starts on an E-core: it's moved to the mask's highest E-core, then given its whole mask back,
+	// so only the pin's move takes it to a P-core. HybridCheck decides whether the machine can show it, as for the pin's own test.
+	[Fact]
+	public void AssertLinear_OnAHybridLinuxMachine_TimesEveryRunOnAPCore()
+	{
+		var before = RealMaskOfTwoCpusOrMore();
+		var (fast, slow) = Enforce(HybridCheck(File.Exists(CpuPin.FastCpusPath), CpuPin.Kernel.FastCpus!(), before, OnCi));
+		List<int> timed = [];
+		var scans = 0;
+		var now = 0.0;
+		try
+		{
+			Assert.Equal(0, CpuPin.Kernel.SetAffinity(Mask(slow[^1])));
+			Assert.Equal(0, CpuPin.Kernel.SetAffinity(before));
+			AssertLinear(Letters, _ =>
+			{
+				// The first two scans are the warm-ups, before the pin.
+				if (scans++ >= 2)
+					timed.Add(CpuPin.Kernel.GetCpu());
+			}, () => now++);
+		}
+		finally
+		{
+			_ = CpuPin.Kernel.SetAffinity(before);
+		}
+		Assert.Equal(2 * Rounds, timed.Count);
+		Assert.All(timed, cpu => Assert.Contains(cpu, fast));
+	}
+
 	[Theory]
 	[MemberData(nameof(ReleasePostTests.SectionShapeIndexes), MemberType = typeof(ReleasePostTests))]
 	public void NestHeadings_DeepNestingAndLength_StaysLinear(int shape) =>
