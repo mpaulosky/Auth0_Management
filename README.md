@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.107](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.107) | 2026-12-04 | fix(tests): Copy the repo for the full-pin tests without GNU tar | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-344-fix-tests-copy-the-repo-for-the-full-pin-tests-without-gnu-tar.md) |
 | [v0.0.106](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.106) | 2026-12-04 | fix(ci): Use the neutral title in the release tables for a forbidden title | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-346-fix-ci-use-the-neutral-title-in-the-release-tables-for-a-forbidden-title.md) |
 | [v0.0.105](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.105) | 2026-12-04 | fix(ci): Fail a second Review rounds section straight after a table | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-343-fix-ci-fail-a-second-review-rounds-section-straight-after-a-table.md) |
 | [v0.0.104](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.104) | 2026-12-04 | test(ci): Pin check_windows_paths.cs's exit code from the built entry | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-335-test-ci-pin-check-windows-paths-cs-s-exit-code-from-the-built-entry.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.100](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.100) | 2026-12-03 | chore(squad): Commit the team's local state | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-299-chore-squad-commit-the-team-s-local-state.md) |
 | [v0.0.99](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.99) | 2026-12-03 | docs(claude): Say the repo now wires the lint hook | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-295-docs-claude-say-the-repo-now-wires-the-lint-hook.md) |
 | [v0.0.98](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.98) | 2026-12-03 | fix(ci): Run the required-checks docs guard on every PR, docs-only included | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-249-fix-ci-run-the-required-checks-docs-guard-on-every-pr-docs-only-included.md) |
-| [v0.0.97](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.97) | 2026-12-03 | fix(tests): Stop two Scripts.Tests.Unit tests failing now and then (#280) | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-03-pr-290-fix-tests-stop-two-scripts-tests-unit-tests-failing-now-and-then-280.md) |
 
 <!-- RELEASES_END -->
 
