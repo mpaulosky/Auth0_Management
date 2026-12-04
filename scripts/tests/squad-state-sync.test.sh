@@ -1021,6 +1021,7 @@ scan_case "a word of 2 characters before a value of 20" clean "pass""word: is $(
 # The opening quote is the run's first character.
 scan_case "a quote, a first word of 6 characters, a space and 20 more" clean "pass""word: \"$(rep a 6) $(rep b 20)\""
 scan_case "a quote, a first word of 7 characters, a space and 20 more" refuse "pass""word: \"$(rep a 7) $(rep b 20)\""
+scan_case "a quote, a space and a value of 20" clean "pass""word: \" $(rep a 20)\""
 # The 20 after Bearer and the 16 after Basic are each one unbroken run of the pattern's own characters, starting
 # straight after the white space: a space, a quote or any other character outside the set ends the run.
 scan_case "Bearer, 19 characters, a space and 20 more" clean "Bear""er $(rep a 19) $(rep b 20)"
