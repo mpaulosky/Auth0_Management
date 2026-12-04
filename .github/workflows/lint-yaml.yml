@@ -62,7 +62,8 @@ jobs:
           done
 
       # The runner's yamllint. -c reads that file alone, so a .yamllint,
-      # .yamllint.yaml or .yamllint.yml in the PR's tree is never read; its
-      # ignore patterns are read from the root, where the step runs.
+      # .yamllint.yaml or .yamllint.yml in the PR's tree is never read. The
+      # base config's ignore patterns match paths from the root, where the
+      # step runs.
       - name: Run yamllint
         run: yamllint -f parsable -c "$RUNNER_TEMP/base/.yamllint.yml" .

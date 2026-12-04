@@ -36,6 +36,10 @@ the helpers the steps source; it isn't a step.
 | `85-actionlint` | `actionlint`; off by default |
 | `86-zizmor` | `zizmor --offline --min-severity medium .`; off by default |
 
+70, 72, 80, 85 and 86 read the lint configs in the working tree (`.markdownlint-cli2.jsonc`, `.shellcheckrc`,
+`.yamllint.yml`, `.github/actionlint.yaml`, `zizmor.yml`), if there are any. CI reads the base's `.markdownlint-cli2.jsonc`
+and `.yamllint.yml`, and no config of the PR's for the others (#314).
+
 30-format and 40-build fail unless the repo root has exactly one `.slnx`.
 
 ## Switches

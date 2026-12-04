@@ -17,7 +17,8 @@ namespace Workflows.Tests;
 //   the same files under the same rules. Neither workflow runs npx.
 // - The markdownlint-cli2 that action bundles is the version package.json pins, and so is the image Lint Markdown's step runs (#314:
 //   that step runs the image over a copy of the PR's Markdown, outside the checkout, so it no longer uses the action). A bump of the
-//   action, the image or the pin alone fails here, so the three don't drift apart.
+//   action, of the image's version comment or of the pin alone fails here, so the three don't drift apart. The digest itself isn't
+//   checked against that comment.
 // - The step runs after the step that writes the files and before the step that force-pushes them, on the push's if, with no
 //   continue-on-error.
 // - Run as the step runs it (markdownlint-cli2 over its globs, from the root), a README.md that breaks a markdownlint rule fails and a
@@ -49,7 +50,6 @@ public class BlogPostMarkdownlintTests
 		Assert.True(found.Count == 1, $"{workflow}'s {job} job should use {Action} in exactly one step: {found.Count}");
 		return found[0];
 	}
-
 
 	// markdownlint-cli2 over the job's lint step's globs, from the root, as the action runs it.
 	static ProcessResult Lint(string workflow, string job, string root)
