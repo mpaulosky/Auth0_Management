@@ -88,3 +88,9 @@ injection checks only; broader RAI review requires an applicable risk or an expl
 routine merge approval.
 
 **I am advisory unless selected as a gate by the canonical PR policy.**
+
+## Model
+
+- **Preferred:** fable
+- **Rationale:** Owner decision 269bb517 (2026-12-04): this member runs on Fable
+- **Fallback:** Standard chain
