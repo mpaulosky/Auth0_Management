@@ -1334,7 +1334,8 @@ static class ReleasePost
 	// holds no such path (#226; a changed file's name is not, #366). Each of these renders the same text: a code span as <code>
 	// (SanitizeText), prose with the path's second slash as an entity (ProsePaths), a code block as <pre><code> (WrittenCodeBlock), and the
 	// card's excerpt, and a title in the HTML release table, with the path's slashes as entities (CardHtml). A URL, between "<" and ">"
-	// (EscapeText) or bare (ProsePaths), has the path's "h" percent-encoded, which names the same URL and shows it as encoded. A PR's title, which
+	// (EscapeText) or bare (ProsePaths), has the path's "h" percent-encoded, which names the same URL and shows it as encoded; a bare
+	// lower-case xmpp: address is prose, and keeps the entity (BareUrl). A PR's title, which
 	// post_title and the cards' titles hold outside the sanitizer's reach, is replaced with "PR #<n>" instead (WritePost, ReleaseEntries).
 	public const string HomePathPattern = @"/home/(?!(?:runner|user|username|u)(?![\w.-]))[\w.-]";
 	// What the generator matches: the pin's pattern with each [\w.-] widened to [\w\p{N}\p{Cs}\p{Cn}.-] (a test pins this to the shell's line).
@@ -1381,6 +1382,19 @@ static class ReleasePost
 	static string ProsePaths(string prose) =>
 			HomePath.Replace(BareUrl.Replace(prose, url => url.Groups["xmpp"].Success ? url.Value : PercentPaths(url.Value)), match => string.Concat(ProsePathStart, match.Value.AsSpan(6)));
 	const string ProsePathStart = "/home&#47;";
+
+	// Whether the prose runs up to its end inside a bare URL, with no space since the URL's start. GitHub reads such a URL on through the
+	// backticks of a code span that follows, and through the prose after the span, where a home path holds its entity. So SanitizeText
+	// writes that span as <code>, whose "<" ends the URL. An xmpp: address ends at a backtick by itself.
+	static bool EndsInABareUrl(string prose)
+	{
+		foreach (Match url in BareUrl.Matches(prose))
+		{
+			if (!url.Groups["xmpp"].Success && url.Index + url.Length == prose.Length)
+				return true;
+		}
+		return false;
+	}
 
 	// A card's excerpt as docs/index.html writes it: Html.Escape, then each home path's slashes as entities. The excerpt is plain text, so a
 	// code span that the post writes as <code> comes back out as its path here; this renders the same text and leaves the pin nothing to find.
@@ -1959,9 +1973,10 @@ static class ReleasePost
 	// Untrusted Markdown text (no code blocks) made safe to publish; HTML comments are dropped.
 	//
 	// Code spans and comments are found first, on the raw text, so code keeps its text. A span holding anything risky
-	// becomes <code>; one that crossed a line break has it as a space, as CommonMark renders it. The rest is prose: the comments are dropped
-	// from it, so a destination a comment split is read whole, then its links are neutralized, its HTML escaped and its home paths written
-	// so the file holds none (ProsePaths: an entity, or "%68" in a URL), last, so a path that a dropped comment put together is found too. continues and definitions are as for
+	// becomes <code>, and so does one joined to the end of a bare URL (EndsInABareUrl); one that crossed a line break has it as a space, as
+	// CommonMark renders it. The rest is prose: the comments are dropped from it, so a destination a comment split is read whole, then its
+	// links are neutralized, its HTML escaped and its home paths written so the file holds none (ProsePaths: an entity, or "%68" in a URL
+	// but an xmpp: address), last, so a path that a dropped comment put together is found too. continues and definitions are as for
 	// ParagraphBreaks() and InlineCode().
 	public static string SanitizeText(string text, IReadOnlyList<bool>? continues = null, bool liquid = false, bool definitions = true)
 	{
@@ -1985,8 +2000,9 @@ static class ReleasePost
 			}
 			if (kind == InlineKind.Comment)
 				continue;
-			out_.Append(ProsePaths(EscapeText(NeutralizeLinks(prose.ToString(), atLineStart), liquid)));
-			out_.Append(CodeSpanRisk.IsMatch(content!) || HomePath.IsMatch(content!) || IsOneLineWithATab(content!)
+			var before = ProsePaths(EscapeText(NeutralizeLinks(prose.ToString(), atLineStart), liquid));
+			out_.Append(before);
+			out_.Append(CodeSpanRisk.IsMatch(content!) || HomePath.IsMatch(content!) || IsOneLineWithATab(content!) || EndsInABareUrl(before)
 					? CodeHtml(SpanText(content!))
 					: text[start..end]);
 			prose.Clear();
