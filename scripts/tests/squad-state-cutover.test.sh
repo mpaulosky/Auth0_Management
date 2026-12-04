@@ -772,8 +772,10 @@ fi
 # ── The script itself ───────────────────────────────────────────────────────
 
 # shellcheck disable=SC2016 # the JavaScript is meant literally
-if node --input-type=module -e '
-  const m = await import(process.argv[1]);
+# The path goes in through the environment, and the run is in $WORK: the cutover runs its main when it is node's script
+# argument, which with -e is the first argument after the code, and main would then work on the directory it is run in.
+if (cd "$WORK" && CUTOVER="$SCRIPT" node --input-type=module -e '
+  const m = await import(process.env.CUTOVER);
   const p = m.PINS;
   const ok = p.version === "2.0.0"
     && p.cli["dist/cli/commands/migrate-backend.js"] === "07b1cbe5acbc3f192165e33b175837df68dcd67d1e47336a99f6972ce80b54e4"
@@ -781,10 +783,17 @@ if node --input-type=module -e '
     && p.sdk["dist/state-backend.js"] === "7669df95c3d1bba3f07d889c53c282c98cd8977fab032335dd4e8e60a054a453"
     && Object.keys(p.cli).length === 2 && Object.keys(p.sdk).length === 1;
   process.exit(ok ? 0 : 1);
-' "$SCRIPT" 2> /dev/null; then
+' 2> /dev/null); then
   pass "PINS holds 2.0.0 and the three reviewed hashes, and nothing else"
 else
   fail "PINS holds 2.0.0 and the three reviewed hashes, and nothing else"
+fi
+
+# No case may hand the script to node -e as an argument (Claude Review on PR 334): that import would run the real cutover.
+if ! grep -nE "^' +\"\\\$(SCRIPT|CUTOVER|PINNED)\"" "${BASH_SOURCE[0]}" > /dev/null; then
+  pass "no node -e case takes the cutover as its script argument"
+else
+  fail "no node -e case takes the cutover as its script argument" "$(grep -nE "^' +\"\\\$(SCRIPT|CUTOVER|PINNED)\"" "${BASH_SOURCE[0]}")"
 fi
 
 # Importing it runs nothing: squad-hooks-guard.test.sh imports hooksProblem from it.
