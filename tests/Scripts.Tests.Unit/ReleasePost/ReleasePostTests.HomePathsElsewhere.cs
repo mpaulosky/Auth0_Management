@@ -6,9 +6,9 @@ namespace Baseline.Tests;
 
 // Q38 outside a code span (#226): #222 wrote a code span that names a /home/<name> path as <code>, and a path in the PR text's prose, in one
 // of its code blocks, in the AI summary or in the PR's title was still copied into the post as written, which then failed the pin after the
-// source PR had merged. The generator now writes each one so the file holds no path and renders the same text: prose with the path's second
-// slash as an entity, an autolink with the path's "h" percent-encoded, a code block as <pre><code> with every symbol an entity, and a title
-// as "PR #<n>". Each path is put together at run time, so this file holds none of them for the pin to find either.
+// source PR had merged. The generator now writes each one so the file holds no path: prose with the path's second slash as an entity and a
+// code block as <pre><code> with every symbol an entity, which render the same text; a URL, bare or between "<" and ">", with the path's
+// "h" percent-encoded, which is the same URL shown as encoded; and a title as "PR #<n>". Each path is put together at run time, so this file holds none of them for the pin to find either.
 public sealed partial class ReleasePostTests
 {
 	// A path as prose holds it: the slash after "home" as an entity, so the pin's pattern finds nothing and the text renders the same.
@@ -82,6 +82,18 @@ public sealed partial class ReleasePostTests
 		AssertNamesNoHomePath(post);
 	}
 
+	// A mailto: autolink is no bare URL, so only the autolink's own encoding reaches it, once for each path under a path.
+	[Theory]
+	[InlineData("bob/x", "/%68ome/bob/x")]
+	[InlineData("home/x", "/%68ome/%68ome/x")]
+	public void SanitizeMarkdown_AMailtoAutolinkNamingAHomePath_PercentEncodesTheH(string rest, string encoded)
+	{
+		var post = ReleasePost.SanitizeMarkdown($"Write to <mailto:a@example.com{HomePath(rest)}>.");
+
+		Assert.Equal($"Write to <mailto:a@example.com{encoded}>.", post);
+		AssertNamesNoHomePath(post);
+	}
+
 	// What GitHub links by itself (checked with `gh api markdown`, mode gfm): http:// and https:// in any case, www. and xmpp:. With the slash
 	// as an entity each rendered as a dead link that showed the entity, because GitHub reads a bare URL before it decodes entities.
 	[Theory]
@@ -93,6 +105,8 @@ public sealed partial class ReleasePostTests
 	[InlineData("https://example.com/x?next=")]
 	[InlineData("no-link](https://example.com")]
 	[InlineData("**https://example.com")]
+	[InlineData("https://example.com/a\u00a0")] // GitHub reads a URL on through a no-break space and a form feed
+	[InlineData("https://example.com/a\f")]
 	public void SanitizeMarkdown_ABareUrlNamingAHomePath_PercentEncodesTheH(string before)
 	{
 		var body = $"See {before}{HomePath("bob/x")} today.";

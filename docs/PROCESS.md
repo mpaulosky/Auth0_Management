@@ -379,8 +379,9 @@ from its description.
   but that Release contains them and its notes list them. NuGet and SDK bumps are built and tested like any PR.
 - **A home path in the description** (`/home/<name>/…`, other than CI's runner or a placeholder name) may be in no
   tracked file, and a post is one. The post writes such a path from the PR's text so that the file holds none: in
-  prose, in a link, in a code block and in the AI summary. Each shows the same text, but a link written between `<`
-  and `>` shows its URL with the path's `h` as `%68`, which is the same URL, and a code block that names one loses its
-  language's highlighting. A PR title that names one is written as `PR #<n>` in the post (its title, heading and file
+  prose, in a link, in a code block and in the AI summary. On GitHub, prose and a code block show the same text,
+  though a code block that names one loses its language's highlighting. A URL shows the path's `h` as `%68`, whether
+  it is written bare or between `<` and `>`: that is the same URL, so the link still works, but the reader sees it
+  encoded. A PR title that names one is written as `PR #<n>` in the post (its title, heading and file
   name), its row in the blog index and the release tables, so keep home paths out of titles. A changed file whose
   name runs through a folder called `home` still reads as one in the post's file list (#366).

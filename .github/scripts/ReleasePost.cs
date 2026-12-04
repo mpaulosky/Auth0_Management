@@ -1333,8 +1333,8 @@ static class ReleasePost
 	// placeholder, which no tracked file may name, posts included (#222). Whatever the post copies from a PR's text is written so the file
 	// holds no such path (#226; a changed file's name is not, #366). Each of these renders the same text: a code span as <code>
 	// (SanitizeText), prose with the path's second slash as an entity (ProsePaths), a code block as <pre><code> (WrittenCodeBlock), and the
-	// card's excerpt, and a title in the HTML release table, with the path's slashes as entities (CardHtml). An autolink has the path's
-	// "h" percent-encoded (EscapeText), which names the same URL and shows it as encoded. A PR's title, which
+	// card's excerpt, and a title in the HTML release table, with the path's slashes as entities (CardHtml). A URL, between "<" and ">"
+	// (EscapeText) or bare (ProsePaths), has the path's "h" percent-encoded, which names the same URL and shows it as encoded. A PR's title, which
 	// post_title and the cards' titles hold outside the sanitizer's reach, is replaced with "PR #<n>" instead (WritePost, ReleaseEntries).
 	public const string HomePathPattern = @"/home/(?!(?:runner|user|username|u)(?![\w.-]))[\w.-]";
 	// What the generator matches: the pin's pattern with each [\w.-] widened to [\w\p{N}\p{Cs}\p{Cn}.-] (a test pins this to the shell's line).
@@ -1348,10 +1348,30 @@ static class ReleasePost
 
 	public static bool NamesAHomePath(string text) => HomePath.IsMatch(text);
 
-	// Sanitized prose with the slash after "home" of each home path as an entity: it renders the same text, and "/home&#47;" is no path to
-	// the pin. That slash, not the first: a backslash before the path escapes the first slash, and before an entity it would escape the
-	// "&" and show the entity's text. Entities are decoded in a link's destination too, so a link to such a path still names it.
-	static string ProsePaths(string prose) => HomePath.Replace(prose, match => string.Concat("/home&#47;", match.Value.AsSpan(6)));
+	// Where GitHub may start a link by itself in prose (checked with `gh api markdown`, mode gfm): http:// or https:// in any case, www. or
+	// xmpp:, and then all that follows up to a space, a tab or a line break (it reads on through any other white space). Wider than what it
+	// links (www. after a letter isn't linked, and a link's own text isn't linked again): a URL that isn't linked then shows as encoded, where
+	// the narrower reading would leave a dead link.
+	static readonly Regex BareUrl = R(@"(?:[Hh][Tt][Tt][Pp][Ss]?://|www\.|xmpp:)[^ \t\n\r]*");
+
+	// The URL with the "h" of each home path percent-encoded: "/%68ome/" names the same URL and is no path to the pin. Again while one is
+	// left: a match ends past the slash that a path under it (a folder or a user named home) starts at, and each pass leaves one "/home/" fewer.
+	static string PercentPaths(string url)
+	{
+		while (HomePath.IsMatch(url))
+			url = HomePath.Replace(url, match => string.Concat("/%68", match.Value.AsSpan(2)));
+		return url;
+	}
+
+	// Sanitized prose with no home path left in it. One in a bare URL has its "h" percent-encoded, as an autolink's has: GitHub links a bare
+	// URL from the text as written, before it decodes entities, so an entity there makes a dead link that shows the entity. The link stays
+	// live and shows the URL as encoded. A link's destination that is such a URL is written the same way, since "](" with no "[" before it is
+	// a bare URL too, and the encoded destination opens the same page. Any other path has the slash after "home" as an entity: it renders the
+	// same text, and "/home&#47;" is no path to the pin. That slash, not the first: a backslash before the path escapes the first slash, and
+	// before an entity it would escape the "&" and show the entity's text. The entities are written last and over the whole text, so a path
+	// that starts before a URL and runs into it is found too.
+	static string ProsePaths(string prose) =>
+			HomePath.Replace(BareUrl.Replace(prose, url => PercentPaths(url.Value)), match => string.Concat("/home&#47;", match.Value.AsSpan(6)));
 
 	// A card's excerpt as docs/index.html writes it: Html.Escape, then each home path's slashes as entities. The excerpt is plain text, so a
 	// code span that the post writes as <code> comes back out as its path here; this renders the same text and leaves the pin nothing to find.
@@ -1535,12 +1555,8 @@ static class ReleasePost
 				if (Match(Autolink, text, pos) is { } autolink)
 				{
 					// An entity isn't decoded in an autolink, so its braces are percent-encoded instead: the link still works and Liquid can't
-					// read it. A home path's "h" is percent-encoded for the same reason: "/%68ome/" names the same URL and is no path to the pin.
-					// Again while one is left: a match ends past the slash that a path under it (a folder or a user named home) starts at, and each pass
-					// leaves one "/home/" fewer.
-					var link = autolink.Value;
-					while (HomePath.IsMatch(link))
-						link = HomePath.Replace(link, match => string.Concat("/%68", match.Value.AsSpan(2)));
+					// read it. A home path's "h" is percent-encoded for the same reason (PercentPaths).
+					var link = PercentPaths(autolink.Value);
 					out_.Append(liquid ? link.Replace("{", "%7B", StringComparison.Ordinal).Replace("}", "%7D", StringComparison.Ordinal) : link);
 					pos = autolink.Index + autolink.Length;
 					continue;
@@ -2161,7 +2177,7 @@ static class ReleasePost
 	// The paragraph with each link target and definition destination outside code relinked. They are found in a copy with each code span
 	// blanked to as many spaces, so each sits where it does in the paragraph, and text either side of a span can't join into a link.
 	// A target the PR text wrote from the repo root into a folder named home reads as a home path once the repo's URL and a slash are before
-	// it, so each relinked target is written as prose's paths are (ProsePaths, #226).
+	// it, so each relinked target is written as prose's paths are (ProsePaths, #226): the repo's URL with the path's "h" percent-encoded.
 	static string RelinkParagraph(string paragraph, string root, string? repoUrl)
 	{
 		var prose = PostCodeSpanOrEscape.Replace(paragraph, m => m.Groups[1].Success ? new string(' ', m.Length) : m.Value);
