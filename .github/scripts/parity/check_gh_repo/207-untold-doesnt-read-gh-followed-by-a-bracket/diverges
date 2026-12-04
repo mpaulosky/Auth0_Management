@@ -1,0 +1,7 @@
+This case's expected.code, expected.stdout and expected.stderr are written by hand, not recorded: here the C# port departs from
+check_gh_repo.py on purpose (#336). python.stdout is what the Python (6a1a13f, the last copy, Python 3.13) printed, and record.sh
+leaves a case with this file alone.
+
+The Python read gh followed by [ as a gh command and refused it (exit 1). It is always a longer word: a bracket expression stands for
+one more character, and a [ with no closing ] is literal. The port accepts these lines (exit 0, no output). Case 208 holds #336's other
+shape, gh then an expansion ("gh${p}_"), which stays refused.
