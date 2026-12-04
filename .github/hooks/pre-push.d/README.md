@@ -28,7 +28,7 @@ the helpers the steps source; it isn't a step.
 | `40-build` | `dotnet build <the one *.slnx> --configuration Release -warnaserror` |
 | `50-test` | each project `discover_tests.cs --list` prints, with CI's `dotnet test` switches; skipped by `PREPUSH_FAST` |
 | `60-coverage` | ReportGenerator over 50-test's Cobertura files, then `.github/ci/check-coverage.sh`; skipped by `PREPUSH_FAST` |
-| `70-markdownlint` | `pnpm exec markdownlint-cli2 "**/*.md"` (needs `pnpm install`); a pnpm error fails the step under pnpm's name, not as a lint finding, and `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` with the fix: `pnpm install --frozen-lockfile` at the repo root |
+| `70-markdownlint` | `pnpm exec markdownlint-cli2 "**/*.md"` (needs `pnpm install`). A pnpm error fails the step under pnpm's name, not as a lint finding; `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` also names the fix, `pnpm install --frozen-lockfile` at the repo root; a missing `markdownlint-cli2` says to run `pnpm install` |
 | `72-shellcheck` | `shellcheck` over the tracked files Lint Actions' shellcheck job picks: `*.sh`, the extensionless files directly under `scripts/`, and the git hooks |
 | `74-shfmt` | `shfmt -d` over the same files but those under `.squad/`, whose style `.editorconfig` leaves to Squad |
 | `77-node-tests` | `node --test` over every `.github/scripts/tests/*.test.mjs`, in name order, as CI's Auto-merge tests job runs them; skipped when there are none; needs `node` 22 or later |
