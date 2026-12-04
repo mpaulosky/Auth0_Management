@@ -135,12 +135,19 @@ a table row may not. Its failures name the row and the cell.
 
 PR Auto-Merge reads only a heading that is exactly `## Review rounds` (trailing spaces or tabs allowed), so any other
 heading whose text starts with `review round` fails the check, and the failure names the heading and its line (#279).
-That covers any case, any spacing, invisible or non-ASCII character, `*`, `_` or `` ` `` before or between the words, and
-anything after them: `## Review rounds:`, `## Review  rounds`, `### Review round 2`, `## **Review rounds**`, a heading
-with a zero-width space after it. It also covers a heading at another level, in a quote or a list item, with no space
-after its `#`s, indented as code, or written as a setext heading (a line of `=` or `-` under it). Such a heading would
-otherwise leave the PR waiting with nothing saying why. The section stays optional. The heading is printed with only
-letters, digits, spaces and `#:.,()*_-` kept, each other character as `?`.
+The owner widened the rule on 2026-12-04. A heading's text starts with `review round` when, in any case and with its
+HTML tags left out, it is: any characters that aren't ASCII letters, then `review`, then any characters that aren't
+ASCII letters or digits, then `round`, then anything. An HTML entity (`&nbsp;`, `&#160;`, `&#xa0;`) counts as such a
+character in both places, and so does a backslash escape. So these fail: `## Review rounds:`, `## Review  rounds`,
+`### Review round 2`, `## **Review rounds**`, `## Review-rounds`, `## Review: rounds`, `## [Review rounds]`,
+`## 1. Review rounds`, `## "Review rounds"`, `## Review&nbsp;rounds`, `## Review\ rounds`, and a heading with a
+zero-width space in it. A heading that starts with another word (`## Notes on review rounds`), or has a letter or a
+digit straight between the two (`## Reviewer roundup`, `## Review 2 rounds`), passes. The rule also covers a heading at
+another level, in a quote or a list item, with no space after its `#`s, indented as code, written as a setext heading
+(a line of `=` or `-` under its paragraph), or written in HTML (a line that starts with `<h1>` to `<h6>`). Such a
+heading would otherwise leave the PR waiting with nothing saying why. The section stays optional. The heading is printed
+with only letters, digits, spaces and `#:.,()*_-` kept, each other character as `?`, and cut after its first 80
+characters. A setext heading is named at the first line of its paragraph, with the paragraph's lines joined.
 
 A line the reader doesn't see (an HTML comment, a code fence, raw HTML such as `<pre>`, or indented code) in the
 record's block, or between the heading and the block, fails the check, which reads it as a record line, and PR
