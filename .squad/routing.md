@@ -47,7 +47,8 @@ How to decide who handles what.
 1. **Models (amended by owner decisions 05e63767 and c216ed6c, 2026-12-04).**
    - Authors, local reviews (round 1 and round 2) and final reviews run on Fable, the `defaultModel` in `config.json`.
    - Scribe and Fact Checker run on Sonnet, set in `agentModelOverrides` in `config.json`.
-   - The coordinator passes Sonnet for any triage, and Haiku for status lookups.
+   - The coordinator passes Sonnet for any triage, and Haiku for status lookups, as the `model` of that spawn. A per-spawn model
+     outranks `defaultModel`, so the coordinator has to pass it: a spawn with no `model` runs on Fable.
 2. **No separate triage.** The local reviewer probes each finding and writes the fix list itself, which goes straight to the author. Mal rules
    only on disputed findings and on scope or owner calls.
 3. **River's final review only when security is in scope:** secrets, workflows or their permissions, auth or scopes, PR-content handling, the
