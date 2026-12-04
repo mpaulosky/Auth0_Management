@@ -598,12 +598,12 @@ public sealed partial class CheckGhRepoTests
 		Assert.Empty(Untold(text));
 	}
 
-	// #336: gh followed by [ is a longer word. A bracket expression stands for one more character, and a [ with no closing ] is literal.
+	// #336: gh followed by a bracket expression of letters, digits and _ is a longer word that can't glob to gh or gh.exe.
 	public static TheoryData<string> UntoldGhFollowedByABracketDoesntReadCases => new()
 	{
 		{ "TOKEN_RE='(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})'\n" },
-		{ "ls gh[a-z]\n" },
-		{ "gh[ pr view 1\n" },
+		{ "ls gh[abc]\n" },
+		{ "gh[_1] pr view 1\n" },
 		{ "gh.exe[1] pr view 1\n" },
 	};
 
@@ -629,6 +629,27 @@ public sealed partial class CheckGhRepoTests
 		{ "gh${p}_ pr view 1\n", 1 },
 		{ "gh$x y\n", 1 },
 	};
+
+	// River's round 3: any other [ after gh can glob to gh.exe when the working folder holds a file of that name (gh[.]exe), so it stays a gh.
+	public static TheoryData<string, int> UntoldGhFollowedByABracketThatCanGlobToGhExeIsRefusedCases => new()
+	{
+		{ "gh[.]exe pr view 1\n", 1 },
+		{ "gh[[:punct:]]exe pr view 1\n", 1 },
+		{ "gh[.-]exe pr view 1\n", 1 },
+		{ "gh[!a]exe pr view 1\n", 1 },
+		{ "gh[^a]exe pr view 1\n", 1 },
+		{ "gh[+-0]exe pr view 1\n", 1 },
+		{ "gh[[.]exe pr view 1\n", 1 },
+		{ "gh[ pr view 1\n", 1 },
+		{ "gh[] pr view 1\n", 1 },
+	};
+
+	[Theory]
+	[MemberData(nameof(UntoldGhFollowedByABracketThatCanGlobToGhExeIsRefusedCases))]
+	public void Untold_GhFollowedByABracketThatCanGlobToGhExe_IsRefused(string text, int line)
+	{
+		AssertRefusedAt(Untold(text), text, line);
+	}
 
 	[Theory]
 	[MemberData(nameof(UntoldGhThenAnExpansionIsRefusedCases))]

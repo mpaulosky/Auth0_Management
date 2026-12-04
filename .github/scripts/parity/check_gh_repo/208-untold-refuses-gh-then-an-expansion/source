@@ -6,3 +6,4 @@
 0006	#336: a command substitution starts a new word
 0007	#336: "${a[@]}" gives several words even in quotes
 0008	#336: eval parses its quoted argument again
+0009	#336: a bracket that can glob to gh.exe stays a gh

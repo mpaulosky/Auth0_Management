@@ -6,3 +6,4 @@
 ../scratch/0006:1: echo "$(gh${p}_x pr view 1)"
 ../scratch/0007:1: "gh${a[@]}_x" pr view 1
 ../scratch/0008:1: eval "gh${p}_"
+../scratch/0009:1: gh[.]exe pr view 1

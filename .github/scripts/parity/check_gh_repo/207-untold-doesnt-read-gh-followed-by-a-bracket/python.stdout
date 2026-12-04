@@ -1,2 +1,2 @@
 ../scratch/0001:1: TOKEN_RE='(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})'
-../scratch/0002:1: ls gh[a-z]
+../scratch/0002:1: ls gh[abc]
