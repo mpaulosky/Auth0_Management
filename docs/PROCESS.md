@@ -396,9 +396,10 @@ from its description.
   path as written, and `%68` there would leave no link. A URL that starts where the address stops (at `http://`,
   `https://` or `ftp://`, or after another character such as `_`), and an upper-case `XMPP:` address with a `www.` in
   it, are read as any URL is. Such an address straight after the `)` that ends a link or an image, or the `>` that ends
-  an autolink, is prose too: the URL ends there, as it does on GitHub. Other text joined to a link's end is read as
-  part of the URL, and so is that address after a link whose label holds a code span, a comment or an image, or after
-  a second link joined to the first: GitHub links those, and the post shows them encoded and unlinked. A PR title that
-  names a home path is written as `PR #<n>` in the post (its title, heading and file name), its row in the blog index
-  and the release tables, so keep home paths out of titles. A changed file whose name runs through a folder called
-  `home` still reads as a home path in the post's file list (#366).
+  an autolink, is prose too: the URL ends there, as it does on GitHub (a code span joined to that address is still
+  written as `<code>`). Other text joined to a link's end is read as part of the URL, and so is that address after a
+  link whose label holds a code span, a comment or an image, or after a second link joined to the first: GitHub links
+  those, and the post shows them encoded and unlinked. A PR title that names a home path is written as `PR #<n>` in the
+  post (its title, heading and file name), its row in the blog index and the release tables, so keep home paths out of
+  titles. A changed file whose name runs through a folder called `home` still reads as a home path in the post's file
+  list (#366).

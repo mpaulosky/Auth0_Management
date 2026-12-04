@@ -1338,9 +1338,10 @@ static class ReleasePost
 	// holds no such path (#226; a changed file's name is not, #366). Each of these renders the same text: a code span as <code>
 	// (SanitizeText), prose with the path's second slash as an entity (ProsePaths), a code block as <pre><code> (WrittenCodeBlock), and the
 	// card's excerpt, and a title in the HTML release table, with the path's slashes as entities (CardHtml). A URL, between "<" and ">"
-	// (EscapeText) or bare (ProsePaths), has the path's "h" percent-encoded, which names the same URL and shows it as encoded; a bare
-	// lower-case xmpp: address is prose, and keeps the entity (BareUrl). A PR's title, which post_title and the cards' titles hold outside
-	// the sanitizer's reach, is replaced with "PR #<n>" instead (WritePost, ReleaseEntries).
+	// (EscapeText) or bare (ProsePaths), has the path's "h" percent-encoded, which names the same URL and shows it as encoded; a
+	// lower-case xmpp: address, bare or straight after a link's or an autolink's end, is prose, and keeps the entity (BareUrl, ProsePaths).
+	// A PR's title, which post_title and the cards' titles hold outside the sanitizer's reach, is replaced with "PR #<n>" instead
+	// (WritePost, ReleaseEntries).
 	public const string HomePathPattern = @"/home/(?!(?:runner|user|username|u)(?![\w.-]))[\w.-]";
 	// What the generator matches: the pin's pattern with each [\w.-] widened to [\w\p{N}\p{Cs}\p{Cn}.-] (a test pins this to the shell's line).
 	// git grep -P under CI's UTF-8 locale reads \w as Unicode letters, numbers and _, by code point and from its own Unicode tables. .NET's \w
@@ -1364,9 +1365,13 @@ static class ReleasePost
 	// A lower-case xmpp: address is the exception, and the first alternative, which ProsePaths leaves as prose: GitHub links it after it
 	// decodes entities, as far as its letters, digits, "@", ".", "/" and "-" run, so the entity keeps the link and "%68" would end it. A
 	// www. in that run starts no URL of its own. The run stops before a scheme GitHub reads first and at any other character, an underscore
-	// included, which www. is linked after. An address straight after a link's or an autolink's end is one too, though it is inside what
-	// this pattern reads as that URL: ProsePaths ends the URL there.
-	static readonly Regex BareUrl = R(@"(?<xmpp>xmpp:(?:(?![Hh][Tt][Tt][Pp][Ss]?://|[Ff][Tt][Pp]://)[A-Za-z0-9@./-])*)|(?:[Hh][Tt][Tt][Pp][Ss]?://|[Ff][Tt][Pp]://|www\.)[^ \n\r]*");
+	// included, which www. is linked after. An address straight after the end of a link or an autolink is inside what this pattern reads
+	// as that URL; ProsePaths ends the URL there for the links it is given, and says which those are.
+	// BareUrlStart is the same pattern without the URL's run to the next space, which ProsePaths finds once for all the URLs in it.
+	const string XmppAddress = @"(?<xmpp>xmpp:(?:(?![Hh][Tt][Tt][Pp][Ss]?://|[Ff][Tt][Pp]://)[A-Za-z0-9@./-])*)";
+	const string UrlStart = @"(?:[Hh][Tt][Tt][Pp][Ss]?://|[Ff][Tt][Pp]://|www\.)";
+	static readonly Regex BareUrl = R($@"{XmppAddress}|{UrlStart}[^ \n\r]*");
+	static readonly Regex BareUrlStart = R($"{XmppAddress}|{UrlStart}");
 
 	// The URL with the "h" of each home path percent-encoded: "/%68ome/" names the same URL and is no path to the pin. Again while one is
 	// left: a match ends past the slash that a path under it (a folder or a user named home) starts at, and each pass leaves one "/home/" fewer.
@@ -1387,23 +1392,36 @@ static class ReleasePost
 	//
 	// A URL is read to the next space (BareUrl), but for one case: a lower-case xmpp: address straight after the ")" that ends a link or an
 	// image, or the ">" that ends an autolink. GitHub ends the URL at that ")" or ">" and links the address after it, once it has decoded
-	// entities, so the URL is read up to there and the address is prose, as a bare one is. links holds each inline link's "[" and ")" in
-	// the prose (SanitizeText). The ")" counts only where GitHub reads a link too: where the URL starts after the link's "[", and that "["
-	// is past the last URL read. A "[" inside a bare URL is that URL's text to GitHub, which then reads the "](" after it as text and the
-	// destination as one bare URL through the ")". Every "<" the sanitizer leaves unescaped opens an autolink (EscapeText), which a bare
-	// URL stops before, so its ">" always counts; after an escaped "<" GitHub reads one URL through the ">". Any other text joined to a
-	// link's end stays in the URL, as before: wider than GitHub reads it, and it shows as encoded.
+	// entities, so the URL is read up to there and the address is prose, as a bare one is. links holds the "[" and ")" of the inline
+	// links SanitizeText lists, which leaves out one whose label holds a code span, a comment or an image. The ")" counts only where
+	// GitHub reads a link too: where the link's "[" is in no URL read here. A "[" inside a bare URL is that URL's text to GitHub, which then
+	// reads the "](" after it as text and the destination as one bare URL through the ")". A URL here runs to the next space, so the "["
+	// of a second link joined to the first is in the first one's URL as well, though not to GitHub. Every "<" the sanitizer leaves
+	// unescaped opens an autolink (EscapeText), which a bare URL stops before, so its ">" always counts; after an escaped "<" GitHub reads
+	// one URL through the ">". Any other text joined to a link's end, and an address after a link that isn't listed or whose "[" is in a
+	// URL, stays in the URL, as before: wider than GitHub reads it, and it shows as encoded.
 	static string ProsePaths(string prose, IReadOnlyList<(int Label, int Close)>? links = null)
 	{
 		var labels = (links ?? []).ToDictionary(link => link.Close, link => link.Label);
+		HashSet<int> inAUrl = []; // each "[" a URL read here holds
 		StringBuilder urls = new();
 		var pos = 0; // what is written so far
-		var urlsEnd = 0; // the end of the last URL read
+		var runEnd = 0; // the next space or line break after the last URL's start
 		var autolink = false; // inside an autolink
-		while (BareUrl.Match(prose, pos) is { Success: true } url)
+		while (BareUrlStart.Match(prose, pos) is { Success: true } url)
 		{
 			var isUrl = !url.Groups["xmpp"].Success;
 			var end = url.Index + url.Length;
+			if (isUrl)
+			{
+				// Found once for every URL up to it, so text full of URLs that end at a link's end is still read in one pass.
+				if (runEnd < end)
+				{
+					var space = prose.AsSpan(end).IndexOfAny(' ', '\n', '\r');
+					runEnd = space < 0 ? prose.Length : end + space;
+				}
+				end = runEnd;
+			}
 			for (var at = pos; at < end; at++)
 			{
 				bool closes;
@@ -1412,16 +1430,20 @@ static class ReleasePost
 					autolink = !OddBackslashesBefore(prose, at);
 					continue;
 				}
+				if (prose[at] == '[' && isUrl && at > url.Index)
+				{
+					inAUrl.Add(at);
+					continue;
+				}
 				if (prose[at] == '>')
 					(closes, autolink) = (autolink, false);
 				else
-					closes = prose[at] == ')' && labels.TryGetValue(at, out var label) && urlsEnd <= label && label < url.Index;
+					closes = prose[at] == ')' && labels.TryGetValue(at, out var label) && !inAUrl.Contains(label);
 				// The address would be this match if the ")" or ">" came before the URL, so it is in the URL.
 				if (closes && isUrl && prose.AsSpan(at + 1).StartsWith("xmpp:"))
 					end = at + 1;
 			}
 			urls.Append(prose, pos, url.Index - pos).Append(isUrl ? PercentPaths(prose[url.Index..end]) : url.Value);
-			urlsEnd = isUrl ? end : urlsEnd;
 			pos = end;
 		}
 		urls.Append(prose, pos, prose.Length - pos);
@@ -1444,8 +1466,9 @@ static class ReleasePost
 	// Whether the prose runs up to its end inside a bare URL, with no space since the URL's start. GitHub reads such a URL on through the
 	// backticks of a code span that follows, and through the prose after the span, where a home path holds its entity. So SanitizeText
 	// writes that span as <code>, whose "<" ends the URL. An xmpp: address ends at a backtick by itself. A URL is read to the next space
-	// (BareUrl), so the span straight after a link's ")" or an autolink's ">" counts too, though GitHub ends those URLs there: wider than
-	// it needs, and the same text on screen. Every match is tried, since the URL that reaches the end may follow an address or another URL.
+	// (BareUrl), so the span straight after a link's ")" or an autolink's ">" counts too, and so does one after an xmpp: address that
+	// follows such an end, where ProsePaths ends the URL: GitHub ends those URLs there, so this is wider than it needs, and the same text
+	// on screen. Every match is tried, since the URL that reaches the end may follow an address or another URL.
 	static bool EndsInABareUrl(string prose)
 	{
 		foreach (Match url in BareUrl.Matches(prose))
