@@ -79,7 +79,7 @@ title="$(gh issue view "$n" --json title --jq .title)"
 labels="$(gh issue view "$n" --json labels --jq '.labels[].name')"
 [[ -n "$title" ]] || die "issue #$n has no title"
 type=feature
-grep -qixF -e bug -e type:bug <<< "$labels" && type=fix # -x: the whole label; -F: the text as it is, no pattern
+grep -qixF -e bug -e type:bug <<< "$labels" && type=fix # -x with the two literal names holds the match to the whole label; -F changes nothing for these two names (neither has a regex metacharacter): it only guards a name added later that has one
 
 slug="$(sed -E 's/^\[[^]]*\][[:space:]]*//' <<< "$title" | tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -c 'a-z0-9\n' ' ' | tr -s ' ' | sed -E 's/^ //; s/ $//' | cut -d' ' -f1-6 | tr ' ' '-' | cut -c1-50 | sed -E 's/-+$//')"
 slug="${slug:-issue}"

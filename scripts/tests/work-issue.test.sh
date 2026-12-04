@@ -178,7 +178,7 @@ check "a type:bugfix label is not type:bug" "[[ \$(bash scripts/work-issue.sh 14
 check "a subtype:bug label is not type:bug" "[[ \$(bash scripts/work-issue.sh 145 2>/dev/null) == '$wt/feature-145-longer-prefix' ]]"
 check "a 'type: bug' label (with a space) is not type:bug" "[[ \$(bash scripts/work-issue.sh 146 2>/dev/null) == '$wt/feature-146-spaced' ]]"
 check "a type-bug label is not type:bug" "[[ \$(bash scripts/work-issue.sh 147 2>/dev/null) == '$wt/feature-147-dashed' ]]"
-check "a typeXbug label is not type:bug (the colon is not any character)" "[[ \$(bash scripts/work-issue.sh 148 2>/dev/null) == '$wt/feature-148-any-character' ]]"
+check "a typeXbug label is not type:bug (-x and the literal names hold the match to the whole label)" "[[ \$(bash scripts/work-issue.sh 148 2>/dev/null) == '$wt/feature-148-any-character' ]]"
 check "a type:bug:minor label is not type:bug" "[[ \$(bash scripts/work-issue.sh 149 2>/dev/null) == '$wt/feature-149-suffixed' ]]"
 check "a debug label is not bug" "[[ \$(bash scripts/work-issue.sh 150 2>/dev/null) == '$wt/feature-150-debug' ]]"
 check "a type: label is not type:bug" "[[ \$(bash scripts/work-issue.sh 151 2>/dev/null) == '$wt/feature-151-prefix-only' ]]"
