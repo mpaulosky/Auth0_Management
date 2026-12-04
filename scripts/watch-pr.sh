@@ -252,7 +252,8 @@ REASONS_JQ="$OURS_JQ"'
       # Two limits. Two jobs of the same name in one workflow are one check here, as GitHub gives no field that tells such siblings
       # from a re-run of one job (a re-run keeps its workflow run, and runAttempt is of the run, not of a job), so the later-started of
       # the two decides. And a run that started earlier and fails after a later-started run of its check began is not reported when
-      # that later run passes, is skipped or is neutral: the earlier failure is taken as replaced.
+      # that later run did not itself fail (it passed, was skipped, is neutral or is still in progress; a cancelled or stale one is
+      # left out, as above): the earlier failure is taken as replaced.
       ([($pr.statusCheckRollup.contexts.nodes // [])
         | map(select(.conclusion as $c | ["CANCELLED", "STALE"] | index($c) | not))
         | map(. + {failed: ((.conclusion as $c | ["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"] | index($c))
