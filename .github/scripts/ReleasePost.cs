@@ -2035,6 +2035,8 @@ static class ReleasePost
 	public static string SanitizeInline(string text, bool liquid = false, bool definitions = false) =>
 			SanitizeText(text, liquid: liquid, definitions: definitions);
 
+	// The first word of a fence's info string, which is all of it the post keeps. It holds no slash, so it can't carry a home path into the
+	// post (WrittenCodeBlock reads only the block's lines for one).
 	static readonly Regex InfoWord = At("[A-Za-z0-9_+#.-]+");
 
 	// A fenced code block's lines, read the same way by CommonMark and kramdown. The fence is longer than any backtick run in the code, so no

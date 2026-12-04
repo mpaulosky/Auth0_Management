@@ -563,6 +563,35 @@ public sealed partial class ReleasePostTests
 		Assert.Equal(body, ReleasePost.SanitizeMarkdown(body));
 	}
 
+	// A fence's info string, with no path in the block's lines: the fence the post holds opens with the info's first word, read by a
+	// pattern that has no slash (InfoWord), or with "text" when the info starts with anything else. So a path there never reaches the post:
+	// at the info's start, after a tilde or a drive letter, after a language, joined to one, and on a tilde fence.
+	public static TheoryData<string, string, string> FencesNamingAHomePathInTheInfo => new()
+	{
+		{ "```", HomePath("bob/x"), "text" },
+		{ "```", " " + HomePath("bob/x"), "text" },
+		{ "```", "~" + HomePath("bob/x"), "text" },
+		{ "```", "~/x", "text" },
+		{ "```", @"C:\Users\bob", "C" },
+		{ "```", "C:" + HomePath("bob"), "C" },
+		{ "```", "bash " + HomePath("bob"), "bash" },
+		{ "```", "bash" + HomePath("bob"), "bash" },
+		{ "```", "." + HomePath("bob"), "." },
+		{ "~~~", HomePath("bob"), "text" },
+		{ "~~~", "bash " + HomePath("bob/x"), "bash" },
+		{ "~~~~", "sh `" + HomePath("bob") + "`", "sh" },
+	};
+
+	[Theory]
+	[MemberData(nameof(FencesNamingAHomePathInTheInfo))]
+	public void SanitizeMarkdown_AFenceNamingAHomePathInItsInfo_KeepsOnlyTheInfosFirstWord(string fence, string info, string word)
+	{
+		var post = ReleasePost.SanitizeMarkdown($"Before.\n\n{fence}{info}\nls\n{fence}\n\nAfter.");
+
+		Assert.Equal($"Before.\n\n```{word}\nls\n```\n\nAfter.", post);
+		AssertNamesNoHomePath(post);
+	}
+
 	// The post's later passes read the block as the raw HTML it is: TidyLines and RepoLinks leave it as written, and the card skips it for
 	// the first paragraph of text.
 	[Fact]
