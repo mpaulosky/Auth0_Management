@@ -2,7 +2,7 @@
 # Checks the release blog posts: that they name nothing config-pins.test.sh forbids, that each relative link
 # reaches a file from the post's own folder, and that each docs/adr/ path they name is a record. The release workflow writes a post from a PR's title, description and
 # commits, and its blog PR is docs-only, so CI's build and tests skip it. Lint Markdown's markdownlint job, a required
-# check on every PR, runs this, so a bad post fails its own blog PR rather than reaching main.
+# check on every PR, runs the base's copy of this (#256), so a bad post fails its own blog PR rather than reaching main.
 # Usage: bash .github/ci/check-blog-posts.sh [<root>]   (default <root>: this repo)
 # Checks <root>/docs/blogs/*.md. Exit 0 when every post passes (or there are none). Exit 1 when a post fails, its front
 # matter never closed or holding a '...' line included; when a post can't be read; when perl, grep or sort fails
