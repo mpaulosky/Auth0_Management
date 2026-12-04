@@ -104,7 +104,11 @@ enum InlineKind
 	DefinitionText,
 }
 
-readonly record struct InlineItem(int Start, int End, InlineKind Kind, string? Content = null);
+readonly record struct InlineItem(int Start, int End, InlineKind Kind, string? Content = null)
+{
+	// Where the "[" of an inline link's or image's label is, for its destination; -1 for anything else, a reference definition's included.
+	public int Label { get; init; } = -1;
+}
 
 static class ReleasePost
 {
@@ -1360,7 +1364,8 @@ static class ReleasePost
 	// A lower-case xmpp: address is the exception, and the first alternative, which ProsePaths leaves as prose: GitHub links it after it
 	// decodes entities, as far as its letters, digits, "@", ".", "/" and "-" run, so the entity keeps the link and "%68" would end it. A
 	// www. in that run starts no URL of its own. The run stops before a scheme GitHub reads first and at any other character, an underscore
-	// included, which www. is linked after.
+	// included, which www. is linked after. An address straight after a link's or an autolink's end is one too, though it is inside what
+	// this pattern reads as that URL: ProsePaths ends the URL there.
 	static readonly Regex BareUrl = R(@"(?<xmpp>xmpp:(?:(?![Hh][Tt][Tt][Pp][Ss]?://|[Ff][Tt][Pp]://)[A-Za-z0-9@./-])*)|(?:[Hh][Tt][Tt][Pp][Ss]?://|[Ff][Tt][Pp]://|www\.)[^ \n\r]*");
 
 	// The URL with the "h" of each home path percent-encoded: "/%68ome/" names the same URL and is no path to the pin. Again while one is
@@ -1379,9 +1384,62 @@ static class ReleasePost
 	// same text, and "/home&#47;" is no path to the pin. That slash, not the first: a backslash before the path escapes the first slash, and
 	// before an entity it would escape the "&" and show the entity's text. The entities are written last and over the whole text, so a path
 	// that starts before a URL and runs into it is found too.
-	static string ProsePaths(string prose) =>
-			HomePath.Replace(BareUrl.Replace(prose, url => url.Groups["xmpp"].Success ? url.Value : PercentPaths(url.Value)), match => string.Concat(ProsePathStart, match.Value.AsSpan(6)));
+	//
+	// A URL is read to the next space (BareUrl), but for one case: a lower-case xmpp: address straight after the ")" that ends a link or an
+	// image, or the ">" that ends an autolink. GitHub ends the URL at that ")" or ">" and links the address after it, once it has decoded
+	// entities, so the URL is read up to there and the address is prose, as a bare one is. links holds each inline link's "[" and ")" in
+	// the prose (SanitizeText). The ")" counts only where GitHub reads a link too: where the URL starts after the link's "[", and that "["
+	// is past the last URL read. A "[" inside a bare URL is that URL's text to GitHub, which then reads the "](" after it as text and the
+	// destination as one bare URL through the ")". Every "<" the sanitizer leaves unescaped opens an autolink (EscapeText), which a bare
+	// URL stops before, so its ">" always counts; after an escaped "<" GitHub reads one URL through the ">". Any other text joined to a
+	// link's end stays in the URL, as before: wider than GitHub reads it, and it shows as encoded.
+	static string ProsePaths(string prose, IReadOnlyList<(int Label, int Close)>? links = null)
+	{
+		var labels = (links ?? []).ToDictionary(link => link.Close, link => link.Label);
+		StringBuilder urls = new();
+		var pos = 0; // what is written so far
+		var urlsEnd = 0; // the end of the last URL read
+		var autolink = false; // inside an autolink
+		while (BareUrl.Match(prose, pos) is { Success: true } url)
+		{
+			var isUrl = !url.Groups["xmpp"].Success;
+			var end = url.Index + url.Length;
+			for (var at = pos; at < end; at++)
+			{
+				bool closes;
+				if (prose[at] == '<')
+				{
+					autolink = !OddBackslashesBefore(prose, at);
+					continue;
+				}
+				if (prose[at] == '>')
+					(closes, autolink) = (autolink, false);
+				else
+					closes = prose[at] == ')' && labels.TryGetValue(at, out var label) && urlsEnd <= label && label < url.Index;
+				// The address would be this match if the ")" or ">" came before the URL, so it is in the URL.
+				if (closes && isUrl && prose.AsSpan(at + 1).StartsWith("xmpp:"))
+					end = at + 1;
+			}
+			urls.Append(prose, pos, url.Index - pos).Append(isUrl ? PercentPaths(prose[url.Index..end]) : url.Value);
+			urlsEnd = isUrl ? end : urlsEnd;
+			pos = end;
+		}
+		urls.Append(prose, pos, prose.Length - pos);
+		return HomePath.Replace(urls.ToString(), match => string.Concat(ProsePathStart, match.Value.AsSpan(6)));
+	}
 	const string ProsePathStart = "/home&#47;";
+
+	// Where each link's "[" and ")" are once the prose is escaped. NeutralizeLinks and EscapeText add and drop no "[" and no ")", so the nth
+	// of each is still the nth.
+	static List<(int Label, int Close)> LinksIn(string escaped, string prose, List<(int Label, int Close)> links)
+	{
+		if (links.Count == 0)
+			return links;
+		static List<int> IndexesOf(string text, char sought) => [.. Enumerable.Range(0, text.Length).Where(at => text[at] == sought)];
+		var (opens, closes) = (IndexesOf(prose, '['), IndexesOf(prose, ')'));
+		var (escapedOpens, escapedCloses) = (IndexesOf(escaped, '['), IndexesOf(escaped, ')'));
+		return [.. links.Select(link => (escapedOpens[opens.BinarySearch(link.Label)], escapedCloses[closes.BinarySearch(link.Close)]))];
+	}
 
 	// Whether the prose runs up to its end inside a bare URL, with no space since the URL's start. GitHub reads such a URL on through the
 	// backticks of a code span that follows, and through the prose after the span, where a home path holds its entity. So SanitizeText
@@ -1836,7 +1894,7 @@ static class ReleasePost
 			runs.Add(run.Index);
 		}
 		var commentsCanClose = true; // false once a "<!--" found no "-->" after it
-		List<bool> labels = []; // the "["s still open in labelsParagraph: whether each is an image's ("![")
+		List<(bool Image, int Start)> labels = []; // the "["s still open in labelsParagraph: whether each is an image's ("!["), and where it is
 		var inactiveBelow = 0; // labels[..inactiveBelow] that aren't images' can't make a link any more
 		var labelsParagraph = 0;
 		var found = definitions ? ReferenceDefinitions(text, breaks) : [];
@@ -1877,12 +1935,12 @@ static class ReleasePost
 				if (token == "[")
 				{
 					if (!escaped)
-						labels.Add(markStart > 0 && text[markStart - 1] == '!' && !OddBackslashesBefore(text, markStart - 1));
+						labels.Add((markStart > 0 && text[markStart - 1] == '!' && !OddBackslashesBefore(text, markStart - 1), markStart));
 					continue;
 				}
 				if (escaped || labels.Count == 0)
 					continue;
-				var image = labels[^1];
+				var (image, label) = labels[^1];
 				labels.RemoveAt(labels.Count - 1);
 				var active = image || labels.Count >= inactiveBelow;
 				inactiveBelow = Math.Min(inactiveBelow, labels.Count);
@@ -1891,7 +1949,7 @@ static class ReleasePost
 					if (!image)
 						inactiveBelow = labels.Count;
 					pos = link.Tail;
-					yield return new InlineItem(link.Start, link.End, text[link.Start] == '<' ? InlineKind.AngleDestination : InlineKind.BareDestination);
+					yield return new InlineItem(link.Start, link.End, text[link.Start] == '<' ? InlineKind.AngleDestination : InlineKind.BareDestination) { Label = label };
 				}
 			}
 			else if (token == "<")
@@ -1984,35 +2042,46 @@ static class ReleasePost
 	public static string SanitizeText(string text, IReadOnlyList<bool>? continues = null, bool liquid = false, bool definitions = true)
 	{
 		StringBuilder out_ = new();
+		// Each inline link in the prose that ends at its destination, as the place of its "[" and of its ")" (ProsePaths). Only a link whose
+		// label is all in the text just added: one whose label holds a code span, a comment or another link's destination isn't listed.
+		List<(int Label, int Close)> links = [];
 		StringBuilder prose = new(); // the prose since the last span, without its comments
 		var atLineStart = true;
 		var done = 0;
-		foreach (var (start, end, kind, content) in InlineCode(text, continues, definitions: definitions))
+		string Written()
 		{
+			var unescaped = prose.ToString();
+			var escaped = EscapeText(NeutralizeLinks(unescaped, atLineStart), liquid);
+			var written = ProsePaths(escaped, LinksIn(escaped, unescaped, links));
+			prose.Clear();
+			links.Clear();
+			return written;
+		}
+		foreach (var item in InlineCode(text, continues, definitions: definitions))
+		{
+			var (start, end, kind, content) = item;
+			// An inline link's destination is followed by its ")" or, before that, by a space and its title.
+			var label = item.Label >= done && text[end] == ')' ? prose.Length + item.Label - done : -1;
 			prose.Append(text, done, start - done);
 			done = end;
-			if (kind == InlineKind.AngleDestination)
+			if (kind is InlineKind.AngleDestination or InlineKind.BareDestination or InlineKind.DefinitionText)
 			{
-				prose.Append(BareDestination(text[(start + 1)..(end - 1)]));
-				continue;
-			}
-			if (kind is InlineKind.BareDestination or InlineKind.DefinitionText)
-			{
-				prose.Append(text, start, end - start);
+				prose.Append(kind == InlineKind.AngleDestination ? BareDestination(text[(start + 1)..(end - 1)]) : text[start..end]);
+				if (label >= 0)
+					links.Add((label, prose.Length));
 				continue;
 			}
 			if (kind == InlineKind.Comment)
 				continue;
-			var before = ProsePaths(EscapeText(NeutralizeLinks(prose.ToString(), atLineStart), liquid));
+			var before = Written();
 			out_.Append(before);
 			out_.Append(CodeSpanRisk.IsMatch(content!) || HomePath.IsMatch(content!) || IsOneLineWithATab(content!) || EndsInABareUrl(before)
 					? CodeHtml(SpanText(content!))
 					: text[start..end]);
-			prose.Clear();
 			atLineStart = false;
 		}
 		prose.Append(text, done, text.Length - done);
-		out_.Append(ProsePaths(EscapeText(NeutralizeLinks(prose.ToString(), atLineStart), liquid)));
+		out_.Append(Written());
 		// Last, so a fence marker that a dropped comment brought to the start of a line is escaped too.
 		return string.Join("\n", out_.ToString().Split('\n').Select(EscapeFenceMarker));
 	}
