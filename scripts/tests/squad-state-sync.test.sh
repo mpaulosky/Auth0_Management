@@ -613,7 +613,7 @@ scan_case() {
     if [[ $STATUS -eq 0 ]]; then pass "$1 passes"; else fail "$1 passes" "exit $STATUS" "output: $OUT"; fi
   fi
 }
-for p in p o u s r; do scan_case "gh${p}_ with 36 characters" refuse "gh${p}""_$(rep a 36)"; done
+for p in ghp gho ghu ghs ghr; do scan_case "${p}_ with 36 characters" refuse "${p}""_$(rep a 36)"; done
 scan_case "ghp_ with 35 characters" clean "ghp""_$(rep a 35)"
 scan_case "github_pat_ with 22 characters" refuse "github""_pat_$(rep a 22)"
 scan_case "github_pat_ with 21 characters" clean "github""_pat_$(rep a 21)"
