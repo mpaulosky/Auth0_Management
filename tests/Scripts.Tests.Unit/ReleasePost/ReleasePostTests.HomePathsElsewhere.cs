@@ -108,10 +108,23 @@ public sealed partial class ReleasePostTests
 	[InlineData("ftp://example.com")]
 	[InlineData("FTP://example.com")]
 	[InlineData("fTp://example.com")]
-	// A lower-case xmpp: address ends before a URL's scheme and before an underscore, so a URL that starts there is read as one.
+	// GitHub shows the entity after ftp:// wherever it starts but straight after a letter: after a digit, an underscore, a hyphen or a dot too.
+	[InlineData("1ftp://example.com")]
+	[InlineData("_ftp://example.com")]
+	[InlineData("x-ftp://example.com")]
+	[InlineData("x.ftp://example.com")]
+	// A lower-case xmpp: address ends before a URL's scheme, in any case and with or without the "s", and at any character that isn't one
+	// of its own, each of these among them, which GitHub links www. after. So a URL that starts there is read as one.
 	[InlineData("xmpp:a@example.com/https://example.org")]
+	[InlineData("xmpp:a@example.com/http://example.org")]
+	[InlineData("xmpp:a@example.com/HTTPS://example.org")]
+	[InlineData("xmpp:a@example.com/HTTP://example.org")]
 	[InlineData("xmpp:a@example.com/ftp://example.org")]
+	[InlineData("xmpp:a@example.com/FTP://example.org")]
 	[InlineData("xmpp:a@example.com/_www.example.org")]
+	[InlineData("xmpp:a@example.com/x~www.example.org")]
+	[InlineData("xmpp:a@example.com/x(www.example.org")]
+	[InlineData("xmpp:a@example.com/x*www.example.org")]
 	[InlineData("https://example.com/x?next=")]
 	[InlineData("no-link](https://example.com")]
 	[InlineData("**https://example.com")]
@@ -205,10 +218,11 @@ public sealed partial class ReleasePostTests
 	}
 
 	// Only what follows the URL's start, up to the next space or line break, is the URL. A path before it, one that runs into its start, and
-	// one in the next word or on the next line are prose, which shows the entity as a slash. So is one after a start that GitHub reads
-	// only once it has decoded entities: www. or xmpp: in upper case, which it doesn't link, mailto:, where it links the address alone, and
-	// lower-case xmpp:, which it links with the path as the entity names it, where "%68" would leave no link at all. A www. inside the xmpp:
-	// address (its letters, digits, "@", ".", "/" and "-") starts no URL of its own.
+	// one in the next word or on the next line are prose, which shows the entity as a slash. So is one after a start GitHub doesn't link,
+	// www. or xmpp: in upper case, and after mailto:, where it links the address alone. And so is one in a lower-case xmpp: address, which
+	// GitHub links once it has decoded entities: the entity keeps that link, where "%68" would leave none. A www. inside the address (its
+	// letters in either case, digits, "@", ".", "/" and "-") starts no URL of its own. An xmpp: address between "<" and ">" is no autolink
+	// to the sanitizer, which escapes the "<", so it is the same address and GitHub links it the same way.
 	[Theory]
 	[InlineData("{bob}/https://example.com{eve}", "{BOB}/https://example.com/%68ome/eve")]
 	[InlineData("{home}https://example.com/x", "/home&#47;https://example.com/x")]
@@ -220,11 +234,38 @@ public sealed partial class ReleasePostTests
 	[InlineData("xmpp:a@example.com{bob}", "xmpp:a@example.com{BOB}")]
 	[InlineData("xmpp:a@www.example.com{bob}", "xmpp:a@www.example.com{BOB}")]
 	[InlineData("xmpp:a@example.com/x-www.example.org{bob}", "xmpp:a@example.com/x-www.example.org{BOB}")]
+	[InlineData("xmpp:A1b@www.example.com{bob}", "xmpp:A1b@www.example.com{BOB}")]
+	[InlineData("<xmpp:a@example.com{bob}>", "&lt;xmpp:a@example.com{BOB}>")]
 	[InlineData("mailto:a@example.com{bob}", "mailto:a@example.com{BOB}")]
 	public void SanitizeMarkdown_AHomePathOutsideABareUrl_IsWrittenAsProse(string body, string expected)
 	{
 		static string Fill(string text) => text.Replace("{bob}", HomePath("bob/x"), StringComparison.Ordinal)
 			.Replace("{eve}", HomePath("eve"), StringComparison.Ordinal).Replace("{home}", HomePath(""), StringComparison.Ordinal)
+			.Replace("{BOB}", ProsePath("bob/x"), StringComparison.Ordinal);
+
+		var post = ReleasePost.SanitizeMarkdown($"See {Fill(body)} today.");
+
+		Assert.Equal($"See {Fill(expected)} today.", post);
+		AssertNamesNoHomePath(post);
+	}
+
+	// GitHub reads a bare URL on through a code span's backticks, so a path after a span that is joined to a URL would be in the URL, where
+	// its entity shows. A span straight after a URL is written as <code> instead, which ends the URL there: the path after it is prose and
+	// shows as written. A span after a space, after an xmpp: address or after any other text stays as written.
+	[Theory]
+	[InlineData("https://example.com/x`c`{bob}", "https://example.com/x<code>c</code>{BOB}")]
+	[InlineData("www.example.com/x`c`{bob}", "www.example.com/x<code>c</code>{BOB}")]
+	[InlineData("ftp://example.com/x`c`{bob}", "ftp://example.com/x<code>c</code>{BOB}")]
+	[InlineData("https://example.com`c`{bob}", "https://example.com<code>c</code>{BOB}")]
+	[InlineData("https://example.com/x`c`d`e`{bob}", "https://example.com/x<code>c</code>d`e`{BOB}")]
+	[InlineData("https://example.com{bob}`c`{bob}", "https://example.com/%68ome/bob/x<code>c</code>{BOB}")]
+	[InlineData("https://example.com/x `c`{bob}", "https://example.com/x `c`{BOB}")]
+	[InlineData("https://example.com/x\n`c`{bob}", "https://example.com/x\n`c`{BOB}")]
+	[InlineData("xmpp:a@example.com/x`c`{bob}", "xmpp:a@example.com/x`c`{BOB}")]
+	[InlineData("word`c`{bob}", "word`c`{BOB}")]
+	public void SanitizeMarkdown_ACodeSpanJoinedToABareUrl_IsWrittenAsCodeHtmlSoTheUrlEndsThere(string body, string expected)
+	{
+		static string Fill(string text) => text.Replace("{bob}", HomePath("bob/x"), StringComparison.Ordinal)
 			.Replace("{BOB}", ProsePath("bob/x"), StringComparison.Ordinal);
 
 		var post = ReleasePost.SanitizeMarkdown($"See {Fill(body)} today.");
