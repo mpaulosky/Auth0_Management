@@ -23,8 +23,17 @@ public sealed class CheckWindowsPathsEntryTests : IDisposable
 	public CheckWindowsPathsEntryTests()
 	{
 		tmp = Directory.CreateTempSubdirectory("check-windows-paths-entry.").FullName;
-		EntryScripts.CopyGlobalJson(tmp);
-		environment = EntryScripts.GitIsolated(Directory.CreateDirectory(Path.Join(tmp, "home")).FullName, tmp);
+		try
+		{
+			EntryScripts.CopyGlobalJson(tmp);
+			environment = EntryScripts.GitIsolated(Directory.CreateDirectory(Path.Join(tmp, "home")).FullName, tmp);
+		}
+		catch
+		{
+			// xUnit disposes no instance whose constructor threw, so the folder goes here.
+			Directory.Delete(tmp, recursive: true);
+			throw;
+		}
 	}
 
 	public void Dispose() => Directory.Delete(tmp, recursive: true);
@@ -85,7 +94,7 @@ public sealed class CheckWindowsPathsEntryTests : IDisposable
 	}
 
 	// The gate failing to run holds too: a --root git can't read is exit 1 with git's error, not a pass on no paths. tmp, the ceiling, is
-	// a repository itself, so a git that looked above the ceiling would find it and list nothing.
+	// a repository itself, so a git that ignored the ceiling would find it and list nothing.
 	[Fact(Timeout = 300_000)]
 	public async Task Entry_ARootThatIsntARepository_ExitsOne()
 	{
@@ -101,7 +110,8 @@ public sealed class CheckWindowsPathsEntryTests : IDisposable
 		Assert.Equal("", ran.StdoutText);
 	}
 
-	// A git that can't start holds as well: with only dotnet's folder on PATH, Script.Which finds no git and the entry exits 1. This is
+	// A git that can't start holds as well: with PATH a folder holding only a link to the dotnet host (the
+	// host's own folder, such as /usr/bin, can hold git), Script.Which finds no git and the entry exits 1. This is
 	// also the environment RunAsync is given reaching the entry: with the caller's own PATH, git is found and the clean tree passes.
 	[Fact(Timeout = 300_000)]
 	public async Task Entry_NoGitOnPath_ExitsOne()

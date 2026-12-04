@@ -27,7 +27,7 @@ static class EntryScripts
 	// every GIT_* variable dropped, as a hook's GIT_DIR or GIT_INDEX_FILE would point git at this repository, then Workflows.Tests'
 	// GitEnvironment.Isolated(home) on top but its PATH (from's stays, so dotnet and git are found): home as HOME and XDG_CONFIG_HOME's
 	// parent, no global or system config, hooks off, and the rest its own comment lists (no credential prompt, file transport only, a
-	// fixed author and committer). GIT_CEILING_DIRECTORIES is ceiling, so git looks for no repository above it. home must exist.
+	// fixed author and committer). GIT_CEILING_DIRECTORIES is ceiling, so git looks for no repository in it or above it. home must exist.
 	public static Dictionary<string, string> GitIsolated(string home, string ceiling, IReadOnlyDictionary<string, string>? from = null)
 	{
 		var environment = new Dictionary<string, string>(from ?? ScriptBuilds.BuildEnvironment(), StringComparer.Ordinal);
