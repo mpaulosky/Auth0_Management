@@ -750,8 +750,7 @@ public sealed partial class BaseCheckerTests
 		{
 			var bin = scratch.Folder("fake-bin");
 			var path = Path.Join(bin, "git");
-			File.WriteAllText(path, $"#!/usr/bin/env bash\ncat <<'FAKE'\n{content}FAKE\n");
-			File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+			Executables.Write(path, $"#!/usr/bin/env bash\ncat <<'FAKE'\n{content}FAKE\n");
 			return bin;
 		}
 
