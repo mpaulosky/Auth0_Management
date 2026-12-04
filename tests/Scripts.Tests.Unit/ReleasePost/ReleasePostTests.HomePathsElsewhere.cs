@@ -94,14 +94,24 @@ public sealed partial class ReleasePostTests
 		AssertNamesNoHomePath(post);
 	}
 
-	// What GitHub links by itself (checked with `gh api markdown`, mode gfm): http:// and https:// in any case, www. and xmpp:. With the slash
-	// as an entity each rendered as a dead link that showed the entity, because GitHub reads a bare URL before it decodes entities.
+	// Where GitHub reads a bare URL from the text as written, before it decodes entities (checked with `gh api markdown`, mode gfm): http://
+	// and https:// in any case and www., which it links, and ftp:// in any case, which it doesn't link. With the slash as an entity the first
+	// three rendered as a dead link that showed the entity, and ftp:// as plain text that showed it.
 	[Theory]
 	[InlineData("https://example.com")]
 	[InlineData("http://example.com")]
 	[InlineData("HTTPS://example.com")]
 	[InlineData("www.example.com")]
-	[InlineData("xmpp:a@example.com")]
+	// www. is linked straight after an underscore too, in emphasis and inside a word.
+	[InlineData("_www.example.com")]
+	[InlineData("x_www.example.com")]
+	[InlineData("ftp://example.com")]
+	[InlineData("FTP://example.com")]
+	[InlineData("fTp://example.com")]
+	// A lower-case xmpp: address ends before a URL's scheme and before an underscore, so a URL that starts there is read as one.
+	[InlineData("xmpp:a@example.com/https://example.org")]
+	[InlineData("xmpp:a@example.com/ftp://example.org")]
+	[InlineData("xmpp:a@example.com/_www.example.org")]
 	[InlineData("https://example.com/x?next=")]
 	[InlineData("no-link](https://example.com")]
 	[InlineData("**https://example.com")]
@@ -193,17 +203,21 @@ public sealed partial class ReleasePostTests
 	}
 
 	// Only what follows the URL's start, up to the next space or line break, is the URL. A path before it, one that runs into its start, and
-	// one in the next word or on the next line are prose, which shows the entity as a slash. So is one after a start GitHub doesn't link:
-	// ftp://, www. or xmpp: in upper case, and mailto:, where it links the address alone.
+	// one in the next word or on the next line are prose, which shows the entity as a slash. So is one after a start that GitHub reads
+	// only once it has decoded entities: www. or xmpp: in upper case, which it doesn't link, mailto:, where it links the address alone, and
+	// lower-case xmpp:, which it links with the path as the entity names it, where "%68" would leave no link at all. A www. inside the xmpp:
+	// address (its letters, digits, "@", ".", "/" and "-") starts no URL of its own.
 	[Theory]
 	[InlineData("{bob}/https://example.com{eve}", "{BOB}/https://example.com/%68ome/eve")]
 	[InlineData("{home}https://example.com/x", "/home&#47;https://example.com/x")]
 	[InlineData("https://example.com {bob}", "https://example.com {BOB}")]
 	[InlineData("https://example.com\n{bob}", "https://example.com\n{BOB}")]
-	[InlineData("ftp://example.com{bob}", "ftp://example.com{BOB}")]
 	[InlineData("WWW.example.com{bob}", "WWW.example.com{BOB}")]
 	[InlineData("Www.example.com{bob}", "Www.example.com{BOB}")]
 	[InlineData("XMPP:a@example.com{bob}", "XMPP:a@example.com{BOB}")]
+	[InlineData("xmpp:a@example.com{bob}", "xmpp:a@example.com{BOB}")]
+	[InlineData("xmpp:a@www.example.com{bob}", "xmpp:a@www.example.com{BOB}")]
+	[InlineData("xmpp:a@example.com/x-www.example.org{bob}", "xmpp:a@example.com/x-www.example.org{BOB}")]
 	[InlineData("mailto:a@example.com{bob}", "mailto:a@example.com{BOB}")]
 	public void SanitizeMarkdown_AHomePathOutsideABareUrl_IsWrittenAsProse(string body, string expected)
 	{
@@ -435,8 +449,8 @@ public sealed partial class ReleasePostTests
 			AssertNamesNoHomePath(text);
 	}
 
-	// A release with no Source PR is listed under its own name, which release.yml takes from the PR's title and no title policy reads. The
-	// Markdown tables sanitize it as prose, and the HTML table writes it as a card's excerpt is written.
+	// A release with no Source PR is listed under its own name, which no title policy reads. release.yml names each release "Release <tag>",
+	// but a name can be edited on GitHub. The Markdown tables sanitize it as prose, and the HTML table writes it as a card's excerpt is written.
 	[Fact]
 	public void Run_AReleaseNameNamingAHomePath_TheTablesRenderItAndHoldNoPath()
 	{
@@ -452,6 +466,22 @@ public sealed partial class ReleasePostTests
 		Assert.Contains($"| 2026-09-20 | fix: Stop &lt;reading> {ProsePath("someone/x")} |", readme);
 		foreach (var text in new[] { index, readme, Read(Path.Join(tmp, "docs", "README.md")) })
 			AssertNamesNoHomePath(text);
+	}
+
+	// The tables' other title check takes the PR number as a long and is skipped for a number past one (#209). This check reads the title
+	// alone, so it holds whatever the number.
+	[Fact]
+	public void ReleaseEntries_ATitleNamingAHomePathWithASourcePrPastALong_UsesTheNeutralTitle()
+	{
+		MakeRepo(tmp);
+		const string huge = "99999999999999999999";
+		BigPrGitHub gh = new(Many($$"""
+				[{"tag_name": "v0.0.9", "name": "Release v0.0.9", "published_at": "2026-09-21T10:00:00Z", "body": "Source PR: #{{huge}}\n"}]
+				"""), $"fix: Stop reading {HomePath("someone/x")}");
+
+		var entries = ReleasePost.ReleaseEntries(gh, Repo, tmp);
+
+		Assert.Equal([(huge, $"PR #{huge}")], entries.Select(entry => (entry.Pr, entry.Title)));
 	}
 
 	// A title the pin allows keeps its own words.
