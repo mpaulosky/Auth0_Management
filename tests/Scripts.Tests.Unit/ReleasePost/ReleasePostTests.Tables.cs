@@ -632,11 +632,11 @@ public sealed partial class ReleasePostTests
 		Assert.Equal([(huge, "fix: A huge one")], entries.Select(entry => (entry.Pr, entry.Title)));
 	}
 
-	sealed class BigPrGitHub(List<JsonNode?> releases) : IReleaseGitHub
+	sealed class BigPrGitHub(List<JsonNode?> releases, string title = "fix: A huge one") : IReleaseGitHub
 	{
 		public JsonNode? Pull(long number) => throw new NotSupportedException();
 
-		public string PullTitle(System.Numerics.BigInteger number) => "fix: A huge one";
+		public string PullTitle(System.Numerics.BigInteger number) => title;
 
 		public List<JsonNode?> Commits(long number) => throw new NotSupportedException();
 
