@@ -5,6 +5,7 @@
     "claude"
   ],
   "defaultModel": "fable",
+  "defaultReasoningEffort": "medium",
   "agentModelOverrides": {
     "scribe": "claude-sonnet-5.5",
     "fact-checker": "claude-sonnet-5.5"

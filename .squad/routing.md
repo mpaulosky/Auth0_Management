@@ -44,11 +44,16 @@ How to decide who handles what.
 
 ## Review Economy (owner decision 6d525bfe, 2026-11-30)
 
-1. **Models (amended by owner decisions 05e63767 and c216ed6c, 2026-12-04).**
+1. **Models and effort (amended by owner decisions 05e63767, c216ed6c and 1deed528, 2026-12-04).**
    - Authors, local reviews (round 1 and round 2) and final reviews run on Fable, the `defaultModel` in `config.json`.
    - Scribe and Fact Checker run on Sonnet, set in `agentModelOverrides` in `config.json`.
    - Sonnet for any triage and Haiku for status lookups are the owner's standing directives for those spawns. The coordinator passes
-     them as a per-spawn directive, the only layer that outranks `defaultModel`. Every other spawn resolves from `config.json`.
+     them as a per-spawn directive, which outranks both `agentModelOverrides` and `defaultModel`. Every other spawn resolves from
+     `config.json`, where a member's `agentModelOverrides` entry outranks `defaultModel`.
+   - Every Fable spawn (authors, successors, local and final reviews) runs at medium effort (decision 1deed528, which supersedes
+     Q36 a's high effort for successors). A spawn can't carry its own effort, so the setting is `defaultReasoningEffort` in
+     `config.json`, which `squad upgrade` writes as `effort: medium` into each `.claude/agents/<member>.md`. It applies to the member
+     file, so Scribe and Fact Checker on Sonnet, and a triage or lookup spawn of any member, run at medium too.
 2. **No separate triage.** The local reviewer probes each finding and writes the fix list itself, which goes straight to the author. Mal rules
    only on disputed findings and on scope or owner calls.
 3. **River's final review only when security is in scope:** secrets, workflows or their permissions, auth or scopes, PR-content handling, the
