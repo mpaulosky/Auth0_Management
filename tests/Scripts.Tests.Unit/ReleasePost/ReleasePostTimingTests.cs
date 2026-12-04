@@ -125,11 +125,10 @@ public sealed class ReleasePostTimingTests
 
 	// Keeps the thread on one CPU until disposed, then lets it go where it could before. A machine with fast and slow cores (Intel's P-
 	// and E-cores) runs the same scan 2 to 3 times slower on a slow one, and the scheduler moves an idle machine's thread between them
-	// from one run to the next. A slow core also runs it at two speeds of its own: its instructions per cycle flip between about 3.8
-	// and 1.5 for several runs at a time, at the same clock and the same instruction count. So on a hybrid machine the thread is pinned
-	// to a fast core its mask allows, and elsewhere to the CPU it's on. Pinning only steadies the measure, so where it can't be done
-	// (not Linux, a sandbox that refuses the calls, more CPUs than the mask holds) the thread runs unpinned, and a failed restore leaves
-	// it as it is.
+	// from one run to the next. A slow core also runs it at two speeds of its own, switching every few runs at the same clock and the
+	// same instruction count (measured in #318). So on a hybrid machine the thread is pinned to a fast core its mask allows, and
+	// elsewhere to the CPU it's on. Pinning only steadies the measure, so where it can't be done (not Linux, a sandbox that refuses the
+	// calls, more CPUs than the mask holds) the thread runs unpinned, and a failed restore leaves it as it is.
 	sealed class CpuPin : IDisposable
 	{
 		// A cpu_set_t: 1024 bits.
@@ -143,17 +142,21 @@ public sealed class ReleasePostTimingTests
 		internal const string FastCpusPath = "/sys/devices/cpu_core/cpus";
 
 		// pid 0 is the calling thread.
-		internal static readonly Calls Kernel = new(
+		internal static readonly Calls Kernel = KernelWith(FastCpusPath);
+
+		// The real calls, reading the fast-core list at fastCpusPath; a test hands it a file of its own.
+		internal static Calls KernelWith(string fastCpusPath) => new(
 			mask => SchedGetAffinity(0, MaskWords * sizeof(ulong), mask),
 			SchedGetCpu,
 			mask => SchedSetAffinity(0, MaskWords * sizeof(ulong), mask),
-			ReadFastCpus);
+			() => ReadFastCpus(fastCpusPath));
 
-		static string? ReadFastCpus()
+		// The file's text, or null when it's missing or can't be read: a list the pin can't read leaves the thread where it is.
+		static string? ReadFastCpus(string path)
 		{
 			try
 			{
-				return File.ReadAllText(FastCpusPath);
+				return File.ReadAllText(path);
 			}
 			catch (Exception e) when (e is IOException or UnauthorizedAccessException)
 			{
@@ -469,9 +472,9 @@ public sealed class ReleasePostTimingTests
 		Assert.Equal(FakeKernel.EveryCpu, Assert.Single(kernel.Sets.Skip(1)));
 	}
 
-	// On a hybrid machine an E-core runs the same scan at two speeds, its instructions per cycle flipping between about 3.8 and 1.5 at one
-	// clock, so a timed round can pair a fast run with a slow one. A P-core holds one speed, so the pin moves the thread to the lowest
-	// P-core its mask allows. Off a hybrid machine, with a list it can't read, or with no P-core in the mask, it pins where the thread is.
+	// On a hybrid machine an E-core runs the same scan at two speeds (see CpuPin), so a timed round can pair a fast run with a slow one.
+	// The pin moves the thread to the lowest P-core its mask allows, in any of the mask's words. Off a hybrid machine, with a list it
+	// can't read, or with no P-core in the mask, it pins where the thread is.
 	[Theory]
 	[InlineData(18, new[] { 0, 1, 15, 16, 18, 23 }, "0-15\n", 0)]
 	[InlineData(18, new[] { 4, 5, 18 }, "0-15\n", 4)]
@@ -479,6 +482,8 @@ public sealed class ReleasePostTimingTests
 	[InlineData(5, new[] { 0, 5, 18 }, "0-15\n", 5)]
 	[InlineData(15, new[] { 0, 15, 16 }, "0-15\n", 15)]
 	[InlineData(18, new[] { 16, 18, 23 }, "0-15\n", 18)]
+	[InlineData(100, new[] { 60, 70, 100 }, "64-79\n", 70)]
+	[InlineData(100, new[] { 60, 100 }, "64-79\n", 100)]
 	[InlineData(18, new[] { 0, 18 }, null, 18)]
 	[InlineData(18, new[] { 0, 18 }, "", 18)]
 	[InlineData(18, new[] { 0, 18 }, "\n", 18)]
@@ -498,6 +503,9 @@ public sealed class ReleasePostTimingTests
 	[InlineData("0-15\n", new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 })]
 	[InlineData("16", new[] { 16 })]
 	[InlineData("0-3,8,10-11", new[] { 0, 1, 2, 3, 8, 10, 11 })]
+	[InlineData("0,2,4-7", new[] { 0, 2, 4, 5, 6, 7 })]
+	[InlineData("62-65", new[] { 62, 63, 64, 65 })]
+	[InlineData("64", new[] { 64 })]
 	[InlineData("5,3,3-4", new[] { 3, 4, 5 })]
 	[InlineData("1023", new[] { 1023 })]
 	[InlineData("1022-1023", new[] { 1022, 1023 })]
@@ -523,13 +531,32 @@ public sealed class ReleasePostTimingTests
 	[InlineData("٣")]
 	public void ParseCpuList_EmptyOrMalformed_IsNull(string? text) => Assert.Null(CpuPin.ParseCpuList(text));
 
-	// The real kernel's list is the hybrid file's text, or null where the machine has none.
+	// The kernel's calls read the list file's text as it is, and a file that's missing or can't be read (a directory) gives null, not a
+	// throw. A file of the test's own, so the read is checked on every machine, hybrid or not.
 	[Fact]
-	public void CpuPin_Kernel_ReadsTheHybridCpuList()
+	public void CpuPin_KernelWith_ReadsTheListFile_OrNull()
 	{
-		Assert.SkipUnless(OperatingSystem.IsLinux(), "the list is Linux's");
+		var dir = Directory.CreateTempSubdirectory("cpupin-");
+		try
+		{
+			var file = Path.Combine(dir.FullName, "cpus");
+			File.WriteAllText(file, "0-15\n");
+			Assert.Equal("0-15\n", CpuPin.KernelWith(file).FastCpus!());
+			Assert.Null(CpuPin.KernelWith(Path.Combine(dir.FullName, "missing")).FastCpus!());
+			Assert.Null(CpuPin.KernelWith(dir.FullName).FastCpus!());
+		}
+		finally
+		{
+			dir.Delete(recursive: true);
+		}
+	}
+
+	// The real kernel reads Intel's hybrid list.
+	[Fact]
+	public void CpuPin_Kernel_ReadsIntelsHybridList()
+	{
 		Assert.Equal("/sys/devices/cpu_core/cpus", CpuPin.FastCpusPath);
-		Assert.Equal(File.Exists(CpuPin.FastCpusPath) ? File.ReadAllText(CpuPin.FastCpusPath) : null, CpuPin.Kernel.FastCpus!());
+		Assert.Equal(CpuPin.KernelWith(CpuPin.FastCpusPath).FastCpus!(), CpuPin.Kernel.FastCpus!());
 	}
 
 	[Theory]
@@ -777,10 +804,11 @@ public sealed class ReleasePostTimingTests
 		return mask;
 	}
 
-	// The test first moves the thread to the highest CPU its mask allows, which isn't CPU 0 as the mask holds two or more, so a pin to
-	// CPU 0, or to any CPU but the one the thread is on, fails the mask check rather than being right by chance.
+	// With one CPU in the thread's mask, the pin holds it there, P-core or not: on a hybrid machine the highest CPU is an E-core and the
+	// mask holds no P-core, so this is the fallback. The CPU isn't CPU 0 as the mask holds two or more, so a pin to CPU 0, or to any CPU
+	// but the one the thread is on, fails the mask check rather than being right by chance.
 	[Fact]
-	public void CpuPin_OnLinux_PinsThisThreadToTheCpuItIsOn()
+	public void CpuPin_OnLinux_MaskOfOneCpu_PinsThisThreadToIt()
 	{
 		var before = RealMaskOfTwoCpusOrMore();
 		var cpu = Cpus(before)[^1];
@@ -793,6 +821,32 @@ public sealed class ReleasePostTimingTests
 				Assert.Equal(Mask(cpu), RealMask());
 			}
 			Assert.Equal(Mask(cpu), RealMask());
+		}
+		finally
+		{
+			_ = CpuPin.Kernel.SetAffinity(before);
+		}
+	}
+
+	// On a hybrid machine with a P-core in the thread's mask, the pin moves the thread from the E-core it's on to the mask's lowest P-core,
+	// then lets it go. Elsewhere (CI's runners aren't hybrid) the fake topology's tests stand in for it.
+	[Fact]
+	public void CpuPin_OnAHybridLinuxMachine_PinsToTheMasksLowestPCore()
+	{
+		var before = RealMaskOfTwoCpusOrMore();
+		var fast = CpuPin.ParseCpuList(CpuPin.Kernel.FastCpus!())?.Intersect(Cpus(before)).ToList() ?? [];
+		var slow = Cpus(before).Except(fast).ToList();
+		Assert.SkipWhen(fast.Count == 0 || slow.Count == 0, "not a hybrid machine with a P-core and an E-core in the mask");
+		try
+		{
+			Assert.Equal(0, CpuPin.Kernel.SetAffinity(Mask(slow[^1])));
+			Assert.Equal(0, CpuPin.Kernel.SetAffinity(before));
+			using (var pin = CpuPin.ToThisCpu())
+			{
+				Assert.True(pin.IsPinned);
+				Assert.Equal(Mask(fast[0]), RealMask());
+			}
+			Assert.Equal(before, RealMask());
 		}
 		finally
 		{
