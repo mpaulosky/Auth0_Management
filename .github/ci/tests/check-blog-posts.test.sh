@@ -545,11 +545,13 @@ else
   fail "with no <root>, the script checks the repo it's in" "exit $STATUS, want 0"
 fi
 OUTPUT=""
-if awk '/^  markdownlint:/ { job = 1; next } /^  [a-z]/ { job = 0 } job && /run: bash \.github\/ci\/check-blog-posts\.sh$/ { found = 1 }
+# It runs the base's copy, taken into RUNNER_TEMP, over the PR's tree (#256); BaseCheckerTests runs the two steps.
+if awk '/^  markdownlint:/ { job = 1; next } /^  [a-z]/ { job = 0 }
+  job && /run: bash "\$RUNNER_TEMP\/base\/\.github\/ci\/check-blog-posts\.sh" "\$GITHUB_WORKSPACE"$/ { found = 1 }
   END { exit !found }' "$WORKFLOW"; then
-  pass "Lint Markdown's markdownlint job runs .github/ci/check-blog-posts.sh"
+  pass "Lint Markdown's markdownlint job runs the base's copy of .github/ci/check-blog-posts.sh"
 else
-  fail "Lint Markdown's markdownlint job runs .github/ci/check-blog-posts.sh" "no such step in $WORKFLOW"
+  fail "Lint Markdown's markdownlint job runs the base's copy of .github/ci/check-blog-posts.sh" "no such step in $WORKFLOW"
 fi
 if grep -qF -e "$D4_WORD" -e "$TICKETS" "$SCRIPT" 2> /dev/null; then
   OUTPUT="$(grep -nF -e "$D4_WORD" -e "$TICKETS" "$SCRIPT")"

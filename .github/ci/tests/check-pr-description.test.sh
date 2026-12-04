@@ -838,10 +838,11 @@ fi
 # The workflow: a "PR description" job runs the script on every PR's text, with no job-level exemption.
 OUTPUT=""
 if awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 } job && /name: PR description$/ { named = 1 }
-  job && /run: bash \.github\/ci\/check-pr-description\.sh$/ { runs = 1 } END { exit !(named && runs) }' "$WORKFLOW" 2> /dev/null; then
-  pass "the PR Description workflow's \"PR description\" job runs .github/ci/check-pr-description.sh"
+  job && /run: bash "\$RUNNER_TEMP\/base\/\.github\/ci\/check-pr-description\.sh" "\$GITHUB_WORKSPACE"$/ { runs = 1 }
+  END { exit !(named && runs) }' "$WORKFLOW" 2> /dev/null; then
+  pass "the PR Description workflow's \"PR description\" job runs the base's copy of .github/ci/check-pr-description.sh"
 else
-  fail "the PR Description workflow's \"PR description\" job runs .github/ci/check-pr-description.sh" "no such job in $WORKFLOW"
+  fail "the PR Description workflow's \"PR description\" job runs the base's copy of .github/ci/check-pr-description.sh" "no such job in $WORKFLOW"
 fi
 if awk '/^  description:/ { job = 1; next } /^  [a-z]/ { job = 0 } job && /^    if:/ { found = 1 } END { exit !found }' "$WORKFLOW" 2> /dev/null; then
   fail "the job exempts no PR" "it has an if:"
@@ -877,11 +878,13 @@ mkdir -p "$TMP/workflows"
 PLANT="\"\${{ github.event.pull_request.title }}\""
 awk -v plant="$PLANT" '{ print } /^ +delimiter="SUBJECTS_/ { print "          echo " plant }' "$WORKFLOW" > "$TMP/workflows/block.yml"
 awk -v plant="$PLANT" '{ print } /^ +delimiter="SUBJECTS_/ { print ""; print "          echo " plant }' "$WORKFLOW" > "$TMP/workflows/after-blank.yml"
-awk -v plant="$PLANT" '/^ +run: bash \.github\/ci\/check-pr-description\.sh$/ {
-    print "        run: >-"; print "          bash .github/ci/check-pr-description.sh"; print "          " plant; next } { print }' "$WORKFLOW" > "$TMP/workflows/folded.yml"
+awk -v plant="$PLANT" '/^ +run: bash "\$RUNNER_TEMP\/base\/\.github\/ci\/check-pr-description\.sh" "\$GITHUB_WORKSPACE"$/ {
+    print "        run: >-"; print "          bash \"$RUNNER_TEMP/base/.github/ci/check-pr-description.sh\""
+    print "          " plant; next } { print }' "$WORKFLOW" > "$TMP/workflows/folded.yml"
 awk -v plant="$PLANT" '/^ +run: \|$/ { print "        run: |+ # a comment"; next } { print }
   /^ +delimiter="SUBJECTS_/ { print "          echo " plant }' "$WORKFLOW" > "$TMP/workflows/indicators.yml"
-awk -v plant="$PLANT" '/^ +run: bash \.github\/ci\/check-pr-description\.sh$/ { print $0 " " plant; next } { print }' "$WORKFLOW" > "$TMP/workflows/one-line.yml"
+awk -v plant="$PLANT" '/^ +run: bash "\$RUNNER_TEMP\/base\/\.github\/ci\/check-pr-description\.sh" "\$GITHUB_WORKSPACE"$/ {
+    print $0 " " plant; next } { print }' "$WORKFLOW" > "$TMP/workflows/one-line.yml"
 for shape in block after-blank folded indicators one-line; do
   if ! grep -qF "$PLANT" "$TMP/workflows/$shape.yml"; then
     fail "the check finds an expression planted in run: ($shape)" "the fixture has no planted expression"
