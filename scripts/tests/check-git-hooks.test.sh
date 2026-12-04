@@ -194,6 +194,22 @@ else
   fail "... and the next run, with a git that can remove it, removes it and doesn't report it" "exit $STATUS" "output: $OUTPUT"
 fi
 
+# The lock was held for the first write and dropped before the script looked for it: the write failed with no lock in
+# sight. The script tries again rather than take that for a config git can't write. A git first on PATH fails the first
+# probe write only.
+mkdir -p "$WORK/first-write-fails"
+# shellcheck disable=SC2016 # the stub's script is meant literally
+printf '#!/usr/bin/env bash\nif [[ " $* " == *" checkGitHooks.probe 1 "* && ! -e %q ]]; then\n  : > %q\n  exit 255\nfi\nexec %q "$@"\n' \
+  "$WORK/first-write-fails/failed" "$WORK/first-write-fails/failed" "$(command -v git)" > "$WORK/first-write-fails/git"
+chmod +x "$WORK/first-write-fails/git"
+repo="$(new_repo first-write-fails-repo)"
+run_hook "$repo" "$WORK/first-write-fails:$PATH"
+if [[ $STATUS -eq 0 && -e "$WORK/first-write-fails/failed" ]] && has_warning_json "$OUTPUT" && [[ "$OUTPUT" == *"won't run"* ]]; then
+  pass "a probe write that fails once with no lock in sight is tried again, and the warning stays"
+else
+  fail "a probe write that fails once with no lock in sight is tried again, and the warning stays" "exit $STATUS" "output: $OUTPUT"
+fi
+
 # Linked worktrees are where pushes come from (docs/PROCESS.md). The setting is
 # shared, and git resolves a relative core.hooksPath against the worktree's own
 # top level, while the config to write is the main repository's.
