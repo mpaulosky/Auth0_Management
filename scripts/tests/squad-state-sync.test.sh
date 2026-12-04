@@ -425,9 +425,11 @@ if [[ $STATUS -ne 0 && $OUT == *"tag squad-state-reviewed/"*"isn't at $sha"* && 
 else
   fail "a remote that moved on and moved the tag isn't reported as published and tagged" "exit $STATUS" "output: $OUT"
 fi
-# The run reads nothing a scan reads once the push has started: the commits past the published one are named, not
-# scanned (R50). The wrapper notes the push, and lists each read a scan makes (grep, rev-list, ls-tree, log, and
-# cat-file of a blob, a commit or a batch) before it and after it. The list before shows the wrapper saw the scan.
+# After the push the run scans nothing: the commits past the published one are named, not scanned (R50, R51). The
+# wrapper notes the push. Before it, it lists each read a scan makes (grep, rev-list, ls-tree, log, and cat-file of a
+# blob, a commit or a batch), which shows it saw the scan. After it, it lists every git call but the three the check
+# after the push makes, each of which reads a ref or an object's place in history and no content: ls-remote,
+# cat-file -e and merge-base --is-ancestor. So a second scan by any route (show, diff, archive, cat-file -p) is listed.
 fresh verify-moved-on-scan
 state decisions.md "a"
 sha="$(local_tip)"
@@ -438,23 +440,28 @@ chmod +x "$O/hooks/post-receive"
 mkdir -p "$D/bin"
 cat > "$D/bin/git" << EOF
 #!/usr/bin/env bash
-list="$D/before-push"
-[[ ! -e "$D/pushed" ]] || list="$D/after-push"
-case " \$* " in
-  *" push "*) : > "$D/pushed" ;;
-  *" grep "* | *" rev-list "* | *" ls-tree "* | *" log "* | *" cat-file blob "* | *" cat-file commit "* | *" cat-file --batch"*)
-    printf '%s\n' "\$*" >> "\$list"
-    ;;
-esac
+if [[ -e "$D/pushed" ]]; then
+  case "\$*" in
+    "ls-remote "* | "cat-file -e "* | "merge-base --is-ancestor "*) ;;
+    *) printf '%s\n' "\$*" >> "$D/after-push" ;;
+  esac
+else
+  case " \$* " in
+    *" push "*) : > "$D/pushed" ;;
+    *" grep "* | *" rev-list "* | *" ls-tree "* | *" log "* | *" cat-file blob "* | *" cat-file commit "* | *" cat-file --batch"*)
+      printf '%s\n' "\$*" >> "$D/before-push"
+      ;;
+  esac
+fi
 exec "$(command -v git)" "\$@"
 EOF
 chmod +x "$D/bin/git"
 PATH="$D/bin:$PATH" sync
 if [[ $STATUS -ne 0 && $OUT == *"were not scanned by this run"* && -e "$D/pushed" && -s "$D/before-push" && ! -e "$D/after-push" ]]; then
-  pass "a remote that moved on is not scanned again: no scan read runs once the push has started"
+  pass "a remote that moved on is not scanned again: after the push git only reads refs and ancestry"
 else
-  fail "a remote that moved on is not scanned again: no scan read runs once the push has started" "exit $STATUS" \
-    "reads after the push: $(cat "$D/after-push" 2> /dev/null)" "reads before it: $(wc -l < "$D/before-push" 2> /dev/null)" \
+  fail "a remote that moved on is not scanned again: after the push git only reads refs and ancestry" "exit $STATUS" \
+    "other git calls after the push: $(cat "$D/after-push" 2> /dev/null)" "reads before it: $(wc -l < "$D/before-push" 2> /dev/null)" \
     "output: $OUT"
 fi
 # When the new tip isn't here, the script can't tell whether it holds the published commit: it stops, and says to fetch
@@ -874,6 +881,13 @@ scan_case "a quoted JSON password key" refuse '{"pass''word": "'"$(rep a 8)"'"}'
 scan_case "a single-quoted api_key key" refuse "{'api""_key': '$(rep a 8)'}"
 scan_case "client-secret: in YAML" refuse "client-""secret: $(rep a 8)"
 scan_case "Client Secret: in prose" refuse "Client ""Secret: $(rep a 8)"
+# What the floor of 8 counts: the characters that aren't white space after the separator. The pattern's opening quote
+# is optional, so the run can start at it: both quotes of a quoted value and a punctuation mark straight after a value
+# are each one of the 8 (R52).
+scan_case "a quoted value of 6 characters, 8 with its quotes" refuse "pass""word: \"$(rep 1 6)\""
+scan_case "a quoted value of 5 characters, 7 with its quotes" clean "pass""word: \"$(rep 1 5)\""
+scan_case "a value of 7 characters and a semicolon" refuse "pass""word=$(rep 1 7);"
+scan_case "a value of 6 characters and a semicolon" clean "pass""word=$(rep 1 6);"
 # A signed web token: three base64url parts, the first two starting as an encoded JSON object does. Each part at 9, 10
 # and 11 characters, and each class's members.
 jwt() { printf '%s.%s.%s' "ey""J$(rep "${4:-a}" "$1")" "ey""J$(rep "${4:-a}" "$2")" "$(rep "${4:-a}" "$3")"; }
