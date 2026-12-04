@@ -9,7 +9,8 @@
 # are on. The warning is JSON: systemMessage shows it to the person, and
 # additionalContext tells the agent. Always exits 0, so it never stops a
 # session: outside a git repository, or without git, it prints nothing. It also
-# stays silent where git can't write its config (a read-only sandbox), and in
+# stays silent where git can't write its config and no config.lock is there (a
+# read-only sandbox; a lock held or left behind counts as writable, and warns), and in
 # Claude Code cloud sessions and GitHub Actions runs, where hooks are meant to be off.
 # Uses only bash builtins and git, so a missing tool can't make it fail.
 set -uo pipefail
@@ -62,16 +63,23 @@ for _ in 1 2 3; do
   fi
 done
 [[ -n "$wrote" ]] || exit 0
-# The removal can meet the same lock. Try it as often, and say so when the key stays.
+# The removal can meet the same lock, so it is tried as often. Whether the key is still there is read back from the
+# config, not taken from what --unset returned: a session started at the same moment writes and removes the same key,
+# and then --unset exits 5 here over a key that is already gone. --get exits 1 for a key that isn't set; anything else
+# (the key, or a config that can't be read just now) keeps the note, which then names a key that may be there.
 left=
 if [[ "$wrote" == key ]]; then
-  left=" The check left a probe key in .git/config; remove it with: git config --local --unset checkGitHooks.probe"
   for _ in 1 2 3; do
-    if git config --local --unset checkGitHooks.probe > /dev/null 2>&1; then
-      left=
-      break
-    fi
+    git config --local --unset checkGitHooks.probe > /dev/null 2>&1
+    git config --local --get checkGitHooks.probe > /dev/null 2>&1
+    left=$?
+    [[ $left -eq 1 ]] && break
   done
+  if [[ $left -eq 1 ]]; then
+    left=
+  else
+    left=" The check left a probe key in .git/config; remove it with: git config --local --unset checkGitHooks.probe"
+  fi
 fi
 
 # Kept free of double quotes and backslashes, so it goes into the JSON as is.

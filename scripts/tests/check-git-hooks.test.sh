@@ -210,6 +210,101 @@ else
   fail "a probe write that fails once with no lock in sight is tried again, and the warning stays" "exit $STATUS" "output: $OUTPUT"
 fi
 
+# failing_git <name> <text> <count>: a git in $WORK/<name> whose first <count> calls with <text> among their arguments
+# exit 255 without reaching the real git; every other call goes to it. $WORK/<name>/calls counts the calls with <text>.
+failing_git() {
+  mkdir -p "$WORK/$1"
+  # shellcheck disable=SC2016 # the stub's script is meant literally
+  printf '#!/usr/bin/env bash\nif [[ " $* " == *%q* ]]; then\n  n="$(cat %q 2> /dev/null)"\n  n=$((${n:-0} + 1))\n  echo "$n" > %q\n  ((n <= %q)) && exit 255\nfi\nexec %q "$@"\n' \
+    " $2 " "$WORK/$1/calls" "$WORK/$1/calls" "$3" "$(command -v git)" > "$WORK/$1/git"
+  chmod +x "$WORK/$1/git"
+}
+probe_key() { (cd "$1" && git config --local --get checkGitHooks.probe); }
+
+# The write is tried three times, no more and no fewer (R32). Two failures with no lock in sight and then a success is
+# still a config git can write; three failures is one it can't, and the script doesn't go on to a fourth try, which
+# this stub would let through.
+failing_git write-fails-twice "checkGitHooks.probe 1" 2
+repo="$(new_repo write-fails-twice-repo)"
+run_hook "$repo" "$WORK/write-fails-twice:$PATH"
+if [[ $STATUS -eq 0 ]] && has_warning_json "$OUTPUT" && [[ "$OUTPUT" == *"won't run"* && "$OUTPUT" != *"--unset"* ]]; then
+  pass "a probe write that fails twice with no lock in sight and then goes through still warns"
+else
+  fail "a probe write that fails twice with no lock in sight and then goes through still warns" "exit $STATUS" "output: $OUTPUT"
+fi
+failing_git write-fails-thrice "checkGitHooks.probe 1" 3
+repo="$(new_repo write-fails-thrice-repo)"
+run_hook "$repo" "$WORK/write-fails-thrice:$PATH"
+if [[ $STATUS -eq 0 && -z "$OUTPUT" && "$(cat "$WORK/write-fails-thrice/calls")" == 3 && -z "$(probe_key "$repo")" ]]; then
+  pass "a probe write that fails three times with no lock in sight prints nothing, and isn't tried a fourth time"
+else
+  fail "a probe write that fails three times with no lock in sight prints nothing, and isn't tried a fourth time" \
+    "exit $STATUS" "writes tried: $(cat "$WORK/write-fails-thrice/calls")" "output: $OUTPUT"
+fi
+
+# The removal is tried three times as well (R32). The stub's failed calls leave the key where it is.
+for n in 1 2; do
+  failing_git "unset-fails-$n" --unset "$n"
+  repo="$(new_repo "unset-fails-$n-repo")"
+  run_hook "$repo" "$WORK/unset-fails-$n:$PATH"
+  if [[ $STATUS -eq 0 ]] && has_warning_json "$OUTPUT" && [[ "$OUTPUT" == *"won't run"* && "$OUTPUT" != *"--unset"* ]] \
+    && [[ -z "$(probe_key "$repo")" ]]; then
+    pass "a removal that fails $n time(s) and then goes through leaves no key and no note"
+  else
+    fail "a removal that fails $n time(s) and then goes through leaves no key and no note" "exit $STATUS" "output: $OUTPUT"
+  fi
+done
+failing_git unset-fails-3 --unset 3
+repo="$(new_repo unset-fails-3-repo)"
+run_hook "$repo" "$WORK/unset-fails-3:$PATH"
+if [[ $STATUS -eq 0 && "$OUTPUT" == *"git config --local --unset checkGitHooks.probe"* ]] \
+  && [[ "$(cat "$WORK/unset-fails-3/calls")" == 3 && "$(probe_key "$repo")" == 1 ]]; then
+  pass "a removal that fails three times isn't tried a fourth time: the key stays and the note says so"
+else
+  fail "a removal that fails three times isn't tried a fourth time: the key stays and the note says so" \
+    "exit $STATUS" "removals tried: $(cat "$WORK/unset-fails-3/calls")" "output: $OUTPUT"
+fi
+
+# Two sessions start together and both write the key. The first one's removal takes it out; the second one's --unset
+# then exits 5, because there is nothing to remove. The key is gone, so the note must not tell anyone to remove it
+# (R31): the script reads the key back and doesn't go by --unset's status. This git removes the key and exits 5.
+mkdir -p "$WORK/unset-says-5"
+# shellcheck disable=SC2016 # the stub's script is meant literally
+printf '#!/usr/bin/env bash\nif [[ " $* " == *" --unset "* ]]; then\n  %q "$@" > /dev/null 2>&1\n  exit 5\nfi\nexec %q "$@"\n' \
+  "$(command -v git)" "$(command -v git)" > "$WORK/unset-says-5/git"
+chmod +x "$WORK/unset-says-5/git"
+repo="$(new_repo unset-says-5-repo)"
+run_hook "$repo" "$WORK/unset-says-5:$PATH"
+if [[ $STATUS -eq 0 ]] && has_warning_json "$OUTPUT" && [[ "$OUTPUT" == *"won't run"* && "$OUTPUT" != *"probe key"* ]]; then
+  pass "a key that is gone after a removal that exited 5 isn't reported as left behind"
+else
+  fail "a key that is gone after a removal that exited 5 isn't reported as left behind" "exit $STATUS" "output: $OUTPUT"
+fi
+# The other way round: a removal that says it worked while the key is still there. The note goes by the key.
+mkdir -p "$WORK/unset-lies"
+# shellcheck disable=SC2016 # the stub's script is meant literally
+printf '#!/usr/bin/env bash\n[[ " $* " == *" --unset "* ]] && exit 0\nexec %q "$@"\n' "$(command -v git)" > "$WORK/unset-lies/git"
+chmod +x "$WORK/unset-lies/git"
+repo="$(new_repo unset-lies-repo)"
+run_hook "$repo" "$WORK/unset-lies:$PATH"
+if [[ $STATUS -eq 0 && "$OUTPUT" == *"git config --local --unset checkGitHooks.probe"* && "$(probe_key "$repo")" == 1 ]]; then
+  pass "a key that is still there after a removal that exited 0 is reported as left behind"
+else
+  fail "a key that is still there after a removal that exited 0 is reported as left behind" "exit $STATUS" "output: $OUTPUT"
+fi
+# And when the key can't be read back at all, the script can't tell, and says the key may be there.
+mkdir -p "$WORK/get-fails"
+# shellcheck disable=SC2016 # the stub's script is meant literally
+printf '#!/usr/bin/env bash\n[[ " $* " == *" --get "* ]] && exit 3\nexec %q "$@"\n' "$(command -v git)" > "$WORK/get-fails/git"
+chmod +x "$WORK/get-fails/git"
+repo="$(new_repo get-fails-repo)"
+run_hook "$repo" "$WORK/get-fails:$PATH"
+if [[ $STATUS -eq 0 ]] && has_warning_json "$OUTPUT" && [[ "$OUTPUT" == *"git config --local --unset checkGitHooks.probe"* ]]; then
+  pass "a key that can't be read back after the removal is reported, since it may be there"
+else
+  fail "a key that can't be read back after the removal is reported, since it may be there" "exit $STATUS" "output: $OUTPUT"
+fi
+
 # Linked worktrees are where pushes come from (docs/PROCESS.md). The setting is
 # shared, and git resolves a relative core.hooksPath against the worktree's own
 # top level, while the config to write is the main repository's.
