@@ -100,6 +100,7 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 
 | Version | Date | Title | Blog post |
 | ------- | ---- | ----- | --------- |
+| [v0.0.116](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.116) | 2026-12-04 | fix(scripts): Name a fix/ branch for an issue labelled type:bug | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-384-fix-scripts-name-a-fix-branch-for-an-issue-labelled-type-bug.md) |
 | [v0.0.115](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.115) | 2026-12-04 | fix(ci): Run the lint checks with the base's config, not the PR's | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-369-fix-ci-run-the-lint-checks-with-the-base-s-config-not-the-pr-s.md) |
 | [v0.0.114](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.114) | 2026-12-04 | chore(squad): Make Fable the team's default model | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-361-chore-squad-make-fable-the-team-s-default-model.md) |
 | [v0.0.113](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.113) | 2026-12-04 | fix(ci): Run main's copy of the change classifier and test discovery | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-352-fix-ci-run-main-s-copy-of-the-change-classifier-and-test-discovery.md) |
@@ -109,7 +110,6 @@ Every PR merged to `main` is cut as a Release, except Dependabot PRs (a bump goe
 | [v0.0.109](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.109) | 2026-12-04 | fix(ci): Exempt no release block in a file that isn't UTF-8 | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-348-fix-ci-exempt-no-release-block-in-a-file-that-isn-t-utf-8.md) |
 | [v0.0.108](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.108) | 2026-12-04 | fix(tests): Bound ReleasePost scans by CPU time, not the wall clock | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-318-fix-tests-bound-releasepost-scans-by-cpu-time-not-the-wall-clock.md) |
 | [v0.0.107](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.107) | 2026-12-04 | fix(tests): Copy the repo for the full-pin tests without GNU tar | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-344-fix-tests-copy-the-repo-for-the-full-pin-tests-without-gnu-tar.md) |
-| [v0.0.106](https://github.com/mpaulosky/Auth0_Management/releases/tag/v0.0.106) | 2026-12-04 | fix(ci): Use the neutral title in the release tables for a forbidden title | [Post](https://github.com/mpaulosky/Auth0_Management/blob/main/docs/blogs/2026-12-04-pr-346-fix-ci-use-the-neutral-title-in-the-release-tables-for-a-forbidden-title.md) |
 
 <!-- RELEASES_END -->
 
