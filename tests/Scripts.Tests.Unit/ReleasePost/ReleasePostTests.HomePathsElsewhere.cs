@@ -251,6 +251,80 @@ public sealed partial class ReleasePostTests
 		AssertNamesNoHomePath(post);
 	}
 
+	// A lower-case xmpp: address straight after the ")" of a link or an image, or the ">" of an autolink, is prose too (River's R1, round 3):
+	// GitHub ends the URL at that ")" or ">" and links the address after it, once it has decoded entities. So the URL is read up to there, and
+	// the address is written as a bare one is: the entity keeps its link, and a URL that starts after the address is read as one. The ")"
+	// counts with the destination written between "<" and ">", holding brackets of its own, after a label of several words and after a
+	// label that is a URL; the ">" counts after a mailto: autolink that holds a www., and for an autolink joined to a bare URL's end.
+	[Theory]
+	[InlineData("[a](https://example.com/x)xmpp:a@example.com{bob}", "[a](https://example.com/x)xmpp:a@example.com{BOB}")]
+	[InlineData("<https://example.com/x>xmpp:a@example.com{bob}", "<https://example.com/x>xmpp:a@example.com{BOB}")]
+	[InlineData("[a](<https://example.com/x>)xmpp:a@example.com{bob}", "[a](https://example.com/x)xmpp:a@example.com{BOB}")]
+	[InlineData("![a](https://example.com/x.png)xmpp:a@example.com{bob}", "![a](https://example.com/x.png)xmpp:a@example.com{BOB}")]
+	[InlineData("[a](https://example.com/x(y))xmpp:a@example.com{bob}", "[a](https://example.com/x(y))xmpp:a@example.com{BOB}")]
+	[InlineData("[see this](https://example.com/x)xmpp:a@example.com{bob}", "[see this](https://example.com/x)xmpp:a@example.com{BOB}")]
+	[InlineData("[https://example.com/x](https://example.org)xmpp:a@example.com{bob}", "[https://example.com/x](https://example.org)xmpp:a@example.com{BOB}")]
+	[InlineData("<mailto:a@www.example.com>xmpp:a@example.com{bob}", "<mailto:a@www.example.com>xmpp:a@example.com{BOB}")]
+	[InlineData("https://example.com/<https://example.org/y>xmpp:a@example.com{bob}", "https://example.com/<https://example.org/y>xmpp:a@example.com{BOB}")]
+	// The link's own path keeps "%68", and so does a URL that starts after the address.
+	[InlineData("[a](https://example.com{bob})xmpp:a@example.com{bob}", "[a](https://example.com/%68ome/bob/x)xmpp:a@example.com{BOB}")]
+	[InlineData("<https://example.com{bob}>xmpp:a@example.com{bob}", "<https://example.com/%68ome/bob/x>xmpp:a@example.com{BOB}")]
+	[InlineData("[a](https://example.com/x)xmpp:a@example.com/x_www.example.org{bob}", "[a](https://example.com/x)xmpp:a@example.com/x_www.example.org/%68ome/bob/x")]
+	// A second address after a second link, each link's "[" outside any URL.
+	[InlineData("[a](https://example.com/x)xmpp:a@example.com{bob} [b](https://example.org/y)xmpp:b@example.org{bob}",
+		"[a](https://example.com/x)xmpp:a@example.com{BOB} [b](https://example.org/y)xmpp:b@example.org{BOB}")]
+	public void SanitizeMarkdown_AnXmppAddressStraightAfterALinksEnd_IsWrittenAsProse(string body, string expected)
+	{
+		static string Fill(string text) => text.Replace("{bob}", HomePath("bob/x"), StringComparison.Ordinal)
+			.Replace("{BOB}", ProsePath("bob/x"), StringComparison.Ordinal);
+
+		var post = ReleasePost.SanitizeMarkdown($"See {Fill(body)} today.");
+
+		Assert.Equal($"See {Fill(expected)} today.", post);
+		AssertNamesNoHomePath(post);
+	}
+
+	// Where the ")" or ">" closes nothing, GitHub reads one URL on through it and through the address, so the path keeps "%68": a "](" with
+	// no "[" before it, an escaped "<", and a link whose "[" is inside a bare URL, which GitHub reads as that URL's text, whether the URL
+	// runs up to the link's end or stops at a space in the label. An Xmpp: in another case is no address.
+	// Wider than it needs, as before this rule: an address after a link whose label holds a code span or a comment, and after a second
+	// link joined to the first. GitHub links those addresses, and the post shows them encoded and unlinked.
+	[Theory]
+	[InlineData("no-link](https://example.com/x)xmpp:a@example.com")]
+	[InlineData("\\<https://example.com/x>xmpp:a@example.com")]
+	[InlineData("https://example.com/x[a](b)xmpp:a@example.com")]
+	[InlineData("https://example.com/[a b](https://example.org/y)xmpp:a@example.com")]
+	[InlineData("[a](https://example.com/x)Xmpp:a@example.com")]
+	[InlineData("[a](https://example.com/x)XMPP:a@example.com")]
+	[InlineData("[`c`](https://example.com/x)xmpp:a@example.com")]
+	[InlineData("[a<!-- n -->](https://example.com/x)xmpp:a@example.com")]
+	[InlineData("[a](https://example.com/x)[b](https://example.org/y)xmpp:a@example.com")]
+	public void SanitizeMarkdown_AnXmppAddressAfterAUrlThatALinkDoesNotEnd_KeepsThePercentEncodedH(string before)
+	{
+		var body = $"See {before}{HomePath("bob/x")} today.";
+
+		var post = ReleasePost.SanitizeMarkdown(body);
+
+		Assert.Equal($"See {before.Replace("<!-- n -->", "", StringComparison.Ordinal)}/%68ome/bob/x today.", post);
+		AssertNamesNoHomePath(post);
+	}
+
+	// The same in a title, which holds no definition, and in the whole post, after the passes that follow the sanitizer.
+	[Fact]
+	public void SanitizeInlineAndRenderPost_AnXmppAddressStraightAfterALinksEnd_KeepTheEntity()
+	{
+		var path = HomePath("bob/x");
+		var pr = new FakeGitHub().Pulls[42];
+		pr["body"] = $"See [it](https://example.com/x)xmpp:a@example.com{path} and <https://example.com/x>xmpp:a@example.com{path} end.";
+
+		var title = ReleasePost.SanitizeInline($"fix: [it](https://example.com/x)xmpp:a@example.com{path}");
+		var post = ReleasePost.RenderPost(pr, "fix: Move it", "v0.0.3", "2026-09-24", [], [], "", ReleasePost.DefaultModel, tmp);
+
+		Assert.Equal($"fix: [it](https://example.com/x)xmpp:a@example.com{ProsePath("bob/x")}", title);
+		Assert.Contains($"See [it](https://example.com/x)xmpp:a@example.com{ProsePath("bob/x")} and <https://example.com/x>xmpp:a@example.com{ProsePath("bob/x")} end.\n", post);
+		AssertNamesNoHomePath(post);
+	}
+
 	// GitHub reads a bare URL on through a code span's backticks, so a path after a span that is joined to a URL would be in the URL, where
 	// its entity shows. A span straight after a URL is written as <code> instead, which ends the URL there: the path after it is prose and
 	// shows as written. A span after a space, after an xmpp: address or after any other text stays as written.
