@@ -684,6 +684,12 @@ refused "a bearer credential refuses" "token pattern"
 fresh scan-connection-string
 printf '%s = %s\n' "connection_string" "aaaaaaaa" >> "$W/.squad/agents/zoe/history.md"
 refused "a connection string refuses" "secret pattern"
+fresh scan-env-name
+printf '%s=%s\n' "AUTH0_MGMT_TOK""EN" "aaaaaaaa" >> "$W/.squad/memory/a.md"
+refused "an environment name ending in _TOKEN, with a value, refuses" "secret pattern"
+fresh scan-basic
+printf 'Authorization: %s %s\n' "Bas""ic" "aaaaaaaaaaaaaaaa" >> "$W/.squad/decisions.md"
+refused "a Basic credential refuses" "token pattern"
 fresh scan-binary-attr # N2: -a, so no attribute makes git grep skip a file
 printf '* binary\n' > "$D/attributes"
 printf 'token %s\n' "$TOKEN_PLANT" >> "$W/.squad/decisions.md"

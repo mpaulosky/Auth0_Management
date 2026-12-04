@@ -16,8 +16,8 @@
 #      UTF-8 (HOME_BYTE_RE). Exit 1 passes; a match or a grep that couldn't run refuses. Then any blob holding a NUL
 #      byte refuses, and so does any author or committer address that isn't a GitHub noreply one.
 #   6. --scan-only stops here. Otherwise push SHA to the branch, with a lease on BASE, and a reviewed tag, atomically,
-#      and check that the remote has the tag at SHA and the branch at SHA, or at a commit here that holds SHA (another
-#      clone pushed on top since).
+#      and check that the remote has the tag at SHA and the branch at SHA. A branch that has moved on since (another
+#      clone pushed on top) ends the run with an error that says SHA was published and what this run didn't scan.
 #
 # Every git read runs with GIT_NO_REPLACE_OBJECTS=1 (S2): a replace ref would show the scans an object pack-objects
 # doesn't send. The variables that would point git at another repository are unset, and so is CDPATH. The scans run in
@@ -70,8 +70,8 @@ pin() {
 }
 EMAIL_RE="$(pin EMAIL_OUTSIDE_ALLOWLIST)" || exit 1
 HOME_RE="$(pin HOME_PATH_PATTERN)" || exit 1
-TOKEN_RE='(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-ant-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|(?i:bearer)\s+[A-Za-z0-9._~+/-]{20,})'
-SECRET_RE='(?i)(?:client[_ -]?secret|api[_ -]?key|password|passwd|secret[_ -]?key|access[_ -]?key|private[_ -]?key|(?:access|auth|refresh|bearer|api)[_ -]?token|connection[_ -]?string)[\x22\x27]?\s*[:=]\s*[\x22\x27]?\S{8,}'
+TOKEN_RE='(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-ant-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|(?i:bearer)\s+[A-Za-z0-9._~+/-]{20,}|(?i:basic)\s+[A-Za-z0-9+/]{16,})'
+SECRET_RE='(?i)(?:client[_ -]?secret|api[_ -]?key|password|passwd|secret[_ -]?key|access[_ -]?key|private[_ -]?key|(?:access|auth|refresh|bearer|api)[_ -]?token|connection[_ -]?string|(?-i:_(?:TOKEN|SECRET)))[\x22\x27]?\s*[:=]\s*[\x22\x27]?\S{8,}'
 # A home directory name holding a byte that isn't valid UTF-8, which no pattern matches in the UTF-8 locale: \w can't
 # take it as the name's first character, and after an exempt name (/home/user then the byte) the home pattern sees the
 # name end there. Run in the C locale, where the pattern reads bytes and \w is ASCII: /home/, any ASCII name
@@ -207,19 +207,29 @@ TAG="squad-state-reviewed/$(date -u +%Y-%m-%d)-${SHA:0:12}"
 git push -q --no-verify --no-follow-tags --atomic --force-with-lease="refs/heads/squad-state:$BASE" \
   "$REMOTE" "$SHA:refs/heads/squad-state" "$SHA:refs/tags/$TAG" || die "push refused"
 got="$(remote_ref refs/heads/squad-state)" || exit 1
-# Another clone may have pushed on top of SHA since: the push published it then, and the branch has moved on. That
-# passes only when the new tip is here and SHA is in its history. A tip that isn't here can't be checked, so the run
-# stops, but says what to check, not that the push failed.
-moved=
+tag_at="$(remote_ref "refs/tags/$TAG")" || exit 1
+# Only the branch at SHA and the tag at SHA is a published run. Another clone may have pushed on top of SHA since: the
+# push published it then, but the run doesn't end as a success, because it scanned nothing past SHA. Each message says
+# what is known: the tag is read first, so what it says about the tag is true.
 if [[ $got != "$SHA" ]]; then
   [[ -n $got ]] || die "$REMOTE's squad-state isn't at $SHA after the push: it is gone"
-  git cat-file -e "$got^{commit}" 2> /dev/null \
-    || die "the push of $SHA went through, and $REMOTE's squad-state is now $got, which isn't here: another clone may" \
-      "have pushed on top of it. Don't publish again: fetch it and check that $SHA is in its history"
+  if ! git cat-file -e "$got^{commit}" 2> /dev/null; then
+    # A tip that isn't here can't be checked: say what to check, not that the push failed.
+    if [[ $tag_at == "$SHA" ]]; then
+      tagged="is at $SHA."
+    else
+      tagged="is not at $SHA: it is ${tag_at:+at }${tag_at:-missing}."
+    fi
+    die "the push of $SHA went through, and $REMOTE's squad-state is now $got, which isn't here: another clone may" \
+      "have pushed on top of it. Don't publish again: fetch it and check that $SHA is in its history." \
+      "The reviewed tag $TAG $tagged"
+  fi
   git merge-base --is-ancestor "$SHA" "$got" \
     || die "$REMOTE's squad-state isn't at $SHA after the push: it is at $got, which doesn't hold $SHA"
-  moved="; $REMOTE's squad-state has since moved on to $got"
+  [[ $tag_at == "$SHA" ]] || die "$REMOTE's tag $TAG isn't at $SHA after the push"
+  die "$SHA was published to $REMOTE and its tag $TAG is at it, but $REMOTE's squad-state has since moved on to $got:" \
+    "the commits from $SHA to $got were not scanned by this run. Read them before anything else is published:" \
+    "git log $SHA..$got"
 fi
-got="$(remote_ref "refs/tags/$TAG")" || exit 1
-[[ $got == "$SHA" ]] || die "$REMOTE's tag $TAG isn't at $SHA after the push"
-echo "published $SHA to $REMOTE as $TAG (base ${BASE:-none})$moved"
+[[ $tag_at == "$SHA" ]] || die "$REMOTE's tag $TAG isn't at $SHA after the push"
+echo "published $SHA to $REMOTE as $TAG (base ${BASE:-none})"

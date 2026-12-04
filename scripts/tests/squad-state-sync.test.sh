@@ -363,8 +363,9 @@ else
 fi
 
 # Another clone may push on top of the commit just published, before the check after the push reads the remote. The
-# push did publish then, and the run must not read as one to do again. When the remote's new tip is here and holds the
-# published commit, the run succeeds and says where the remote is.
+# push did publish then, and the run must not read as one to do again. But this run scanned nothing past the commit it
+# pushed, so it doesn't end as a success either: when the remote's new tip is here and holds the published commit, the
+# run stops, says the commit was published and tagged, and says the commits after it were not scanned by this run.
 fresh verify-moved-on
 state decisions.md "a"
 sha="$(local_tip)"
@@ -374,14 +375,57 @@ printf '#!/bin/sh\ngit update-ref refs/heads/squad-state %s\n' "$later" > "$O/ho
 chmod +x "$O/hooks/post-receive"
 sync
 tags="$(git -C "$O" for-each-ref --format='%(objectname)' 'refs/tags/squad-state-reviewed/')"
-if [[ $STATUS -eq 0 && $OUT == *"published $sha"* && $OUT == *"has since moved on to $later"* && $tags == "$sha" ]]; then
-  pass "a remote that fast-forwards past the published commit after the push is a published run, and says where it is"
+said="$sha was published to origin and its tag squad-state-reviewed/"
+unscanned="has since moved on to $later: the commits from $sha to $later were not scanned by this run"
+if [[ $STATUS -ne 0 && $OUT == *"$said"*" is at it"* && $OUT == *"$unscanned"* && $OUT != *"published $sha to"* && $tags == "$sha" ]]; then
+  pass "a remote that fast-forwards past the published commit after the push stops the run: published, tagged, the rest not scanned"
 else
-  fail "a remote that fast-forwards past the published commit after the push is a published run, and says where it is" \
+  fail "a remote that fast-forwards past the published commit after the push stops the run: published, tagged, the rest not scanned" \
     "exit $STATUS" "tags: $tags" "output: $OUT"
 fi
+# The same with the local branch at the later commit too by the time the check runs (this clone made it): the run
+# still scanned only the commit it resolved at the start, and says so.
+fresh verify-moved-on-local
+state decisions.md "a"
+sha="$(local_tip)"
+later="$(git -C "$W" commit-tree "$(git -C "$W" rev-parse 'squad-state^{tree}')" -p "$sha" -m "pushed on top, from here")"
+git -C "$W" push -q --no-verify "$O" "$later:refs/heads/elsewhere"
+printf '#!/bin/sh\ngit update-ref refs/heads/squad-state %s\ngit --git-dir=%q update-ref refs/heads/squad-state %s\n' \
+  "$later" "$W/.git" "$later" > "$O/hooks/post-receive"
+chmod +x "$O/hooks/post-receive"
+sync
+unscanned="the commits from $sha to $later were not scanned by this run"
+if [[ $STATUS -ne 0 && $OUT == *"$unscanned"* && "$(local_tip)" == "$later" && "$(remote_tip)" == "$later" ]]; then
+  pass "... and with the local squad-state at the later commit as well, the run still stops and names the commits it didn't scan"
+else
+  fail "... and with the local squad-state at the later commit as well, the run still stops and names the commits it didn't scan" \
+    "exit $STATUS" "local $(local_tip), remote $(remote_tip), later $later" "output: $OUT"
+fi
+# The message says the tag is set, so the tag is read first: a remote that moved on and moved the tag too is told as
+# a tag that isn't where it should be, not as a published and tagged commit.
+fresh verify-moved-on-tag
+state decisions.md "a"
+sha="$(local_tip)"
+later="$(git -C "$W" commit-tree "$(git -C "$W" rev-parse 'squad-state^{tree}')" -p "$sha" -m "pushed on top, from elsewhere")"
+git -C "$W" push -q --no-verify "$O" "$later:refs/heads/elsewhere"
+cat > "$O/hooks/post-receive" << EOF
+#!/bin/sh
+while read -r old new ref; do
+  case \$ref in
+    refs/heads/squad-state) git update-ref "\$ref" $later ;;
+    refs/tags/squad-state-reviewed/*) git update-ref "\$ref" $later ;;
+  esac
+done
+EOF
+chmod +x "$O/hooks/post-receive"
+sync
+if [[ $STATUS -ne 0 && $OUT == *"tag squad-state-reviewed/"*"isn't at $sha"* && $OUT != *"was published"* ]]; then
+  pass "a remote that moved on and moved the tag isn't reported as published and tagged"
+else
+  fail "a remote that moved on and moved the tag isn't reported as published and tagged" "exit $STATUS" "output: $OUT"
+fi
 # When the new tip isn't here, the script can't tell whether it holds the published commit: it stops, and says to fetch
-# and check, not that the push failed.
+# and check, not that the push failed. It reads the tag there too, and says where it is.
 fresh verify-moved-away
 state decisions.md "a"
 cat > "$O/hooks/post-receive" << 'EOF'
@@ -402,6 +446,41 @@ else
   fail "a remote tip that isn't here after the push stops the run, saying to fetch and check, not to publish again" \
     "exit $STATUS" "output: $OUT"
 fi
+tagged="The reviewed tag squad-state-reviewed/"
+if [[ $OUT == *"$tagged"*" is at $(local_tip)."* && $OUT != *"is not at"* ]]; then
+  pass "... and it says the reviewed tag is at the published commit"
+else
+  fail "... and it says the reviewed tag is at the published commit" "output: $OUT"
+fi
+# The same, with the tag moved or deleted as well: the message says so, and doesn't claim the tag is set.
+for how in moved deleted; do
+  fresh "verify-moved-away-tag-$how"
+  state decisions.md "a"
+  # shellcheck disable=SC2016 # the hook's commands are meant literally
+  if [[ $how == moved ]]; then tag_cmd='git update-ref "$ref" "$tip"'; else tag_cmd='git update-ref -d "$ref"'; fi
+  cat > "$O/hooks/post-receive" << EOF
+#!/bin/sh
+while read -r old new ref; do
+  case \$ref in refs/heads/squad-state)
+    tip="\$(git commit-tree "\$new^{tree}" -p "\$new" -m "pushed on top, from elsewhere")"
+    git update-ref "\$ref" "\$tip"
+    ;;
+  esac
+done
+for ref in \$(git for-each-ref --format='%(refname)' refs/tags/squad-state-reviewed/); do
+  $tag_cmd
+done
+EOF
+  chmod +x "$O/hooks/post-receive"
+  sync
+  if [[ $how == moved ]]; then where="it is at $(remote_tip)"; else where="it is missing"; fi
+  if [[ $STATUS -ne 0 && $OUT == *"isn't here"* && $OUT == *"$tagged"*" is not at $(local_tip): $where"* ]]; then
+    pass "a remote tip that isn't here, with the reviewed tag $how, says the tag is not at the published commit"
+  else
+    fail "a remote tip that isn't here, with the reviewed tag $how, says the tag is not at the published commit" \
+      "exit $STATUS" "output: $OUT"
+  fi
+done
 
 # The race above is a non-fast-forward, which git refuses with or without the lease. Here the remote moves to an
 # ancestor of the local tip, so the push would be a fast-forward: only the lease on BASE refuses it.
@@ -790,6 +869,31 @@ for kw in passwd secret_key secretkey "secret key" access_key "access-key" priva
   scan_case "$kw with 7 characters" clean "$kw = $(rep a 7)"
 done
 scan_case "token and key alone, which name nothing" clean "token = $(rep a 8), key = $(rep a 8), string: $(rep a 8)"
+# The names this repository's own credentials are kept under in an environment: upper case, ending in _TOKEN or
+# _SECRET, whatever comes before, then = or : and 8 characters or more.
+for name in "AUTH0_MGMT_TOK""EN" "GH_TOK""EN" "SQUAD_SIGNING_SEC""RET" "X_SEC""RET"; do
+  scan_case "$name= with 8 characters" refuse "$name=$(rep a 8)"
+  scan_case "$name: with 9 characters" refuse "$name: $(rep a 9)"
+  scan_case "$name= with 7 characters" clean "$name=$(rep a 7)"
+done
+scan_case "an exported _TOKEN name with a quoted value" refuse "export AUTH0_MGMT_TOK""EN=\"$(rep a 8)\""
+scan_case "a _TOKEN name with no = or : after it" clean "AUTH0_MGMT_TOK""EN is rotated weekly by the owner"
+scan_case "a name that goes on after _TOKEN" clean "AUTH0_MGMT_TOK""EN_TTL=$(rep 1 8)"
+scan_case "a name that goes on after _SECRET" clean "SQUAD_SEC""RETS=$(rep a 8)"
+scan_case "TOKEN and SECRET with nothing before them" clean "TOK""EN=$(rep a 8) SEC""RET=$(rep a 8)"
+scan_case "a lower-case name ending in _token" clean "mgmt_tok""en=$(rep a 8)"
+# A Basic credential: the word, in any case, white space, and a base64 run of 16 characters or more.
+scan_case "Basic with 16 characters" refuse "Authorization: Bas""ic $(rep a 16)"
+scan_case "Basic with 17 characters" refuse "Authorization: Bas""ic $(rep a 17)"
+scan_case "Basic with 15 characters" clean "Authorization: Bas""ic $(rep a 15)"
+scan_case "Basic with no Authorization before it" refuse "Bas""ic $(rep a 16)"
+scan_case "basic in lower case" refuse "bas""ic $(rep a 16)"
+scan_case "BASIC in upper case" refuse "BAS""IC $(rep a 16)"
+scan_case "Basic, a tab and 16 characters" refuse "Bas""ic"$'\t'"$(rep a 16)"
+scan_case "Basic with no space before 16 characters" clean "Bas""ic$(rep a 16)"
+scan_case "Basic in prose" clean "Bas""ic authentication is off for the Management API"
+scan_case "Basic before 16 characters that a hyphen splits" clean "Bas""ic $(rep a 8)-$(rep a 8)"
+for c in A Z z 0 9 + /; do scan_case "Basic filled with $c" refuse "Bas""ic $(rep "$c" 16)"; done
 scan_case "/home/user/ and /home/u/" clean "see /home/user/x and /home/u/y"
 scan_case "a home directory named users" refuse "see /home""/users/x"
 

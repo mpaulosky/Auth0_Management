@@ -72,8 +72,9 @@ pattern may hold it whole, inside a line, as this record does.
 ### The reviewed sync (`scripts/squad-state-sync.sh`)
 
 It reads the local tip once and pushes only that commit, as a fast-forward with a lease, together with its tag, atomically, then checks
-that the remote has the tag at that commit, and the branch at it or at a commit in this clone that holds it (another clone pushed on
-top since). Before the push it scans, with `git grep -a -P` (never `-I`, N2):
+that the remote has the tag and the branch at that commit. If another clone has pushed on top since, the run ends with an error, not
+a success: it says the commit was published and tagged, and that the commits after it were not scanned by this run (it scans nothing
+twice and fetches nothing). Before the push it scans, with `git grep -a -P` (never `-I`, N2):
 
 - the tree at the tip;
 - every blob in the pushed range, written out from `git rev-list --objects --missing=print` (a missing object refuses);
@@ -162,6 +163,11 @@ isn't trying to get around their own checks. A Squad marker still makes the trip
 - **What's left:** a person working in a fresh clone outside Claude Code, who ignores `check-git-hooks.sh` and runs one of Squad's
   hook installers (`squad upgrade`, `squad init --state-backend`), gets Squad's live `pre-push`. The flip PR's PROCESS.md section
   forbids those installers. And a personal-data shape that none of the four patterns covers can still be published.
+  The token and secret patterns are a regex scan, and a regex scan is not complete. They match the known token prefixes, signed
+  web tokens, `Bearer` and `Basic` credentials, a list of secret names, and upper-case names ending in `_TOKEN` or `_SECRET`,
+  each followed by `:` or `=` and a value. Known limits: a secret under a name with another suffix, a separator other than `:`
+  or `=`, escaped JSON, and encrypted or unsigned web tokens. In the other direction, the scan can refuse ordinary prose that
+  looks like `keyword: value`. A refusal is the safe side: reword the line, then publish.
   The address check reads the author and committer addresses, not their names. A worktree on a branch cut before the guards
   runs that branch's own hooks, which have no Squad check, until it merges `main`, since `core.hooksPath` is the relative
   `.github/hooks`. Until #388 merges, a state file written between the lift and the cutover's restore is named, not kept:
