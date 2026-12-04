@@ -1033,6 +1033,26 @@ scan_case "Basic, 15 characters, a space and 16 more" clean "Bas""ic $(rep a 15)
 scan_case "Basic, 16 characters, a space and 5 more" refuse "Bas""ic $(rep a 16) $(rep b 5)"
 scan_case "Basic and a quoted credential of 16 characters" clean "Bas""ic \"$(rep a 16)\""
 scan_case "Basic, a word of 2 characters and a credential of 16" clean "Bas""ic is $(rep a 16)"
+# The run's letters and digits are ASCII: a letter outside ASCII ends the run like any other character outside the set.
+scan_case "Bearer, 10 characters, a non-ASCII letter and 19 more" clean "Bear""er $(rep a 10)é$(rep b 19)"
+scan_case "Bearer, 20 characters and a non-ASCII letter" refuse "Bear""er $(rep a 20)é"
+scan_case "Basic, 8 characters, a non-ASCII letter and 15 more" clean "Bas""ic $(rep a 8)é$(rep b 15)"
+scan_case "Basic, 16 characters and a non-ASCII letter" refuse "Bas""ic $(rep a 16)é"
+# Between a name and its separator, which ADR 0019 lists among its known limits: the separator comes straight after
+# the name, with at most one quote and then white space between them. Anything else there, and the name has no
+# separator.
+scan_case "a name, a quote, a space and the separator" refuse "pass""word\" : $(rep a 8)"
+scan_case "a _TOKEN name, a quote, a space and the separator" refuse "AUTH0_MGMT_TOK""EN' = $(rep a 8)"
+scan_case "a name in Markdown emphasis before the separator" clean "**pass""word**: $(rep a 20)"
+scan_case "a name in backticks before a colon" clean "\`pass""word\`: $(rep a 20)"
+scan_case "a _TOKEN name in backticks before =" clean "\`AUTH0_MGMT_TOK""EN\` = $(rep a 20)"
+scan_case "a bracketed word between the name and the separator" clean "pass""word (prod): $(rep a 20)"
+scan_case "two words between the name and the separator" clean "pass""word for db: $(rep a 20)"
+scan_case "a bracket between the name and the separator" clean "pass""word]: $(rep a 20)"
+scan_case "two quotes between the name and the separator" clean "pass""word\"\": $(rep a 20)"
+scan_case "white space and then a quote before the separator" clean "pass""word \": $(rep a 20)"
+# The state files' own label form: the emphasis that closes after the colon is a short word before the value.
+scan_case "a label in Markdown emphasis closed after its colon" clean "**Pass""word:** $(rep a 20)"
 
 # ── N3: messages, names and paths ────────────────────────────────────────────
 
