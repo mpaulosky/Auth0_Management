@@ -2642,6 +2642,8 @@ static class ReleasePost
 	// Tag, Date, Pr and Title).
 	public static List<ReleaseEntry> ReleaseEntries(IReleaseGitHub gh, string repository, string blogDir, ReleaseEntry? current = null)
 	{
+		// blogDir is <root>/docs/blogs, and the config pins TitleNamesATerm reads are under root.
+		var root = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(blogDir))) ?? ".";
 		List<ReleaseEntry> entries = current is null ? [] : [new ReleaseEntry { Tag = current.Tag, Date = current.Date, Pr = current.Pr, Title = current.Title }];
 		foreach (var release in gh.Releases())
 		{
@@ -2673,6 +2675,10 @@ static class ReleasePost
 				{
 					entry.Title = "";
 				}
+				// The same title policy as WritePost's (#206): a title that names a term the config pins forbid would fail the tables'
+				// pins, so the row uses "PR #<n>" as the post does (#209).
+				if (entry.Title.Length > 0 && TitleNamesATerm(entry.Title, entry.Date, long.Parse(entry.Pr, CultureInfo.InvariantCulture), root))
+					entry.Title = $"PR #{entry.Pr}";
 			}
 			if (entry.Title.Length == 0)
 				entry.Title = !string.IsNullOrEmpty(entry.Name) ? entry.Name : entry.Tag;
