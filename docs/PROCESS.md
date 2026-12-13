@@ -28,6 +28,12 @@ prints: the pre-commit hook refuses a commit in the primary checkout.
 For work without an issue, make it by hand: `git worktree add --no-track -b chore/upgrade-net10 ../<Repo>-worktrees/chore-upgrade-net10 origin/main`.
 The folder is the branch name with `/` turned into `-`.
 
+A new worktree has no `node_modules` of its own, and `pnpm exec` refuses to run without one (`ERR_PNPM_VERIFY_DEPS_BEFORE_RUN`). A local build
+installs for itself (the UI project runs `pnpm install --frozen-lockfile` when the Tailwind CLI is missing), and so does a whole push (the
+hook's 20-prepare step). A run of the Markdown step by hand (`PREPUSH_ONLY=70`) doesn't: it fails and names the command,
+`pnpm install --frozen-lockfile` at the worktree's root. `scripts/work-issue.sh` says to run it, on stderr, for a worktree that has a
+`pnpm-lock.yaml` and no `node_modules`; it installs nothing itself.
+
 **After the PR merges**, go to the clone, on `main` with no tracked changes, and run `scripts/cleanup.sh` (`--dry-run` first to see what it would do; it still fetches and prunes the remote-tracking refs).
 Untracked files on `main` (`README.badges.md`, `.squad/scratch/`), ignored ones included, are left alone and don't stop it, unless the fast-forward would overwrite one:
 then a real run stops there, before it removes anything. A `--dry-run` doesn't try the fast-forward, so it doesn't see that.
