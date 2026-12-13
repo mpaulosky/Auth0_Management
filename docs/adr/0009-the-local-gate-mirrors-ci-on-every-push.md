@@ -1,6 +1,8 @@
 # 0009. The local gate mirrors CI and runs on every push
 
-- **Status:** Accepted, amended by [ADR 0014](0014-auth0-management-owns-its-ci-hooks-and-checks.md) (the repo's pre-push hook runs the gate, not the Template's gate script)
+- **Status:** Accepted, amended by [ADR 0014](0014-auth0-management-owns-its-ci-hooks-and-checks.md) (the repo's pre-push hook
+  runs the gate, not the Template's gate script) and by [ADR 0019](0019-squad-state-moves-to-the-orphan-backend.md) (one exception
+  to "never `--no-verify`": the reviewed sync's push of `squad-state`)
 - **Date:** 2026-11-28
 
 ## Context

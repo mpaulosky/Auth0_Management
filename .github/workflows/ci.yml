@@ -467,9 +467,12 @@ jobs:
   # with stubbed tools (the suite needs jq, which ubuntu-latest has), for
   # every .github/ci script with a .github/ci/tests suite, and for scripts/check-branch-name.sh, check-pr-title.sh,
   # work-issue.sh, check-git-hooks.sh and .claude/hooks/lint-edited-file.sh. A required status check on main-rules.
-  # cleanup.sh's and watch-pr.sh's suites, the slowest, run in their own jobs below, in parallel with this one: in a row
-  # they took this job to about 4 minutes of its 5, and a slow runner cancelled it with no test failing (#45). Each of the
-  # three now has about twice its slowest run as headroom, and tests/Workflows.Tests/CiHookTestsLayoutTests.cs pins the layout.
+  # cleanup.sh's and watch-pr.sh's suites run in their own jobs below, in parallel with this one: in a row they took this
+  # job to about 4 minutes of its 5, and a slow runner cancelled it with no test failing (#45). The Squad state suites run
+  # in a job of their own too: Actions run 47204410402 cancelled this one at the 5-minute limit (it passed on rerun). On main
+  # it took 2m51s to 4m17s in the 15 successful ci.yml runs 47121769776 to 47228246040, each run's Hook tests job's
+  # startedAt to completedAt: `gh run list --workflow ci.yml --branch main --status success --limit 15`, then
+  # `gh run view <id> --json jobs` for each. tests/Workflows.Tests/CiHookTestsLayoutTests.cs pins the layout.
   hook-tests:
     name: Hook tests
     runs-on: ubuntu-latest
@@ -616,6 +619,39 @@ jobs:
 
       - name: Run cleanup script tests
         run: bash scripts/tests/cleanup.test.sh
+
+  # The Squad state guards (#316, ADR 0019): scripts/lib/squad-hooks-guard.sh, squad-state-sync.sh and
+  # squad-state-cutover.mjs. They need node and git 2.31 or later (rev-parse --path-format=absolute), which ubuntu-latest
+  # has. Apart from Hook tests, which already ran close to its 5 minutes (above): at e1277d5 the three took 46s together
+  # on a busy 24-core dev machine (guard 3.5s, sync 21.2s, cutover 21.1s; `time bash scripts/tests/<suite>.test.sh`).
+  # In CI, at 1abfd9a8 (Actions run 47375676041, `gh run view 47375676041 --json jobs`, each job's startedAt to
+  # completedAt): this job took 52s of its 5 minutes (guard 3s, sync 19s, cutover 25s by its steps), and Hook tests, which
+  # gained .github/ci/tests/squad-hooks.test.sh (under a second on the dev machine), took 3m48s of its 5, inside the
+  # 2m51s to 4m17s it took on main before (above).
+  # Not yet a required check: the owner adds it to main-rules, then #328 adds it to RequiredChecksRule and
+  # docs/PROCESS.md.
+  squad-state-tests:
+    name: Squad state tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Both ports of the hook guard, held to the same cases.
+      - name: Run Squad hook guard tests
+        run: bash scripts/tests/squad-hooks-guard.test.sh
+
+      # squad-state-sync.sh in a throwaway clone with a bare origin and a stub git for the failures git won't produce.
+      - name: Run squad-state sync script tests
+        run: bash scripts/tests/squad-state-sync.test.sh
+
+      # squad-state-cutover.mjs against a fixture squad-cli package and a fake migrate-backend.js; it never runs a real squad.
+      - name: Run squad-state cutover script tests
+        run: bash scripts/tests/squad-state-cutover.test.sh
 
   # scripts/watch-pr.sh's tests, with a fake gh (they need jq and node, which ubuntu-latest has). About 45s, so it runs apart
   # from Hook tests too (#45). A required status check on main-rules.
