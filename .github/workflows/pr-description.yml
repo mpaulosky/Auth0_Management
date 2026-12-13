@@ -77,8 +77,14 @@ jobs:
           delimiter="SUBJECTS_$(openssl rand -hex 16)"
           printf 'PR_COMMITS<<%s\n%s\n%s\n' "$delimiter" "$subjects" "$delimiter" >> "$GITHUB_ENV"
 
+      # The checker renders the description with GitHub's Markdown API, one
+      # call a run, to read its headings as GitHub shows them (#279). The
+      # job's token is for that call, which needs no permission: it raises the
+      # rate limit from 60 calls an hour for the runner's address to 1,000 for
+      # the repository. With no answer the check fails, and says to re-run it.
       - name: Check the PR description
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_TITLE: ${{ github.event.pull_request.title }}

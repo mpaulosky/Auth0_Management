@@ -1,0 +1,201 @@
+# What GitHub's Markdown API answers for the descriptions check-pr-description.test.sh runs through its stub gh (#279).
+# Recorded on 2026-12-04, one call a description, with:
+#   printf 'pr-description-render-check\n\n%s\n' "$description" | gh api markdown -f mode=gfm -F text=@-
+# after " MARK-<n>" was put in place of the end of the n-th line that is exactly ## Review rounds (spaces and tabs may
+# follow it), as the script puts its random mark there. The answer is kept without its first paragraph, the check line.
+# To add a case, run that command on its description and add a line here; to refresh one, run it again.
+# A line is <kind>|<description>|<answer>|<what the check must print>. The description and the answer are written for
+# printf %b: \n a line end, \\ a backslash, \xHH any other byte, \x7c a |. The kinds:
+#   named   the check fails and names the heading as the last field has it, in its parentheses
+#   ok      the check passes
+#   hidden  the check fails: GitHub does not show the section line as a heading
+#   code    the check fails: GitHub shows as a heading a section line the check reads as code
+#   stub    only an answer for the stub, for a case the test file itself runs
+named|## Review rounds:|<h2>Review rounds:</h2>|(Review rounds:)
+named|## Review  rounds|<h2>Review  rounds</h2>|(Review rounds)
+named|### Review round 2|<h3>Review round 2</h3>|(Review round 2)
+named|## **Review rounds**|<h2><strong>Review rounds</strong></h2>|(Review rounds)
+named|## Review rounds\xc2\x85|<h2>Review rounds\xef\xbf\xbd</h2>|(Review rounds???)
+named|## Review rounds\xe1\xa0\x8e|<h2>Review rounds\xe1\xa0\x8e</h2>|(Review rounds???)
+named|## Review rounds\x1c|<h2>Review rounds\xef\xbf\xbd</h2>|(Review rounds???)
+named|## Review rounds\xe2\x80\x8b|<h2>Review rounds\xe2\x80\x8b</h2>|(Review rounds???)
+named|## Review\xe2\x80\x8brounds|<h2>Review\xe2\x80\x8brounds</h2>|(Review???rounds)
+named|## \xe2\x80\x8bReview rounds|<h2>\xe2\x80\x8bReview rounds</h2>|(???Review rounds)
+named|## Review\xc2\xa0rounds|<h2>Review\xc2\xa0rounds</h2>|(Review??rounds)
+named|## Reviewrounds|<h2>Reviewrounds</h2>|(Reviewrounds)
+named|## `Review rounds`|<h2><code class="notranslate">Review rounds</code></h2>|(Review rounds)
+named|## Review rounds notes|<h2>Review rounds notes</h2>|(Review rounds notes)
+named|### REVIEW ROUNDS:|<h3>REVIEW ROUNDS:</h3>|(REVIEW ROUNDS:)
+named|## _Review rounds_|<h2><em>Review rounds</em></h2>|(Review rounds)
+named|## \\_Review rounds\\_|<h2>_Review rounds_</h2>|(_Review rounds_)
+named|## Review-rounds|<h2>Review-rounds</h2>|(Review-rounds)
+named|## Review: rounds|<h2>Review: rounds</h2>|(Review: rounds)
+named|## [Review rounds]|<h2>[Review rounds]</h2>|(?Review rounds?)
+named|## 1. Review rounds|<h2>1. Review rounds</h2>|(1. Review rounds)
+named|## "Review rounds"|<h2>"Review rounds"</h2>|(?Review rounds?)
+named|## Review&nbsp;rounds|<h2>Review\xc2\xa0rounds</h2>|(Review??rounds)
+named|## Review&#160;rounds|<h2>Review\xc2\xa0rounds</h2>|(Review??rounds)
+named|## Review&#xA0;rounds|<h2>Review\xc2\xa0rounds</h2>|(Review??rounds)
+named|## Review\\ rounds|<h2>Review\\ rounds</h2>|(Review? rounds)
+named|<h2>Review rounds</h2>|<h2>Review rounds</h2>|(Review rounds)
+named|<H6 class="x">Review&nbsp;rounds:</H6>|<h6>Review\xc2\xa0rounds:</h6>|(Review??rounds:)
+named|### Review rounds|<h3>Review rounds</h3>|(Review rounds)
+named|## review rounds|<h2>review rounds</h2>|(review rounds)
+named|# Review Rounds|<h1>Review Rounds</h1>|(Review Rounds)
+named|## Review rounds ##|<h2>Review rounds</h2>|(Review rounds)
+named|  ## Review rounds|<h2>Review rounds</h2>|(Review rounds)
+named|Review rounds\n---|<h2>Review rounds</h2>|(Review rounds)
+named|Review rounds\n=|<h1>Review rounds</h1>|(Review rounds)
+named|Review\nrounds\n---|<h2>Review<br>\nrounds</h2>|(Review rounds)
+named|Review rounds  \nmore\n---|<h2>Review rounds<br>\nmore</h2>|(Review rounds more)
+named|Text.\n\n---\nReview rounds\n---|<p>Text.</p>\n<hr>\n<h2>Review rounds</h2>|(Review rounds)
+named|> ## Review rounds|<blockquote>\n<h2>Review rounds</h2>\n</blockquote>|(Review rounds)
+named|- ## Review rounds|<ul>\n<li>\n<h2>Review rounds</h2>\n</li>\n</ul>|(Review rounds)
+named|1. Review rounds\n   ---|<ol>\n<li>\n<h2>Review rounds</h2>\n</li>\n</ol>|(Review rounds)
+named|<!--\n```\n-->\nReview rounds\n---|<h2>Review rounds</h2>|(Review rounds)
+named|<div>\n```\n</div>\n\n## Review-rounds|<div>\n```\n</div>\n<h2>Review-rounds</h2>|(Review-rounds)
+named|- ```\n\n## Review-rounds|<ul>\n<li>\n<pre class="notranslate"><code class="notranslate">\n</code></pre>\n</li>\n</ul>\n<h2>Review-rounds</h2>|(Review-rounds)
+named|## Review <- rounds ->|<h2>Review &lt;- rounds -&gt;</h2>|(Review ?- rounds -?)
+named|## Review < rounds > x|<h2>Review &lt; rounds &gt; x</h2>|(Review ? rounds ? x)
+named|## <span title="a>b">Review rounds</span>|<h2><span title="a&gt;b">Review rounds</span></h2>|(Review rounds)
+named|<h2 title="x>y">Review rounds</h2>|<h2 title="x&gt;y">Review rounds</h2>|(Review rounds)
+named|<div><h2>Review rounds</h2></div>|<div><h2>Review rounds</h2></div>|(Review rounds)
+named|<h2>Review\nrounds</h2>|<h2>Review\nrounds</h2>|(Review rounds)
+named|<h2\nclass=x>Review rounds|<h2>Review rounds</h2>|(Review rounds)
+named|<h2/>Review rounds|<h2>Review rounds</h2>|(Review rounds)
+named|## R&#101;view rounds|<h2>Review rounds</h2>|(Review rounds)
+named|## Re*vi*ew rounds|<h2>Re<em>vi</em>ew rounds</h2>|(Review rounds)
+named|## [Review](#a) rounds|<h2><a href="#a">Review</a> rounds</h2>|(Review rounds)
+named|## Re\xc2\xadview rounds|<h2>Re\xc2\xadview rounds</h2>|(Re??view rounds)
+named|Review rounds\r---|<h2>Review rounds</h2>|(Review rounds)
+named|Text.\r## Review-rounds|<p>Text.</p>\n<h2>Review-rounds</h2>|(Review-rounds)
+named|1234567890. Review rounds\n---|<h2>1234567890. Review rounds</h2>|(1234567890. Review rounds)
+named|Review rounds found nothing.\n<search>\n---|<h2>Review rounds found nothing.<br>\n</h2>|(Review rounds found nothing.)
+named|## Review rounds\n\nNone yet.\n\nReview rounds\n---|<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>\n<h2>Review rounds</h2>|(Review rounds)
+named|## Review rounds\n\nNone yet.\n\n<h2>Review rounds</h2>|<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>\n<h2>Review rounds</h2>|(Review rounds)
+named|## Review rounds 1.2, (a) \\*x\\* #y :z \\_w-v|<h2>Review rounds 1.2, (a) *x* #y :z _w-v</h2>|(Review rounds 1.2, (a) *x* #y :z _w-v)
+named|## Review rounds !"$%&\x27+/;<=>?@[\\\\]^{}~|<h2>Review rounds !"$%&amp;\x27+/;&lt;=&gt;?@[\\]^{}~</h2>|(Review rounds ?????????????????????)
+named|## Review-rounds\n\ntext\n\n### Review-rounds|<h2>Review-rounds</h2>\n<p>text</p>\n<h3>Review-rounds</h3>|(Review-rounds)
+named|## Review-rounds\n\n## Review+rounds|<h2>Review-rounds</h2>\n<h2>Review+rounds</h2>|(Review?rounds)
+named|## Review rounds xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|<h2>Review rounds xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</h2>|(Review rounds xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx)
+named|## Review rounds xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|<h2>Review rounds xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</h2>|(Review rounds xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...)
+named|## Review rounds xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|<h2>Review rounds xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</h2>|(Review rounds xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...)
+named|## Review rounds::error::planted|<h2>Review rounds::error::planted</h2>|(Review rounds::error::planted)
+named|::Review rounds::error::planted\n---|<h2>::Review rounds::error::planted</h2>|(::Review rounds::error::planted)
+hidden|<!--\n## Review rounds\n-->||
+hidden|<div>\n## Review rounds\n\nNone yet.\n</div>|<div>\n## Review rounds MARK-1\n<p>None yet.</p>\n</div>|
+hidden|<pre>\n\n## Review rounds\n\nNone yet.\n</pre>|<pre class="notranslate">## Review rounds MARK-1\n\nNone yet.\n</pre>|
+code|<!--\n```\n-->\n## Review rounds\n\nNone yet.|<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>|
+ok|## Review rounds\n\nNone yet.|<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>|
+ok|## Review rounds \t \n\nNone yet.|<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>|
+ok|## Review rounds\r\n\r\nNone yet.\r\n|<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>|
+ok|<h2>\n## Notes\nReview rounds found nothing.|<h2>\n## Notes\nReview rounds found nothing.</h2>|
+ok|<h2>\n```\ncode\n```\nReview rounds found nothing.|<h2>\n```\ncode\n```\nReview rounds found nothing.</h2>|
+ok|#279 review rounds were clean|<p>#279 review rounds were clean</p>|
+ok|- #392 Review rounds are done|<ul>\n<li>#392 Review rounds are done</li>\n</ul>|
+ok|[ ]: /u\nReview rounds\n---|<h2>[ ]: /u<br>\nReview rounds</h2>|
+ok|Review rounds found nothing.\n<source>\n---|<p>Review rounds found nothing.</p>\n<source>\n---|
+ok|## Notes on review rounds|<h2>Notes on review rounds</h2>|
+ok|## Reviewer roundup|<h2>Reviewer roundup</h2>|
+ok|## Review 2 rounds|<h2>Review 2 rounds</h2>|
+ok|## Review2rounds|<h2>Review2rounds</h2>|
+ok|## Reviewxrounds|<h2>Reviewxrounds</h2>|
+ok|## Reviews|<h2>Reviews</h2>|
+ok|## Round 2 review|<h2>Round 2 review</h2>|
+ok|## The review rounds|<h2>The review rounds</h2>|
+ok|## Reviewer rounds|<h2>Reviewer rounds</h2>|
+ok|## Review|<h2>Review</h2>|
+ok|## x Review rounds|<h2>x Review rounds</h2>|
+ok|## Rev\xc4\xb0ew rounds|<h2>Rev\xc4\xb0ew rounds</h2>|
+ok|#Review rounds|<p>#Review rounds</p>|
+ok|####### Review rounds|<p>####### Review rounds</p>|
+ok|    ## Review rounds|<pre class="notranslate"><code class="notranslate">## Review rounds\n</code></pre>|
+ok|* Review rounds found nothing.\n---|<ul>\n<li>Review rounds found nothing.</li>\n</ul>\n<hr>|
+ok|Review rounds found nothing.\n\n---|<p>Review rounds found nothing.</p>\n<hr>|
+ok|```\n## Review rounds:\nReview rounds\n---\n## Review-rounds\n<h2>Review rounds</h2>\n## Review rounds\n```|<pre class="notranslate"><code class="notranslate">## Review rounds:\nReview rounds\n---\n## Review-rounds\n&lt;h2&gt;Review rounds&lt;/h2&gt;\n## Review rounds MARK-1\n</code></pre>|
+ok|~~~\n## Review-rounds\n~~~\n\n## Review rounds\n\nNone yet.|<pre class="notranslate"><code class="notranslate">## Review-rounds\n</code></pre>\n<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>|
+ok|See `## Review-rounds` and <code>&lt;h2&gt;Review rounds&lt;/h2&gt;</code>.|<p>See <code class="notranslate">## Review-rounds</code> and <code class="notranslate">&lt;h2&gt;Review rounds&lt;/h2&gt;</code>.</p>|
+ok|<p>Review rounds</p>\n\n**Review rounds**|<p>Review rounds</p>\n<p><strong>Review rounds</strong></p>|
+named|#### Review rounds|<h4>Review rounds</h4>|(Review rounds)
+named|##### Review rounds|<h5>Review rounds</h5>|(Review rounds)
+named|###### Review rounds|<h6>Review rounds</h6>|(Review rounds)
+named|<h4>Review rounds</h4>|<h4>Review rounds</h4>|(Review rounds)
+named|<h5>Review rounds</h5>|<h5>Review rounds</h5>|(Review rounds)
+named|## Review\x09rounds|<h2>Review\x09rounds</h2>|(Review rounds)
+named|## &nbsp;Review rounds|<h2>\xc2\xa0Review rounds</h2>|(??Review rounds)
+named|## <b>Review rounds</b>|<h2><b>Review rounds</b></h2>|(Review rounds)
+named|## Review<br/>rounds|<h2>Review<br>rounds</h2>|(Reviewrounds)
+named|## \xc3\x89 Review rounds|<h2>\xc3\x89 Review rounds</h2>|(?? Review rounds)
+named|## Review\xc3\xa9rounds|<h2>Review\xc3\xa9rounds</h2>|(Review??rounds)
+named|> Review rounds\n> ---|<blockquote>\n<h2>Review rounds</h2>\n</blockquote>|(Review rounds)
+named|## #279 review rounds|<h2>#279 review rounds</h2>|(#279 review rounds)
+named|## Review rounds\n\nNone yet.\n\n### Review round 2 notes|<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>\n<h3>Review round 2 notes</h3>|(Review round 2 notes)
+named|## Review-rounds\x0d\n\x0d\ntext\x0d|<h2>Review-rounds</h2>\n<p>text</p>|(Review-rounds)
+named|## Review rounds 0123456789 AZaz|<h2>Review rounds 0123456789 AZaz</h2>|(Review rounds 0123456789 AZaz)
+named|## Review rounds \x7c ` x|<h2>Review rounds \x7c ` x</h2>|(Review rounds ? ? x)
+named|## Review rounds xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|<h2>Review rounds xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</h2>|(Review rounds xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx)
+named|## Review rounds \xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9|<h2>Review rounds \xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9</h2>|(Review rounds ??????????????????????????????????????????????????????????????????...)
+ok|```\n## Review rounds\n```\n\n## Review rounds\n\nNone yet.|<pre class="notranslate"><code class="notranslate">## Review rounds MARK-1\n</code></pre>\n<h2>Review rounds MARK-2</h2>\n<p>None yet.</p>|
+ok|<details>\n<summary>Record</summary>\n\n## Review rounds\n\nNone yet.\n\n</details>|<details>\n<summary>Record</summary>\n<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>\n</details>|
+ok|Notes on\nreview rounds\n---|<h2>Notes on<br>\nreview rounds</h2>|
+ok|## Review rounds\n\nNone yet.\n\n## Notes\n\nTwo review rounds found nothing.|<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>\n<h2>Notes</h2>\n<p>Two review rounds found nothing.</p>|
+stub|<!--\n## Review rounds\n\nNone yet.\n-->\n\n<!--\n```\n-->\n## Review rounds\n\nNone yet.|<h2>Review rounds MARK-2</h2>\n<p>None yet.</p>|
+stub|## Review rounds\n\nNone yet.\n\n<!--\n## Review rounds\n-->|<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>|
+stub|```\n~~~\n\n## Review rounds\n\ngarbage here|<pre class="notranslate"><code class="notranslate">~~~\n\n## Review rounds MARK-1\n\ngarbage here\n</code></pre>|
+stub|See [ADR][adr].\n\n[adr]:<docs/adr/0004-a-record.md>|<p>See <a href="docs/adr/0004-a-record.md">ADR</a>.</p>|
+stub|## Why\n\nIt was broken.\n\n## Review rounds\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c 1 \x7c Claude \x7c The loop dropped the last line \x7c 1a2b3c4 \x7c Approved at 1a2b3c4 \x7c\n### Review rounds\n\nNone yet.|<h2>Why</h2>\n<p>It was broken.</p>\n<h2>Review rounds MARK-1</h2>\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1</td>\n<td>Claude</td>\n<td>The loop dropped the last line</td>\n<td>1a2b3c4</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>\n<h3>Review rounds</h3>\n<p>None yet.</p>|
+stub|See <docs/adr/0004-a-record.md>.|<p>See &lt;docs/adr/0004-a-record.md&gt;.</p>|
+stub|See [ADR][adr].\n\n[adr]: <./docs/adr/0004-a-record.md> "Title"|<p>See <a href="./docs/adr/0004-a-record.md" title="Title">ADR</a>.</p>|
+stub|```\ncode\n``` x\n\n## Review rounds\n\ngarbage here|<pre class="notranslate"><code class="notranslate">code\n``` x\n\n## Review rounds MARK-1\n\ngarbage here\n</code></pre>|
+stub|### Review rounds\n\nNone yet.|<h3>Review rounds</h3>\n<p>None yet.</p>|
+stub|````\n```\ncode\n```\n```\n````\n\n## Review rounds\n\ngarbage here|<pre class="notranslate"><code class="notranslate">```\ncode\n```\n```\n</code></pre>\n<h2>Review rounds MARK-1</h2>\n<p>garbage here</p>|
+stub|<p>Changed docs/adr/0004-a-record.md.</p>|<p>Changed docs/adr/0004-a-record.md.</p>|
+stub|```\n```bash\n\n## Review rounds\n\ngarbage here\n```|<pre class="notranslate"><code class="notranslate">```bash\n\n## Review rounds MARK-1\n\ngarbage here\n</code></pre>|
+stub|````\n```\n````\n\n## Review rounds\n\ngarbage here|<pre class="notranslate"><code class="notranslate">```\n</code></pre>\n<h2>Review rounds MARK-1</h2>\n<p>garbage here</p>|
+stub|```a`b\n\n## Review rounds\n\ngarbage here|<p>```a`b</p>\n<h2>Review rounds MARK-1</h2>\n<p>garbage here</p>|
+stub|~~~~ text\n~~~\ncode\n~~~~~\n\n## Review rounds\n\ngarbage here|<pre lang="text" class="notranslate"><code class="notranslate">~~~\ncode\n</code></pre>\n<h2>Review rounds MARK-1</h2>\n<p>garbage here</p>|
+stub|See [ADR](https://github.com/octo/demo/blob/main/docs/adr/0004-a-record.md), `[ADR](https://github.com/octo/demo/blob/main/docs/adr/0004-a-record.md)` and https://github.com/octo/demo/blob/main/docs/adr/0004-a-record.md.\n\n```\n[ADR](https://github.com/octo/demo/blob/main/docs/adr/0004-a-record.md)\n```|<p>See <a href="https://github.com/octo/demo/blob/main/docs/adr/0004-a-record.md">ADR</a>, <code class="notranslate">[ADR](https://github.com/octo/demo/blob/main/docs/adr/0004-a-record.md)</code> and <a href="https://github.com/octo/demo/blob/main/docs/adr/0004-a-record.md">https://github.com/octo/demo/blob/main/docs/adr/0004-a-record.md</a>.</p>\n<pre class="notranslate"><code class="notranslate">[ADR](https://github.com/octo/demo/blob/main/docs/adr/0004-a-record.md)\n</code></pre>|
+stub|```\ncode\n   ``` \x09\n\n## Review rounds\n\ngarbage here|<pre class="notranslate"><code class="notranslate">code\n</code></pre>\n<h2>Review rounds MARK-1</h2>\n<p>garbage here</p>|
+stub|## Why\n\nIt was broken.\n\n## Review rounds\n\nNone yet.\n```\n\x7c 1 \x7c Claude \x7c The loop dropped the last line \x7c 1a2b3c4 \x7c Approved at 1a2b3c4 \x7c\n```\n\n## Verification\n\nThe tests pass.|<h2>Why</h2>\n<p>It was broken.</p>\n<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>\n<pre class="notranslate"><code class="notranslate">\x7c 1 \x7c Claude \x7c The loop dropped the last line \x7c 1a2b3c4 \x7c Approved at 1a2b3c4 \x7c\n</code></pre>\n<h2>Verification</h2>\n<p>The tests pass.</p>|
+stub|Before.\n\n```\n[ADR](docs/adr/0004-a-record.md)|<p>Before.</p>\n<pre class="notranslate"><code class="notranslate">[ADR](docs/adr/0004-a-record.md)\n</code></pre>|
+stub|## Review rounds\n\nNone yet.\n\n```\ncode\n```\n\n\x7c 1 \x7c Claude \x7c The loop dropped the last line \x7c 1a2b3c4 \x7c Approved at 1a2b3c4 \x7c|<h2>Review rounds MARK-1</h2>\n<p>None yet.</p>\n<pre class="notranslate"><code class="notranslate">code\n</code></pre>\n<p>\x7c 1 \x7c Claude \x7c The loop dropped the last line \x7c 1a2b3c4 \x7c Approved at 1a2b3c4 \x7c</p>|
+stub|```\ncode\n    ```\n\n## Review rounds\n\ngarbage here|<pre class="notranslate"><code class="notranslate">code\n    ```\n\n## Review rounds MARK-1\n\ngarbage here\n</code></pre>|
+stub|See [ADR](<docs/adr/0004-a-record.md>).|<p>See <a href="docs/adr/0004-a-record.md">ADR</a>.</p>|
+stub|```\ncode\n````\n\n## Review rounds\n\ngarbage here|<pre class="notranslate"><code class="notranslate">code\n</code></pre>\n<h2>Review rounds MARK-1</h2>\n<p>garbage here</p>|
+stub|Before.\n\n```\ncode\n\n## Review rounds\n\ngarbage here|<p>Before.</p>\n<pre class="notranslate"><code class="notranslate">code\n\n## Review rounds MARK-1\n\ngarbage here\n</code></pre>|
+stub|- Item\n\n  ```\n  [ADR](docs/adr/0004-a-record.md)\n  ```|<ul>\n<li>\n<p>Item</p>\n<pre class="notranslate"><code class="notranslate">[ADR](docs/adr/0004-a-record.md)\n</code></pre>\n</li>\n</ul>|
+stub|## Why\n\nIt was broken.\n\n## Review rounds\n\n```\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c 1 \x7c Claude \x7c The loop dropped the last line \x7c 1a2b3c4 \x7c Approved at 1a2b3c4 \x7c\n```\n\n## Verification\n\nThe tests pass.|<h2>Why</h2>\n<p>It was broken.</p>\n<h2>Review rounds MARK-1</h2>\n<pre class="notranslate"><code class="notranslate">\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c 1 \x7c Claude \x7c The loop dropped the last line \x7c 1a2b3c4 \x7c Approved at 1a2b3c4 \x7c\n</code></pre>\n<h2>Verification</h2>\n<p>The tests pass.</p>|
+stub|~~~ a`b\n\n## Review rounds\n\ngarbage here|<pre lang="a`b" class="notranslate"><code class="notranslate">\n## Review rounds MARK-1\n\ngarbage here\n</code></pre>|
+stub|~~~\n```\n\n## Review rounds\n\ngarbage here|<pre class="notranslate"><code class="notranslate">```\n\n## Review rounds MARK-1\n\ngarbage here\n</code></pre>|
+stub|Before.\n\n```text\n[ADR](docs/adr/0004-a-record.md)\n```|<p>Before.</p>\n<pre lang="text" class="notranslate"><code class="notranslate">[ADR](docs/adr/0004-a-record.md)\n</code></pre>|
+stub|Example:\n\n```\n## Review rounds\nanything\n```\n\n~~~\n## Review rounds\nanything\n~~~|<p>Example:</p>\n<pre class="notranslate"><code class="notranslate">## Review rounds MARK-1\nanything\n</code></pre>\n<pre class="notranslate"><code class="notranslate">## Review rounds MARK-2\nanything\n</code></pre>|
+stub|```\n```bash\n```\n\n## Review rounds\n\ngarbage here|<pre class="notranslate"><code class="notranslate">```bash\n</code></pre>\n<h2>Review rounds MARK-1</h2>\n<p>garbage here</p>|
+named|## Review rounds\xc2\xa0|<h2>Review rounds\xc2\xa0</h2>|(Review rounds??)
+named|## Why\n\nIt was broken.\n\n## Review rounds\xc2\xa0\n\nNone yet.\n\n## Verification\n\nThe tests pass.|<h2>Why</h2>\n<p>It was broken.</p>\n<h2>Review rounds\xc2\xa0</h2>\n<p>None yet.</p>\n<h2>Verification</h2>\n<p>The tests pass.</p>|(Review rounds??)
+named|## &Review rounds|<h2>&amp;Review rounds</h2>|(?Review rounds)
+named|## Review &amp; rounds|<h2>Review &amp; rounds</h2>|(Review ? rounds)
+named|## Review -> rounds|<h2>Review -&gt; rounds</h2>|(Review -? rounds)
+named|## >Review rounds|<h2>&gt;Review rounds</h2>|(?Review rounds)
+named|## <Review rounds|<h2>&lt;Review rounds</h2>|(?Review rounds)
+ok|## Review &amp;lt; rounds|<h2>Review &amp;lt; rounds</h2>|
+ok|## Review &amp;gt; rounds|<h2>Review &amp;gt; rounds</h2>|
+ok|## Review &amp;amp; rounds|<h2>Review &amp;amp; rounds</h2>|
+ok|## &amp;quot;Review rounds|<h2>&amp;quot;Review rounds</h2>|
+stub|## Review rounds\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c\n<!-- note -->\n\nCloses #1|<h2>Review rounds MARK-1</h2>\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>\n\n<p>Closes #1</p>|
+stub|## Review rounds\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c\n\n<!-- claude-session -->|<h2>Review rounds MARK-1</h2>\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>|
+stub|## Review rounds\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c\n\n```\ncode\n```|<h2>Review rounds MARK-1</h2>\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>\n<pre class="notranslate"><code class="notranslate">code\n</code></pre>|
+stub|## Review rounds\n\n<!-- a\nnote -->\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c|<h2>Review rounds MARK-1</h2>\n\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>|
+stub|## Review rounds\n\n<pre>x</pre>\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c|<h2>Review rounds MARK-1</h2>\n<pre class="notranslate">x</pre>\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>|
+stub|## Review rounds\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c\n<!-- a\nnote -->|<h2>Review rounds MARK-1</h2>\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>|
+stub|## Review rounds\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c\n```\ncode\n```|<h2>Review rounds MARK-1</h2>\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>\n<pre class="notranslate"><code class="notranslate">code\n</code></pre>|
+stub|## Review rounds\n    <!-- x -->\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c|<h2>Review rounds MARK-1</h2>\n<pre class="notranslate"><code class="notranslate">&lt;!-- x --&gt;\n</code></pre>\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>|
+stub|## Review rounds\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c\n\n<!-- a\nnote -->|<h2>Review rounds MARK-1</h2>\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>|
+stub|## Review rounds\n\n<!-- note -->\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c|<h2>Review rounds MARK-1</h2>\n\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>|
+stub|## Review rounds\n\n<!-- note -->\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c|<h2>Review rounds MARK-1</h2>\n\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>|
+stub|## Review rounds\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n<!-- note -->\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c|<h2>Review rounds MARK-1</h2>\n<p>\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c</p>\n\n<p>\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c<br>\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c</p>|
+stub|## Review rounds\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c\n\n<pre>x</pre>|<h2>Review rounds MARK-1</h2>\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>\n<pre class="notranslate">x</pre>|
+stub|## Review rounds\n\n```\ncode\n```\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c|<h2>Review rounds MARK-1</h2>\n<pre class="notranslate"><code class="notranslate">code\n</code></pre>\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>|
+stub|## Review rounds\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c\n<!-- claude-session -->|<h2>Review rounds MARK-1</h2>\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>|
+stub|## Review rounds\n<!-- note -->\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c|<h2>Review rounds MARK-1</h2>\n\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>|
+stub|## Review rounds\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c\n<pre>x</pre>|<h2>Review rounds MARK-1</h2>\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>\n<pre class="notranslate">x</pre>|
+stub|## Review rounds\n\n\x7c Round \x7c Reviewer \x7c Finding \x7c Fix commit \x7c Re-review \x7c\n\x7c --- \x7c --- \x7c --- \x7c --- \x7c --- \x7c\n\x7c Final \x7c River \x7c none \x7c none \x7c Approved at 1a2b3c4 \x7c\n\n```\n\x7c Final \x7c Mal \x7c F3 \x7c 3c4d5e6 \x7c pending \x7c\n```|<h2>Review rounds MARK-1</h2>\n<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>Round</th>\n<th>Reviewer</th>\n<th>Finding</th>\n<th>Fix commit</th>\n<th>Re-review</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Final</td>\n<td>River</td>\n<td>none</td>\n<td>none</td>\n<td>Approved at 1a2b3c4</td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>\n<pre class="notranslate"><code class="notranslate">\x7c Final \x7c Mal \x7c F3 \x7c 3c4d5e6 \x7c pending \x7c\n</code></pre>|
