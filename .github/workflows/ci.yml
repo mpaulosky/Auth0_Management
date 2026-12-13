@@ -601,6 +601,10 @@ jobs:
       - name: Run edit-time lint hook tests
         run: bash scripts/tests/lint-edited-file.test.sh
 
+      # scripts/stalled-prs.sh's tests, with a fake gh and a fake date (they need jq, which ubuntu-latest has). About 20s (#395).
+      - name: Run stalled-PR report script tests
+        run: bash scripts/tests/stalled-prs.test.sh
+
   # scripts/cleanup.sh's tests, in a throwaway clone with a bare origin and a fake gh (they need jq, which ubuntu-latest
   # has). The slowest shell suite, 1m38s to 2m23s, so it runs apart from Hook tests (#45). A required status check on main-rules.
   cleanup-tests:
