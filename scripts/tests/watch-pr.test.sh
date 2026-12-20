@@ -13,11 +13,15 @@
 #   reviews and comments: {pageInfo.{hasPreviousPage, startCursor}, nodes[]}  (id, author { __typename, login }, authorAssociation, body, and state for a
 #   review). The helpers give owner and reviewer OWNER (the one association whose text is shown and whose marker counts, so reviewer
 #   stands for a trusted person) and anyone else NONE, unless told otherwise; MEMBER and COLLABORATOR are given explicitly where they're tested.
+# A REST read (main's runs after a merge, #258) is answered from $GH_MAIN_DIR: the <k>th read of the runs on a commit from runs-<k>.json, or
+# runs-last.json when there is none (runs-<k>.fail makes that read fail; a later page <p> of it is runs-<k>-p<p>.json), and the jobs of run <id>
+# from jobs-<id>.json (page <p>: jobs-<id>-p<p>.json). Both have the REST shape: {total_count, workflow_runs[]} (id, name, event, status,
+# conclusion, head_sha, run_attempt) and {total_count, jobs[]} (name, status, conclusion). With no GH_MAIN_DIR, or no file, the read fails.
 set -uo pipefail
 
 # Hooks that run this file set GIT_* variables that would aim git init and rev-parse at the outer repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
-unset GITHUB_REPOSITORY WATCH_PR_MARKER WATCH_PR_INTERVAL WATCH_PR_TIMEOUT WATCH_PR_BUDGET GH_REPO
+unset GITHUB_REPOSITORY WATCH_PR_MARKER WATCH_PR_INTERVAL WATCH_PR_TIMEOUT WATCH_PR_BUDGET WATCH_PR_MAIN_TIMEOUT GH_REPO GH_MAIN_DIR GH_EATS_STDIN
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/watch-pr.sh"
 # Two checked steps, and the trap only after both (#105): a failed mktemp -d or cd stops the suite before it writes anywhere.
@@ -70,6 +74,33 @@ if [[ -n "${GH_FAKE_GARBAGE-}" ]]; then
   echo "<html>Bad gateway</html>"
   exit 0
 fi
+# A REST read of the runs on a commit, or of a run's jobs, is answered from $GH_MAIN_DIR (see the header).
+for arg in "$@"; do
+  case "$arg" in
+    repos/*/actions/runs/*/jobs\?*)
+      id="${arg#*/actions/runs/}"
+      f="${GH_MAIN_DIR-/nonexistent}/jobs-${id%%/*}"
+      if [[ "${arg##*&page=}" != 1 ]]; then f+="-p${arg##*&page=}"; fi
+      if [[ -n "${GH_EATS_STDIN-}" ]]; then cat > /dev/null; fi # a gh that reads its standard input to the end
+      cat "$f.json" 2>/dev/null || { echo "gh: HTTP 404 (no fixture ${f##*/}.json)" >&2; exit 1; } # gh-repo: ok
+      exit 0
+      ;;
+    repos/*/actions/runs\?*)
+      dir="${GH_MAIN_DIR-/nonexistent}"
+      page="${arg##*&page=}"
+      k="$(cat "$dir/reads" 2>/dev/null || echo 0)"
+      if [[ "$page" == 1 ]]; then
+        k=$((k + 1))
+        echo "$k" > "$dir/reads" || exit 1
+      fi
+      if [[ -e "$dir/runs-$k.fail" ]]; then echo "gh: HTTP 502" >&2; exit 1; fi # gh-repo: ok
+      f="$dir/runs-$k"
+      if [[ "$page" != 1 ]]; then f+="-p$page"; elif [[ ! -e "$f.json" ]]; then f="$dir/runs-last"; fi
+      cat "$f.json" 2>/dev/null || { echo "gh: HTTP 404 (no fixture ${f##*/}.json)" >&2; exit 1; } # gh-repo: ok
+      exit 0
+      ;;
+  esac
+done
 # A page query (one with -f cursor=<c>) is answered from $GH_PAGES_DIR/<c>.json, so a test can chain pages by cursor. Past 100 page
 # queries in one test (GH_PAGE_LIMIT, raised only by the test of a list of hundreds of pages) it fails instead, so a watcher that pages
 # without end (a cursor that never moves on) stops, with a failed read.
@@ -123,7 +154,7 @@ new_repo() {
   : > "$GH_LOG"
   : > "$SLEEP_LOG"
   rm -f "$GH_FAKE_FAIL_FILE"
-  unset GH_FAKE_GARBAGE GH_PAGES_DIR
+  unset GH_FAKE_GARBAGE GH_PAGES_DIR GH_MAIN_DIR GH_EATS_STDIN
   pr '{}'
 }
 
@@ -1450,20 +1481,20 @@ new_repo
 run_env WATCH_PR_TIMEOUT=2 -- 7
 check "the default interval is 60 seconds" grep -qx 60 "$SLEEP_LOG"
 
-# Wakes as soon as something happens, without waiting out the timeout.
+# Wakes as soon as something happens, without waiting out the timeout. (A closed PR: a merged one goes on to watch main, tested below.)
 new_repo
-pr '{"state":"MERGED","merged":true}'
+pr '{"state":"CLOSED","merged":false}'
 run --interval 60 --timeout 120 7
-woken merged
+woken closed
 check "a first poll with a reason doesn't sleep" sleeps_are 0
 check "a first poll with a reason is one gh call" polls_are 1 # gh-repo: ok
 
 # One failed poll is retried silently; the next one succeeds.
 new_repo
 echo 1 > "$GH_FAKE_FAIL_FILE"
-pr '{"state":"MERGED","merged":true}'
+pr '{"state":"CLOSED","merged":false}'
 run --interval 60 --timeout 120 7
-woken merged
+woken closed
 check "one failed poll is retried" polls_are 2
 check "one failed poll leaves a note on stderr" err_has "watch-pr"
 check "one failed poll doesn't put the failure on stdout" out_lacks "502"
@@ -2052,6 +2083,573 @@ new_repo
 checks '[{"__typename":"CheckRun","name":"build","status":"COMPLETED","conclusion":"FAILURE"}]'
 run --once 7
 check "a failing check on the PR rollup is reported" status_is 0
+
+# ---------------------------------------------------------------------------
+# After a merge: main's first runs on the merge commit (#258).
+# ---------------------------------------------------------------------------
+
+MERGE="89abcdef0123456789abcdef0123456789abcdef"
+# merged_pr [mergeCommit-json]: a scratch repository, a merged PR whose merge commit is $MERGE, and an empty directory of main fixtures.
+merged_pr() {
+  new_repo
+  pr "{\"state\":\"MERGED\",\"merged\":true,\"mergeCommit\":${1-"{\"oid\":\"$MERGE\"}"}}"
+  export GH_MAIN_DIR="$work/main-$n"
+  mkdir "$GH_MAIN_DIR"
+}
+# main_runs <k|last|k-pN> <runs-json> [total_count]: what the <k>th read of the runs on the merge commit answers (see the header). Each run
+# is a finished, passing push run of the workflow CI on $MERGE unless its own fields say otherwise.
+main_runs() {
+  jq -n --argjson runs "$2" --arg sha "$MERGE" --arg total "${3-}" '
+    ($runs | map({head_sha: $sha, name: "CI", event: "push", status: "completed", conclusion: "success", run_attempt: 1} + .)) as $r
+    | {total_count: (if $total == "" then ($r | length) else ($total | tonumber) end), workflow_runs: $r}' > "$GH_MAIN_DIR/runs-$1.json"
+}
+# main_jobs <run-id|run-id-pN> <jobs-json> [total_count]: the jobs of that run, each finished and passing unless its own fields say otherwise.
+main_jobs() {
+  jq -n --argjson jobs "$2" --arg total "${3-}" '
+    ($jobs | map({status: "completed", conclusion: "success"} + .)) as $j
+    | {total_count: (if $total == "" then ($j | length) else ($total | tonumber) end), jobs: $j}' > "$GH_MAIN_DIR/jobs-$1.json"
+}
+main_reads() { grep -c 'actions/runs?head_sha=.*&page=1$' "$GH_LOG"; }
+job_reads() { grep -c '/jobs?' "$GH_LOG"; }
+main_reads_are() { [[ $(main_reads) -eq $1 ]]; }
+job_reads_are() { [[ $(job_reads) -eq $1 ]]; }
+out_has_line() { grep -qxF -- "$1" <<< "$out"; }
+out_is() { [[ $out == "$1" ]]; }
+W100="$(printf 'w%.0s' {1..100})"
+J100="$(printf 'j%.0s' {1..100})"
+# never_green <description>: whatever else was printed, main was not called green.
+never_green() { check "$1: main is not called green" out_lacks "main-green"; }
+
+# A green main: the runs on the merge commit all passed, and a second read a wait later found the same runs.
+merged_pr
+main_runs last '[{"id":1},{"id":2,"name":"PR Auto-Merge","event":"workflow_run"}]'
+run --interval 60 7
+woken merged
+check "a green main: exit 0" status_is 0
+check "a green main: says so, with the commit and the count" out_has_line "watch-pr: main-green: nothing failed on ${MERGE:0:7} (runs finished: 2)"
+check "a green main: merged, then main-green, and nothing else" out_line_count_is 2
+check "a green main: merged comes first" in_order "$out" "watch-pr: merged:" "watch-pr: main-green:"
+check "a green main: the runs are read by the merge commit, from the repository's own REST path" log_has "api repos/acme/widgets/actions/runs?head_sha=$MERGE&per_page=100&page=1"
+check "a green main: a first read and one that confirms it" main_reads_are 2
+check "a green main: one wait of the interval between the two reads" test "$(cat "$SLEEP_LOG")" = 60
+check "a green main: no run's jobs are read" job_reads_are 0
+check "a green main: nothing on stderr" test -z "$err"
+check "the PR query asks for the merge commit" log_has "mergeCommit{oid}"
+
+# A failed job: each failed job of a failed run is named with its workflow; a passing, skipped or cancelled job of that run isn't.
+merged_pr
+main_runs last '[{"id":1,"conclusion":"failure"},{"id":2,"name":"Lint"}]'
+main_jobs 1 '[{"name":"build"},{"name":"test","conclusion":"failure"},{"name":"e2e","conclusion":"timed_out"},{"name":"deploy","conclusion":"cancelled"},{"name":"docs","conclusion":"skipped"},{"name":"late","status":"in_progress","conclusion":null}]'
+run --interval 60 7
+woken merged
+check "a failed job: exit 0" status_is 0
+check "a failed job is named with its workflow" out_has_line "watch-pr: main-failed: CI / test"
+check "a timed-out job is a failed job" out_has_line "watch-pr: main-failed: CI / e2e"
+check "a failed job: merged and the two failures, nothing else" out_line_count_is 3
+check "a failed job: only the failed run's jobs are read" job_reads_are 1
+check "a failed job: the jobs read is the failed run's, its latest attempt" log_has "api repos/acme/widgets/actions/runs/1/jobs?filter=latest&per_page=100&page=1"
+never_green "a failed job"
+# The jobs are read inside the loop over the read's records: a gh that reads its standard input must not be handed the records still to come.
+merged_pr
+main_runs last '[{"id":1,"conclusion":"failure"},{"id":2,"name":"Lint","conclusion":"failure"},{"id":3,"name":"Docs","conclusion":"cancelled"}]'
+main_jobs 1 '[{"name":"test","conclusion":"failure"}]'
+main_jobs 2 '[{"name":"format","conclusion":"failure"}]'
+export GH_EATS_STDIN=1
+run --interval 60 7
+unset GH_EATS_STDIN
+check "a gh that reads its input: the first failed run is reported" out_has_line "watch-pr: main-failed: CI / test"
+check "a gh that reads its input: the second failed run is still reported" out_has_line "watch-pr: main-failed: Lint / format"
+check "a gh that reads its input: the cancelled run after them is still reported" out_has_line "watch-pr: main-cancelled: Docs"
+
+# No run starts before the limit: the watcher says the limit ended the wait.
+merged_pr
+main_runs last '[]'
+run_env WATCH_PR_MAIN_TIMEOUT=3 -- --interval 60 7
+woken merged
+check "no run before the limit: exit 0" status_is 0
+check "no run before the limit: says the limit ended the wait" out_has_line "watch-pr: main-timeout: no push, workflow_run or schedule run started on ${MERGE:0:7} within the limit (3 min)"
+check "no run before the limit: merged and the timeout, nothing else" out_line_count_is 2
+check "no run before the limit: three minutes at 60s is four reads (the fourth wait would pass the limit)" main_reads_are 4
+check "no run before the limit: three waits of the interval" test "$(grep -cx 60 "$SLEEP_LOG")" -eq 3
+never_green "no run before the limit"
+
+# The limit defaults to 30 minutes.
+merged_pr
+main_runs last '[]'
+run --interval 600 7
+check "the default limit is 30 minutes" out_has "within the limit (30 min)"
+check "the default limit: 30 minutes at 600s is four reads" main_reads_are 4
+
+# A run that starts late, runs, and passes: the watcher waits for it.
+merged_pr
+main_runs 1 '[]'
+main_runs 2 '[{"id":1,"status":"in_progress","conclusion":null}]'
+main_runs last '[{"id":1}]'
+run --interval 60 7
+check "a run that starts on the second read and ends on the third is green" out_has_line "watch-pr: main-green: nothing failed on ${MERGE:0:7} (runs finished: 1)"
+check "a late run: none, running, done, confirmed is four reads" main_reads_are 4
+
+# Every status but completed is a run still to wait for.
+for st in queued in_progress waiting requested pending; do
+  merged_pr
+  main_runs last "[{\"id\":1,\"status\":\"$st\",\"conclusion\":null},{\"id\":2,\"conclusion\":\"failure\"},{\"id\":3}]"
+  main_jobs 2 '[{"name":"test","conclusion":"failure"}]'
+  run_env WATCH_PR_MAIN_TIMEOUT=2 -- --interval 60 7
+  check "a $st run at the limit: says how many were unfinished" out_has_line "watch-pr: main-timeout: the limit (2 min) ended with 1 of 3 runs on ${MERGE:0:7} unfinished"
+  check "a $st run at the limit: a failure already known is still reported" out_has_line "watch-pr: main-failed: CI / test"
+  check "a $st run at the limit: the failure comes before the timeout" in_order "$out" "main-failed" "main-timeout"
+  check "a $st run at the limit: exit 0" status_is 0
+  never_green "a $st run at the limit"
+done
+
+# The limit can end the wait between the first read of finished runs and the read that confirms them: still not green.
+merged_pr
+main_runs last '[{"id":1}]'
+run_env WATCH_PR_MAIN_TIMEOUT=1 -- --interval 120 7
+check "the limit before the confirming read: says so" out_has_line "watch-pr: main-timeout: the limit (1 min) ended before a second read confirmed the runs on ${MERGE:0:7} (finished: 1)"
+check "the limit before the confirming read: one read, no wait" main_reads_are 1
+check "the limit before the confirming read: no sleep" sleeps_are 0
+never_green "the limit before the confirming read"
+
+# The confirming read: a run that starts after the others finished (a workflow_run run does) is waited for, and its failure reported.
+merged_pr
+main_runs 1 '[{"id":1}]'
+main_runs 2 '[{"id":1},{"id":2,"name":"PR Auto-Merge","event":"workflow_run","status":"queued","conclusion":null}]'
+main_runs last '[{"id":1},{"id":2,"name":"PR Auto-Merge","event":"workflow_run","conclusion":"failure"}]'
+main_jobs 2 '[{"name":"merge-when-ready","conclusion":"failure"}]'
+run --interval 60 7
+check "a workflow_run run that starts after the push runs passed is waited for, and its failed job reported" out_has_line "watch-pr: main-failed: PR Auto-Merge / merge-when-ready"
+check "a late workflow_run run: four reads" main_reads_are 4
+never_green "a late workflow_run failure"
+
+# A run that is new on the second read, and already finished, makes that read a first one: a third must confirm it.
+merged_pr
+main_runs 1 '[{"id":1}]'
+main_runs last '[{"id":1},{"id":2}]'
+run --interval 60 7
+check "a new finished run on the second read needs a third read to confirm it" main_reads_are 3
+check "a new finished run: green with both counted" out_has "(runs finished: 2)"
+
+# A re-run that finished between two reads changes what was read (its attempt and its result), so it is confirmed again.
+merged_pr
+main_runs 1 '[{"id":1,"conclusion":"failure"}]'
+main_runs last '[{"id":1,"run_attempt":2}]'
+run --interval 60 7
+check "a re-run that passed between two reads is read again before main is called green" main_reads_are 3
+check "a re-run that passed: green" out_has "watch-pr: main-green:"
+check "a re-run that passed: the first attempt's failure is not reported" out_lacks "main-failed"
+merged_pr
+main_runs 1 '[{"id":1}]'
+main_runs last '[{"id":1,"run_attempt":2}]'
+run --interval 60 7
+check "a re-run with the same result is another attempt, so it is read again" main_reads_are 3
+merged_pr
+main_runs 1 '[{"id":1}]'
+main_runs last '[{"id":1,"conclusion":"failure"}]'
+main_jobs 1 '[{"name":"test","conclusion":"failure"}]'
+run --interval 60 7
+check "a run whose result changed between two reads is read again" main_reads_are 3
+check "a run whose result changed to failure is reported" out_has_line "watch-pr: main-failed: CI / test"
+
+# The runs that count are push, workflow_run and schedule runs: a run another event started on the commit is neither waited for nor reported.
+merged_pr
+main_runs last '[{"id":1},{"id":2,"name":"Squad Heartbeat","event":"issues","conclusion":"failure"},{"id":3,"name":"pages","event":"dynamic","status":"in_progress","conclusion":null},{"id":4,"event":"pull_request","conclusion":"failure"}]'
+run --interval 60 7
+check "runs of other events are not counted" out_has_line "watch-pr: main-green: nothing failed on ${MERGE:0:7} (runs finished: 1)"
+check "runs of other events: no jobs read" job_reads_are 0
+merged_pr
+main_runs last '[{"id":2,"name":"Squad Heartbeat","event":"issues"}]'
+run_env WATCH_PR_MAIN_TIMEOUT=1 -- --interval 60 7
+check "only runs of other events: no run started" out_has "main-timeout: no push, workflow_run or schedule run started"
+never_green "only runs of other events"
+for ev in push workflow_run schedule; do
+  merged_pr
+  main_runs last "[{\"id\":7,\"name\":\"Nightly\",\"event\":\"$ev\",\"conclusion\":\"failure\"}]"
+  main_jobs 7 '[{"name":"sweep","conclusion":"failure"}]'
+  run --interval 60 7
+  check "a failed $ev run is reported" out_has_line "watch-pr: main-failed: Nightly / sweep"
+  never_green "a failed $ev run"
+done
+
+# A cancelled or stale run passed nothing: it is named, with no job read, and main is not called green.
+for c in cancelled stale; do
+  merged_pr
+  main_runs last "[{\"id\":1,\"conclusion\":\"$c\"},{\"id\":2,\"name\":\"Lint\"}]"
+  run --interval 60 7
+  check "a $c run is named" out_has_line "watch-pr: main-cancelled: CI"
+  check "a $c run: merged and that line, nothing else" out_line_count_is 2
+  check "a $c run: no jobs read" job_reads_are 0
+  check "a $c run is not a failure" out_lacks "main-failed"
+  check "a $c run: exit 0" status_is 0
+  never_green "a $c run"
+done
+
+# A failure and a cancelled run: failures first.
+merged_pr
+main_runs last '[{"id":1,"name":"Build","conclusion":"cancelled"},{"id":2,"name":"Lint","conclusion":"failure"}]'
+main_jobs 2 '[{"name":"yaml","conclusion":"failure"}]'
+run --interval 60 7
+check "a failure and a cancelled run: both are printed, the failure first" in_order "$out" "watch-pr: main-failed: Lint / yaml" "watch-pr: main-cancelled: Build"
+
+# Which conclusions fail a run: every one but success, skipped and neutral (and cancelled and stale, above), a missing one included.
+for c in '"failure"' '"timed_out"' '"action_required"' '"startup_failure"' '"something_new"' null; do
+  merged_pr
+  main_runs last "[{\"id\":1,\"conclusion\":$c}]"
+  main_jobs 1 '[{"name":"test","conclusion":"failure"}]'
+  run --interval 60 7
+  check "a run that ended $c is a failed run" out_has_line "watch-pr: main-failed: CI / test"
+  never_green "a run that ended $c"
+done
+for c in success skipped neutral; do
+  merged_pr
+  main_runs last "[{\"id\":1,\"conclusion\":\"$c\"}]"
+  run --interval 60 7
+  check "a run that ended $c passed" out_has "watch-pr: main-green:"
+  check "a run that ended $c: no jobs read" job_reads_are 0
+done
+# A job fails the same way: any conclusion but success, skipped, neutral and cancelled.
+merged_pr
+main_runs last '[{"id":1,"conclusion":"failure"}]'
+main_jobs 1 '[{"name":"a","conclusion":"neutral"},{"name":"b","conclusion":"something_new"},{"name":"c","conclusion":null},{"name":"d","conclusion":"stale"}]'
+run --interval 60 7
+check "a job with an unknown conclusion is a failed job" out_has_line "watch-pr: main-failed: CI / b"
+check "a finished job with no conclusion is a failed job" out_has_line "watch-pr: main-failed: CI / c"
+check "a neutral or stale job is not a failed job" out_line_count_is 3
+
+# A failed run with no failed job to name (a startup failure has no jobs) is still reported, with its conclusion.
+merged_pr
+main_runs last '[{"id":1,"conclusion":"startup_failure"}]'
+main_jobs 1 '[]'
+run --interval 60 7
+check "a failed run with no jobs is reported with its conclusion" out_has_line "watch-pr: main-failed: CI / (no failed job listed: startup_failure)"
+never_green "a failed run with no jobs"
+merged_pr
+main_runs last '[{"id":1,"conclusion":"failure"}]'
+main_jobs 1 '[{"name":"deploy","conclusion":"cancelled"},{"name":"build"}]'
+run --interval 60 7
+check "a failed run whose jobs all passed or were cancelled is still reported" out_has_line "watch-pr: main-failed: CI / (no failed job listed: failure)"
+
+# A failed run whose jobs can't be read is still a failure: it is reported without them, and stderr says why.
+merged_pr
+main_runs last '[{"id":1,"conclusion":"failure"}]'
+run --interval 60 7
+check "jobs that can't be read: the run is still reported" out_has_line "watch-pr: main-failed: CI / (jobs not read)"
+check "jobs that can't be read: stderr says gh failed" err_has "watch-pr: the jobs of run 1 were not read: gh failed"
+check "jobs that can't be read: exit 0" status_is 0
+never_green "jobs that can't be read"
+merged_pr
+main_runs last '[{"id":1,"conclusion":"failure"}]'
+echo '{"total_count":1,"jobs":"none"}' > "$GH_MAIN_DIR/jobs-1.json"
+run --interval 60 7
+check "jobs that aren't a list: the run is still reported" out_has_line "watch-pr: main-failed: CI / (jobs not read)"
+check "jobs that aren't a list: stderr says so" err_has "is not a list of jobs"
+merged_pr
+main_runs last '[{"id":1,"conclusion":"failure"}]'
+echo '{"total_count":1,"jobs":["text"]}' > "$GH_MAIN_DIR/jobs-1.json"
+run --interval 60 7
+check "a job that isn't an object: the run is still reported" out_has_line "watch-pr: main-failed: CI / (jobs not read)"
+
+# A run's jobs past the first 100 are read too.
+merged_pr
+main_runs last '[{"id":1,"conclusion":"failure"}]'
+main_jobs 1 "$(jq -nc '[range(100) | {name: "ok \(.)"}]')" 101
+main_jobs 1-p2 '[{"name":"the last one","conclusion":"failure"}]' 101
+run --interval 60 7
+check "a failed job on the second page of a run's jobs is reported" out_has_line "watch-pr: main-failed: CI / the last one"
+check "a run's jobs: two pages read" job_reads_are 2
+
+# The same workflow and job failing in many runs is printed once.
+merged_pr
+main_runs last '[{"id":1,"name":"PR Auto-Merge","event":"workflow_run","conclusion":"failure"},{"id":2,"name":"PR Auto-Merge","event":"workflow_run","conclusion":"failure"}]'
+main_jobs 1 '[{"name":"merge-when-ready","conclusion":"failure"}]'
+main_jobs 2 '[{"name":"merge-when-ready","conclusion":"failure"}]'
+run --interval 60 7
+check "one workflow and job that failed in two runs is printed once" out_line_count_is 2
+check "one workflow and job that failed in two runs: the line" out_has_line "watch-pr: main-failed: PR Auto-Merge / merge-when-ready"
+
+# The jobs of at most 20 failed runs are read, oldest run first; a failed run past them is reported without its jobs.
+merged_pr
+main_runs last "$(jq -nc '[range(22; 0; -1) | {id: ., name: "W\(.)", conclusion: "failure"}]')"
+for i in $(seq 1 22); do main_jobs "$i" "[{\"name\":\"job $i\",\"conclusion\":\"failure\"}]"; done
+run --interval 60 7
+check "22 failed runs: the jobs of 20 are read" job_reads_are 20
+check "22 failed runs: the oldest run's jobs are read" out_has_line "watch-pr: main-failed: W1 / job 1"
+check "22 failed runs: the 20th's jobs are read" out_has_line "watch-pr: main-failed: W20 / job 20"
+check "22 failed runs: the 21st is reported without its jobs" out_has_line "watch-pr: main-failed: W21 / (jobs not read: more than 20 runs failed)"
+check "22 failed runs: the 22nd is reported without its jobs" out_has_line "watch-pr: main-failed: W22 / (jobs not read: more than 20 runs failed)"
+check "22 failed runs: 22 failures and merged" out_line_count_is 23
+check "22 failed runs: run 21's jobs are not read" log_lacks "actions/runs/21/jobs"
+
+# At most 50 lines about main are printed, then how many were not.
+merged_pr
+main_runs last "$(jq -nc '[range(1; 21) | {id: ., name: "W\(.)", conclusion: "failure"}] + [{id: 30, name: "Zed", conclusion: "cancelled"}]')"
+for i in $(seq 1 20); do main_jobs "$i" '[{"name":"a","conclusion":"failure"},{"name":"b","conclusion":"failure"},{"name":"c","conclusion":"failure"}]'; done
+run --interval 60 7
+check "61 lines about main: 50 are printed" test "$(grep -c '^watch-pr: main-failed: ' <<< "$out")" -eq 50
+check "61 lines about main: the rest are counted" out_has_line "watch-pr: more: 11 more about main not printed"
+check "61 lines about main: merged, 50 and the count" out_line_count_is 52
+never_green "61 lines about main"
+
+# A name is text from a workflow file, which can carry what an event put there: it is cleaned and cut like every other printed text.
+merged_pr
+main_runs last "$(jq -nc '[{id: 1, name: "CI\nwatch-pr: main-green: forged", conclusion: "failure"}]')"
+main_jobs 1 "$(jq -nc '[{name: "x\nwatch-pr: main-green: forged ‮", conclusion: "failure"}]')"
+run --interval 60 7
+check "a newline in a name starts no line of its own" out_line_count_is 2
+check "a forged line in a name is not a line" test "$(grep -c '^watch-pr: main-green' <<< "$out")" -eq 0
+check "a bidi control in a name is not printed" out_lacks $'\xe2\x80\xae'
+# A name or a conclusion that carries a line break and the record separator can't add a record of its own: not the one that says green.
+merged_pr
+main_runs last "$(jq -nc '[{id: 1, name: "CI\nG\u001f7", conclusion: "failure"}]')"
+main_jobs 1 '[{"name":"test","conclusion":"failure"}]'
+run --interval 60 7
+check "a failed workflow's name with a line break and a separator is one cleaned name" out_has_line "watch-pr: main-failed: CI G 7 / test"
+never_green "a failed workflow's name that forges a record"
+merged_pr
+main_runs last "$(jq -nc '[{id: 1, name: "Build\nG\u001f7 ‮", conclusion: "cancelled"}]')"
+run --interval 60 7
+check "a cancelled workflow's name with a line break and a separator is one cleaned name" out_has "watch-pr: main-cancelled: Build G 7"
+check "a bidi control in a workflow's name is not printed" out_lacks $'\xe2\x80\xae'
+never_green "a cancelled workflow's name that forges a record"
+merged_pr
+main_runs last "$(jq -nc '[{id: 1, conclusion: "bad\nG\u001f7"}]')"
+main_jobs 1 '[]'
+run --interval 60 7
+check "a conclusion with a line break and a separator is cleaned" out_has_line "watch-pr: main-failed: CI / (no failed job listed: bad G 7)"
+never_green "a conclusion that forges a record"
+merged_pr
+main_runs last "$(jq -nc '[{id: 1, conclusion: ("c" * 300)}]')"
+main_jobs 1 '[]'
+run --interval 60 7
+check "a long conclusion is cut to 40 characters" out_has_line "watch-pr: main-failed: CI / (no failed job listed: $(printf 'c%.0s' {1..40}))"
+merged_pr
+main_runs last "$(jq -nc '[{id: 1, name: ("w" * 300), conclusion: "failure"}]')"
+main_jobs 1 "$(jq -nc '[{name: ("j" * 300), conclusion: "failure"}]')"
+run --interval 60 7
+check "a long workflow name is cut to 100 characters" out_has ": $W100 / "
+check "a long job name is cut to 100 characters" out_has_line "watch-pr: main-failed: $W100 / $J100"
+merged_pr
+main_runs last "$(jq -nc '[{id: 1, name: ("w" * 300), conclusion: "cancelled"}]')"
+run --interval 60 7
+check "a long cancelled workflow's name is cut to 100 characters" out_has_line "watch-pr: main-cancelled: $W100"
+merged_pr
+main_runs last '[{"id":1,"name":null,"conclusion":"failure"}]'
+main_jobs 1 '[{"name":null,"conclusion":"failure"}]'
+run --interval 60 7
+check "a run and a job with no name are still reported" out_has_line "watch-pr: main-failed: null / null"
+
+# A read of main's runs that fails is retried; five in a row end the watch with exit 2, and never with main-green.
+merged_pr
+: > "$GH_MAIN_DIR/runs-1.fail"
+main_runs last '[{"id":1}]'
+run --interval 60 7
+check "one failed read of main's runs is retried: green" out_has "watch-pr: main-green:"
+check "one failed read of main's runs: three reads" main_reads_are 3
+check "one failed read of main's runs leaves a note on stderr" err_has "watch-pr: read 1 of main's runs failed: gh failed reading the workflow_runs: gh: HTTP 502"
+check "one failed read of main's runs: exit 0" status_is 0
+merged_pr
+for i in 1 2 3 4 5; do : > "$GH_MAIN_DIR/runs-$i.fail"; done
+main_runs last '[{"id":1}]'
+run --interval 60 7
+check "five failed reads of main's runs: exit 2" status_is 2
+check "five failed reads of main's runs: merged was still printed" out_has "watch-pr: merged:"
+check "five failed reads of main's runs: merged and nothing else" out_line_count_is 1
+check "five failed reads of main's runs: five reads" main_reads_are 5
+check "five failed reads of main's runs: stderr names the commit and the repository" err_has "watch-pr: can't read main's runs on $MERGE of acme/widgets"
+check "five failed reads of main's runs: four waits between them" sleeps_are 4
+never_green "five failed reads of main's runs"
+# Four failed reads, a good one, then four more: the count is of reads in a row. A failed read between the two that agree doesn't undo the first.
+merged_pr
+for i in 1 2 3 4 6 7 8 9; do : > "$GH_MAIN_DIR/runs-$i.fail"; done
+main_runs last '[{"id":1}]'
+run --interval 60 7
+check "failed reads are counted in a row: four, a good one, four more, then the good one that confirms is green" out_has "watch-pr: main-green:"
+check "failed reads are counted in a row: ten reads" main_reads_are 10
+# A failed read's wait doesn't count towards the limit, as a failed poll's doesn't towards the timeout.
+merged_pr
+: > "$GH_MAIN_DIR/runs-1.fail"
+: > "$GH_MAIN_DIR/runs-2.fail"
+main_runs last '[]'
+run_env WATCH_PR_MAIN_TIMEOUT=2 -- --interval 60 7
+check "a failed read's wait doesn't count towards the limit: two failed reads, then the limit's three" main_reads_are 5
+check "a failed read's wait doesn't count towards the limit: it still ends" out_has "main-timeout: no push"
+
+# An answer that isn't GitHub's list of the commit's runs is a failed read, never a green one.
+bad_runs() { # bad_runs <description> <raw answer> <what stderr says>
+  merged_pr
+  printf '%s' "$2" > "$GH_MAIN_DIR/runs-last.json"
+  run --interval 60 7
+  check "$1 is a failed read: exit 2" status_is 2
+  check "$1: five reads" main_reads_are 5
+  check "$1: stderr says why" err_has "$3"
+  never_green "$1"
+}
+# answer <jq filter>: a good answer of one passing push run on $MERGE, changed by the filter (in it, `other` is another commit's id).
+answer() {
+  jq -nc --arg m "$MERGE" --arg s "$SHA" 'def other: $s; {total_count: 1, workflow_runs: [{id: 1, head_sha: $m, name: "CI", event: "push", status: "completed", conclusion: "success", run_attempt: 1}]} | '"$1"
+}
+NOT_A_LIST="the answer is not a list of workflow_runs"
+NOT_OF_IT="the answer holds a run that is not one of $MERGE"
+bad_runs "an answer that is not JSON" '<html>Bad gateway</html>' "$NOT_A_LIST"
+bad_runs "an answer with no total_count" "$(answer 'del(.total_count)')" "$NOT_A_LIST"
+bad_runs "an answer whose runs are not an array" "$(answer '.workflow_runs |= .[0]')" "$NOT_A_LIST"
+bad_runs "a total_count that is text" "$(answer '.total_count = "1"')" "$NOT_A_LIST"
+bad_runs "a negative total_count" "$(answer '.total_count = -1')" "$NOT_A_LIST"
+bad_runs "a total_count with a fraction" "$(answer '.total_count = 1.5')" "$NOT_A_LIST"
+bad_runs "a total_count past a million" "$(answer '.total_count = 1000001')" "$NOT_A_LIST"
+bad_runs "a run of another commit" "$(answer '.workflow_runs[0].head_sha = other')" "$NOT_OF_IT"
+bad_runs "a run with no head_sha" "$(answer 'del(.workflow_runs[0].head_sha)')" "$NOT_OF_IT"
+bad_runs "a run whose id is text" "$(answer '.workflow_runs[0].id = "1/../../../user"')" "$NOT_OF_IT"
+bad_runs "a run whose id has a fraction" "$(answer '.workflow_runs[0].id = 1.5')" "$NOT_OF_IT"
+bad_runs "a run whose id is zero" "$(answer '.workflow_runs[0].id = 0')" "$NOT_OF_IT"
+bad_runs "a run whose id is negative" "$(answer '.workflow_runs[0].id = -1')" "$NOT_OF_IT"
+bad_runs "a run whose id is past the whole numbers JSON keeps exact" "$(answer '.workflow_runs[0].id = 9007199254740992')" "$NOT_OF_IT"
+bad_runs "a run with no status" "$(answer 'del(.workflow_runs[0].status)')" "$NOT_OF_IT"
+bad_runs "a run with no event" "$(answer 'del(.workflow_runs[0].event)')" "$NOT_OF_IT"
+bad_runs "a run with no id" "$(answer 'del(.workflow_runs[0].id)')" "$NOT_OF_IT"
+bad_runs "a run whose id is true" "$(answer '.workflow_runs[0].id = true')" "$NOT_OF_IT"
+bad_runs "a run whose id is a list" "$(answer '.workflow_runs[0].id = [1]')" "$NOT_OF_IT"
+bad_runs "a run that is not an object" "$(answer '.workflow_runs = ["text"]')" "$NOT_OF_IT"
+bad_runs "a run that is null" "$(answer '.workflow_runs = [null]')" "$NOT_OF_IT"
+bad_runs "a run that is a list" "$(answer '.workflow_runs |= [.]')" "$NOT_OF_IT"
+bad_runs "a total_count that is true" "$(answer '.total_count = true')" "$NOT_A_LIST"
+bad_runs "a total_count that is a list" "$(answer '.total_count = [1]')" "$NOT_A_LIST"
+# A run of another commit is not this commit's answer even when its event is one that isn't counted.
+bad_runs "an issues run of another commit" "$(answer '.total_count = 2 | .workflow_runs += [.workflow_runs[0] + {id: 2, head_sha: other, event: "issues"}]')" "$NOT_OF_IT"
+# A total_count of exactly a million is a count: the failed read is then the empty page's, not the shape's.
+merged_pr
+answer '.total_count = 1000000 | .workflow_runs = []' > "$GH_MAIN_DIR/runs-last.json"
+run --interval 60 7
+check "a total_count of a million is a count" err_has "GitHub says there are 1000000 workflow_runs but page 1 has none"
+
+# More than 100 runs on the commit are read a page of 100 at a time, to total_count.
+merged_pr
+main_runs last "$(jq -nc '[range(1; 101) | {id: .}]')" 150
+main_runs 1-p2 "$(jq -nc '[range(101; 150) | {id: .}] + [{id: 150, name: "Late", conclusion: "failure"}]')" 150
+cp "$GH_MAIN_DIR/runs-1-p2.json" "$GH_MAIN_DIR/runs-2-p2.json"
+main_jobs 150 '[{"name":"only","conclusion":"failure"}]'
+run_env WATCH_PR_BUDGET=100 -- --interval 60 7
+check "a failed run on the second page of runs is reported" out_has_line "watch-pr: main-failed: Late / only"
+check "the second page is asked for" log_has "actions/runs?head_sha=$MERGE&per_page=100&page=2"
+check "no third page is asked for once total_count is read" log_lacks "&page=3"
+# The pace keeps the budget: a read of two requests at a budget of 100 an hour waits 72 s, not the interval's 60.
+check "a read of two requests waits 3600 * 2 / 100 seconds" test "$(cat "$SLEEP_LOG")" = 72
+never_green "a failed run on the second page"
+merged_pr
+main_runs last '[{"id":1}]'
+run_env WATCH_PR_BUDGET=100 -- --interval 60 7
+check "a read of one request at a budget of 100 waits the interval" test "$(cat "$SLEEP_LOG")" = 60
+merged_pr
+main_runs last '[{"id":1}]'
+run_env WATCH_PR_BUDGET=10 -- --interval 60 7
+check "a read of one request at a budget of 10 waits 360 s" test "$(cat "$SLEEP_LOG")" = 360
+# The wait that counts towards the limit is the one slept: at a budget of 10 a read's wait is 360 s, so a limit of 10 minutes is two reads.
+merged_pr
+main_runs last '[]'
+run_env WATCH_PR_BUDGET=10 WATCH_PR_MAIN_TIMEOUT=10 -- --interval 60 7
+check "the limit counts the waits slept, not the interval: 10 minutes at 360 s is two reads" main_reads_are 2
+
+# A page that is empty while total_count says there are more is a failed read.
+merged_pr
+main_runs last "$(jq -nc '[range(1; 101) | {id: .}]')" 150
+for i in 1 2 3 4 5; do main_runs "$i-p2" '[]' 150; done
+run --interval 60 7
+check "an empty page before total_count is reached is a failed read: exit 2" status_is 2
+check "an empty page before total_count is reached: stderr says so" err_has "GitHub says there are 150 workflow_runs but page 2 has none"
+never_green "an empty page before total_count is reached"
+# A list of more than 1,000 is not read past its tenth page: a failed read that says so.
+merged_pr
+main_runs last "$(jq -nc '[range(1; 101) | {id: .}]')" 2000
+for i in 1 2 3 4 5; do for p in 2 3 4 5 6 7 8 9 10 11; do main_runs "$i-p$p" "$(jq -nc --argjson p "$p" '[range(1; 101) | {id: (. + $p * 100)}]')" 2000; done; done
+run --interval 60 7
+check "more than 1,000 runs is a failed read: exit 2" status_is 2
+check "more than 1,000 runs: stderr says so" err_has "more than 1000 workflow_runs"
+check "more than 1,000 runs: the tenth page is read" log_has "&page=10"
+check "more than 1,000 runs: no eleventh page is asked for" log_lacks "&page=11"
+never_green "more than 1,000 runs"
+# Exactly 1,000 is read whole.
+merged_pr
+main_runs last "$(jq -nc '[range(1; 101) | {id: .}]')" 1000
+for i in 1 2; do for p in 2 3 4 5 6 7 8 9 10; do main_runs "$i-p$p" "$(jq -nc --argjson p "$p" '[range(1; 101) | {id: (. + $p * 100)}]')" 1000; done; done
+run --interval 60 7
+check "1,000 runs are read whole" out_has "(runs finished: 1000)"
+# A run two pages both list (the list moved between them) is counted once.
+merged_pr
+main_runs last "$(jq -nc '[range(1; 101) | {id: .}]')" 101
+main_runs 1-p2 '[{"id":100}]' 101
+cp "$GH_MAIN_DIR/runs-1-p2.json" "$GH_MAIN_DIR/runs-2-p2.json"
+run --interval 60 7
+check "a run on two pages is counted once" out_has "(runs finished: 100)"
+
+# --once is one poll: it prints merged and does not watch main.
+merged_pr
+main_runs last '[{"id":1}]'
+run --once 7
+woken merged
+check "--once: merged alone" out_line_count_is 1
+check "--once: main's runs are not read" main_reads_are 0
+# A closed PR has no merge to watch.
+new_repo
+pr "{\"state\":\"CLOSED\",\"merged\":false,\"mergeCommit\":{\"oid\":\"$MERGE\"}}"
+export GH_MAIN_DIR="$work/main-$n"
+mkdir "$GH_MAIN_DIR"
+main_runs last '[{"id":1}]'
+run --interval 60 7
+woken closed
+check "a closed PR: main's runs are not read" main_reads_are 0
+check "a closed PR: closed alone" out_line_count_is 1
+# GitHub's other way of saying merged (merged: true) is watched too.
+merged_pr
+pr "{\"state\":\"OPEN\",\"merged\":true,\"mergeCommit\":{\"oid\":\"$MERGE\"}}"
+main_runs last '[{"id":1}]'
+run --interval 60 7
+check "merged: true alone is a merge whose main is watched" out_has "watch-pr: main-green:"
+
+# A merged PR with no merge commit id GitHub would write can't have its main watched: exit 2, said on stderr, and no read of any runs.
+for mc in null '{"oid":null}' '{"oid":"main"}' "{\"oid\":\"${MERGE:0:39}\"}" "{\"oid\":\"${MERGE}0\"}" "{\"oid\":\"${MERGE:0:39}G\"}" "{\"oid\":\"${MERGE:0:38}/x\"}" "{\"oid\":\"$MERGE\\n$MERGE\"}" "\"$MERGE\""; do
+  merged_pr "$mc"
+  main_runs last '[{"id":1}]'
+  run --interval 60 7
+  check "a merge commit of $mc: exit 2" status_is 2
+  check "a merge commit of $mc: merged was printed, alone" out_is "watch-pr: merged: the PR was merged"
+  check "a merge commit of $mc: stderr says main was not watched" err_has "watch-pr: GitHub gave no merge commit for PR 7 of acme/widgets, so main's runs were not watched"
+  check "a merge commit of $mc: no runs are read" main_reads_are 0
+done
+merged_pr '{}'
+main_runs last '[{"id":1}]'
+run --interval 60 7
+check "a merge commit with no oid: exit 2" status_is 2
+# A SHA-256 repository's 64-character id is a commit id.
+LONG="$MERGE${MERGE:0:24}"
+merged_pr "{\"oid\":\"$LONG\"}"
+jq -n --arg sha "$LONG" '{total_count: 1, workflow_runs: [{id: 1, head_sha: $sha, name: "CI", event: "push", status: "completed", conclusion: "success", run_attempt: 1}]}' > "$GH_MAIN_DIR/runs-last.json"
+run --interval 60 7
+check "a 64-character merge commit id is watched" out_has_line "watch-pr: main-green: nothing failed on ${LONG:0:7} (runs finished: 1)"
+
+# The repository in the REST path is the one GITHUB_REPOSITORY names.
+merged_pr
+main_runs last '[{"id":1,"conclusion":"failure"}]'
+main_jobs 1 '[{"name":"test","conclusion":"failure"}]'
+run_env GITHUB_REPOSITORY=other/place -- --interval 60 7
+check "GITHUB_REPOSITORY names the repository whose runs are read" log_has "api repos/other/place/actions/runs?head_sha=$MERGE"
+check "GITHUB_REPOSITORY names the repository whose jobs are read" log_has "api repos/other/place/actions/runs/1/jobs?"
+
+# WATCH_PR_MAIN_TIMEOUT is a whole number of minutes, 1 to 999999: anything else is a usage error before any gh call.
+for bad in 0 -1 abc 1.5 "1 2" 01 1234567; do
+  merged_pr
+  run_env WATCH_PR_MAIN_TIMEOUT="$bad" -- --interval 60 7
+  check "WATCH_PR_MAIN_TIMEOUT=$bad: exit 2" status_is 2
+  check "WATCH_PR_MAIN_TIMEOUT=$bad: says what it must be" err_has "WATCH_PR_MAIN_TIMEOUT must be a whole number of minutes, 1 to 999999"
+  check "WATCH_PR_MAIN_TIMEOUT=$bad: no gh call" polls_are 0 # gh-repo: ok
+done
+merged_pr
+main_runs last '[]'
+run_env WATCH_PR_MAIN_TIMEOUT= -- --interval 900 7
+check "an empty WATCH_PR_MAIN_TIMEOUT is the default" out_has "within the limit (30 min)"
+merged_pr
+main_runs last '[]'
+run_env WATCH_PR_MAIN_TIMEOUT=999999 -- --interval 59999940 7
+check "WATCH_PR_MAIN_TIMEOUT=999999 is a limit" out_has "within the limit (999999 min)"
 
 # ---------------------------------------------------------------------------
 # --would-skip: the classifier alone, reading a comment body on stdin.
