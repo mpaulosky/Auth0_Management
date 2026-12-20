@@ -3,8 +3,27 @@
 # Git only runs this once core.hooksPath already points at .github/hooks, so
 # it repairs the setting and permissions after that; it can't bootstrap a
 # fresh clone. The one-time setup is in README.md: git config core.hooksPath .github/hooks
+#
+# It also warns, without failing the checkout, while a Squad sync hook could run
+# in this clone (#316). The file ends in a top-level exit, like the other five
+# hooks Squad's installer writes, so whatever an installer appends never runs
+# (.github/ci/tests/squad-hooks.test.sh pins it).
 
 set -euo pipefail
+
+# ── No Squad hook can run (#316) ───────────────────────────────────────────
+# The check is scripts/lib/squad-hooks-guard.sh, loaded from beside this file.
+# pre-commit and pre-push refuse on the same finding; a post-hook can only warn.
+SQUAD_GUARD="$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/squad-hooks-guard.sh"
+# shellcheck source=/dev/null
+if ! source "$SQUAD_GUARD" 2> /dev/null; then
+  echo "⚠️  Can't load ${SQUAD_GUARD}, so this hook can't check for a Squad sync hook." >&2
+elif ! SQUAD_HOOKS="$(squad_hook_markers)"; then
+  {
+    echo "⚠️  A Squad sync hook could run in this clone; remove it. pre-commit and pre-push refuse until it's gone:"
+    echo "$SQUAD_HOOKS"
+  } >&2
+fi
 
 REPO_ROOT="$(git rev-parse --show-toplevel 2> /dev/null)" || exit 0
 [[ -n "$REPO_ROOT" ]] || exit 0
@@ -17,9 +36,11 @@ if [[ "$NORMALIZED_HOOKS_PATH" != "$EXPECTED_HOOKS_PATH" ]]; then
   git config core.hooksPath "$EXPECTED_HOOKS_PATH"
 fi
 
-for hook in pre-commit pre-push post-checkout; do
+for hook in pre-commit pre-push post-checkout post-commit post-merge post-rewrite; do
   hook_path="$REPO_ROOT/.github/hooks/$hook"
   if [[ -f "$hook_path" ]] && [[ ! -x "$hook_path" ]]; then
     chmod +x "$hook_path"
   fi
 done
+
+exit 0
