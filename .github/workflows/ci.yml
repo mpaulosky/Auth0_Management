@@ -635,8 +635,12 @@ jobs:
 
   # The Node suites, .github/scripts/tests/*.test.mjs: today pr-automerge's,
   # which tests the inline script in .github/workflows/pr-automerge.yml
-  # against a fake GitHub client. The pre-push hook's 77-node-tests step runs
-  # the same suites the same way. A required status check on main-rules.
+  # against a fake GitHub client. That suite reads the record cases it shares
+  # with check-pr-description.sh's from the "#@" lines of the bash test file,
+  # .github/ci/tests/check-pr-description.test.sh, so a change to those lines
+  # changes this job's cases too (#279). The pre-push hook's 77-node-tests
+  # step runs the same suites the same way. A required status check on
+  # main-rules.
   automerge-tests:
     name: Auto-merge tests
     runs-on: ubuntu-latest
