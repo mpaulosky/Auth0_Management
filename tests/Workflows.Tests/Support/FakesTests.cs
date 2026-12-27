@@ -8,6 +8,7 @@ public class FakesTests
 	[InlineData("RoutedGh")]
 	[InlineData("PullDescription")]
 	[InlineData("ThreadPages")]
+	[InlineData("RenderingGh")]
 	public void OnPath_WithNoBashOnPath_FailsNamingBashAndHowToInstallIt(string fake)
 	{
 		var failure = Record.Exception(() => Fakes.OnPath(fake, "/nonexistent/workflows-tests"));

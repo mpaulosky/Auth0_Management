@@ -7108,6 +7108,15 @@ test("#217: a malformed or spoofed Review rounds record never approves", async (
   const table = (rows, header = "| Round | Reviewer | Finding | Fix commit | Re-review |", delimiter = "| --- | --- | --- | --- | --- |") =>
     `${header}\n${delimiter}\n${rows.join("\n")}\n`;
   const approving = `| Final | River | none | none | Approved at ${HEAD} |`;
+  // The record cases check-pr-description.sh's suite runs too (#279): "#@ <hold|approve> :: <name> :: <body>" lines in
+  // its test file, \n a line end, {T} the approving table and 1a2b3c4 the head. One list, so the two can't drift apart.
+  const shared = { hold: {}, approve: {} };
+  for (const line of readFileSync(new URL("../../ci/tests/check-pr-description.test.sh", import.meta.url), "utf8").split("\n")) {
+    const fields = /^#@ (hold|approve) :: (.+?) :: (.+)$/.exec(line);
+    if (!fields) continue;
+    shared[fields[1]][fields[2]] = fields[3].replaceAll("{T}", table([approving])).replaceAll("\\n", "\n").replaceAll("1a2b3c4", HEAD);
+  }
+  assert.ok(Object.keys(shared.hold).length >= 14 && Object.keys(shared.approve).length >= 6, "the shared record cases were read");
   const missing = {
     "two Review rounds sections, one approving": `## Review rounds\n\nNone yet.\n\n## Review rounds\n\n${table([approving])}`,
     "### Review rounds": `### Review rounds\n\n${table([approving])}`,
@@ -7141,7 +7150,11 @@ test("#217: a malformed or spoofed Review rounds record never approves", async (
     // The comment runs on past its first lines: a record on its third line or later, then a blank line, is still hidden.
     "a record deep in a long HTML comment": `## Review rounds\n\n<!--\nwithdrawn\n\n${table([approving])}\n-->\n`,
     "a heading and record in an HTML comment": `<!--\n## Review rounds\n\n${table([approving])}-->\n`,
-    "a comment that opens inside the record": `## Review rounds\n\n${table([approving]).replace("| --- | --- | --- | --- | --- |\n", "| --- | --- | --- | --- | --- |\n<!--\n")}-->\n`
+    "a comment that opens inside the record": `## Review rounds\n\n${table([approving]).replace("| --- | --- | --- | --- | --- |\n", "| --- | --- | --- | --- | --- |\n<!--\n")}-->\n`,
+    // #279 (Zoe's decision f58d120f): check-pr-description.sh reads a line the reader doesn't see in the record's
+    // block, or between the heading and it, as a record line and fails it, so the parser holds too, rather than read
+    // the table. The bodies are the check's own: the "#@ hold" lines of its test file, which fails each of them.
+    ...shared.hold
   };
   for (const reviewed of [{}, { claudeReviews: { nodes: [] }, copilotReviews: { nodes: [copilotReview(HEAD)] } }]) {
     for (const [name, body] of Object.entries(missing)) {
@@ -7164,7 +7177,10 @@ test("#217: a malformed or spoofed Review rounds record never approves", async (
         approving
       ])}\nCloses #1\n`,
       "a comment before the section and one after the record": `<!-- a note -->\n\n## Review rounds\n\n${table([approving])}\n<!-- claude-session -->\n`,
-      "a one-line comment between sections": `## Why\n\n<!--\nhidden\n-->\n\n## Review rounds\n\n${table([approving])}`
+      "a one-line comment between sections": `## Why\n\n<!--\nhidden\n-->\n\n## Review rounds\n\n${table([approving])}`,
+      // #279: after the blank line under the record, code, a comment and raw <pre> are no part of it, and the check
+      // passes each of these too (its "#@ approve" lines).
+      ...shared.approve
     };
     for (const [name, body] of Object.entries(approvingRecords)) {
       const result = await evaluate(readyPr({ ...reviewed, body }));

@@ -57,7 +57,7 @@ public sealed partial class BaseCheckerTests
 	/// build step (Build, running BuildRun) between the take step and its own. Between names the other steps that may run before the
 	/// check, none of them the PR's code. A lint check's Files are the linter's config (#314): Passing and Refusing are the configs a
 	/// test rewrites them with in place of a script, one that passes everything and one that fails everything, printing "refused by the
-	/// PR's checker". Fake names the folder under Fakes put first on each step's PATH, for a step that runs a container.
+	/// PR's checker". Fake names the folder under Fakes put first on each step's PATH, for a step that runs a container or calls GitHub.
 	/// </summary>
 	sealed record Check(string Workflow, string Job, string Step, string Run, Dictionary<string, string> TakeEnv, string[] Files,
 		Input Good, Input Bad, Dictionary<string, string?>? BaseFiles = null, Base Base = Base.Event, string[]? Support = null,
@@ -83,6 +83,8 @@ public sealed partial class BaseCheckerTests
 		["github.event.pull_request.number"] = "7",
 		["github.event.pull_request.user.login"] = "someone",
 		["github.event.pull_request.title"] = "fix: Good title",
+		// The job's token, which the check step passes to gh for GitHub's Markdown API (#279). The fake gh answers only with it.
+		["github.token"] = "the-jobs-token",
 	};
 
 	static Dictionary<string, string> Sha(string variable) => new() { [variable] = BaseShaExpression };
@@ -164,7 +166,8 @@ public sealed partial class BaseCheckerTests
 
 	static readonly Dictionary<string, Check> Checks = new()
 	{
-		// The good body cites an ADR only the PR adds, so it passes only when the checker's root is the PR's tree.
+		// The good body cites an ADR only the PR adds, so it passes only when the checker's root is the PR's tree. The checker renders
+		// the description with GitHub's Markdown API (#279), which the fake gh answers, so no test calls the network.
 		["PR description"] = new("pr-description.yml", "description", "Check the PR description",
 			"bash \"$RUNNER_TEMP/base/.github/ci/check-pr-description.sh\" \"$GITHUB_WORKSPACE\"", Sha("BASE_SHA"),
 			[".github/ci/check-pr-description.sh", ConfigPins],
@@ -174,7 +177,7 @@ public sealed partial class BaseCheckerTests
 					$"## Why\n\nSee [the record](https://github.com/mpaulosky/Auth0_Management/blob/main/{Adr}).\n\n## Review rounds\n\nNone yet.\n",
 			}, new() { [Adr] = "# 42. A record the PR adds\n" }),
 			Bad: new(new(DescriptionEvent) { ["github.event.pull_request.body"] = "## Why\n\nA reason.\n\n## Review rounds\n\nnot a record\n" }),
-			Between: ["Read the commit subjects"]),
+			Between: ["Read the commit subjects"], Fake: "RenderingGh"),
 		["PR title"] = new("pr-title.yml", "title", "Check the PR title",
 			"bash \"$RUNNER_TEMP/base/scripts/check-pr-title.sh\" \"$TITLE\"", Sha("BASE_SHA"),
 			["scripts/check-pr-title.sh"],
