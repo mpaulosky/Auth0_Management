@@ -11,14 +11,28 @@
 # when "<tool> <args>" matches one of the newline-separated globs in STUB_FAIL. The dotnet stub also plays the parts the
 # steps lean on: `dotnet run ... discover_tests.cs ... --list` prints the projects in $STUB_TEST_LIST, `dotnet test` writes
 # its TRX and Cobertura files where the switches say, and `dotnet tool run reportgenerator` expands -reports: and writes a
-# JsonSummary whose line coverage is $STUB_COVERAGE (default 97). Download tools (npx, npm, uvx, pipx, pip, docker, curl,
-# wget, corepack) are stubs that log a FORBIDDEN call.
+# JsonSummary whose line coverage is $STUB_COVERAGE (default 97). For 15-gh-repo it plays the build and the checker:
+# `dotnet build check_gh_repo.cs -o <out>` logs the folder it ran in (its files, its global.json, its Directory.* files and
+# the build's settings) and copies the script to <out>/check_gh_repo.dll, and `dotnet <out>/check_gh_repo.dll --repo <root>`
+# logs that copy's first line, then prints `scripts/<file>:<line>: <text>` and exits 1 for each line of <root>/scripts/*.sh
+# that starts with `gh ` with no `export GH_REPO=` line before it, unless the copy holds ACCEPTS-EVERYTHING;
+# STUB_CHECKER_EXIT makes it exit with that code.
+# Download tools (npx, npm, uvx, pipx, pip, docker, curl, wget, corepack) are stubs that log a FORBIDDEN call.
+#
+# The last block runs 15-gh-repo with the real dotnet and shfmt and the repo's own check_gh_repo.cs, when both tools are on
+# PATH; without them its cases are skipped, and counted as skipped.
 #
 # The step contract (.github/hooks/pre-push.d/README.md and the team's design):
 #   10-repo-tests  runs each .github/ci/tests/*.test.sh, with bash
 #   12-central-pins  dotnet build .github/scripts/check_central_pins.cs, then dotnet run --no-build --file
 #                  .github/scripts/check_central_pins.cs -- --root ., the branch's own copy (CI's build job runs the base's)
-#   20-prepare     bash .github/ci/prepare.sh build (before the build: pnpm's verifyDepsBeforeRun)
+#   15-gh-repo     origin/main's .github/scripts/check_gh_repo.cs and global.json, never the branch's, written with empty
+#                  Directory.* files into a new folder under $PREPUSH_OUT, built there (dotnet build check_gh_repo.cs -o
+#                  <folder>/out -p:UseSharedCompilation=false, its data and package folders in that folder), then run from
+#                  there as a dll with --repo <the repo root>, as CI's gh-repo job does; exit 1 with the checker's own
+#                  lines for an untold gh command, and for a checker that fails; an origin/main that can't be read fails,
+#                  one with no checker skips (exit 78); PREPUSH_OUT inside the repo fails; shfmt and dotnet are needed
+#   20-prepare    bash .github/ci/prepare.sh build (before the build: pnpm's verifyDepsBeforeRun)
 #   30-format      dotnet format <the one *.slnx> --verify-no-changes; exit 1 unless there is exactly one .slnx
 #   40-build       dotnet build <slnx> --configuration Release -warnaserror
 #   50-test        the projects discover_tests.cs --list prints, each run with CI's dotnet test switches, every project
@@ -36,8 +50,9 @@
 #   85-actionlint, 86-zizmor (zizmor --offline --min-severity medium)  off by default (exit 78 with a reason), on with prepush.actionlint /
 #                  prepush.zizmor = true or PREPUSH_ACTIONLINT=1 / PREPUSH_ZIZMOR=1; on but missing fails with a hint
 # And for every step: a missing tool exits 1 with an install hint (never 127), nothing is downloaded or installed (no
-# dlx, npx, uvx, docker, dotnet tool install/restore), the tools run from the repo root, nothing outside $PREPUSH_OUT
-# changes in the repo, and PREPUSH_FAST=1 skips 50 and 60 with exit 78.
+# dlx, npx, uvx, docker, dotnet tool install/restore), the tools run from the repo root (15-gh-repo's dotnet from its
+# folder under $PREPUSH_OUT), nothing outside $PREPUSH_OUT changes in the repo, and PREPUSH_FAST=1 skips 50 and 60 with
+# exit 78.
 #
 # Usage: bash .github/hooks/tests/pre-push.d.test.sh
 set -uo pipefail
@@ -195,6 +210,42 @@ DOTNET_BODY='case "${1:-} ${2:-}" in
       fi
     done
     ;;
+  "build check_gh_repo.cs")
+    out=""
+    args=("$@")
+    for ((i = 0; i < ${#args[@]}; i++)); do
+      [[ "${args[i]}" != -o ]] || out="${args[i + 1]:-}"
+    done
+    [[ -n "$out" ]] || { echo "stub dotnet: build check_gh_repo.cs needs -o" >&2; exit 1; }
+    data=missing
+    [[ ! -d "${XDG_DATA_HOME:-}" ]] || data=there
+    {
+      printf "gh-repo-folder\t%s\t%s\n" "$PWD" "$(ls -A | LC_ALL=C sort | tr "\n" " ")"
+      printf "gh-repo-sdk\t%s\t%s\n" "$PWD" "$(tr -d "\n" < global.json)"
+      printf "gh-repo-msbuild\t%s\t%s\n" "$PWD" "$(cat Directory.Build.props Directory.Build.targets Directory.Packages.props | tr -d "\n")"
+      printf "gh-repo-env\t%s\tdata=%s %s packages=%s nodes=%s server=%s\n" "$PWD" "${XDG_DATA_HOME:-}" "$data" \
+        "${NUGET_PACKAGES:-}" "${MSBUILDDISABLENODEREUSE:-}" "${DOTNET_CLI_USE_MSBUILD_SERVER:-}"
+    } >> "$STUB_LOG" 2> /dev/null
+    echo "stub dotnet: built check_gh_repo.cs"
+    mkdir -p "$out" && cp check_gh_repo.cs "$out/check_gh_repo.dll"
+    ;;
+  */check_gh_repo.dll\ --repo)
+    {
+      printf "gh-repo-run\t%s\t%s\n" "$PWD" "${3:-}"
+      printf "gh-repo-checker\t%s\t%s\n" "$PWD" "$(head -n 1 "$1")"
+    } >> "$STUB_LOG"
+    if [[ -n "${STUB_CHECKER_EXIT:-}" ]]; then
+      echo "check_gh_repo.cs: stub tool error" >&2
+      exit "$STUB_CHECKER_EXIT"
+    fi
+    ! grep -q ACCEPTS-EVERYTHING "$1" || exit 0
+    found="$(cd "$3" && awk "FNR == 1 { told = 0 } /^export GH_REPO=/ { told = 1 } /^gh / && told == 0 { print FILENAME \":\" FNR \": \" \$0 }" scripts/*.sh)"
+    if [[ -n "$found" ]]; then
+      echo "$found"
+      echo "check_gh_repo.cs: stub hint" >&2
+      exit 1
+    fi
+    ;;
   *) ;;
 esac
 exit 0'
@@ -256,6 +307,11 @@ chmod +x "$BASE/.github/ci/tests/alpha.test.sh"
 # shellcheck disable=SC2016
 printf '%s\n' '#!/usr/bin/env bash' 'printf "repo-test\t%s\thelper\n" "$PWD" >> "$STUB_LOG"' > "$BASE/.github/ci/tests/helper.sh"
 : > "$BASE/.github/scripts/discover_tests.cs"
+# The checker and the SDK pin 15-gh-repo takes from origin/main, which is the fixture's one commit.
+MAIN_CHECKER='// check_gh_repo.cs at origin/main'
+MAIN_SDK='{ "sdk": { "version": "origin-main" } }'
+printf '%s\n' "$MAIN_CHECKER" > "$BASE/.github/scripts/check_gh_repo.cs"
+printf '%s\n' "$MAIN_SDK" > "$BASE/global.json"
 printf 'extends: default\n' > "$BASE/.yamllint.yml"
 # The shell files Lint Actions' shellcheck job picks, a Squad one among them, and files it doesn't: a .py, a dotted
 # scripts/ file, a nested script without .sh, and a hook folder's README.
@@ -279,9 +335,10 @@ printf '%s\n' tests/Domain.Tests.Unit/Domain.Tests.Unit.csproj tests/UI.Tests.In
 git init -q -b main "$BASE"
 git -C "$BASE" add -A
 git -C "$BASE" -c user.name=test -c user.email=test@example.com commit -q -m fixture
+git -C "$BASE" update-ref refs/remotes/origin/main HEAD
 
 # ── Running a step ─────────────────────────────────────────────────────────
-STEP_FILES=(10-repo-tests.sh 12-central-pins.sh 20-prepare.sh 30-format.sh 40-build.sh 50-test.sh
+STEP_FILES=(10-repo-tests.sh 12-central-pins.sh 15-gh-repo.sh 20-prepare.sh 30-format.sh 40-build.sh 50-test.sh
   60-coverage.sh 70-markdownlint.sh 72-shellcheck.sh 74-shfmt.sh 77-node-tests.sh 80-yamllint.sh 85-actionlint.sh 86-zizmor.sh)
 
 # step_file <NN>: the step's file name.
@@ -295,11 +352,14 @@ step_file() {
   done
 }
 
-# The case settings, reset by each run: MISSING (stubbed tools left off PATH), PREP (a function run on the fresh
-# fixture before the step), and CASE_ENV (NAME=value pairs for the step's environment).
+# The case settings, reset by each run: MISSING (stubbed tools left off PATH), REAL (tools taken from the suite's own PATH
+# in place of their stubs), PREP (a function run on the fresh fixture before the step), and CASE_ENV (NAME=value pairs for
+# the step's environment). LAST_STEPS holds the steps the last run was asked for.
 MISSING=""
+REAL=""
 PREP=""
 CASE_ENV=()
+LAST_STEPS=""
 FIX=""
 OUT=""
 LOG=""
@@ -320,8 +380,14 @@ run_steps() {
   : > "$LOG"
   local tool
   for tool in "$STUBS"/*; do
-    [[ " $MISSING " == *" ${tool##*/} "* ]] || ln -s "$tool" "$bin/${tool##*/}"
+    [[ " $MISSING " == *" ${tool##*/} "* ]] && continue
+    if [[ " $REAL " == *" ${tool##*/} "* ]]; then
+      ln -s "$(type -P "${tool##*/}")" "$bin/${tool##*/}"
+    else
+      ln -s "$tool" "$bin/${tool##*/}"
+    fi
   done
+  LAST_STEPS="$*"
   [[ -z "$PREP" ]] || "$PREP" "$FIX"
   BEFORE_STATUS="$(git -C "$FIX" status --porcelain --untracked-files=all)"
 
@@ -347,6 +413,7 @@ run_steps() {
     [[ $STATUS -eq 0 || $STATUS -eq 78 ]] || break
   done
   MISSING=""
+  REAL=""
   PREP=""
   CASE_ENV=()
 }
@@ -393,8 +460,13 @@ hygiene_problem() {
     echo "it ran dotnet tool install/restore/update: nothing may be downloaded at push time"
     return 0
   fi
-  local wrong
-  wrong="$(awk -F'\t' -v root="$FIX" '$2 != root { print $1 " ran in " $2 }' "$LOG" | head -n 1)"
+  # 15-gh-repo alone runs its tool somewhere else, on purpose: in a gh-repo.* folder that isn't in the repo.
+  local wrong scratch=0
+  [[ ! "$LAST_STEPS" =~ ^15(\ 15)*$ ]] || scratch=1
+  wrong="$(awk -F'\t' -v root="$FIX" -v scratch="$scratch" '
+    $2 == root { next }
+    scratch == 1 && $2 ~ /\/gh-repo\.[^\/]+$/ && index($2, root "/") != 1 { next }
+    { print $1 " ran in " $2 }' "$LOG" | head -n 1)"
   if [[ -n "$wrong" ]]; then
     echo "a tool ran outside the repo root: $wrong"
     return 0
@@ -521,6 +593,282 @@ expect_status "12-central-pins fails when check_central_pins.cs doesn't build" n
 MISSING=dotnet
 run_steps 12
 expect_status "12-central-pins without dotnet exits 1" 1 && check "with an install hint naming dotnet" say 'install.*dotnet|dotnet.*install'
+
+# ── 15-gh-repo ─────────────────────────────────────────────────────────────
+GH_CHECKER=.github/scripts/check_gh_repo.cs
+# cwd_of <tag>: the folder the stub was in when it wrote the tag's line.
+cwd_of() {
+  awk -F'\t' -v tag="$1" '$1 == tag { print $2 }' "$LOG"
+}
+# in_scratch <folder>: a gh-repo.* folder directly under PREPUSH_OUT.
+in_scratch() {
+  [[ "$1" == "$OUT"/gh-repo.* && "${1#"$OUT"/}" != */* ]]
+}
+# next_fix: the repo the next run_steps makes.
+next_fix() {
+  echo "$WORK/run-$((${n_runs:-0} + 1))/repo"
+}
+# commit_all <repo>: the branch's next commit; origin/main stays where it was.
+commit_all() {
+  git -C "$1" add -A && git -C "$1" -c user.name=test -c user.email=test@example.com commit -q -m branch
+}
+# main_here <repo>: origin/main is now the branch's commit.
+main_here() {
+  git -C "$1" update-ref refs/remotes/origin/main HEAD
+}
+# drop_object <repo> <object>: git can no longer read the object (the fixture's objects are loose).
+drop_object() {
+  local sha
+  sha="$(git -C "$1" rev-parse "$2")" && rm -f "$1/.git/objects/${sha:0:2}/${sha:2}"
+}
+told_script() {
+  printf '#!/usr/bin/env bash\nexport GH_REPO=owner/repo\ngh pr list\n' > "$1/scripts/told.sh"
+  commit_all "$1"
+}
+untold_script() {
+  printf '#!/usr/bin/env bash\ngh pr list\n' > "$1/scripts/untold.sh"
+  commit_all "$1"
+}
+# The branch rewrites the checker to accept everything, and the SDK pin beside it.
+lenient_branch() {
+  printf '#!/usr/bin/env bash\ngh pr list\n' > "$1/scripts/untold.sh"
+  printf '// ACCEPTS-EVERYTHING\n' > "$1/$GH_CHECKER"
+  printf '{ "sdk": { "version": "branch" } }\n' > "$1/global.json"
+  commit_all "$1"
+}
+# The branch removes the checker and the SDK pin.
+checker_removed_branch() {
+  printf '#!/usr/bin/env bash\ngh pr list\n' > "$1/scripts/untold.sh"
+  git -C "$1" rm -q "$GH_CHECKER" global.json
+  commit_all "$1"
+}
+# no_checker_run: the step went as far as neither the build nor the checker.
+no_checker_run() {
+  no_calls dotnet
+}
+
+run_steps 15
+if expect_status "15-gh-repo passes when no script has an untold gh command" 0; then
+  gh_dir="$(cwd_of gh-repo-folder)"
+  check "15-gh-repo builds in a new folder of its own under PREPUSH_OUT, not in the repo" in_scratch "$gh_dir"
+  check "15-gh-repo builds check_gh_repo.cs alone, into that folder's out/, without the shared compiler" \
+    has_call dotnet 2 build check_gh_repo.cs -o "$gh_dir/out" -p:UseSharedCompilation=false
+  check "the folder holds the script, a global.json, the Directory.* files, the data folder and the build's log, nothing else" \
+    test "$(logged gh-repo-folder)" = \
+    "Directory.Build.props Directory.Build.targets Directory.Packages.props build.log check_gh_repo.cs data global.json "
+  check "the Directory.* files are empty projects, so MSBuild looks no further up" \
+    test "$(logged gh-repo-msbuild)" = '<Project /><Project /><Project />'
+  check "the global.json is origin/main's" test "$(logged gh-repo-sdk)" = "$MAIN_SDK"
+  check "the build's data and package folders are in that folder, and no build server or node outlives it" \
+    test "$(logged gh-repo-env)" = "data=$gh_dir/data there packages=$gh_dir/nuget nodes=1 server=0"
+  check "15-gh-repo runs the built checker from that folder, not the repo" test "$(cwd_of gh-repo-run)" = "$gh_dir"
+  check "15-gh-repo gives it the repo's root" test "$(logged gh-repo-run)" = "$FIX"
+  check "the checker it runs is origin/main's" test "$(logged gh-repo-checker)" = "$MAIN_CHECKER"
+  check "15-gh-repo says it passed, and whose checker judged" say '^✅ .*origin/main'
+fi
+
+PREP=told_script
+run_steps 15
+expect_status "15-gh-repo passes for a script that exports GH_REPO before its gh command" 0
+
+PREP=untold_script
+run_steps 15
+expect_status "15-gh-repo fails for a script whose gh command isn't told its repository" 1 && {
+  check "with the checker's own line" say '^scripts/untold\.sh:2: gh pr list$'
+  check "and the checker's own hint" say '^check_gh_repo\.cs: stub hint$'
+  check "and the step's line, which names CI's job" say '^❌ .*gh command.*gh-repo'
+}
+
+PREP=lenient_branch
+run_steps 15
+expect_status "15-gh-repo judges a branch that rewrites the checker to accept everything by origin/main's" 1 && {
+  check "the checker it runs is still origin/main's" test "$(logged gh-repo-checker)" = "$MAIN_CHECKER"
+  check "the global.json is still origin/main's" test "$(logged gh-repo-sdk)" = "$MAIN_SDK"
+  check "with the checker's own line" say '^scripts/untold\.sh:2: gh pr list$'
+}
+
+PREP=checker_removed_branch
+run_steps 15
+expect_status "15-gh-repo judges a branch that removes the checker by origin/main's" 1 \
+  && check "with the checker's own line" say '^scripts/untold\.sh:2: gh pr list$'
+
+# The checker's exit codes: 0 passes (above), 1 is an untold gh command (above), 2 and anything else is a checker that
+# couldn't check.
+for code in 2 3; do
+  CASE_ENV=(STUB_CHECKER_EXIT="$code")
+  run_steps 15
+  expect_status "15-gh-repo fails when the checker exits $code" 1 && {
+    check "with the checker's own message (exit $code)" say '^check_gh_repo\.cs: stub tool error$'
+    check "and says the checker couldn't check, with its exit code $code" say "^❌ .*couldn't check.*exit $code"
+    check "and doesn't call it an untold gh command (exit $code)" test "$(grep -c "isn't told" <<< "$OUTPUT")" -eq 0
+  }
+done
+
+CASE_ENV=(STUB_FAIL='dotnet build*check_gh_repo.cs*')
+run_steps 15
+expect_status "15-gh-repo fails when origin/main's checker doesn't build" 1 && {
+  check "it shows the build's output" say 'stub dotnet: failing'
+  check "it says the checker didn't build" say "^❌ .*didn't build"
+  check "it doesn't run a checker then" test -z "$(logged gh-repo-run)"
+}
+
+PREP=untold_script
+MISSING=shfmt
+run_steps 15
+expect_status "15-gh-repo without shfmt exits 1" 1 && {
+  check "with an install hint naming shfmt and the release the checker needs" say "^❌ shfmt isn't on PATH\. Install shfmt v3\.14 or a later v3"
+  check "it builds and runs nothing without shfmt" no_checker_run
+}
+
+MISSING=dotnet
+run_steps 15
+expect_status "15-gh-repo without dotnet exits 1" 1 && check "with an install hint naming dotnet" say "^❌ dotnet isn't on PATH\. Install"
+
+# An origin/main git can't read fails; only one that can be read and has no checker has nothing to check against.
+no_origin_main() {
+  untold_script "$1"
+  git -C "$1" update-ref -d refs/remotes/origin/main
+}
+PREP=no_origin_main
+run_steps 15
+expect_status "15-gh-repo fails when there is no origin/main" 1 && {
+  check "it says origin/main can't be read, and how to fetch it" say "^❌ .*can't read origin/main.*git fetch origin main"
+  check "it builds and runs nothing then" no_checker_run
+}
+
+missing_main_commit() {
+  untold_script "$1"
+  printf '%040d\n' 1 > "$1/.git/refs/remotes/origin/main"
+}
+PREP=missing_main_commit
+run_steps 15
+expect_status "15-gh-repo fails when origin/main names a commit git doesn't have" 1 && {
+  check "it says origin/main can't be read" say "^❌ .*can't read origin/main"
+  check "it builds and runs nothing then" no_checker_run
+}
+
+main_is_a_file() {
+  untold_script "$1"
+  git -C "$1" rev-parse "HEAD:README.md" > "$1/.git/refs/remotes/origin/main"
+}
+PREP=main_is_a_file
+run_steps 15
+expect_status "15-gh-repo fails when origin/main isn't a commit" 1 && {
+  check "it says origin/main's commit can't be read" say "^❌ .*can't read origin/main's commit"
+  check "it builds and runs nothing then" no_checker_run
+}
+
+missing_main_tree() {
+  untold_script "$1"
+  drop_object "$1" 'refs/remotes/origin/main^{tree}'
+}
+PREP=missing_main_tree
+run_steps 15
+expect_status "15-gh-repo fails when git can't read origin/main's tree" 1 && {
+  check "it says the tree can't be read" say "^❌ .*can't read the tree of origin/main"
+  check "it builds and runs nothing then" no_checker_run
+}
+
+missing_main_checker() {
+  lenient_branch "$1"
+  drop_object "$1" "refs/remotes/origin/main:$GH_CHECKER"
+}
+PREP=missing_main_checker
+run_steps 15
+expect_status "15-gh-repo fails when git can't read origin/main's checker" 1 && {
+  check "it says the checker can't be read" say "^❌ .*can't read origin/main's \.github/scripts/check_gh_repo\.cs"
+  check "it builds and runs nothing then" no_checker_run
+}
+
+main_without_sdk_pin() {
+  git -C "$1" rm -q global.json
+  commit_all "$1"
+  main_here "$1"
+  printf '{ "sdk": { "version": "branch" } }\n' > "$1/global.json"
+  untold_script "$1"
+}
+PREP=main_without_sdk_pin
+run_steps 15
+expect_status "15-gh-repo fails when origin/main has the checker and no global.json" 1 && {
+  check "it says there is no global.json to pin the SDK" say "^❌ .*no global\.json"
+  check "it builds and runs nothing then" no_checker_run
+}
+
+main_without_checker() {
+  git -C "$1" rm -q "$GH_CHECKER"
+  commit_all "$1"
+  main_here "$1"
+  lenient_branch "$1"
+}
+PREP=main_without_checker
+run_steps 15
+expect_status "15-gh-repo skips (exit 78) when origin/main has no checker" 78 && {
+  check "it says there is nothing to check against" say "^⏭ .*origin/main.*has no \.github/scripts/check_gh_repo\.cs: nothing to check against"
+  check "it builds and runs nothing then, the branch's checker least of all" no_checker_run
+}
+
+PREP=main_without_checker
+MISSING="shfmt dotnet"
+run_steps 15
+expect_status "15-gh-repo with no checker at origin/main needs neither shfmt nor dotnet (exit 78)" 78
+
+# A file beside the checker whose name starts the same isn't the checker.
+main_with_a_near_name() {
+  git -C "$1" mv "$GH_CHECKER" "$GH_CHECKER.bak"
+  commit_all "$1"
+  main_here "$1"
+}
+PREP=main_with_a_near_name
+run_steps 15
+expect_status "15-gh-repo skips (exit 78) when origin/main has only check_gh_repo.cs.bak" 78 \
+  && check "it builds and runs nothing then" no_checker_run
+
+# PREPUSH_OUT: the hook's folder, outside the repo, so no file of the branch's sits above the build.
+CASE_ENV=(PREPUSH_OUT=)
+run_steps 15
+expect_status "15-gh-repo without PREPUSH_OUT exits 1" 1 && {
+  check "it says PREPUSH_OUT isn't a folder" say "^❌ PREPUSH_OUT isn't a folder"
+  check "it builds and runs nothing then" no_checker_run
+}
+
+out_in_repo() {
+  mkdir "$1/out-here"
+}
+PREP=out_in_repo
+CASE_ENV=(PREPUSH_OUT="$(next_fix)/out-here")
+run_steps 15
+expect_status "15-gh-repo fails when PREPUSH_OUT is inside the repo" 1 && {
+  check "it says the folder is inside the repo" say "^❌ PREPUSH_OUT .*is inside the repo"
+  check "it builds and runs nothing then" no_checker_run
+}
+
+out_linked_into_repo() {
+  mkdir "$1/out-here"
+  ln -s "$1/out-here" "${1%/repo}/out-link"
+}
+PREP=out_linked_into_repo
+CASE_ENV=(PREPUSH_OUT="$(dirname "$(next_fix)")/out-link")
+run_steps 15
+expect_status "15-gh-repo fails when PREPUSH_OUT is a link into the repo" 1 && {
+  check "it says the folder is inside the repo" say "^❌ PREPUSH_OUT .*is inside the repo"
+  check "it builds and runs nothing then" no_checker_run
+}
+
+# One character past the repo's own path: a folder beside the repo whose name starts with the repo's.
+out_beside_repo() {
+  mkdir "$1-out"
+}
+PREP=out_beside_repo
+CASE_ENV=(PREPUSH_OUT="$(next_fix)-out")
+run_steps 15
+expect_status "15-gh-repo passes when PREPUSH_OUT is beside the repo and its name starts with the repo's" 0 \
+  && check "it builds in that folder" test "$(cwd_of gh-repo-folder | sed 's|/gh-repo\.[^/]*$||')" = "$FIX-out"
+
+# A leftover gh-repo folder in PREPUSH_OUT (an earlier run of the step, or anything a step before it wrote) isn't built in.
+CASE_ENV=()
+run_steps 15 15
+expect_status "15-gh-repo run twice in one PREPUSH_OUT passes twice" 0 \
+  && check "each run builds in a folder of its own" test "$(cwd_of gh-repo-folder | sort -u | grep -c .)" -eq 2
 
 # ── 20-prepare ─────────────────────────────────────────────────────────────
 run_steps 20
@@ -861,6 +1209,60 @@ if expect_status "86-zizmor on runs" 0; then
   check "86-zizmor runs zizmor --offline" test "$(count_calls zizmor $'(^|\t)--offline(\t|$)')" -ge 1
   check "86-zizmor runs zizmor --min-severity medium, as CI does" \
     test "$(count_calls zizmor $'(^|\t)(--min-severity\tmedium|--min-severity=medium)(\t|$)')" -ge 1
+fi
+
+# ── 15-gh-repo with the real dotnet, shfmt and check_gh_repo.cs ────────────
+# The stub above plays the checker; these cases build and run the repo's own, so they hold what the stub can't: that the
+# folder the step writes builds, and that the built checker reads the tree and prints what CI's job prints.
+# real_main <repo>: origin/main holds the repo's own checker and SDK pin.
+real_main() {
+  cp "$REPO_ROOT/$GH_CHECKER" "$1/$GH_CHECKER"
+  cp "$REPO_ROOT/global.json" "$1/global.json"
+  commit_all "$1"
+  main_here "$1"
+}
+real_told() {
+  real_main "$1"
+  told_script "$1"
+}
+real_untold() {
+  real_main "$1"
+  untold_script "$1"
+}
+# The branch's checker is a program that passes whatever it is given.
+real_lenient() {
+  real_main "$1"
+  printf '#!/usr/bin/env bash\ngh pr list\n' > "$1/scripts/untold.sh"
+  printf 'return 0;\n' > "$1/$GH_CHECKER"
+  commit_all "$1"
+}
+REAL_CASES=("passes for a script that exports GH_REPO before its gh command" "fails for a script whose gh command isn't told its repository"
+  "judges a branch whose checker passes everything by origin/main's")
+if type -P dotnet > /dev/null && type -P shfmt > /dev/null; then
+  PREP=real_told
+  REAL="dotnet shfmt"
+  run_steps 15
+  expect_status "15-gh-repo, real checker: ${REAL_CASES[0]}" 0 \
+    && check "real checker: the step says it passed" say '^✅ .*origin/main'
+
+  PREP=real_untold
+  REAL="dotnet shfmt"
+  run_steps 15
+  expect_status "15-gh-repo, real checker: ${REAL_CASES[1]}" 1 && {
+    check "real checker: its own line names the file, the line and the command" say '^scripts/untold\.sh:2: gh pr list$'
+    check "real checker: its own hint follows" say '^check_gh_repo\.cs: export GH_REPO before the first gh command in a script'
+    check "real checker: the step's line names CI's job" say '^❌ .*gh command.*gh-repo'
+  }
+
+  PREP=real_lenient
+  REAL="dotnet shfmt"
+  run_steps 15
+  expect_status "15-gh-repo, real checker: ${REAL_CASES[2]}" 1 \
+    && check "real checker: origin/main's checker still names the untold command" say '^scripts/untold\.sh:2: gh pr list$'
+else
+  for name in "${REAL_CASES[@]}"; do
+    skip "15-gh-repo, real checker: $name" "dotnet and shfmt aren't both on PATH"
+  done
 fi
 
 echo
