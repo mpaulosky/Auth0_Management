@@ -46,6 +46,7 @@ public sealed partial class BaseCheckerTests
 		[("ci.yml", "hook-tests", "Run work-issue script tests")] = ["bash scripts/tests/work-issue.test.sh"],
 		[("ci.yml", "hook-tests", "Run git-hooks check script tests")] = ["bash scripts/tests/check-git-hooks.test.sh"],
 		[("ci.yml", "hook-tests", "Run edit-time lint hook tests")] = ["bash scripts/tests/lint-edited-file.test.sh"],
+		[("ci.yml", "hook-tests", "Run stalled-PR report script tests")] = ["bash scripts/tests/stalled-prs.test.sh"],
 		[("ci.yml", "cleanup-tests", "Run cleanup script tests")] = ["bash scripts/tests/cleanup.test.sh"],
 		[("ci.yml", "watch-pr-tests", "Run PR watcher script tests")] = ["bash scripts/tests/watch-pr.test.sh"],
 		[("ci.yml", "automerge-tests", "Run the Node tests")] = ["node --test .github/scripts/tests/*.test.mjs"],
