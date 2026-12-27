@@ -585,6 +585,47 @@ st=$?
 mv "$work/cbn.sh" scripts/check-branch-name.sh
 check "refuses without check-branch-name.sh" "[[ $st != 0 ]] && grep -q 'check-branch-name.sh is missing' <<<\"\$o\""
 
+# #394: a worktree has no node_modules of its own, and pnpm refuses to run without one (verifyDepsBeforeRun: error), so the script says to install, on stderr, and installs nothing itself.
+# A fake pnpm records any call: there must be none.
+printf '#!/usr/bin/env bash\necho "$*" >> "%s/pnpm-calls"\n' "$work" > "$work/bin/pnpm"
+chmod +x "$work/bin/pnpm"
+hint='next: run pnpm install --frozen-lockfile in'
+issue 160 "No lockfile"
+issue 161 "With lockfile"
+issue 162 "Space in the folder"
+o=$(bash scripts/work-issue.sh 160 2>&1 > /dev/null)
+st=$?
+check "a new worktree of a repository without pnpm-lock.yaml gets no install hint" "[[ $st == 0 && -d '$wt/feature-160-no-lockfile' ]] && ! grep -q 'pnpm' <<<\"\$o\""
+git clone -q "$work/origin.git" "$work/lockclone" 2> /dev/null
+(cd "$work/lockclone" && : > pnpm-lock.yaml && git add pnpm-lock.yaml && git commit -q -m lockfile && git push -q origin HEAD:main)
+check "setup: origin/main gets a pnpm-lock.yaml" "[[ $? == 0 ]]"
+p161=$(bash scripts/work-issue.sh 161 2> "$work/err161")
+st=$?
+o=$(< "$work/err161")
+why="(it has no node_modules, so pnpm exec fails there, and with it the pre-push hook's markdownlint step when run by hand; a local build and a whole push install for themselves)"
+want="$hint $wt/feature-161-with-lockfile $why"
+check "a new worktree with pnpm-lock.yaml and no node_modules gets the install hint, naming the folder" "[[ $st == 0 && -f '$wt/feature-161-with-lockfile/pnpm-lock.yaml' ]] && grep -qxF \"\$want\" <<<\"\$o\""
+check "the hint is on stderr: stdout is still the path alone" "[[ '$p161' == '$wt/feature-161-with-lockfile' ]]"
+o=$(bash scripts/work-issue.sh 161 2>&1 > /dev/null)
+check "a reused worktree that still has no node_modules gets the hint again" "grep -q 'reusing' <<<\"\$o\" && grep -qF \"$hint $wt/feature-161-with-lockfile \" <<<\"\$o\""
+mkdir "$wt/feature-161-with-lockfile/node_modules"
+o=$(bash scripts/work-issue.sh 161 2>&1 > /dev/null)
+st=$?
+check "a worktree that has node_modules gets no hint" "[[ $st == 0 ]] && grep -q 'reusing' <<<\"\$o\" && ! grep -q 'pnpm' <<<\"\$o\""
+rmdir "$wt/feature-161-with-lockfile/node_modules"
+ln -s "$work/nowhere" "$wt/feature-161-with-lockfile/node_modules"
+o=$(bash scripts/work-issue.sh 161 2>&1 > /dev/null)
+check "a node_modules that is a dangling symlink is no node_modules: the hint is given" "grep -qF \"$hint\" <<<\"\$o\""
+command rm "$wt/feature-161-with-lockfile/node_modules"
+# A worktree at a path with a space (made by hand, then found by the script)
+git worktree add -q -b feature/162-space-in-the-folder "$work/with space" origin/main
+o=$(bash scripts/work-issue.sh 162 2>&1 > /dev/null)
+want="$hint $work/with\\ space $why"
+check "the hint names a folder with a space quoted for the shell, so the line's command can be pasted" "grep -qxF \"\$want\" <<<\"\$o\""
+pasted="$(sed -n 's/^next: run pnpm install --frozen-lockfile in \(.*\) (it has no node_modules.*/\1/p' <<< "$o")"
+check "and the quoted folder reads back as the folder" "[[ -n \"\$pasted\" ]] && eval \"[[ -d \$pasted && \$pasted -ef '$work/with space' ]]\""
+check "the script never runs pnpm itself" "[[ ! -e '$work/pnpm-calls' ]]"
+
 if [[ -s "$not_found" ]]; then
   FAILED=$((FAILED + 1))
   echo "FAIL - the suite called commands that do not exist: $(sort -u "$not_found" | tr '\n' ' ')"
