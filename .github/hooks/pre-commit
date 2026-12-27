@@ -9,7 +9,27 @@
 # fails, or a markdownlint-cli2 too old to take a literal path, refuses the
 # commit rather than letting it through unlinted. Only a missing
 # markdownlint-cli2 is skipped, with a warning.
+#
+# Before all of that, it refuses while a Squad sync hook could run in this clone (#316). The file ends in a top-level
+# exit, like the other five hooks Squad's installer writes, so whatever an installer appends never runs
+# (.github/ci/tests/squad-hooks.test.sh pins it).
 set -uo pipefail
+
+# ── No Squad hook can run (#316) ───────────────────────────────────────────
+# Squad's installer writes a hook that runs squad sync, after a marker line, into core.hooksPath or else .git/hooks. One
+# in .git/hooks is dormant while core.hooksPath is .github/hooks and live the moment it's unset. Refuse while the marker
+# is in either. The check is scripts/lib/squad-hooks-guard.sh, loaded from beside this file; failing to load it refuses.
+SQUAD_GUARD="$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/squad-hooks-guard.sh"
+# shellcheck source=/dev/null
+if ! source "$SQUAD_GUARD" 2> /dev/null; then
+  echo -e "\033[0;31m❌  Can't load ${SQUAD_GUARD}, so this hook can't check for a Squad sync hook: the commit is refused.\033[0m"
+  exit 1
+fi
+if ! SQUAD_HOOKS="$(squad_hook_markers)"; then
+  echo -e "\033[0;31m❌  A Squad sync hook could run in this clone, so the commit is refused:\033[0m"
+  echo "$SQUAD_HOOKS"
+  exit 1
+fi
 
 # Pathspecs below mean what they say, whatever the caller's environment asks.
 unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
@@ -173,3 +193,7 @@ else
   echo -e "    To skip in an emergency: ${YELLOW}git commit --no-verify${RESET}"
   exit 1
 fi
+
+# Unreachable, and meant to be: the top-level exit after which whatever Squad's installer appends never runs (#316).
+# shellcheck disable=SC2317
+exit 0

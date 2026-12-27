@@ -1329,8 +1329,9 @@ static class ReleasePost
 	// Characters that make a code span unsafe to leave between backticks: a parser that pairs the backticks differently would read them as
 	// HTML, an attribute list, Liquid or a link.
 	static readonly Regex CodeSpanRisk = R(@"[<{\]]");
-	// Q38's pattern, home_path_files' in config-pins.test.sh (ReleasePostTests pins the two together): a /home/<name> path but CI's runner or a
-	// placeholder, which no tracked file may name, posts included (#222). Whatever the post copies from a PR's text is written so the file
+	// Q38's pattern, HOME_PATH_PATTERN in config-pins.test.sh, which home_path_files greps for (ReleasePostTests pins the two
+	// together): a /home/<name> path but CI's runner or a placeholder, which no tracked file may name, posts included (#222).
+	// Whatever the post copies from a PR's text is written so the file
 	// holds no such path (#226; a changed file's name is not, #366). Each of these renders the same text: a code span as <code>
 	// (SanitizeText), prose with the path's second slash as an entity (ProsePaths), a code block as <pre><code> (WrittenCodeBlock), and the
 	// card's excerpt, and a title in the HTML release table, with the path's slashes as entities (CardHtml). A URL, between "<" and ">"

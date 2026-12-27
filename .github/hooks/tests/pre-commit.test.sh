@@ -533,6 +533,45 @@ run_hook_failing_git no-such-subcommand
 expect "with every git command working, the hook lints as before" allowed linted
 reset_repo
 
+# ── No Squad hook can run (#316) ──
+# Squad's installer writes a hook that runs squad sync, after a marker line, into core.hooksPath or else .git/hooks. The
+# linked worktree's hooks are the main repository's, so a marker there refuses the commit, first, before the lint and
+# before the primary-checkout refusal. The marker is built from two parts, as the guard builds it (A1).
+SQUAD_MARK='# --- squad-'"sync-hook ---"
+printf '#!/bin/sh\n%s\nsquad sync\n' "$SQUAD_MARK" > "$PRIMARY/.git/hooks/post-merge"
+echo 'Some text.' >> "$REPO/README.md"
+git -C "$REPO" add README.md
+run_hook
+expect "a Squad sync hook in the main repository's .git/hooks refuses the commit before the lint" refused not-linted
+if [[ "$OUTPUT" == *"Squad sync hook found in $PRIMARY/.git/hooks: post-merge"* ]]; then
+  pass "the refusal names the directory and the hook"
+else
+  fail "the refusal names the directory and the hook" "expected 'Squad sync hook found in $PRIMARY/.git/hooks: post-merge'"
+fi
+run_hook "$PRIMARY"
+if [[ $STATUS -ne 0 && "$OUTPUT" == *"Squad sync hook found"* && "$OUTPUT" != *"primary checkout"* ]]; then
+  pass "the Squad sync hook refusal comes before the primary-checkout refusal"
+else
+  fail "the Squad sync hook refusal comes before the primary-checkout refusal" "exit $STATUS"
+fi
+rm "$PRIMARY/.git/hooks/post-merge"
+run_hook
+expect "with the Squad sync hook gone, the commit is linted as before" allowed linted
+
+# The hook loads the check from scripts/lib beside it; a copy that can't find it refuses rather than skip the check.
+mkdir -p "$WORK/lone/.github/hooks"
+cp "$HOOK" "$WORK/lone/.github/hooks/pre-commit"
+REAL_HOOK="$HOOK" HOOK="$WORK/lone/.github/hooks/pre-commit"
+run_hook
+expect "a pre-commit that can't load the Squad hook check refuses the commit" refused not-linted
+if [[ "$OUTPUT" == *"can't check for a Squad sync hook"* ]]; then
+  pass "the refusal says the check couldn't load"
+else
+  fail "the refusal says the check couldn't load" "expected \"can't check for a Squad sync hook\""
+fi
+HOOK="$REAL_HOOK"
+reset_repo
+
 # ── Commits only in a linked worktree ──
 
 echo 'Some text.' >> "$PRIMARY/README.md"

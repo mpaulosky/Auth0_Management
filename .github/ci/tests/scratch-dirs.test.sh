@@ -28,10 +28,14 @@ SUITES=(
   .github/ci/tests/expose-dnx.test.sh
   .github/ci/tests/prepare.test.sh
   .github/ci/tests/scratch-dirs.test.sh
+  .github/ci/tests/squad-hooks.test.sh
   .github/hooks/tests/pre-commit.test.sh
   .github/hooks/tests/pre-push.d.test.sh
   .github/hooks/tests/pre-push.test.sh
   scripts/tests/check-git-hooks.test.sh
+  scripts/tests/squad-hooks-guard.test.sh
+  scripts/tests/squad-state-cutover.test.sh
+  scripts/tests/squad-state-sync.test.sh
   scripts/tests/watch-pr.test.sh
 )
 # A bound that doesn't depend on the stop after the trap: a run is at most two deep (the top level and the runs it starts).

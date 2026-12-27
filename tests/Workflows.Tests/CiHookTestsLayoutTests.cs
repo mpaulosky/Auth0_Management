@@ -5,22 +5,25 @@ using Workflows.Tests.Support;
 
 namespace Workflows.Tests;
 
-// ci.yml's shell test suites run in three jobs, each well inside its timeout (#45).
+// ci.yml's shell test suites run in four jobs, each with a 5-minute timeout (#45).
 //
 // Hook tests ran every shell suite one after another, about 4 minutes against a 5-minute timeout, and a slow runner cancelled it at
 // 5m14s with no test failing (#42, run 46321796567). The two slowest suites, cleanup.test.sh (1m38s to 2m23s) and watch-pr.test.sh
-// (about 45s), now run in their own jobs, in parallel with the rest, so each job has about twice its slowest observed time as
-// headroom, and a slowdown shows in the suite's own job.
+// (about 45s), now run in their own jobs, in parallel with the rest, so a slowdown shows in the suite's own job. Actions run
+// 47204410402 cancelled Hook tests at the 5-minute limit again (it passed on rerun), and it took 2m51s to 4m17s in the 15 successful
+// main ci.yml runs 47121769776 to 47228246040 (ci.yml's comment above the job gives the gh commands), so the Squad state suites
+// (#316, about 46s together on a dev machine) got a job of their own too.
 //
 // The contract:
-// - Three jobs, by id and stable name: hook-tests "Hook tests", cleanup-tests "Cleanup script tests" and watch-pr-tests "PR watcher
-//   script tests". A ruleset requires a check by its name, so the names are pinned, and no other ci.yml job has one.
+// - Four jobs, by id and stable name: hook-tests "Hook tests", cleanup-tests "Cleanup script tests", watch-pr-tests "PR watcher
+//   script tests" and squad-state-tests "Squad state tests". A ruleset requires a check by its name, so the names are pinned, and
+//   no other ci.yml job has one.
 // - Each runs on ubuntu-latest with timeout-minutes 5, on every run of the workflow (no if, no needs), with nothing marked
 //   continue-on-error, so a cancelled or failed suite fails its job and can't be read as a pass.
 // - Each checks out with a full-SHA-pinned actions/checkout and persist-credentials: false, asks for no permissions of its own (the
 //   workflow's contents: read applies) and uses no secret.
-// - Every scripts/tests/*.test.sh and .github/hooks/tests/*.test.sh runs in exactly one step of exactly one of them, and the two
-//   slow suites run only in their own jobs.
+// - Every scripts/tests/*.test.sh and .github/hooks/tests/*.test.sh runs in exactly one step of exactly one of them, and the
+//   suites with a job of their own (OwnJobs) run only there.
 //
 // Ported from .github/scripts/tests/test_ci_hook_tests_layout.py (#117); docs/migration/pytest-map-workflows.tsv maps each case.
 public partial class CiHookTestsLayoutTests
@@ -30,6 +33,7 @@ public partial class CiHookTestsLayoutTests
 		("hook-tests", "Hook tests"),
 		("cleanup-tests", "Cleanup script tests"),
 		("watch-pr-tests", "PR watcher script tests"),
+		("squad-state-tests", "Squad state tests"),
 	];
 
 	public static TheoryData<string, string> Jobs
@@ -45,11 +49,26 @@ public partial class CiHookTestsLayoutTests
 
 	public static TheoryData<string> JobIds => [.. ShellTestJobs.Select(job => job.Id)];
 
-	public static TheoryData<string, string> OwnJob => new()
+	// The suites that have a job of their own, each with that job; a job's suites in the order it runs them.
+	static readonly (string Suite, string Job)[] OwnJobs =
+	[
+		("scripts/tests/cleanup.test.sh", "cleanup-tests"),
+		("scripts/tests/watch-pr.test.sh", "watch-pr-tests"),
+		("scripts/tests/squad-hooks-guard.test.sh", "squad-state-tests"),
+		("scripts/tests/squad-state-sync.test.sh", "squad-state-tests"),
+		("scripts/tests/squad-state-cutover.test.sh", "squad-state-tests"),
+	];
+
+	public static TheoryData<string, string> OwnJob
 	{
-		{ "scripts/tests/cleanup.test.sh", "cleanup-tests" },
-		{ "scripts/tests/watch-pr.test.sh", "watch-pr-tests" },
-	};
+		get
+		{
+			var data = new TheoryData<string, string>();
+			foreach (var (suite, job) in OwnJobs)
+				data.Add(suite, job);
+			return data;
+		}
+	}
 
 	const int TimeoutMinutes = 5;
 
@@ -158,7 +177,7 @@ public partial class CiHookTestsLayoutTests
 		{
 			var found = RunsOf(suite);
 			Assert.True(found.Count == 1, $"{suite} should run in exactly one step: {string.Join(", ", found)}");
-			Assert.True(ShellTestJobs.Any(job => job.Id == found[0].Job), $"{suite} runs in {found[0].Job}, not one of the three jobs");
+			Assert.True(ShellTestJobs.Any(job => job.Id == found[0].Job), $"{suite} runs in {found[0].Job}, not one of the shell test jobs");
 		}
 	}
 
@@ -168,7 +187,9 @@ public partial class CiHookTestsLayoutTests
 	{
 		Assert.Equal([jobId], RunsOf(suite).Select(found => found.Job));
 
+		// The job runs its own suites and nothing else, so no other suite slows it.
+		var want = OwnJobs.Where(own => own.Job == jobId).Select(own => $"bash {own.Suite}").ToList();
 		var runs = StepsOf(Job(jobId)).Where(step => step.AsObject().ContainsKey("run")).Select(step => WorkflowFiles.Text(step["run"])).ToList();
-		Assert.True(runs.SequenceEqual([$"bash {suite}"]), $"{jobId} should run only {suite}: {string.Join(" | ", runs)}");
+		Assert.True(runs.SequenceEqual(want), $"{jobId} should run only {string.Join(", ", want)}: {string.Join(" | ", runs)}");
 	}
 }

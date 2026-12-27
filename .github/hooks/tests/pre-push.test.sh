@@ -8,6 +8,8 @@
 # and exit as STEP_EXIT says, so no build, test or network access is needed.
 #
 # The guards, which run before any step:
+#   - first, a Squad sync hook in the hooks directory git runs or in .git/hooks refuses the push, and so does a
+#     scripts/lib/squad-hooks-guard.sh the hook can't load (#316)
 #   - a push that only deletes branches, or only pushes tags, runs no step
 #   - deleting or pushing main, preview or dev is refused
 #   - a pushed branch scripts/check-branch-name.sh rejects is refused
@@ -650,6 +652,32 @@ git -C "$REPO" commit -q -m "no pre-push.d"
 run_hook feature/21-no-dir "$(push_stdin feature/21-no-dir)"
 expect "no pre-push.d at all refuses the push" refused steps-skipped
 git -C "$REPO" switch -q feature/1-x
+
+# ── Guard: no Squad hook can run (#316) ────────────────────────────────────
+# Squad's installer writes a hook that runs squad sync, after a marker line, into core.hooksPath or else .git/hooks.
+# One in .git/hooks is dormant while core.hooksPath is .github/hooks and live the moment it's unset, so the push is
+# refused before any other guard or step. The marker is built from two parts, as the guard builds it (A1).
+SQUAD_MARK='# --- squad-'"sync-hook ---"
+printf '#!/bin/sh\n%s\nsquad sync\n' "$SQUAD_MARK" > "$REPO/.git/hooks/post-commit"
+run_hook feature/22-squad-hook "$(push_stdin feature/22-squad-hook)"
+expect "a Squad sync hook in .git/hooks refuses the push before the steps" refused steps-skipped \
+  "Squad sync hook found in $REPO/.git/hooks: post-commit"
+run_hook_without_stdin feature/22-squad-hook
+expect "a Squad sync hook in .git/hooks refuses a run by hand too" refused steps-skipped "Squad sync hook found"
+run_hook main "$(push_stdin main)"
+expect "the Squad sync hook refusal comes before the protected-branch guard" refused steps-skipped "Squad sync hook found"
+rm "$REPO/.git/hooks/post-commit"
+run_hook feature/22-squad-hook "$(push_stdin feature/22-squad-hook)"
+expect "with the Squad sync hook gone, the push runs the steps" allowed steps-ran
+
+# The hook loads the check from scripts/lib beside it; a copy that can't find it refuses rather than skip the check.
+mkdir -p "$WORK/lone/.github/hooks"
+cp "$HOOK" "$WORK/lone/.github/hooks/pre-push"
+REAL_HOOK="$HOOK" HOOK="$WORK/lone/.github/hooks/pre-push"
+run_hook feature/22-squad-hook "$(push_stdin feature/22-squad-hook)"
+expect "a pre-push that can't load the Squad hook check refuses the push" refused steps-skipped \
+  "can't check for a Squad sync hook"
+HOOK="$REAL_HOOK"
 
 echo
 echo "$PASSED passed, $FAILED failed"
