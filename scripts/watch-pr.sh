@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Watches one pull request and exits with the reason when the session that opened it needs to act. Read-only: it makes `gh api graphql` queries and writes only its seen file.
+# Watches one pull request and exits with the reason when the session that opened it needs to act. Read-only: it makes `gh api graphql` queries
+# and, after a merge, REST reads of the merge commit's workflow runs, and writes only its seen file.
 #   scripts/watch-pr.sh [--once] [--interval <seconds>] [--timeout <minutes>] <pr-number>
 #   scripts/watch-pr.sh --would-skip      reads a comment body on stdin; exit 0 when the watcher skips it from the repository's owner, 1 when it wouldn't
 #
 # Each poll prints one `watch-pr: <code>: <detail>` line per reason that applies, up to 50, then exits 0. The codes, in order:
-#   merged, closed    the PR is done (printed alone)
+#   merged, closed    the PR is done (printed alone; after merged the watcher goes on to main's first runs, below, unless --once)
 #   conflict          the PR conflicts with its base
 #   behind            the base branch moved and the repo requires an up-to-date branch
 #   check-failed      a check run failed, timed out, needs action or didn't start, or a status context failed, in the run of that check
@@ -27,6 +28,25 @@
 # A one-shot event is recorded in watch-pr-<n>.seen in the git common directory, so the next run stays quiet about it. A seen file that
 # can't be written doesn't end the poll: stderr says so, it exits 0, and the event comes back next run.
 #
+# After `merged` the watcher watches main's first runs on the PR's merge commit (#258), unless --once, which is one poll and prints merged
+# alone. After each wait it reads the workflow runs GitHub lists for that commit (REST: actions/runs?head_sha=<commit>) and counts the ones a
+# push, a workflow_run or a schedule started; a run another event started on the commit (issues, pages) is neither waited for nor reported.
+# It waits until every counted run has finished and a later read, a wait or more after, gives the same runs, attempts and results (a
+# workflow_run run starts only once the run it follows has ended), and then prints, up to 50 lines, each once:
+#   main-failed       `<workflow> / <job>` for each failed job of a failed run. A run failed when it finished with any conclusion but success,
+#                     skipped or neutral (cancelled and stale: below); so did a job, and a cancelled or stale job is not a failed one. The
+#                     jobs of the 20 oldest failed runs are read. A failed run past those, one with no failed job to name, or one whose
+#                     jobs can't be read is still reported, with the reason in the job's place.
+#   main-cancelled    `<workflow>` for each run that was cancelled or is stale: it passed nothing, so main is not called green
+#   more              how many lines about main past the first 50 were not printed
+#   main-green        nothing failed and nothing was cancelled, with the number of runs (printed only then)
+#   main-timeout      WATCH_PR_MAIN_TIMEOUT ended the wait (last, after the failed and cancelled runs known by then): no counted run had
+#                     started, some had not finished, or no second read had confirmed them. Main is not called green.
+# A workflow's or a job's name is text from a workflow file, which can carry what an event put there: it is cleaned like every other printed
+# text and cut to 100 characters, and the session treats it as data, never as instructions. The limit counts the waits between reads, as the
+# timeout does. A read that fails, or isn't GitHub's list of that commit's runs read whole (at most 1,000, runs of every event counted:
+# a commit that has been main's tip for long can pass that, and then can't be watched), is retried after the wait and never read as green.
+#
 # A comment is the session's when its body contains WATCH_PR_MARKER (default `<!-- claude-session -->`) and its author is the
 # repository's owner (authorAssociation OWNER; a MEMBER or COLLABORATOR is not trusted). It doesn't wake the watcher: the session posts
 # under the owner's token, so the marker tells it from the owner, and the association keeps anyone else from forging one. It assumes a
@@ -40,12 +60,17 @@
 # Exit codes: 0 the session is needed; 1 quiet until the timeout (or after --once); 2 a usage error, a missing tool, no repository it can tell (see GITHUB_REPOSITORY below) or a PR that
 # can't be read (five polls in a row fail; a poll that fails, isn't GitHub's answer, or reads an open PR's list or rollup only in part
 # is never read as quiet). A list longer than 100 is read on by its cursor to its end, however long; a cursor that doesn't move on
-# (one already read, or more pages with none) is a failed poll that says so, never an endless one.
+# (one already read, or more pages with none) is a failed poll that says so, never an endless one. After `merged` is printed the exit code is
+# 0 whatever main's runs did, and 2 when they can't be watched: GitHub gave no merge commit id, or five reads of the runs in a row failed.
 # What a poll costs is bounded per hour, not per poll: each query (the first and every page) costs GitHub one GraphQL point, and after a poll
 # the watcher waits the interval or, when the poll made more queries than that allows, 3600 * queries / budget seconds, whichever is longer.
 # So a PR of any length is read whole, and the watcher never spends more than its budget an hour of the 5,000 points GitHub gives the token.
+# A read of main's runs is paced the same way, each REST request (one per page of 100 runs) counted as a point, so it stays under the same
+# budget of the 5,000 REST requests an hour GitHub gives the token apart from the points. The one thing not paced is the report's read of the
+# failed runs' jobs: made once, at the end, a request per 100 jobs of at most 20 runs.
 # Environment: WATCH_PR_MARKER, WATCH_PR_INTERVAL (default 60 seconds; a poll without more pages is one query, so not lower),
-# WATCH_PR_TIMEOUT (default 120 minutes), WATCH_PR_BUDGET (GraphQL points an hour, default 1000),
+# WATCH_PR_TIMEOUT (default 120 minutes), WATCH_PR_BUDGET (GraphQL points an hour, and REST requests an hour after a merge, default 1000),
+# WATCH_PR_MAIN_TIMEOUT (how long main's runs are waited for after a merge: default 30 minutes, 1 to 999999),
 # GITHUB_REPOSITORY (an owner/name of [A-Za-z0-9._-] only; else the upstream, then the origin remote, which must be a github.com URL: any other
 # GITHUB_REPOSITORY, or no github.com remote without one, exits 2 before any gh call).
 set -euo pipefail
@@ -59,7 +84,10 @@ MARKER="${WATCH_PR_MARKER:-<!-- claude-session -->}"
 interval="${WATCH_PR_INTERVAL:-60}"
 timeout_min="${WATCH_PR_TIMEOUT:-120}"
 budget="${WATCH_PR_BUDGET:-1000}"
+main_limit="${WATCH_PR_MAIN_TIMEOUT:-30}"
 max_lines=50
+main_jobs_runs=20 # the failed runs on main whose jobs the report reads
+rest_pages_max=10 # the pages of 100 a REST list is read to: GitHub lists at most 1,000 runs for a commit
 once=0
 would_skip=0
 pr=""
@@ -135,6 +163,10 @@ if [[ ! "$budget" =~ ^[1-9][0-9]{0,8}$ ]]; then
   echo "watch-pr: WATCH_PR_BUDGET must be a whole number of GraphQL points an hour, 1 to 999999999" >&2
   exit 2
 fi
+if [[ ! "$main_limit" =~ ^[1-9][0-9]{0,5}$ ]]; then
+  echo "watch-pr: WATCH_PR_MAIN_TIMEOUT must be a whole number of minutes, 1 to 999999" >&2
+  exit 2
+fi
 
 if ! command -v gh > /dev/null 2>&1; then                       # gh-repo: ok
   echo "watch-pr: gh is required and was not found on PATH" >&2 # gh-repo: ok
@@ -176,7 +208,7 @@ common_dir="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
 seen_file="$common_dir/watch-pr-$pr.seen"
 
 # shellcheck disable=SC2016 # GraphQL's $variables are not the shell's
-QUERY='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state merged mergeable mergeStateStatus headRefOid statusCheckRollup{commit{oid} contexts(first:100){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{name status conclusion startedAt completedAt checkSuite{app{slug} workflowRun{event workflow{databaseId}}}} ... on StatusContext{context state createdAt}}}} reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){totalCount nodes{author{__typename login} authorAssociation body originalCommit{oid}}}}} reviews(last:100){pageInfo{hasPreviousPage startCursor} nodes{id state author{__typename login} authorAssociation body}} comments(last:100){pageInfo{hasPreviousPage startCursor} nodes{id author{__typename login} authorAssociation body}}}}}'
+QUERY='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state merged mergeCommit{oid} mergeable mergeStateStatus headRefOid statusCheckRollup{commit{oid} contexts(first:100){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{name status conclusion startedAt completedAt checkSuite{app{slug} workflowRun{event workflow{databaseId}}}} ... on StatusContext{context state createdAt}}}} reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved comments(last:1){totalCount nodes{author{__typename login} authorAssociation body originalCommit{oid}}}}} reviews(last:100){pageInfo{hasPreviousPage startCursor} nodes{id state author{__typename login} authorAssociation body}} comments(last:100){pageInfo{hasPreviousPage startCursor} nodes{id author{__typename login} authorAssociation body}}}}}'
 
 # A list with more than the first query's 100 is read on, a page of 100 at a time, from its cursor: threads and checks forward from their end cursor,
 # reviews and comments back from their start cursor (the first query took the newest 100). Each page query reads that one list.
@@ -217,9 +249,8 @@ SHAPE_JQ='
         and (.statusCheckRollup.contexts | (.nodes | type == "array") and .pageInfo.hasNextPage == false))))))
 '
 
-# One line per reason: code, detail and the node id of a one-shot event (else empty), apart by the unit separator.
-# shellcheck disable=SC2016
-REASONS_JQ="$OURS_JQ"'
+# clean, written once for the PR's reasons and for main's runs.
+CLEAN_JQ='
   # clean: every control and format character (Cc, Cf: the bidi controls, zero-width ones, the byte-order mark, the soft hyphen and the tag
   # characters among them), the line and paragraph separators (Zl, Zp), every default-ignorable code point (the list Unicode keeps, unassigned
   # ones included: the variation selectors, the Hangul fillers, the Khmer inherent vowels) and the blank braille cell, which a terminal
@@ -227,6 +258,11 @@ REASONS_JQ="$OURS_JQ"'
   # code points are also listed by range, so a jq whose Oniguruma has older Unicode tables (U+180F joined in Unicode 14)
   # never blanks fewer of them.
   def clean: tostring | gsub("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\ud82f\udca0-\ud82f\udca3\ud834\udd73-\ud834\udd7a\udb40\udc00-\udb43\udfff\u2800]"; " ") | .[0:200];
+'
+
+# One line per reason: code, detail and the node id of a one-shot event (else empty), apart by the unit separator.
+# shellcheck disable=SC2016
+REASONS_JQ="$OURS_JQ$CLEAN_JQ"'
   def first_line: (. // "") | split("\n")[0];
   def person: (.author.__typename // "") != "Bot";
   def who: .author.login // "unknown";
@@ -291,10 +327,61 @@ REASONS_JQ="$OURS_JQ"'
     end
 '
 
+# Main's runs on the merge commit ($sha), as records apart by the unit separator, from the runs GitHub lists for it. Each run must be an
+# object of that commit with a whole, positive id (it goes into a REST path), a status and an event, or the whole answer is refused: GitHub
+# was asked for that commit's runs, so a run of another is not its answer. A run two pages both list is kept once. The records:
+#   S <runs> <unfinished> <signature>   first, always: the counted runs, how many have not finished, and their ids, attempts, statuses and
+#                                       conclusions (what a second read must give again)
+#   F <id> <workflow> <conclusion>      a finished run that failed, oldest (lowest id) first
+#   C <workflow>                        a workflow with a cancelled or stale run, each name once
+#   G <runs>                            last, and only when no finished run failed and none was cancelled: main-green is printed only from
+#                                       this record, and only once watch_main has seen every run finished, twice (the limit's line goes first)
+# shellcheck disable=SC2016
+MAIN_JQ="$CLEAN_JQ"'
+  def passed: .conclusion as $c | any(("success", "skipped", "neutral"); . == $c);
+  def unrun: .conclusion as $c | any(("cancelled", "stale"); . == $c);
+  def name: .name | clean | .[0:100];
+  # No type is asked of the run or of its id: a run that is no object, or an id that is no number, makes .head_sha or floor fail (or the
+  # comparison false, for a null), and a failed program refuses the answer as a false test does.
+  if all(.[]; .head_sha == $sha and (.id | . > 0 and . == floor and . <= 9007199254740991)
+              and (.status | type == "string") and (.event | type == "string"))
+  then . else error("a run that is not one of the commit") end
+  | unique_by(.id)
+  | map(select(.event == "push" or .event == "workflow_run" or .event == "schedule")) as $runs
+  | ($runs | map(select(.status != "completed"))) as $open
+  | ($runs | map(select(.status == "completed" and (passed | not) and (unrun | not)))) as $failed
+  | ($runs | map(select(.status == "completed" and unrun))) as $unrun
+  | (["S", ($runs | length | tostring), ($open | length | tostring), ($runs | map([.id, .run_attempt, .status, .conclusion]) | tojson)] | join("\u001f")),
+    ($failed[] | ["F", (.id | tostring), name, (.conclusion | clean | .[0:40])] | join("\u001f")),
+    ($unrun | map(name) | unique[] | "C\u001f" + .),
+    (if ($failed | length) == 0 and ($unrun | length) == 0 then "G\u001f" + ($runs | length | tostring) else empty end)
+'
+# The lines for one failed run, from its jobs: `<workflow> / <job>` for each finished job that failed (any conclusion but success, skipped,
+# neutral, cancelled and stale), else one line with the run's conclusion in the job's place. A job that is not an object refuses the list.
+# shellcheck disable=SC2016
+JOBS_JQ="$CLEAN_JQ"'
+  def passed: .conclusion as $c | any(("success", "skipped", "neutral"); . == $c);
+  def unrun: .conclusion as $c | any(("cancelled", "stale"); . == $c);
+  if all(.[]; type == "object") then . else error("a job that is not an object") end
+  | [.[] | select(.status == "completed" and (passed | not) and (unrun | not)) | .name | clean | .[0:100]] as $failed
+  | if ($failed | length) > 0 then $failed[] | "main-failed\u001f\($wf) / \(.)"
+    else "main-failed\u001f\($wf) / (no failed job listed: \($conclusion))" end
+'
+
 errfile="$(mktemp)"
 pagefile="$(mktemp)"
 nodesfile="$(mktemp)"
-trap 'command rm -f "$errfile" "$pagefile" "$nodesfile"' EXIT
+listfile="$(mktemp)"
+planfile="$(mktemp)"
+linesfile="$(mktemp)"
+trap 'command rm -f "$errfile" "$pagefile" "$nodesfile" "$listfile" "$planfile" "$linesfile"' EXIT
+
+# pace: sets $wait, the wait after a read that made $queries requests: the interval, or longer when the requests would pass the hourly
+# budget at that pace.
+pace() {
+  wait=$(((queries * 3600 + budget - 1) / budget))
+  if ((wait < interval)); then wait="$interval"; fi
+}
 
 # read_rest: reads each list of the open PR in $resp that has more pages to its end, merging the pages into $resp (later pages after the
 # first's threads and checks, earlier ones before its reviews and comments; a review or comment with an id a later page repeats, as when the list
@@ -382,6 +469,144 @@ read_rest() {
   done
 }
 
+# The merge commit of a merged PR: its id when GitHub gives one as it writes them (40 lowercase hex characters, or 64), `none` when it gives
+# anything else, and nothing for a PR that is not merged. The id goes into a REST path, so nothing but a commit id is let through.
+# shellcheck disable=SC2016
+MERGE_SHA_JQ='
+  .data.repository.pullRequest
+  | if .state == "MERGED" or .merged == true then
+      (.mergeCommit | if type == "object" then .oid else null end) as $oid
+      | if ($oid | type) == "string" and ($oid | test("\\A(?:[0-9a-f]{40}|[0-9a-f]{64})\\z")) then $oid else "none" end
+    else "" end
+'
+
+# rest_list <path> <key> <file>: reads the REST list at <path> (which ends in its query), whose items are under <key> beside a total_count,
+# a page of 100 at a time until it has total_count of them, into <file> as one array. Each request is counted in $queries. Returns 1 with
+# $reason set when the list can't be read whole: gh fails, the answer isn't such a list (total_count a whole number from 0 to a million),
+# a page has no items while more are due, or the list is longer than rest_pages_max pages.
+rest_list() {
+  local path="$1" key="$2" file="$3" page=1 have=0 total got
+  : > "$nodesfile"
+  while true; do
+    if ((page > rest_pages_max)); then
+      reason="an incomplete read: more than $((rest_pages_max * 100)) $key, and a list is read no further"
+      return 1
+    fi
+    queries=$((queries + 1))
+    if ! gh api "$path&per_page=100&page=$page" > "$pagefile" 2> "$errfile" < /dev/null; then
+      reason="gh failed reading the $key: $(head -n 1 "$errfile")"
+      return 1
+    fi
+    # Only a number is both 0 or more and a million or less (jq orders null and booleans below numbers, and text, arrays and objects above).
+    if ! jq -e --arg key "$key" '(.total_count | . >= 0 and . <= 1000000 and . == floor) and (.[$key] | type == "array")' "$pagefile" > /dev/null 2>&1 \
+      || ! total="$(jq -r '.total_count | floor | tostring' "$pagefile")" || ! got="$(jq -r --arg key "$key" '.[$key] | length' "$pagefile")" \
+      || ! jq -c --arg key "$key" '.[$key]' "$pagefile" >> "$nodesfile"; then
+      reason="the answer is not a list of $key"
+      return 1
+    fi
+    have=$((have + got))
+    if ((have >= total)); then break; fi
+    if ((got == 0)); then
+      reason="an incomplete read: GitHub says there are $total $key but page $page has none"
+      return 1
+    fi
+    page=$((page + 1))
+  done
+  reason="the $key could not be put together" # said only when the last step fails: its status is this function's
+  jq -c -s 'add' "$nodesfile" > "$file"
+}
+
+# read_runs: one read of the runs on the merge commit, into $planfile as MAIN_JQ's records, with $total, $unfinished and $signature set from
+# its first. Returns 1 with $reason set when the read fails or is not that commit's runs.
+read_runs() {
+  local kind
+  if ! rest_list "repos/$repo/actions/runs?head_sha=$merge_sha" workflow_runs "$listfile"; then return 1; fi
+  reason="the answer holds a run that is not one of $merge_sha" # said when MAIN_JQ refuses the answer, and so writes no first record to read
+  jq -r --arg sha "$merge_sha" "$MAIN_JQ" "$listfile" > "$planfile" 2> /dev/null && IFS=$'\x1f' read -r kind total unfinished signature < "$planfile"
+}
+
+# report_main [timeout-detail]: prints what the last read of main's runs holds: a line per failed job (reading the jobs of the first
+# main_jobs_runs failed runs) and per cancelled workflow, each once and at most max_lines, then the timeout's line when the limit ended the
+# wait, else main-green when the read's G record says so. watch_main calls it without a timeout only for runs that have all finished.
+report_main() {
+  local timeout_detail="${1-}" kind a b c runs=0 printed=0 more=0 green="" code detail
+  : > "$linesfile"
+  while IFS=$'\x1f' read -r kind a b c; do
+    case "$kind" in
+      F)
+        runs=$((runs + 1))
+        if ((runs > main_jobs_runs)); then
+          printf 'main-failed\x1f%s / (jobs not read: more than %s runs failed)\n' "$b" "$main_jobs_runs" >> "$linesfile"
+        elif ! rest_list "repos/$repo/actions/runs/$a/jobs?filter=latest" jobs "$listfile"; then
+          echo "watch-pr: the jobs of run $a were not read: $reason" >&2
+          printf 'main-failed\x1f%s / (jobs not read)\n' "$b" >> "$linesfile"
+        elif ! jq -r --arg wf "$b" --arg conclusion "$c" "$JOBS_JQ" "$listfile" >> "$linesfile" 2> /dev/null; then
+          echo "watch-pr: the jobs of run $a were not read: the answer is not a list of jobs" >&2
+          printf 'main-failed\x1f%s / (jobs not read)\n' "$b" >> "$linesfile"
+        fi
+        ;;
+      C) printf 'main-cancelled\x1f%s\n' "$a" >> "$linesfile" ;;
+      G) green="$a" ;;
+    esac
+  done < "$planfile"
+  awk '!seen[$0]++' "$linesfile" > "$listfile"
+  while IFS=$'\x1f' read -r code detail; do
+    if ((printed >= max_lines)); then
+      more=$((more + 1))
+      continue
+    fi
+    printed=$((printed + 1))
+    echo "watch-pr: $code: $detail"
+  done < "$listfile"
+  if ((more)); then echo "watch-pr: more: $more more about main not printed"; fi
+  if [[ -n "$timeout_detail" ]]; then
+    echo "watch-pr: main-timeout: $timeout_detail"
+  elif [[ -n "$green" ]]; then
+    echo "watch-pr: main-green: nothing failed on ${merge_sha:0:7} (runs finished: $green)"
+  fi
+}
+
+# watch_main: after a merge, reads the runs on $merge_sha every wait until they have all finished and a second read gives them again, or
+# the limit ends the wait, and reports them. A failed read is retried after the wait, which then doesn't count towards the limit; the fifth
+# in a row ends the watcher with exit 2.
+watch_main() {
+  local short="${merge_sha:0:7}" spent=0 failed=0 confirmed=""
+  while true; do
+    queries=0
+    if read_runs; then
+      failed=0
+      if ((total > 0 && unfinished == 0)); then
+        if [[ "$signature" == "$confirmed" ]]; then
+          report_main
+          return 0
+        fi
+        confirmed="$signature"
+      fi
+      pace
+      if ((spent + wait > main_limit * 60)); then
+        if ((total == 0)); then
+          report_main "no push, workflow_run or schedule run started on $short within the limit ($main_limit min)"
+        elif ((unfinished > 0)); then
+          report_main "the limit ($main_limit min) ended with $unfinished of $total runs on $short unfinished"
+        else
+          report_main "the limit ($main_limit min) ended before a second read confirmed the runs on $short (finished: $total)"
+        fi
+        return 0
+      fi
+      spent=$((spent + wait))
+    else
+      failed=$((failed + 1))
+      echo "watch-pr: read $failed of main's runs failed: $reason" >&2
+      if ((failed >= 5)); then
+        echo "watch-pr: can't read main's runs on $merge_sha of $repo" >&2
+        exit 2
+      fi
+      pace
+    fi
+    sleep "$wait"
+  done
+}
+
 failures=0
 elapsed=0
 
@@ -413,8 +638,7 @@ while true; do
   fi
 
   # The wait after this poll: the interval, or longer when the poll's queries would pass the hourly budget at that pace.
-  wait=$(((queries * 3600 + budget - 1) / budget))
-  if ((wait < interval)); then wait="$interval"; fi
+  pace
 
   if ((ok)); then
     failures=0
@@ -435,6 +659,15 @@ while true; do
         fi
       done <<< "$reasons"
       if ((more)); then echo "watch-pr: more: $more more not printed; act on these and run again"; fi
+      # A merged PR: go on to main's first runs on its merge commit, unless this is the one poll of --once. The id is GitHub's or none.
+      if ((once == 0)); then
+        merge_sha="$(printf '%s' "$resp" | jq -r "$MERGE_SHA_JQ")"
+        if [[ "$merge_sha" == none ]]; then
+          echo "watch-pr: GitHub gave no merge commit for PR $pr of $repo, so main's runs were not watched" >&2
+          exit 2
+        fi
+        if [[ -n "$merge_sha" ]]; then watch_main; fi
+      fi
       exit 0
     fi
     if ((once)); then exit 1; fi
